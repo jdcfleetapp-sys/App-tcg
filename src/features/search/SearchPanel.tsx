@@ -120,7 +120,7 @@ export function SearchPanel({
   return (
     <section aria-label="Buscar cartas">
       <ActiveBinderBar />
-      <div className="mt-3 grid grid-cols-2 border border-line" role="tablist" aria-label="Buscar o explorar expansiones">
+      <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1" role="tablist" aria-label="Buscar o explorar expansiones">
         <button
           type="button"
           role="tab"
@@ -129,7 +129,7 @@ export function SearchPanel({
             searchMode = 'cartas'
             setMode('cartas')
           }}
-          className={`py-2 font-display text-lg tracking-wide uppercase ${mode === 'cartas' ? 'bg-lime text-ink' : 'text-paper'}`}
+          className={`rounded-md py-2 font-display text-lg tracking-wide uppercase ${mode === 'cartas' ? 'bg-lime-400 font-semibold text-zinc-950' : 'text-zinc-300'}`}
         >
           Cartas
         </button>
@@ -141,7 +141,7 @@ export function SearchPanel({
             searchMode = 'expansiones'
             setMode('expansiones')
           }}
-          className={`py-2 font-display text-lg tracking-wide uppercase ${mode === 'expansiones' ? 'bg-lime text-ink' : 'text-paper'}`}
+          className={`rounded-md py-2 font-display text-lg tracking-wide uppercase ${mode === 'expansiones' ? 'bg-lime-400 font-semibold text-zinc-950' : 'text-zinc-300'}`}
         >
           Expansiones
         </button>

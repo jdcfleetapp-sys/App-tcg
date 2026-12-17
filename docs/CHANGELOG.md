@@ -2,6 +2,19 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Explorador de sets: cards, logos y fotos
+
+- **Bloque:** Explorador visual de expansiones.
+- **Resumen:** Las expansiones quedan en cards de la misma altura, con badge de código si el logo no existe. El catálogo une `EN` y `ES` (sin TCG Pocket) y, si el logo o la foto en español fallan, prueba la versión en inglés antes del placeholder. La caché del catálogo pasó a `app_tcg_sets_v2`.
+- **Archivos tocados:**
+  - `src/services/sets.ts`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/search/CardImage.tsx`
+  - `src/features/search/SearchPanel.tsx`
+  - `src/index.css`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — Explorador visual de expansiones
 
 - **Bloque:** Fase 1, Bloque B.

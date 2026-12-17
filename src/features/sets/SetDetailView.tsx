@@ -76,14 +76,14 @@ export function SetDetailView({
       <p className="mt-1 font-mono text-[10px] tracking-wide text-muted uppercase">
         {[releaseDate ? formatRelease(releaseDate) : null, set.id].filter(Boolean).join(' · ')}
       </p>
-      <div className="mt-3 flex gap-2 overflow-x-auto">
+      <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
         {(['all', 'ES-LATAM', 'EN'] as const).map((item) => (
           <Chip key={item} active={progress === item} onClick={() => onProgress(item)}>
             {item === 'all' ? 'Todos' : item}
           </Chip>
         ))}
       </div>
-      <div className="mt-2 flex gap-2">
+      <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
         {(['todas', 'tengo', 'faltan'] as const).map((item) => (
           <Chip key={item} active={own === item} onClick={() => setOwn(item)}>
             {item === 'todas' ? 'Todas' : item === 'tengo' ? 'Tengo' : 'Faltan'}
@@ -99,7 +99,7 @@ export function SetDetailView({
           const stack = stackFor(binder.cards, card.id, copyLanguage)
           const displayName = cardLang === 'EN' ? card.nameEn || card.name : card.name
           return (
-            <li key={card.id} className={`relative border bg-ink ${owned ? 'border-lime' : 'border-line'}`}>
+            <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-zinc-900/70 ${owned ? 'border-lime-400/60' : 'border-zinc-800'}`}>
               <button type="button" onClick={() => onOpenCard(card.id)} className="block w-full text-left">
                 <CardImage
                   src={card.imageUrl}
@@ -108,19 +108,21 @@ export function SetDetailView({
                   number={card.numberLabel}
                   className="aspect-[2.5/3.5] w-full object-contain"
                 />
-                <div className="px-2 py-2">
-                  <p className="truncate font-display text-lg leading-none tracking-wide uppercase">{displayName}</p>
-                  <p className="mt-1 font-mono text-[12px] text-lime">{card.numberLabel}</p>
-                  <p className="font-mono text-[10px] tracking-wide text-muted uppercase">{owned ? 'Tengo' : 'Falta'}</p>
-                </div>
               </button>
-              <CopyStepper
-                cardId={card.id}
-                signedIn={Boolean(binder.session)}
-                language={copyLanguage}
-                quantity={stack?.quantity ?? 0}
-                rowId={stack?.id ?? null}
-              />
+              <div className="flex items-end justify-between gap-2 px-2 py-2">
+                <button type="button" onClick={() => onOpenCard(card.id)} className="min-w-0 text-left">
+                  <p className="truncate text-sm font-semibold text-white">{displayName}</p>
+                  <p className="mt-0.5 font-mono text-[12px] text-lime-400">{card.numberLabel}</p>
+                  <p className="font-mono text-[10px] tracking-wide text-zinc-400 uppercase">{owned ? 'Tengo' : 'Falta'}</p>
+                </button>
+                <CopyStepper
+                  cardId={card.id}
+                  signedIn={Boolean(binder.session)}
+                  language={copyLanguage}
+                  quantity={stack?.quantity ?? 0}
+                  rowId={stack?.id ?? null}
+                />
+              </div>
             </li>
           )
         })}
@@ -170,9 +172,9 @@ function CopyStepper({
   }
 
   return (
-    <div className="absolute top-1 right-1 z-10">
+    <div className="shrink-0">
       <QuantityStepper
-        className="inline-flex items-center border border-line bg-ink"
+        className="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-950"
         quantity={quantity}
         pending={pending}
         onChange={(next) => void change(next)}
@@ -205,7 +207,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
     <button
       type="button"
       onClick={onClick}
-      className={`shrink-0 rounded-full border px-3 py-1 font-mono text-[11px] tracking-wide ${active ? 'border-lime bg-lime text-ink' : 'border-line text-paper'}`}
+      className={`shrink-0 rounded-full border px-3 py-1.5 text-xs ${active ? 'border-lime-400 bg-lime-400 font-semibold text-zinc-950' : 'border-zinc-700 text-zinc-300'}`}
     >
       {children}
     </button>

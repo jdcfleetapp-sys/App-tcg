@@ -82,7 +82,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
 
   return (
     <section aria-label="Explorador de expansiones">
-      <label className="mt-3 block font-mono text-[10px] tracking-[0.16em] text-muted uppercase" htmlFor="set-query">
+      <label className="mt-4 block text-xs font-medium tracking-wide text-zinc-400" htmlFor="set-query">
         Buscar expansión
       </label>
       <input
@@ -91,16 +91,16 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         placeholder="Evoluciones Prismáticas, sv08.5"
-        className="mt-2 w-full border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+        className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-base text-white outline-none placeholder:text-zinc-500"
       />
-      <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+      <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
         {(['all', 'ES-LATAM', 'EN'] as const).map((item) => (
           <FilterChip key={item} active={progress === item} onClick={() => setProgress(item)}>
             {item === 'all' ? 'Todos' : item}
           </FilterChip>
         ))}
       </div>
-      <div className="mt-2 flex gap-2 overflow-x-auto pb-2">
+      <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto pb-1">
         {ERA_FILTERS.map((item) => (
           <FilterChip key={item.id} active={era === item.id} onClick={() => setEra(item.id)}>
             {item.label}
@@ -116,34 +116,39 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
 
       {visible.map((serie) => (
         <section key={serie.id} className="mt-4">
-          <h2 className="font-display text-2xl tracking-wide uppercase">{cardLang === 'EN' ? serie.nameEn : serie.nameLatam}</h2>
-          <ul className="mt-2 grid gap-3 sm:grid-cols-2">
+          <h2 className="font-display text-2xl tracking-wide text-white uppercase">{cardLang === 'EN' ? serie.nameEn : serie.nameLatam}</h2>
+          <ul className="mt-3 grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {serie.sets.map((set) => {
               const owned = ownership(binder.cards, quotes.lines, set.id, progress)
               const target = collectionTarget(set)
               const percent = target ? Math.min(100, Math.round((owned.unique / target) * 100)) : 0
               const names = titles(set, cardLang)
               const value = quotes.loading && owned.unique > 0 ? '…' : money(owned.valueMxn)
+              const meta = [set.releaseDate ? formatRelease(set.releaseDate) : null, set.id.toUpperCase()].filter(Boolean).join(' · ')
               return (
-                <li key={set.id}>
-                  <button type="button" onClick={() => choose(set.id)} className="block w-full border border-line p-3 text-left">
-                    <div className="flex items-start justify-between gap-3">
+                <li key={set.id} className="h-full">
+                  <button
+                    type="button"
+                    onClick={() => choose(set.id)}
+                    className="flex h-full w-full flex-col rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 text-left shadow-sm shadow-black/40 transition hover:border-lime-400/50"
+                  >
+                    <div className="flex h-16 items-center justify-between gap-3">
                       <SetLogo set={set} />
                       <SetSymbol url={set.symbolUrl} />
                     </div>
-                    <p className="mt-2 font-display text-xl leading-none tracking-wide uppercase">{names.title}</p>
-                    {names.subtitle ? <p className="mt-1 truncate text-xs text-muted">{names.subtitle}</p> : null}
-                    <p className="mt-1 font-mono text-[10px] tracking-wide text-muted uppercase">
-                      {[set.releaseDate ? formatRelease(set.releaseDate) : null, set.id].filter(Boolean).join(' · ')}
+                    <p className="mt-3 truncate text-sm font-semibold text-white">{names.title}</p>
+                    <p className="mt-0.5 h-4 truncate text-xs text-zinc-400">{names.subtitle ?? ''}</p>
+                    <p className="mt-2 inline-flex w-fit rounded-full bg-zinc-800 px-2 py-0.5 font-mono text-[10px] tracking-wide text-zinc-400 uppercase">
+                      {meta}
                     </p>
-                    <div className="mt-3 h-1.5 bg-line">
-                      <div className="h-full bg-lime" style={{ width: `${percent}%` }} />
+                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-800">
+                      <div className="h-full rounded-full bg-lime-400" style={{ width: `${percent}%` }} />
                     </div>
                     <div className="mt-2 flex items-baseline justify-between gap-2">
-                      <p className="font-mono text-xs text-paper">
+                      <p className="font-mono text-xs text-zinc-200">
                         {owned.unique} / {target ?? '—'} · {target ? `${percent}%` : '—'}
                       </p>
-                      <p className="font-mono text-xs text-lime">{value}</p>
+                      <p className="font-mono text-xs font-semibold text-lime-400">{value}</p>
                     </div>
                   </button>
                 </li>
@@ -188,22 +193,31 @@ function SetSymbol({ url }: { url: string | null }) {
   const sources = assetCandidates(url)
   const [step, setStep] = useState(0)
   const current = sources[step]
-  if (!current) return null
+  if (!current) return <span className="h-6 w-6 shrink-0" />
   return <img src={current} alt="" className="h-6 w-6 shrink-0 object-contain" onError={() => setStep((value) => value + 1)} />
 }
 
 function SetLogo({ set }: { set: CatalogSet }) {
-  const sources = assetCandidates(set.logoUrl)
+  const sources = [...assetCandidates(set.logoUrl), ...assetCandidates(set.logoFallbackUrl)]
+  const unique = [...new Set(sources)]
   const [step, setStep] = useState(0)
-  const current = sources[step]
-  if (!current) return null
+  const current = unique[step]
+  if (!current) return <SetCodeBadge id={set.id} />
   return (
     <img
       src={current}
       alt=""
-      className="h-14 max-w-full object-contain object-left"
+      className="max-h-14 max-w-[75%] object-contain object-left"
       onError={() => setStep((value) => value + 1)}
     />
+  )
+}
+
+function SetCodeBadge({ id }: { id: string }) {
+  return (
+    <span className="grid h-14 min-w-16 place-items-center rounded-lg bg-gradient-to-br from-zinc-600/80 to-zinc-900 px-3 ring-1 ring-white/10">
+      <span className="font-display text-lg tracking-wider text-white">{id.toUpperCase()}</span>
+    </span>
   )
 }
 
@@ -218,7 +232,7 @@ function FilterChip({ active, onClick, children }: { active: boolean; onClick: (
     <button
       type="button"
       onClick={onClick}
-      className={`shrink-0 rounded-full border px-3 py-1 font-mono text-[11px] tracking-wide ${active ? 'border-lime bg-lime text-ink' : 'border-line text-paper'}`}
+      className={`shrink-0 rounded-full border px-3 py-1.5 text-xs ${active ? 'border-lime-400 bg-lime-400 font-semibold text-zinc-950' : 'border-zinc-700 text-zinc-300'}`}
     >
       {children}
     </button>

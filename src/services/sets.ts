@@ -1,7 +1,7 @@
 import { SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
 
 const TTL_MS = 24 * 60 * 60 * 1000
-const STORAGE_KEY = 'app-tcg.setExplorer.v2'
+const STORAGE_KEY = 'app_tcg_sets_v2'
 const API = 'https://api.tcgdex.net/v2'
 
 export type CatalogSet = {
@@ -14,6 +14,7 @@ export type CatalogSet = {
   nameSpain: string
   searchTerms: string[]
   logoUrl: string | null
+  logoFallbackUrl: string | null
   symbolUrl: string | null
   releaseDate: string | null
   cardCountOfficial: number | null
@@ -54,8 +55,17 @@ type SeriesDetail = {
 
 type SetDetail = {
   releaseDate?: string
+  serie?: { id?: string }
   cardCount?: { total?: number; official?: number }
   cards?: { id?: string; localId?: string; name?: string; image?: string }[]
+}
+
+type SerieHome = {
+  serieId: string
+  nameEn: string
+  nameEs: string
+  order: number
+  brief: RawBrief | null
 }
 
 type StoredCatalog = { savedAt: number; series: SetSerie[] }
@@ -80,7 +90,7 @@ const SERIE_LATAM: Record<string, string> = {
   pop: 'POP',
   mc: "McDonald's",
   tk: 'Kits de entrenador',
-  misc: 'Otras',
+  misc: 'Otras / Promos',
 }
 
 const SERIE_RANK: Record<string, number> = {
@@ -116,7 +126,7 @@ export const ERA_FILTERS: { id: string; label: string; series: string[] }[] = [
   { id: 'bw', label: 'Negro y Blanco', series: ['bw'] },
   { id: 'dp', label: 'Diamante y Perla', series: ['hgss', 'col', 'pl', 'dp'] },
   { id: 'classic', label: 'Base / Clásicas', series: ['ex', 'pop', 'ecard', 'lc', 'neo', 'gym', 'base'] },
-  { id: 'otras', label: 'Otras', series: ['mc', 'tk', 'misc'] },
+  { id: 'otras', label: 'Otras / Promos', series: ['mc', 'tk', 'misc'] },
 ]
 
 let memory: StoredCatalog | null = null
@@ -147,9 +157,11 @@ export async function getSetCards(setId: string): Promise<{ cards: SetCard[]; re
     positive(spanish?.cardCount?.total) ??
     positive(english?.cardCount?.official) ??
     positive(spanish?.cardCount?.official)
+  const serieId = clean(english?.serie?.id) || clean(spanish?.serie?.id) || guessSerie(setId) || ''
   const byId = new Map<string, SetCard>()
   for (const row of english?.cards ?? []) addCard(byId, row, 'en', total)
   for (const row of spanish?.cards ?? []) addCard(byId, row, 'es', total)
+  for (const card of byId.values()) attachEnglishImage(card, serieId, setId)
   const cards = [...byId.values()].sort((a, b) => compareLocalId(a.localId, b.localId))
   const checklist = {
     cards,
@@ -171,48 +183,34 @@ export function collectionTarget(set: CatalogSet): number | null {
 async function loadCatalog(): Promise<SetSerie[]> {
   const [english, spanish, latam, seriesEn] = await Promise.all([
     fetchJson<RawBrief[]>(`${API}/en/sets`),
-    fetchJson<RawBrief[]>(`${API}/es/sets`),
+    fetchOptional<RawBrief[]>(`${API}/es/sets`),
     fetchOptional<RawBrief[]>(`${API}/es-mx/sets`),
     fetchJson<RawBrief[]>(`${API}/en/series`),
   ])
   if (!english) throw new Error('No pude consultar las expansiones.')
 
-  const esById = new Map((spanish ?? []).map((set) => [set.id ?? '', set]))
-  const mxById = new Map((latam ?? []).map((set) => [set.id ?? '', set]))
+  const esById = new Map((spanish ?? []).filter((set) => set.id).map((set) => [set.id as string, set]))
+  const mxById = new Map((latam ?? []).filter((set) => set.id).map((set) => [set.id as string, set]))
   const membership = await serieMembership(seriesEn ?? [])
-
+  const seen = new Set<string>()
   const grouped = new Map<string, CatalogSet[]>()
-  for (const row of english) {
-    const id = row.id?.trim()
-    if (!id || isPocket(id, row.logo, row.symbol)) continue
+
+  function pushSet(row: RawBrief | null, id: string) {
+    if (!id || seen.has(id) || isPocket(id, row?.logo, row?.symbol)) return
     const es = esById.get(id)
     const mx = mxById.get(id)
-    if (isPocket(id, es?.logo, es?.symbol) || isPocket(id, mx?.logo, mx?.symbol)) continue
-    const home = membership.get(id) ?? { serieId: 'misc', nameEn: 'Miscellaneous', nameEs: 'Otras', order: 0 }
-    if (home.serieId === 'tcgp') continue
-    const resolved = resolveSetNames(id, row.name ?? id, es?.name ?? row.name ?? id)
-    const dictionary = SET_NAMES_LATAM[id]
-    const nameLatam = dictionary ? resolved.primaryLatam : clean(mx?.name) || resolved.primaryLatam
-    const searchTerms = unique([...resolved.searchTerms, clean(mx?.name)])
-    const set: CatalogSet = {
-      id,
-      serieId: home.serieId,
-      serieNameEn: home.nameEn,
-      serieNameLatam: SERIE_LATAM[home.serieId] || home.nameEs || home.nameEn,
-      nameLatam,
-      nameEn: resolved.nameEn,
-      nameSpain: resolved.nameSpain,
-      searchTerms,
-      logoUrl: asset(mx?.logo || row.logo || es?.logo || null),
-      symbolUrl: asset(row.symbol || es?.symbol || mx?.symbol || null),
-      releaseDate: clean(row.releaseDate) || clean(es?.releaseDate) || null,
-      cardCountOfficial: positive(row.cardCount?.official) ?? positive(es?.cardCount?.official),
-      cardCountTotal: positive(row.cardCount?.total) ?? positive(es?.cardCount?.total),
-    }
+    if (isPocket(id, es?.logo, es?.symbol) || isPocket(id, mx?.logo, mx?.symbol)) return
+    const home = membership.get(id) ?? { serieId: 'misc', nameEn: 'Miscellaneous', nameEs: 'Otras / Promos', order: 0, brief: null }
+    if (home.serieId === 'tcgp' || isPocket(id, home.brief?.logo, home.brief?.symbol)) return
+    seen.add(id)
     const bucket = grouped.get(home.serieId) ?? []
-    bucket.push(set)
+    bucket.push(toCatalogSet(id, row, es, mx, home))
     grouped.set(home.serieId, bucket)
   }
+
+  for (const row of english) pushSet(row, row.id?.trim() ?? '')
+  for (const row of spanish ?? []) pushSet(row, row.id?.trim() ?? '')
+  for (const [id, home] of membership) pushSet(home.brief, id)
 
   return [...grouped.entries()]
     .map(([id, sets]) => ({
@@ -224,8 +222,74 @@ async function loadCatalog(): Promise<SetSerie[]> {
     .sort((a, b) => (SERIE_RANK[a.id] ?? 40) - (SERIE_RANK[b.id] ?? 40))
 }
 
-async function serieMembership(series: RawBrief[]): Promise<Map<string, { serieId: string; nameEn: string; nameEs: string; order: number }>> {
-  const map = new Map<string, { serieId: string; nameEn: string; nameEs: string; order: number }>()
+function toCatalogSet(id: string, en: RawBrief | null, es: RawBrief | undefined, mx: RawBrief | undefined, home: SerieHome): CatalogSet {
+  const enName = clean(en?.name) || clean(home.brief?.name) || clean(es?.name) || id
+  const esName = clean(es?.name) || enName
+  const resolved = resolveSetNames(id, enName, esName)
+  const dictionary = SET_NAMES_LATAM[id]
+  const nameLatam = dictionary ? resolved.primaryLatam : clean(mx?.name) || resolved.primaryLatam
+  const serieId = home.serieId === 'misc' ? guessSerie(id) ?? 'misc' : home.serieId
+  const apiEnLogo = asset(en?.logo) || asset(home.brief?.logo)
+  const apiEsLogo = asset(es?.logo) || asset(mx?.logo)
+  const enLogo = apiEnLogo || synthesizedLogo('en', serieId, id)
+  const logos = logoPair(apiEsLogo, enLogo)
+  return {
+    id,
+    serieId: home.serieId,
+    serieNameEn: home.nameEn,
+    serieNameLatam: SERIE_LATAM[home.serieId] || home.nameEs || home.nameEn,
+    nameLatam,
+    nameEn: resolved.nameEn,
+    nameSpain: resolved.nameSpain,
+    searchTerms: unique([...resolved.searchTerms, clean(mx?.name)]),
+    logoUrl: logos.primary,
+    logoFallbackUrl: logos.fallback,
+    symbolUrl: asset(en?.symbol || es?.symbol || mx?.symbol || home.brief?.symbol || null),
+    releaseDate: clean(en?.releaseDate) || clean(es?.releaseDate) || clean(home.brief?.releaseDate) || null,
+    cardCountOfficial: positive(en?.cardCount?.official) ?? positive(es?.cardCount?.official) ?? positive(home.brief?.cardCount?.official),
+    cardCountTotal: positive(en?.cardCount?.total) ?? positive(es?.cardCount?.total) ?? positive(home.brief?.cardCount?.total),
+  }
+}
+
+function logoPair(esLogo: string | null, enLogo: string | null): { primary: string | null; fallback: string | null } {
+  if (esLogo && enLogo && esLogo !== enLogo) return { primary: esLogo, fallback: enLogo }
+  return { primary: esLogo ?? enLogo, fallback: null }
+}
+
+function synthesizedLogo(lang: 'en' | 'es', serieId: string, setId: string): string | null {
+  if (!serieId || serieId === 'misc') return null
+  return `https://assets.tcgdex.net/${lang}/${serieId}/${setId}/logo`
+}
+
+function guessSerie(setId: string): string | null {
+  const id = setId.toLowerCase()
+  if (id.startsWith('30th') || id.startsWith('me')) return 'me'
+  const prefixes = ['swsh', 'hgss', 'ecard', 'tcgp', 'svp', 'sv', 'sm', 'xy', 'bw', 'dp', 'pl', 'pop', 'neo', 'base', 'col', 'gym']
+  return prefixes.find((prefix) => id.startsWith(prefix)) ?? null
+}
+
+function attachEnglishImage(card: SetCard, serieId: string, setId: string) {
+  const english = englishCardImage(card.imageUrl, serieId, setId, card.localId)
+  if (!english || english === card.imageUrl) return
+  if (!card.imageUrl) {
+    card.imageUrl = english
+    return
+  }
+  card.imageFallbackUrl = card.imageFallbackUrl && card.imageFallbackUrl !== card.imageUrl ? card.imageFallbackUrl : english
+}
+
+function englishCardImage(image: string | null, serieId: string, setId: string, localId: string): string | null {
+  if (image) {
+    const swapped = image.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es)\//, '://assets.tcgdex.net/en/')
+    if (swapped !== image) return swapped
+    return null
+  }
+  if (!serieId || !localId) return null
+  return `https://assets.tcgdex.net/en/${serieId}/${setId}/${localId}/low.webp`
+}
+
+async function serieMembership(series: RawBrief[]): Promise<Map<string, SerieHome>> {
+  const map = new Map<string, SerieHome>()
   await Promise.all(
     series
       .map((serie) => serie.id?.trim() ?? '')
@@ -241,7 +305,7 @@ async function serieMembership(series: RawBrief[]): Promise<Map<string, { serieI
           ;(english?.sets ?? []).forEach((set, index) => {
             const setId = set.id?.trim()
             if (!setId) return
-            map.set(setId, { serieId: id, nameEn, nameEs, order: index })
+            map.set(setId, { serieId: id, nameEn, nameEs, order: index, brief: set })
           })
         } catch {
           // Una serie caída no vacía el resto del explorador.
