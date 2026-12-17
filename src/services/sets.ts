@@ -1,7 +1,8 @@
 import { SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
+import type { CardLanguage } from '../engine/priceEngine'
 
 const TTL_MS = 24 * 60 * 60 * 1000
-const STORAGE_KEY = 'app_tcg_sets_v2'
+const STORAGE_KEY = 'app_tcg_sets_v3'
 const API = 'https://api.tcgdex.net/v2'
 
 export type CatalogSet = {
@@ -13,8 +14,7 @@ export type CatalogSet = {
   nameEn: string
   nameSpain: string
   searchTerms: string[]
-  logoUrl: string | null
-  logoFallbackUrl: string | null
+  logoUrls: string[]
   symbolUrl: string | null
   releaseDate: string | null
   cardCountOfficial: number | null
@@ -34,8 +34,8 @@ export type SetCard = {
   name: string
   nameEn: string
   numberLabel: string
-  imageUrl: string | null
-  imageFallbackUrl: string | null
+  imageEs: string | null
+  imageEn: string | null
 }
 
 type RawBrief = {
@@ -159,9 +159,8 @@ export async function getSetCards(setId: string): Promise<{ cards: SetCard[]; re
     positive(spanish?.cardCount?.official)
   const serieId = clean(english?.serie?.id) || clean(spanish?.serie?.id) || guessSerie(setId) || ''
   const byId = new Map<string, SetCard>()
-  for (const row of english?.cards ?? []) addCard(byId, row, 'en', total)
-  for (const row of spanish?.cards ?? []) addCard(byId, row, 'es', total)
-  for (const card of byId.values()) attachEnglishImage(card, serieId, setId)
+  for (const row of english?.cards ?? []) addCard(byId, row, 'en', total, serieId, setId)
+  for (const row of spanish?.cards ?? []) addCard(byId, row, 'es', total, serieId, setId)
   const cards = [...byId.values()].sort((a, b) => compareLocalId(a.localId, b.localId))
   const checklist = {
     cards,
@@ -178,6 +177,21 @@ export function setIdFromCard(cardId: string): string {
 
 export function collectionTarget(set: CatalogSet): number | null {
   return set.cardCountTotal ?? set.cardCountOfficial
+}
+
+export function cardImageSources(card: SetCard, language: CardLanguage): string[] {
+  const active = language === 'EN' ? card.imageEn : card.imageEs
+  const english = language === 'EN' ? null : card.imageEn
+  const urls: string[] = []
+  const push = (base: string | null, ext: 'webp' | 'png') => {
+    const url = sizedCard(base, ext)
+    if (url && !urls.includes(url)) urls.push(url)
+  }
+  push(active, 'webp')
+  push(english, 'webp')
+  push(active, 'png')
+  push(english, 'png')
+  return urls
 }
 
 async function loadCatalog(): Promise<SetSerie[]> {
@@ -229,10 +243,8 @@ function toCatalogSet(id: string, en: RawBrief | null, es: RawBrief | undefined,
   const dictionary = SET_NAMES_LATAM[id]
   const nameLatam = dictionary ? resolved.primaryLatam : clean(mx?.name) || resolved.primaryLatam
   const serieId = home.serieId === 'misc' ? guessSerie(id) ?? 'misc' : home.serieId
-  const apiEnLogo = asset(en?.logo) || asset(home.brief?.logo)
+  const apiEnLogo = asset(en?.logo) || asset(home.brief?.logo) || synthesizedLogo('en', serieId, id)
   const apiEsLogo = asset(es?.logo) || asset(mx?.logo)
-  const enLogo = apiEnLogo || synthesizedLogo('en', serieId, id)
-  const logos = logoPair(apiEsLogo, enLogo)
   return {
     id,
     serieId: home.serieId,
@@ -242,8 +254,7 @@ function toCatalogSet(id: string, en: RawBrief | null, es: RawBrief | undefined,
     nameEn: resolved.nameEn,
     nameSpain: resolved.nameSpain,
     searchTerms: unique([...resolved.searchTerms, clean(mx?.name)]),
-    logoUrl: logos.primary,
-    logoFallbackUrl: logos.fallback,
+    logoUrls: logoChain(asset(dictionary?.logoUrl), apiEsLogo, apiEnLogo),
     symbolUrl: asset(en?.symbol || es?.symbol || mx?.symbol || home.brief?.symbol || null),
     releaseDate: clean(en?.releaseDate) || clean(es?.releaseDate) || clean(home.brief?.releaseDate) || null,
     cardCountOfficial: positive(en?.cardCount?.official) ?? positive(es?.cardCount?.official) ?? positive(home.brief?.cardCount?.official),
@@ -251,9 +262,20 @@ function toCatalogSet(id: string, en: RawBrief | null, es: RawBrief | undefined,
   }
 }
 
-function logoPair(esLogo: string | null, enLogo: string | null): { primary: string | null; fallback: string | null } {
-  if (esLogo && enLogo && esLogo !== enLogo) return { primary: esLogo, fallback: enLogo }
-  return { primary: esLogo ?? enLogo, fallback: null }
+function logoChain(override: string | null, esLogo: string | null, enLogo: string | null): string[] {
+  const urls: string[] = []
+  for (const base of [override, esLogo, enLogo]) {
+    for (const url of expandLogo(base)) {
+      if (!urls.includes(url)) urls.push(url)
+    }
+  }
+  return urls
+}
+
+function expandLogo(base: string | null): string[] {
+  if (!base) return []
+  if (/\.(webp|png|jpe?g)$/i.test(base)) return [base]
+  return [`${base}.webp`, `${base}.png`]
 }
 
 function synthesizedLogo(lang: 'en' | 'es', serieId: string, setId: string): string | null {
@@ -268,24 +290,10 @@ function guessSerie(setId: string): string | null {
   return prefixes.find((prefix) => id.startsWith(prefix)) ?? null
 }
 
-function attachEnglishImage(card: SetCard, serieId: string, setId: string) {
-  const english = englishCardImage(card.imageUrl, serieId, setId, card.localId)
-  if (!english || english === card.imageUrl) return
-  if (!card.imageUrl) {
-    card.imageUrl = english
-    return
-  }
-  card.imageFallbackUrl = card.imageFallbackUrl && card.imageFallbackUrl !== card.imageUrl ? card.imageFallbackUrl : english
-}
-
-function englishCardImage(image: string | null, serieId: string, setId: string, localId: string): string | null {
-  if (image) {
-    const swapped = image.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es)\//, '://assets.tcgdex.net/en/')
-    if (swapped !== image) return swapped
-    return null
-  }
-  if (!serieId || !localId) return null
-  return `https://assets.tcgdex.net/en/${serieId}/${setId}/${localId}/low.webp`
+function sizedCard(base: string | null, ext: 'webp' | 'png'): string | null {
+  if (!base) return null
+  const trimmed = base.replace(/\/+$/, '').replace(/\/low\.(?:webp|png|jpe?g)$/i, '').replace(/\.(?:webp|png|jpe?g)$/i, '')
+  return `${trimmed}/low.${ext}`
 }
 
 async function serieMembership(series: RawBrief[]): Promise<Map<string, SerieHome>> {
@@ -320,35 +328,34 @@ function addCard(
   row: { id?: string; localId?: string; name?: string; image?: string },
   lang: 'en' | 'es',
   total: number | null,
+  serieId: string,
+  setId: string,
 ) {
   const id = row.id?.trim()
   if (!id) return
   const localId = clean(row.localId) || (id.includes('-') ? id.slice(id.lastIndexOf('-') + 1) : id)
   const name = clean(row.name) || id
-  const image = cardAsset(row.image)
+  const image = asset(row.image) || (lang === 'en' && serieId ? `https://assets.tcgdex.net/en/${serieId}/${setId}/${localId}` : null)
   const current = byId.get(id)
   if (!current) {
     byId.set(id, {
       id,
       localId,
       name,
-      nameEn: lang === 'en' ? name : name,
+      nameEn: name,
       numberLabel: total ? `${stripNumber(localId)}/${total}` : stripNumber(localId),
-      imageUrl: image,
-      imageFallbackUrl: null,
+      imageEs: lang === 'es' ? image : null,
+      imageEn: lang === 'en' ? image : null,
     })
     return
   }
   if (lang === 'es') {
     current.name = name
-    if (image && image !== current.imageUrl) {
-      current.imageFallbackUrl = current.imageFallbackUrl ?? current.imageUrl
-      current.imageUrl = image
-    }
-  } else {
-    current.nameEn = name
-    current.imageFallbackUrl = image
+    current.imageEs = image ?? current.imageEs
+    return
   }
+  current.nameEn = name
+  current.imageEn = image ?? current.imageEn
 }
 
 function compareLocalId(left: string, right: string): number {
@@ -373,13 +380,6 @@ function asset(base: string | null | undefined): string | null {
   const trimmed = clean(base)
   if (!trimmed) return null
   return trimmed.replace(/\/+$/, '')
-}
-
-function cardAsset(base: string | null | undefined): string | null {
-  const trimmed = asset(base)
-  if (!trimmed) return null
-  if (/\.(webp|png|jpe?g)$/i.test(trimmed)) return trimmed
-  return `${trimmed}/low.webp`
 }
 
 function positive(value: unknown): number | null {

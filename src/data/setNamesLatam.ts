@@ -5,11 +5,14 @@
  *
  * Para agregar un set:
  *   'sv11': { nameLatam: 'Nombre en LATAM', nameEsSpain: 'Nombre en España', aliases: ['nombre en ingles'] }
+ * Si TCGdex todavía no publica el logo, deja el archivo en `public/sets/` y apunta `logoUrl`:
+ *   'me06': { nameLatam: 'Dominio Delta', logoUrl: '/sets/me06.png' }
  */
 export type LatamSetName = {
   nameLatam: string
   nameEsSpain?: string
   aliases?: string[]
+  logoUrl?: string
 }
 
 export const SET_NAMES_LATAM: Record<string, LatamSetName> = {

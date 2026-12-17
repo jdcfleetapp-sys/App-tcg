@@ -5,39 +5,40 @@ import {
   signInWithGoogle,
   useActiveBinder,
 } from '../../context/activeBinder'
-import { usePreferences } from '../../context/PreferencesContext'
+import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import type { CardLanguage } from '../../engine/priceEngine'
 import type { BinderCardRow } from '../../services/binders'
-import { getSetCards, setIdFromCard, type CatalogSet, type SetCard } from '../../services/sets'
+import { cardImageSources, collectionTarget, getSetCards, setIdFromCard, type CatalogSet, type SetCard } from '../../services/sets'
 import { QuantityStepper } from '../binders/BinderBody'
+import { useBinderQuotes } from '../binders/useBinderQuotes'
 import { CardImage } from '../search/CardImage'
-import type { ProgressLanguage } from './SetExplorer'
+import { SetLogo } from './SetLogo'
 
 type OwnFilter = 'todas' | 'tengo' | 'faltan'
 
 export function SetDetailView({
   set,
-  progress,
-  onProgress,
   onBack,
   onOpenCard,
 }: {
   set: CatalogSet
-  progress: ProgressLanguage
-  onProgress: (progress: ProgressLanguage) => void
   onBack: () => void
   onOpenCard: (cardId: string) => void
 }) {
   const { cardLang } = usePreferences()
+  const money = useFormatMoney()
   const binder = useActiveBinder()
+  const quotes = useBinderQuotes(binder.cards)
   const [cards, setCards] = useState<SetCard[]>([])
   const [releaseDate, setReleaseDate] = useState<string | null>(set.releaseDate)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [own, setOwn] = useState<OwnFilter>('todas')
-  const copyLanguage: CardLanguage = progress === 'all' ? cardLang : progress
-  const ownedIds = useMemo(() => ownedSet(binder.cards, set.id, progress), [binder.cards, progress, set.id])
-  const names = cardLang === 'EN' ? { title: set.nameEn, subtitle: set.nameLatam } : { title: set.nameLatam, subtitle: set.nameEn }
+  const ownedIds = useMemo(() => ownedSet(binder.cards, set.id, cardLang), [binder.cards, cardLang, set.id])
+  const title = cardLang === 'EN' ? set.nameEn : set.nameLatam
+  const target = collectionTarget(set)
+  const owned = useMemo(() => ownedValue(binder.cards, quotes.lines, set.id, cardLang), [binder.cards, cardLang, quotes.lines, set.id])
+  const value = quotes.loading && owned.unique > 0 ? '…' : money(owned.valueMxn)
 
   useEffect(() => {
     let active = true
@@ -60,50 +61,60 @@ export function SetDetailView({
   }, [set.id])
 
   const shown = cards.filter((card) => {
-    const owned = ownedIds.has(card.id)
-    if (own === 'tengo') return owned
-    if (own === 'faltan') return !owned
+    const has = ownedIds.has(card.id)
+    if (own === 'tengo') return has
+    if (own === 'faltan') return !has
     return true
   })
 
   return (
-    <section aria-label={names.title}>
-      <button type="button" onClick={onBack} className="mt-3 font-mono text-xs text-lime">
+    <section aria-label={title}>
+      <button type="button" onClick={onBack} className="mt-3 text-xs font-semibold text-lime-400">
         ← Expansiones
       </button>
-      <h2 className="mt-2 font-display text-3xl leading-none tracking-wide uppercase">{names.title}</h2>
-      {fold(names.subtitle) !== fold(names.title) ? <p className="mt-1 text-sm text-muted">{names.subtitle}</p> : null}
-      <p className="mt-1 font-mono text-[10px] tracking-wide text-muted uppercase">
-        {[releaseDate ? formatRelease(releaseDate) : null, set.id].filter(Boolean).join(' · ')}
-      </p>
-      <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
-        {(['all', 'ES-LATAM', 'EN'] as const).map((item) => (
-          <Chip key={item} active={progress === item} onClick={() => onProgress(item)}>
-            {item === 'all' ? 'Todos' : item}
-          </Chip>
-        ))}
-      </div>
-      <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
+      <header className="mt-3 flex items-center gap-3">
+        <span className="grid h-16 w-24 shrink-0 place-items-center">
+          <SetLogo urls={set.logoUrls} code={set.id.toUpperCase()} />
+        </span>
+        <div className="min-w-0">
+          <h2 className="truncate font-display text-2xl leading-none tracking-wide text-white uppercase">{title}</h2>
+          <p className="mt-1 text-[11px] text-zinc-500">
+            {[releaseDate ? formatRelease(releaseDate, cardLang) : null, set.id.toUpperCase()].filter(Boolean).join(' · ')}
+          </p>
+          <p className="mt-1 text-xs text-zinc-300">
+            {owned.unique} / {target ?? '—'}
+            <span className="ml-2 text-lime-400">{value}</span>
+          </p>
+        </div>
+      </header>
+      <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
         {(['todas', 'tengo', 'faltan'] as const).map((item) => (
-          <Chip key={item} active={own === item} onClick={() => setOwn(item)}>
+          <button
+            key={item}
+            type="button"
+            onClick={() => setOwn(item)}
+            className={`shrink-0 rounded-full px-3 py-1 text-[11px] ${own === item ? 'bg-zinc-100 font-semibold text-zinc-950' : 'text-zinc-500'}`}
+          >
             {item === 'todas' ? 'Todas' : item === 'tengo' ? 'Tengo' : 'Faltan'}
-          </Chip>
+          </button>
         ))}
       </div>
-      {status === 'loading' ? <p className="py-4 font-mono text-xs text-muted">Cargando cartas…</p> : null}
+      {status === 'loading' ? <CardSkeleton /> : null}
       {status === 'error' ? <p className="py-4 font-mono text-xs text-alert">{error}</p> : null}
-      {status === 'ready' && shown.length === 0 ? <p className="py-4 text-sm text-muted">No hay cartas en este filtro.</p> : null}
+      {status === 'ready' && shown.length === 0 ? <p className="py-4 text-sm text-zinc-500">No hay cartas en este filtro.</p> : null}
       <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
         {shown.map((card) => {
-          const owned = ownedIds.has(card.id)
-          const stack = stackFor(binder.cards, card.id, copyLanguage)
+          const has = ownedIds.has(card.id)
+          const stack = stackFor(binder.cards, card.id, cardLang)
           const displayName = cardLang === 'EN' ? card.nameEn || card.name : card.name
+          const sources = cardImageSources(card, cardLang)
           return (
-            <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-zinc-900/70 ${owned ? 'border-lime-400/60' : 'border-zinc-800'}`}>
+            <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-zinc-900/70 ${has ? 'border-lime-400/50' : 'border-zinc-800'}`}>
               <button type="button" onClick={() => onOpenCard(card.id)} className="block w-full text-left">
                 <CardImage
-                  src={card.imageUrl}
-                  fallbackSrc={card.imageFallbackUrl}
+                  src={sources[0] ?? null}
+                  fallbackSrc={null}
+                  sources={sources}
                   name={displayName}
                   number={card.numberLabel}
                   className="aspect-[2.5/3.5] w-full object-contain"
@@ -111,14 +122,14 @@ export function SetDetailView({
               </button>
               <div className="flex items-end justify-between gap-2 px-2 py-2">
                 <button type="button" onClick={() => onOpenCard(card.id)} className="min-w-0 text-left">
-                  <p className="truncate text-sm font-semibold text-white">{displayName}</p>
-                  <p className="mt-0.5 font-mono text-[12px] text-lime-400">{card.numberLabel}</p>
-                  <p className="font-mono text-[10px] tracking-wide text-zinc-400 uppercase">{owned ? 'Tengo' : 'Falta'}</p>
+                  <p className="truncate text-xs font-semibold text-zinc-100">{displayName}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-lime-400">{card.numberLabel}</p>
+                  <p className="text-[10px] tracking-wide text-zinc-500 uppercase">{has ? 'Tengo' : 'Falta'}</p>
                 </button>
                 <CopyStepper
                   cardId={card.id}
                   signedIn={Boolean(binder.session)}
-                  language={copyLanguage}
+                  language={cardLang}
                   quantity={stack?.quantity ?? 0}
                   rowId={stack?.id ?? null}
                 />
@@ -128,6 +139,16 @@ export function SetDetailView({
         })}
       </ul>
     </section>
+  )
+}
+
+function CardSkeleton() {
+  return (
+    <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" aria-hidden>
+      {Array.from({ length: 10 }, (_, index) => (
+        <li key={index} className="aspect-[2.5/3.5] animate-pulse rounded-xl border border-zinc-800 bg-zinc-900/70" />
+      ))}
+    </ul>
   )
 }
 
@@ -184,14 +205,30 @@ function CopyStepper({
   )
 }
 
-function ownedSet(cards: BinderCardRow[], setId: string, progress: ProgressLanguage): Set<string> {
+function ownedSet(cards: BinderCardRow[], setId: string, language: CardLanguage): Set<string> {
   const ids = new Set<string>()
   for (const card of cards) {
     if (setIdFromCard(card.card_id) !== setId) continue
-    if (progress !== 'all' && card.language !== progress) continue
+    if (card.language !== language) continue
     ids.add(card.card_id)
   }
   return ids
+}
+
+function ownedValue(
+  cards: BinderCardRow[],
+  lines: { cardId: string; language: CardLanguage; intercambio: number | null; quantity: number }[],
+  setId: string,
+  language: CardLanguage,
+) {
+  const unique = ownedSet(cards, setId, language).size
+  let valueMxn = 0
+  for (const line of lines) {
+    if (setIdFromCard(line.cardId) !== setId) continue
+    if (line.language !== language) continue
+    valueMxn += (line.intercambio ?? 0) * line.quantity
+  }
+  return { unique, valueMxn }
 }
 
 function stackFor(cards: BinderCardRow[], cardId: string, language: CardLanguage): BinderCardRow | null {
@@ -202,24 +239,8 @@ function stackFor(cards: BinderCardRow[], cardId: string, language: CardLanguage
   )
 }
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`shrink-0 rounded-full border px-3 py-1.5 text-xs ${active ? 'border-lime-400 bg-lime-400 font-semibold text-zinc-950' : 'border-zinc-700 text-zinc-300'}`}
-    >
-      {children}
-    </button>
-  )
-}
-
-function formatRelease(value: string): string {
+function formatRelease(value: string, language: CardLanguage): string {
   const date = new Date(`${value}T00:00:00`)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
-}
-
-function fold(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+  return new Intl.DateTimeFormat(language === 'EN' ? 'en-US' : 'es-MX', { month: 'short', year: 'numeric' }).format(date)
 }

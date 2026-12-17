@@ -4,22 +4,25 @@ import { useEffect, useState } from 'react'
 export function CardImage({
   src,
   fallbackSrc,
+  sources,
   name,
   number,
   className,
 }: {
   src: string | null
   fallbackSrc: string | null
+  sources?: string[]
   name: string
   number: string
   className: string
 }) {
-  const candidates = imageCandidates(src, fallbackSrc)
+  const candidates = sources && sources.length > 0 ? sources : imageCandidates(src, fallbackSrc)
   const [step, setStep] = useState(0)
+  const sourceKey = sources?.join('|') ?? ''
 
   useEffect(() => {
     setStep(0)
-  }, [src, fallbackSrc])
+  }, [src, fallbackSrc, sourceKey])
 
   const current = candidates[step]
   if (!current) {

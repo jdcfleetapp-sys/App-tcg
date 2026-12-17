@@ -26,8 +26,8 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
   - Selector de **carpeta activa por defecto** (`Agregando a: [Carpeta]`) con botón rápido `+` y stepper `- 1 +` directo en grid y ficha.
   - Vista de carpeta dividida en **`Resumen`** (valor total Intercambio/Efectivo MXN, ganancia/pérdida real gratis, Top cartas más valiosas, link público) y **`Cartas`** (filtros de idioma/precio gratis).
 - [x] **Bloque B — Selector de Set visual + Calculadora de Cambios real:**
-  - Explorador de expansiones en Buscar (`Cartas | Expansiones`), agrupado por era, con logo, símbolo, nombres `ES-LATAM` / `EN` y buscador que también entiende el nombre de España.
-  - Cada expansión muestra progreso de cartas únicas (`X/Y` y `%`) y valor acumulado en la moneda activa. El detalle lista las cartas por número, con `Todas | Tengo | Faltan` y stepper en la carpeta activa.
+  - Explorador denso en Buscar (`Cartas | Expansiones`), ordenado de más reciente a más antiguo, con idioma `ES-LATAM` / `EN` sincronizado a la barra, logos y progreso sutil.
+  - El detalle lista las cartas por número en el idioma activo, con `Todas | Tengo | Faltan` y stepper bajo el arte. Si falta la foto en español, usa la inglesa.
   - [x] Calculadora de cambios con **porcentaje independiente por lado** (`100%`, `85%`, `80%`, `70%` o personalizado) + **campo de efectivo (`+$ MXN`)** para tratos asimétricos. Historial, resumen compartible y sync opcional de carpeta en `007`.
 - [x] **Bloque C — Precios TCGCSV + Despliegue en Vercel (HTTPS):**
   - [x] Edge Function `tcgcsv-prices` para igualar precios y variantes (*Unlimited*, *Shadowless*, *1st Edition*, *Reverse Holo*) contra Collectr.

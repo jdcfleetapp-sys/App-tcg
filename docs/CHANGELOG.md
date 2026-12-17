@@ -2,6 +2,20 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Explorador de sets al estilo Collectr
+
+- **Bloque:** Fase 1, Bloque B.
+- **Resumen:** El explorador pasa a un grid denso, con `Expansiones Pokémon`, buscador y eras sin barra nativa. Las pestañas `ES-LATAM` y `EN` escriben la preferencia global, así que nombres y fotos siguen a la barra. Cada carta prueba `low.webp` y `low.png` del idioma activo y, en español, la versión en inglés antes del placeholder. `SET_NAMES_LATAM` acepta `logoUrl` local. La caché del catálogo es `app_tcg_sets_v3`.
+- **Archivos tocados:**
+  - `src/data/setNamesLatam.ts`
+  - `src/services/sets.ts`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/sets/SetLogo.tsx`
+  - `src/features/search/CardImage.tsx`
+  - `docs/ROADMAP.md`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — Explorador de sets: cards, logos y fotos
 
 - **Bloque:** Explorador visual de expansiones.
