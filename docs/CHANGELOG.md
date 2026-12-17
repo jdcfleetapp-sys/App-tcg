@@ -2,6 +2,16 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Escáner: enfoque, linterna y disparo más quieto
+
+- **Bloque:** Cámara y lote del escáner.
+- **Resumen:** La cámara pide Full HD y enfoque continuo cuando el teléfono lo permite. Hay linterna si existe torch, y tocar el marco vuelve a enfocar. Auto arranca apagado. Al activarlo espera 1,2 s y solo dispara si el marco tiene contraste. Un mismo `card_id` resuelto por Auto en 5 s no se agrega otra vez; el disparo manual sí permite copias.
+- **Archivos tocados:**
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `src/features/scanner/camera.ts`
+  - `src/features/scanner/crop.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — Escáner: cuota ilimitada para cuentas de prueba
 
 - **Bloque:** Límite diario del escáner.

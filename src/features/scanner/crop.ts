@@ -46,6 +46,19 @@ export function guideLuma(video: HTMLVideoElement, frame: HTMLElement): Uint8Cla
   return luma
 }
 
+export function lumaVariance(sample: Uint8ClampedArray): number {
+  if (!sample.length) return 0
+  let sum = 0
+  for (const value of sample) sum += value
+  const mean = sum / sample.length
+  let acc = 0
+  for (const value of sample) {
+    const delta = value - mean
+    acc += delta * delta
+  }
+  return acc / sample.length
+}
+
 export function meanAbsDiff(left: Uint8ClampedArray, right: Uint8ClampedArray): number {
   const count = Math.min(left.length, right.length)
   if (!count) return 999

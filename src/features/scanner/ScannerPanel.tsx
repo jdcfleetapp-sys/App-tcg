@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
 import { usePreferences } from '../../context/PreferencesContext'
@@ -9,12 +9,15 @@ import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates, type FxRates } from '../../services/fx'
 import { getCardDetail, type CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
-import { captureFile, captureGuide, guideLuma, meanAbsDiff } from './crop'
+import { applyContinuousFocus, applyTorch, readCameraCaps, refocusTrack } from './camera'
+import { captureFile, captureGuide, guideLuma, lumaVariance, meanAbsDiff } from './crop'
 import { matchScan, printedNumber, sameCollectorNumber, type ScanRead } from './matchScan'
 
 const STABLE_DIFF = 28
 const SCENE_CHANGE_DIFF = 40
-const STABLE_MS = 700
+const AUTO_STABLE_MS = 1200
+const MIN_LUMA_VARIANCE = 140
+const DUPLICATE_MS = 5000
 const COOLDOWN_MS = 2500
 const SAMPLE_MS = 120
 const QUOTA_MESSAGE = 'Se agotaron las lecturas de hoy. El escaneo automático se apagó.'
@@ -58,9 +61,15 @@ export function ScannerPanel({
   const fileRef = useRef<HTMLInputElement>(null)
   const trayRef = useRef<HTMLDivElement>(null)
   const itemsRef = useRef<ScanItem[]>([])
+  const trackRef = useRef<MediaStreamTrack | null>(null)
+  const recentAutoIds = useRef<Map<string, number>>(new Map())
+  const focusTimer = useRef(0)
   const [screen, setScreen] = useState<Screen>('camera')
   const [items, setItems] = useState<ScanItem[]>([])
-  const [auto, setAuto] = useState(true)
+  const [auto, setAuto] = useState(false)
+  const [torchOn, setTorchOn] = useState(false)
+  const [torchAvailable, setTorchAvailable] = useState(false)
+  const [focusRing, setFocusRing] = useState<{ x: number; y: number } | null>(null)
   const [hold, setHold] = useState(0)
   const [awaitingSwap, setAwaitingSwap] = useState(false)
   const [cameraReady, setCameraReady] = useState(false)
@@ -133,11 +142,26 @@ export function ScannerPanel({
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { facingMode: { ideal: 'environment' } },
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
         })
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop())
           return
+        }
+        const track = stream.getVideoTracks()[0] ?? null
+        trackRef.current = track
+        if (track) {
+          const caps = readCameraCaps(track)
+          if (!cancelled) setTorchAvailable(caps.torch)
+          try {
+            await applyContinuousFocus(track)
+          } catch {
+            // El teléfono no aceptó el enfoque continuo.
+          }
         }
         video!.srcObject = stream
         video!.muted = true
@@ -154,7 +178,12 @@ export function ScannerPanel({
       cancelled = true
       setCameraReady(false)
       setHold(0)
-      stream?.getTracks().forEach((track) => track.stop())
+      setTorchOn(false)
+      setTorchAvailable(false)
+      const track = trackRef.current
+      trackRef.current = null
+      if (track) void applyTorch(track, false).catch(() => undefined)
+      stream?.getTracks().forEach((item) => item.stop())
       if (video.srcObject) video.srcObject = null
     }
   }, [screen])
@@ -195,7 +224,7 @@ export function ScannerPanel({
           stableFor = 0
         } else {
           stableFor += elapsed
-          if (stableFor >= STABLE_MS) {
+          if (stableFor >= AUTO_STABLE_MS && lumaVariance(sample) >= MIN_LUMA_VARIANCE) {
             stableFor = 0
             lastCaptured = sample
             lockedAt = now
@@ -208,7 +237,7 @@ export function ScannerPanel({
         stableFor = 0
       } else {
         stableFor += elapsed
-        if (stableFor >= STABLE_MS) {
+        if (stableFor >= AUTO_STABLE_MS && lumaVariance(sample) >= MIN_LUMA_VARIANCE) {
           stableFor = 0
           lastCaptured = sample
           lockedAt = now
@@ -218,7 +247,7 @@ export function ScannerPanel({
         }
       }
       previous = sample
-      setHold(locked && !sawChange ? 0 : Math.min(1, stableFor / STABLE_MS))
+      setHold(locked && !sawChange ? 0 : Math.min(1, stableFor / AUTO_STABLE_MS))
     }, SAMPLE_MS)
     return () => window.clearInterval(timer)
   }, [auto, cameraReady, screen])
@@ -231,7 +260,7 @@ export function ScannerPanel({
     navigator.vibrate?.(25)
     try {
       const shot = await captureGuide(video, frame)
-      await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl)
+      await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl, source)
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'No pude capturar la carta.')
     }
@@ -241,13 +270,13 @@ export function ScannerPanel({
     navigator.vibrate?.(25)
     try {
       const shot = await captureFile(file)
-      await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl)
+      await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl, 'manual')
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'No pude leer esa foto.')
     }
   }
 
-  async function readShot(cardImageBase64: string, cornerImageBase64: string, previewUrl: string) {
+  async function readShot(cardImageBase64: string, cornerImageBase64: string, previewUrl: string, source: 'auto' | 'manual') {
     const id = crypto.randomUUID()
     setItems((current) => [...current, blankItem(id, previewUrl, langRef.current)])
     try {
@@ -259,6 +288,11 @@ export function ScannerPanel({
         return
       }
       const matched = await matchScan(read)
+      if (source === 'auto' && matched.selected && !claimAutoCard(matched.selected.id)) {
+        dropItem(id)
+        showBrief('Ya está en el lote')
+        return
+      }
       const language = languageFor(read, langRef.current)
       const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
       patchItem(id, {
@@ -287,6 +321,48 @@ export function ScannerPanel({
         message: error instanceof Error ? error.message : 'No pude leer la carta.',
       })
     }
+  }
+
+  function claimAutoCard(cardId: string): boolean {
+    const now = Date.now()
+    for (const [id, at] of recentAutoIds.current) {
+      if (now - at >= DUPLICATE_MS) recentAutoIds.current.delete(id)
+    }
+    const previous = recentAutoIds.current.get(cardId)
+    if (previous != null && now - previous < DUPLICATE_MS) return false
+    recentAutoIds.current.set(cardId, now)
+    return true
+  }
+
+  function showBrief(message: string) {
+    setNotice(message)
+    window.setTimeout(() => {
+      setNotice((current) => (current === message ? '' : current))
+    }, 1800)
+  }
+
+  async function toggleTorch() {
+    const track = trackRef.current
+    if (!track) return
+    const next = !torchOn
+    try {
+      await applyTorch(track, next)
+      setTorchOn(next)
+    } catch {
+      setNotice('Esta cámara no pudo encender la linterna.')
+    }
+  }
+
+  function tapToFocus(event: PointerEvent<HTMLDivElement>) {
+    const frame = frameRef.current
+    if (!frame) return
+    const rect = frame.getBoundingClientRect()
+    setFocusRing({ x: event.clientX - rect.left, y: event.clientY - rect.top })
+    window.clearTimeout(focusTimer.current)
+    focusTimer.current = window.setTimeout(() => setFocusRing(null), 700)
+    const track = trackRef.current
+    if (!track) return
+    void refocusTrack(track).catch(() => undefined)
   }
 
   function patchItem(id: string, patch: Partial<ScanItem>) {
@@ -410,7 +486,8 @@ export function ScannerPanel({
         </p>
         <div
           ref={frameRef}
-          className="relative aspect-[2.5/3.5] h-[min(54dvh,430px)] max-w-[86vw] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
+          onPointerDown={tapToFocus}
+          className="pointer-events-auto relative aspect-[2.5/3.5] h-[min(54dvh,430px)] max-w-[86vw] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
         >
           <span className="absolute top-2 left-2 h-7 w-7 rounded-tl-lg border-t-2 border-l-2" style={{ borderColor: tone }} />
           <span className="absolute top-2 right-2 h-7 w-7 rounded-tr-lg border-t-2 border-r-2" style={{ borderColor: tone }} />
@@ -419,7 +496,13 @@ export function ScannerPanel({
           <span className="absolute inset-x-4 bottom-3 h-0.5 overflow-hidden rounded-full bg-white/25">
             <span className="block h-full bg-[#3dbe7a]" style={{ width: `${hold * 100}%` }} />
           </span>
-          {cameraError ? <p className="absolute inset-4 grid place-items-center text-center text-sm">{cameraError}</p> : null}
+          {focusRing ? (
+            <span
+              className="pointer-events-none absolute h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white"
+              style={{ left: focusRing.x, top: focusRing.y }}
+            />
+          ) : null}
+          {cameraError ? <p className="pointer-events-none absolute inset-4 grid place-items-center text-center text-sm">{cameraError}</p> : null}
         </div>
       </div>
 
@@ -428,6 +511,16 @@ export function ScannerPanel({
           ←
         </button>
         <p className="min-w-0 flex-1 truncate text-center text-sm text-white/80">Escáner Pokémon TCG</p>
+        {torchAvailable ? (
+          <button
+            type="button"
+            onClick={() => void toggleTorch()}
+            className={`rounded-full px-3 py-1 font-mono text-[11px] tracking-wide ${torchOn ? 'bg-lime text-ink' : 'bg-black/45 text-white'}`}
+            aria-pressed={torchOn}
+          >
+            Luz
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => setAuto((value) => !value)}
