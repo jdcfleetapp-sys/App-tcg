@@ -81,17 +81,24 @@ Deno.serve(async (req) => {
     return json({ error: 'La foto no es válida. Acerca la carta al marco e inténtalo otra vez.' }, 400)
   }
 
-  const quota = await reserveScan(req)
-  if (quota === 'limited') {
-    return json(
-      {
-        error: `Hoy ya usaste las ${DAILY_LIMIT} lecturas del escáner. Mañana puedes volver a intentarlo.`,
-      },
-      429,
-    )
-  }
-  if (quota === 'unavailable') {
-    return json({ error: 'No pude comprobar el límite de lecturas. Intenta más tarde.' }, 503)
+  const unlimited = isUnlimitedAccount(req)
+  let remaining: number | null = null
+  if (unlimited) {
+    console.error('scan-card quota skipped')
+  } else {
+    const quota = await reserveScan(req)
+    if (quota === 'limited') {
+      return json(
+        {
+          error: `Hoy ya usaste las ${DAILY_LIMIT} lecturas del escáner. Mañana puedes volver a intentarlo.`,
+        },
+        429,
+      )
+    }
+    if (quota === 'unavailable') {
+      return json({ error: 'No pude comprobar el límite de lecturas. Intenta más tarde.' }, 503)
+    }
+    remaining = DAILY_LIMIT - quota
   }
 
   try {
@@ -100,7 +107,7 @@ Deno.serve(async (req) => {
     const parsed = parseScan(text)
     console.error('scan-card extracted', JSON.stringify(parsed ?? { raw: text.slice(0, 500) }))
     if (!parsed) return json({ error: 'No pude reconocer la carta. Intenta otra vez.' }, 422)
-    return json({ ...parsed, remaining: DAILY_LIMIT - quota })
+    return json({ ...parsed, unlimited, remaining })
   } catch (error) {
     const status = error instanceof VisionError ? error.status : 0
     console.error('scan-card', error instanceof Error ? error.message : 'unknown', status || '')
@@ -156,6 +163,22 @@ async function reserveScan(req: Request): Promise<number | 'limited' | 'unavaila
   }
 }
 
+function isUnlimitedAccount(req: Request): boolean {
+  const email = emailFromAuthorization(req.headers.get('Authorization'))
+  if (!email) return false
+  return unlimitedEmails().has(email)
+}
+
+function unlimitedEmails(): Set<string> {
+  const raw = Deno.env.get('SCAN_UNLIMITED_EMAILS') ?? ''
+  return new Set(
+    raw
+      .split(',')
+      .map((item) => item.trim().toLowerCase())
+      .filter((item) => item.length > 0),
+  )
+}
+
 async function scanSubject(req: Request): Promise<string> {
   const userId = userIdFromAuthorization(req.headers.get('Authorization'))
   if (userId) return `user:${userId}`
@@ -164,16 +187,27 @@ async function scanSubject(req: Request): Promise<string> {
   return `ip:${hash.slice(0, 32)}`
 }
 
+function emailFromAuthorization(header: string | null): string | null {
+  const claims = authClaims(header)
+  return claims?.email ?? null
+}
+
 function userIdFromAuthorization(header: string | null): string | null {
+  return authClaims(header)?.userId ?? null
+}
+
+function authClaims(header: string | null): { userId: string; email: string | null } | null {
   if (!header?.toLowerCase().startsWith('bearer ')) return null
   const payload = header.slice(7).trim().split('.')[1]
   if (!payload) return null
   try {
     const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
     const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
-    const json = JSON.parse(atob(padded)) as { role?: unknown; sub?: unknown }
+    const json = JSON.parse(atob(padded)) as { role?: unknown; sub?: unknown; email?: unknown }
     if (json.role !== 'authenticated' || typeof json.sub !== 'string') return null
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(json.sub) ? json.sub : null
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(json.sub)) return null
+    const email = typeof json.email === 'string' ? json.email.trim().toLowerCase() : null
+    return { userId: json.sub, email }
   } catch {
     return null
   }

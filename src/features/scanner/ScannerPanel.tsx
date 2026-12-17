@@ -252,7 +252,8 @@ export function ScannerPanel({
     setItems((current) => [...current, blankItem(id, previewUrl, langRef.current)])
     try {
       const read = await scanCard(cardImageBase64, cornerImageBase64)
-      if (typeof read.remaining === 'number') setRemaining(read.remaining)
+      if (read.unlimited) setRemaining(null)
+      else if (typeof read.remaining === 'number') setRemaining(read.remaining)
       if (read.game !== 'pokemon') {
         patchItem(id, { status: 'error', message: 'Esto no parece una carta de Pokémon TCG.', read })
         return
@@ -806,6 +807,7 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     visualRarity?: string | null
     language?: string
     remaining?: number | null
+    unlimited?: boolean
   }
   if (body?.error) throw new Error(body.error)
   const game = String(body?.game ?? '').toLowerCase().includes('pokemon') ? 'pokemon' : 'other'
@@ -819,7 +821,8 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     firstAttack: cleanLabel(body?.firstAttack),
     visualRarity: cleanLabel(body?.visualRarity),
     language: typeof body?.language === 'string' ? body.language : 'other',
-    remaining: typeof body?.remaining === 'number' ? body.remaining : null,
+    unlimited: body?.unlimited === true,
+    remaining: body?.unlimited === true || typeof body?.remaining !== 'number' ? null : body.remaining,
   }
 }
 

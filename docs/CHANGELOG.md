@@ -2,6 +2,16 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Escáner: cuota ilimitada para cuentas de prueba
+
+- **Bloque:** Límite diario del escáner.
+- **Resumen:** `scan-card` lee `SCAN_UNLIMITED_EMAILS`. Si la sesión está autenticada y el correo está en esa lista, no consume `consume_scan_quota` y responde `unlimited: true` con `remaining: null`. El escáner no muestra `Quedan X lecturas` para esas cuentas.
+- **Archivos tocados:**
+  - `supabase/functions/scan-card/index.ts`
+  - `src/features/scanner/matchScan.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — Revisar lote: solo cartas válidas y cambiar coincidencia
 
 - **Bloque:** Revisión del lote escaneado.

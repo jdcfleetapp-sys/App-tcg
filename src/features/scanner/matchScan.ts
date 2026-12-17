@@ -11,6 +11,7 @@ export type ScanRead = {
   visualRarity: string | null
   language: string
   remaining: number | null
+  unlimited: boolean
 }
 
 export type ScanMatch = {
