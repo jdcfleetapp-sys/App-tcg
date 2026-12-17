@@ -2,6 +2,14 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Revisar lote: solo cartas válidas y cambiar coincidencia
+
+- **Bloque:** Revisión del lote escaneado.
+- **Resumen:** Revisar lote ya no lista lecturas fallidas ni cartas sin coincidencia. Cada carta válida se puede quitar con `×`. Si trae badge `Revisar` o hay otra versión en el catálogo, `Revisar` y `Cambiar` abren la comparación de la foto contra los resultados alternativos sin salir del lote.
+- **Archivos tocados:**
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — Escáner: esquina más amplia, anti-ráfaga y cuota
 
 - **Bloque:** Lectura y disparo automático.

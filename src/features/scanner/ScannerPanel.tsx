@@ -77,7 +77,7 @@ export function ScannerPanel({
 
   itemsRef.current = items
   const detail = items.find((item) => item.id === detailId) ?? null
-  const resolved = items.filter((item) => item.status === 'ready' && item.selectedId)
+  const resolved = items.filter(readyToAdd)
   const batchCount = resolved.reduce((sum, item) => sum + item.quantity, 0)
   const totalMxn = resolved.reduce((sum, item) => sum + (item.priceMxn ?? 0) * item.quantity, 0)
   const canNext = resolved.length > 0
@@ -87,6 +87,17 @@ export function ScannerPanel({
     () => formatDisplayAmount(totalMxn > 0 ? totalMxn : null, currency, fx.usdToMxn),
     [currency, fx.usdToMxn, totalMxn],
   )
+  const detailModal = detail ? (
+    <ScanDetail
+      item={detail}
+      onClose={() => setDetailId(null)}
+      onChoose={(hit) => void chooseCandidate(detail, hit)}
+      onSearch={() => {
+        const query = detail.read?.name || selectedHit(detail)?.name || ''
+        if (query) onSearchCatalog(query)
+      }}
+    />
+  ) : null
 
   useEffect(() => {
     void getFxRates().then(setFx).catch(() => undefined)
@@ -348,18 +359,24 @@ export function ScannerPanel({
           <div className="mt-3">
             <ActiveBinderBar placement="sheet" />
           </div>
-          <ul className="mt-4 flex flex-1 flex-col gap-3">
-            {items.map((item) => (
-              <ReviewRow
-                key={item.id}
-                item={item}
-                onChange={(patch) => patchItem(item.id, patch)}
-                onOpen={() => {
-                  if (item.selectedId) onOpenCard(item.selectedId, item.language)
-                }}
-              />
-            ))}
-          </ul>
+          {resolved.length === 0 ? (
+            <p className="mt-6 font-mono text-sm text-muted">No hay cartas listas para agregar.</p>
+          ) : (
+            <ul className="mt-4 flex flex-1 flex-col gap-3">
+              {resolved.map((item) => (
+                <ReviewRow
+                  key={item.id}
+                  item={item}
+                  onChange={(patch) => patchItem(item.id, patch)}
+                  onOpen={() => {
+                    if (item.selectedId) onOpenCard(item.selectedId, item.language)
+                  }}
+                  onChangeCard={() => setDetailId(item.id)}
+                  onRemove={() => dropItem(item.id)}
+                />
+              ))}
+            </ul>
+          )}
           {notice ? (
             <p className="mt-3 font-mono text-xs text-alert" role="alert">
               {notice}
@@ -374,6 +391,7 @@ export function ScannerPanel({
             {saving ? 'Agregando…' : session ? `Agregar ${batchCount} cartas a mi carpeta` : 'Inicia sesión para guardar'}
           </button>
         </div>
+        {detailModal}
       </div>
     )
   }
@@ -476,17 +494,7 @@ export function ScannerPanel({
         </div>
       </div>
 
-      {detail ? (
-        <ScanDetail
-          item={detail}
-          onClose={() => setDetailId(null)}
-          onChoose={(hit) => void chooseCandidate(detail, hit)}
-          onSearch={() => {
-            const query = detail.read?.name || selectedHit(detail)?.name || ''
-            if (query) onSearchCatalog(query)
-          }}
-        />
-      ) : null}
+      {detailModal}
     </div>
   )
 }
@@ -615,17 +623,25 @@ function ReviewRow({
   item,
   onChange,
   onOpen,
+  onChangeCard,
+  onRemove,
 }: {
   item: ScanItem
   onChange: (patch: Partial<ScanItem>) => void
   onOpen: () => void
+  onChangeCard: () => void
+  onRemove: () => void
 }) {
   const hit = selectedHit(item)
   const name = hit?.name || item.read?.name || 'Carta'
   const number = printedNumber(item.read, hit)
+  const canSwitch = item.confidence === 'review' || item.candidates.length > 1
   return (
-    <li className="border border-line p-3">
-      <div className="flex gap-3">
+    <li className="relative border border-line p-3">
+      <button type="button" onClick={onRemove} className="absolute top-2 right-2 px-1 text-lg leading-none text-muted" aria-label="Quitar del lote">
+        ×
+      </button>
+      <div className="flex gap-3 pr-6">
         <CardImage
           src={hit?.imageUrl ?? null}
           fallbackSrc={hit?.imageFallbackUrl ?? item.previewUrl}
@@ -637,7 +653,9 @@ function ReviewRow({
           <p className="truncate font-display text-xl tracking-wide uppercase">{name}</p>
           <p className="font-mono text-xs text-muted">{number || item.message || 'Sin coincidencia'}</p>
           {item.confidence === 'review' && item.status === 'ready' ? (
-            <span className="mt-1 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">Revisar</span>
+            <button type="button" onClick={onChangeCard} className="mt-1 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">
+              Revisar
+            </button>
           ) : null}
         </div>
       </div>
@@ -694,15 +712,26 @@ function ReviewRow({
               />
             </label>
           </div>
-          <button type="button" onClick={onOpen} className="mt-3 font-mono text-xs text-lime">
-            Abrir ficha
-          </button>
+          <div className="mt-3 flex items-center gap-4">
+            <button type="button" onClick={onOpen} className="font-mono text-xs text-lime">
+              Abrir ficha
+            </button>
+            {canSwitch ? (
+              <button type="button" onClick={onChangeCard} className="font-mono text-xs text-paper">
+                Cambiar
+              </button>
+            ) : null}
+          </div>
         </>
       ) : (
         <p className="mt-2 font-mono text-xs text-muted">{item.status === 'reading' ? 'Analizando...' : item.message}</p>
       )}
     </li>
   )
+}
+
+function readyToAdd(item: ScanItem): boolean {
+  return item.status === 'ready' && item.selectedId != null
 }
 
 function selectedHit(item: ScanItem): CardHit | null {
