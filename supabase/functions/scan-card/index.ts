@@ -1,6 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 
-const MODELS = ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite']
+const MODELS = ['gemini-3.5-flash-lite']
 const MAX_IMAGE_CHARS = 1_500_000
 const DAILY_LIMIT = 40
 
@@ -17,13 +17,13 @@ function json(body: unknown, status = 200): Response {
 }
 
 const PROMPT = [
-  'Identifica la carta de la foto. Responde solo JSON con estas llaves:',
-  'game: "pokemon" si es una carta de Pokémon TCG. Si es otro juego, "other".',
-  'name: nombre impreso, sin el número.',
-  'localId: número de coleccionista (el de la izquierda en 25/198), como texto y sin ceros a la izquierda si es numérico.',
-  'setTotal: total del set (el de la derecha) o null.',
-  'language: "es" si el texto está en español, "en" si está en inglés, "other" en otro caso.',
-  'Si no es Pokémon TCG, game debe ser "other".',
+  'Identifica la carta de la foto. Responde solo JSON.',
+  'name: nombre impreso, sin el número. Si no se lee, cadena vacía.',
+  'number: solo el número de coleccionista de la esquina inferior, la parte de la izquierda de la barra (en 25/198 es "25").',
+  'Si ese número está borroso, cortado o con poco contraste, number debe ser null. No adivines ni completes dígitos.',
+  'setCode: código corto del set solo si está impreso con claridad. Si no se lee, null.',
+  'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
+  'language: "es", "en" u "other".',
 ].join('\n')
 
 const RESPONSE_SCHEMA = {
@@ -31,11 +31,11 @@ const RESPONSE_SCHEMA = {
   properties: {
     game: { type: 'STRING' },
     name: { type: 'STRING' },
-    localId: { type: 'STRING' },
-    setTotal: { type: 'INTEGER', nullable: true },
+    number: { type: 'STRING', nullable: true },
+    setCode: { type: 'STRING', nullable: true },
     language: { type: 'STRING' },
   },
-  required: ['game', 'name', 'localId', 'language'],
+  required: ['game', 'name', 'language'],
 }
 
 Deno.serve(async (req) => {
@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
     return json({ error: 'No recibí la foto de la carta.' }, 400)
   }
 
-  image = image.replace(/^data:image\/jpeg;base64,/i, '').replace(/\s/g, '')
+  image = cleanScanImage(image)
   if (!image || image.length > MAX_IMAGE_CHARS) {
     return json({ error: 'La foto no es válida. Acerca la carta al marco e inténtalo otra vez.' }, 400)
   }
@@ -82,13 +82,35 @@ Deno.serve(async (req) => {
     const payload = await askGemini(key, image)
     const text = extractText(payload)
     const parsed = parseScan(text)
+    console.error('scan-card extracted', JSON.stringify(parsed ?? { raw: text.slice(0, 500) }))
     if (!parsed) return json({ error: 'No pude reconocer la carta. Intenta otra vez.' }, 422)
     return json(parsed)
   } catch (error) {
-    console.error('scan-card', error instanceof Error ? error.message : 'unknown')
+    const status = error instanceof VisionError ? error.status : 0
+    console.error('scan-card', error instanceof Error ? error.message : 'unknown', status || '')
+    if (status === 429) return json({ error: 'Límite diario de escaneos alcanzado' }, 429)
+    if (status === 400 || status === 401 || status === 403 || status >= 500) {
+      return json({ error: 'Error del servidor al analizar la imagen' }, 502)
+    }
     return json({ error: 'No pude leer la carta. Intenta con más luz y la carta dentro del marco.' }, 502)
   }
 })
+
+function cleanScanImage(value: string): string {
+  const trimmed = value.trim()
+  const prefix = trimmed.match(/^data:image\/[a-z0-9.+-]+;base64,/i)
+  const payload = prefix ? trimmed.slice(prefix[0].length) : trimmed
+  return payload.replace(/\s/g, '')
+}
+
+class VisionError extends Error {
+  status: number
+
+  constructor(status: number) {
+    super('vision request failed')
+    this.status = status
+  }
+}
 
 async function reserveScan(req: Request): Promise<'ok' | 'limited' | 'unavailable'> {
   const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
@@ -155,28 +177,43 @@ async function askGemini(key: string, image: string): Promise<unknown> {
   let lastStatus = 0
   for (const model of MODELS) {
     const first = await callGemini(key, model, image, true)
-    if (first.ok) return first.json()
+    console.error('scan-card gemini', JSON.stringify({ model, status: first.status }))
+    if (first.ok) return readGeminiPayload(first.text)
     lastStatus = first.status
+    if (first.status === 400) console.error(first.text)
     if (first.status === 404) continue
     if (first.status !== 400) break
     const second = await callGemini(key, model, image, false)
-    if (second.ok) return second.json()
+    console.error('scan-card gemini', JSON.stringify({ model, status: second.status, schema: false }))
+    if (second.ok) return readGeminiPayload(second.text)
     lastStatus = second.status
+    if (second.status === 400) console.error(second.text)
     break
   }
   console.error('scan-card status', lastStatus)
-  throw new Error('vision request failed')
+  throw new VisionError(lastStatus)
 }
 
-function callGemini(key: string, model: string, image: string, withSchema: boolean): Promise<Response> {
+function readGeminiPayload(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return { candidates: [{ content: { parts: [{ text }] } }] }
+  }
+}
+
+async function callGemini(
+  key: string,
+  model: string,
+  image: string,
+  withSchema: boolean,
+): Promise<{ ok: boolean; status: number; text: string }> {
   const generationConfig: Record<string, unknown> = {
-    temperature: 0,
     maxOutputTokens: 120,
     responseMimeType: 'application/json',
-    thinkingConfig: { thinkingBudget: 0 },
   }
   if (withSchema) generationConfig.responseSchema = RESPONSE_SCHEMA
-  return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -192,6 +229,8 @@ function callGemini(key: string, model: string, image: string, withSchema: boole
       generationConfig,
     }),
   })
+  const text = await response.text()
+  return { ok: response.ok, status: response.status, text: text.slice(0, 2000) }
 }
 
 function extractText(payload: unknown): string {
@@ -201,24 +240,21 @@ function extractText(payload: unknown): string {
 }
 
 function parseScan(text: string): {
-  game: 'pokemon' | 'other'
   name: string
-  localId: string
-  setTotal: number | null
+  number: string | null
+  setCode: string | null
+  game: 'pokemon' | 'other'
   language: string
 } | null {
   const value = parseJsonObject(text)
   if (!value) return null
   const game = normalizeGame(typeof value.game === 'string' ? value.game : '')
   const name = typeof value.name === 'string' ? value.name.trim() : ''
-  let localId = cleanLocalId(value.localId)
-  let setTotal = cleanTotal(value.setTotal)
-  if (!setTotal && typeof value.localId === 'string' && value.localId.includes('/')) {
-    setTotal = cleanTotal(value.localId.split('/')[1])
-  }
+  const number = cleanNumber(value.number ?? value.localId)
+  const setCode = cleanSetCode(value.setCode)
   const language = normalizeLanguage(typeof value.language === 'string' ? value.language : '')
   if (game === 'pokemon' && !name) return null
-  return { game, name, localId, setTotal, language }
+  return { name, number, setCode, game, language }
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
@@ -259,15 +295,21 @@ function normalizeLanguage(value: string): string {
   return 'other'
 }
 
-function cleanLocalId(value: unknown): string {
+function cleanNumber(value: unknown): string | null {
+  if (value == null) return null
   const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value : ''
-  const head = raw.trim().replace(/^#/, '').split('/')[0]?.trim() ?? ''
+  const trimmed = raw.trim()
+  if (!trimmed || /^(null|none|n\/a|unknown|unk|desconocido)$/i.test(trimmed)) return null
+  const head = trimmed.replace(/^#/, '').split('/')[0]?.trim() ?? ''
+  if (!head || head === '?') return null
   if (/^\d+$/.test(head)) return String(Number(head))
   return head
 }
 
-function cleanTotal(value: unknown): number | null {
-  const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim()) : NaN
-  if (!Number.isInteger(numeric) || numeric <= 0) return null
-  return numeric
+function cleanSetCode(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const code = value.trim().toUpperCase()
+  if (!code || /^(NULL|NONE|N\/A|UNKNOWN)$/.test(code)) return null
+  if (!/^[A-Z0-9]{2,10}$/.test(code)) return null
+  return code
 }

@@ -2,6 +2,42 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Escáner: número nulo y lista de candidatos
+
+- **Bloque:** Lectura y coincidencia del escáner.
+- **Resumen:** Si el número de la esquina está borroso, Gemini devuelve `number: null` en lugar de inventar dígitos. La función responde `{ name, number, setCode }`. La ficha solo se abre sola cuando ese número existe y el `localId` coincide (`004` y `4`, solo la parte antes de `/`). Si `Victini 11` no trae resultados, se busca solo el nombre y se muestra la lista con `Leí "Victini (11)" · Elige la carta correcta:` y `Escanear otra`.
+- **Archivos tocados:**
+  - `supabase/functions/scan-card/index.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-17 — Escáner: no abrir una carta distinta
+
+- **Bloque:** Resultados del escáner.
+- **Resumen:** La ficha se abre sola solo si el nombre y el número coinciden (`004` y `4` cuentan como el mismo). Si el número leído no está en TCGdex, no se abre el primer resultado: se avisa `Leí "Greninja ex (148/128)", pero no encontré ese número exacto` y se listan candidatos con miniatura, nombre, expansión y número, más `Escanear otra`.
+- **Archivos tocados:**
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-17 — Escáner: errores reales y candidatos del catálogo
+
+- **Bloque:** Lectura de cartas y búsqueda.
+- **Resumen:** Un fallo de red, la cuota (`429`) o un error del servidor ya no se muestran como falta de luz. Si Gemini lee nombre y número pero TCGdex no tiene esa carta, la pantalla muestra lo leído, candidatos por nombre y el botón `Buscar "…" en el catálogo`. `scan-card` registra el modelo, el status de Gemini y el JSON extraído, sin la foto, y limpia el prefijo `data:image` del base64. El modelo pasa a `gemini-3.5-flash-lite` (`gemini-2.5-flash-lite` responde 404) y se quita `thinkingBudget: 0`, que Gemini rechazaba con 400.
+- **Archivos tocados:**
+  - `supabase/functions/scan-card/index.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `src/features/search/SearchPanel.tsx`
+  - `src/App.tsx`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-17 — Escáner: visor, disparo manual y estabilidad
+
+- **Bloque:** UX del escáner en móvil.
+- **Resumen:** El visor queda en `max-h` de `55dvh` y se encoge si la barra inferior no deja sitio, para que la ayuda y los botones se vean completos. `Escanear ahora` dispara a mano en cualquier momento. El auto compara frames de `48×48` en gris con un umbral más holgado; el marco pasa a amarillo con movimiento y a verde con una barra durante los `0.7 s` quietos. El interruptor `Auto` queda discreto y sigue encendido por defecto.
+- **Archivos tocados:**
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — PWA instalable y rewrite de Vercel
 
 - **Bloque:** Despliegue. Sin cambios de base de datos.

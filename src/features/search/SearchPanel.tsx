@@ -29,11 +29,13 @@ function setOptionLabel(set: BilingualSet): string {
 export function SearchPanel({
   onOpenCard,
   hint,
+  initialQuery = '',
 }: {
   onOpenCard: (cardId: string) => void
   hint: string | null
+  initialQuery?: string
 }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [setId, setSetId] = useState<string | null>(null)
   const [sets, setSets] = useState<BilingualSet[]>([])
   const [hits, setHits] = useState<CardHit[]>([])

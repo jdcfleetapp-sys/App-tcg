@@ -54,6 +54,7 @@ function AppShell() {
   const [cardId, setCardId] = useState<string | null>(null)
   const [cardLanguage, setCardLanguage] = useState<CardLanguage | null>(null)
   const [openToken, setOpenToken] = useState(0)
+  const [catalogQuery, setCatalogQuery] = useState('')
   const { picking, pendingSide, cardCount } = useTrade()
   const { cardLang, currency, setCardLang, setCurrency } = usePreferences()
   const shareSlug = readShareSlug(window.location.pathname)
@@ -194,9 +195,25 @@ function AppShell() {
             <div className="border-b border-line py-3">
               <h1 className="font-display text-3xl leading-none tracking-wide uppercase">{current.label}</h1>
             </div>
-            {tab === 'buscar' ? <SearchPanel hint={tradeHint} onOpenCard={(id) => openCard(id, null)} /> : null}
+            {tab === 'buscar' ? (
+              <SearchPanel
+                key={catalogQuery || 'buscar'}
+                hint={tradeHint}
+                initialQuery={catalogQuery}
+                onOpenCard={(id) => openCard(id, null)}
+              />
+            ) : null}
             {tab === 'carpetas' ? <BindersPanel session={session} onSignIn={() => void signIn()} /> : null}
-            {tab === 'escanear' ? <ScannerPanel onOpenCard={(id, language) => openCard(id, language)} /> : null}
+            {tab === 'escanear' ? (
+              <ScannerPanel
+                onOpenCard={(id, language) => openCard(id, language)}
+                onSearchCatalog={(query) => {
+                  setCatalogQuery(query)
+                  setCardId(null)
+                  setTab('buscar')
+                }}
+              />
+            ) : null}
             {tab === 'cambios' ? <TradePanel session={session} onSignIn={() => void signIn()} /> : null}
             {tab === 'mercado' ? <MarketPanel session={session} onSignIn={() => void signIn()} /> : null}
           </>
