@@ -49,6 +49,7 @@ export default function App() {
 
 function AppShell() {
   const [tab, setTab] = useState<TabId>('buscar')
+  const tabBeforeScan = useRef<TabId>('buscar')
   const [session, setSession] = useState<Session | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
   const [cardId, setCardId] = useState<string | null>(null)
@@ -181,7 +182,7 @@ function AppShell() {
       <main className="mx-auto max-w-5xl px-4 pb-36">
         {shareSlug ? (
           <PublicBinder slug={shareSlug} />
-        ) : cardId ? (
+        ) : cardId && tab !== 'escanear' ? (
           <CardSheet
             key={`${cardId}:${openToken}`}
             cardId={cardId}
@@ -190,7 +191,7 @@ function AppShell() {
             onSignIn={() => void signIn()}
             onClose={() => setCardId(null)}
           />
-        ) : (
+        ) : tab === 'escanear' ? null : (
           <>
             <div className="border-b border-line py-3">
               <h1 className="font-display text-3xl leading-none tracking-wide uppercase">{current.label}</h1>
@@ -204,21 +205,35 @@ function AppShell() {
               />
             ) : null}
             {tab === 'carpetas' ? <BindersPanel session={session} onSignIn={() => void signIn()} /> : null}
-            {tab === 'escanear' ? (
-              <ScannerPanel
-                onOpenCard={(id, language) => openCard(id, language)}
-                onSearchCatalog={(query) => {
-                  setCatalogQuery(query)
-                  setCardId(null)
-                  setTab('buscar')
-                }}
-              />
-            ) : null}
             {tab === 'cambios' ? <TradePanel session={session} onSignIn={() => void signIn()} /> : null}
             {tab === 'mercado' ? <MarketPanel session={session} onSignIn={() => void signIn()} /> : null}
           </>
         )}
       </main>
+
+      {!shareSlug && tab === 'escanear' ? (
+        <ScannerPanel
+          onClose={() => setTab(tabBeforeScan.current)}
+          onOpenCard={(id, language) => openCard(id, language)}
+          onSearchCatalog={(query) => {
+            setCatalogQuery(query)
+            setCardId(null)
+            setTab('buscar')
+          }}
+        />
+      ) : null}
+      {!shareSlug && tab === 'escanear' && cardId ? (
+        <div className="fixed inset-0 z-[80] overflow-y-auto bg-ink pb-36">
+          <CardSheet
+            key={`${cardId}:${openToken}`}
+            cardId={cardId}
+            initialLanguage={cardLanguage}
+            session={session}
+            onSignIn={() => void signIn()}
+            onClose={() => setCardId(null)}
+          />
+        </div>
+      ) : null}
 
       {shareSlug ? null : (
         <nav
@@ -237,6 +252,7 @@ function AppShell() {
                     type="button"
                     aria-current={active ? 'page' : undefined}
                     onClick={() => {
+                      if (item.id === 'escanear' && tab !== 'escanear') tabBeforeScan.current = tab
                       setCardId(null)
                       setTab(item.id)
                     }}

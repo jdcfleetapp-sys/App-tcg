@@ -17,13 +17,21 @@ function json(body: unknown, status = 200): Response {
 }
 
 const PROMPT = [
-  'Identifica la carta de la foto. Responde solo JSON.',
+  'La primera imagen es la carta completa, recortada al marco.',
+  'Si llega una segunda imagen, es un zoom del 35% inferior izquierdo: ahí están el número (171/086) y el código de set.',
+  'Lee number, totalInSet y setCode en esa segunda imagen. No inventes dígitos a partir de la carta completa.',
+  'Si el número está borroso, cortado o con poco contraste, number es null. No completes cifras.',
+  'Cuando number sea null, completa igual hp, firstAttack y visualRarity: sirven de respaldo para identificar la carta.',
   'name: nombre impreso, sin el número. Si no se lee, cadena vacía.',
-  'number: solo el número de coleccionista de la esquina inferior, la parte de la izquierda de la barra (en 25/198 es "25").',
-  'Si ese número está borroso, cortado o con poco contraste, number debe ser null. No adivines ni completes dígitos.',
-  'setCode: código corto del set solo si está impreso con claridad. Si no se lee, null.',
+  'number: parte izquierda de la barra. En 171/086 es "171". null si no es seguro.',
+  'totalInSet: parte derecha de la barra, entero, o null.',
+  'setCode: código corto impreso con claridad, o null.',
+  'hp: puntos de vida impresos, entero, o null.',
+  'firstAttack: nombre del primer ataque, o cadena vacía.',
+  'visualRarity: rareza que se ve (Full Art, Special Illustration Rare, Hyper Rare, Illustration Rare, Ultra Rare, Rare, Common) o cadena vacía.',
   'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
   'language: "es", "en" u "other".',
+  'Responde solo JSON.',
 ].join('\n')
 
 const RESPONSE_SCHEMA = {
@@ -32,7 +40,11 @@ const RESPONSE_SCHEMA = {
     game: { type: 'STRING' },
     name: { type: 'STRING' },
     number: { type: 'STRING', nullable: true },
+    totalInSet: { type: 'INTEGER', nullable: true },
     setCode: { type: 'STRING', nullable: true },
+    hp: { type: 'INTEGER', nullable: true },
+    firstAttack: { type: 'STRING' },
+    visualRarity: { type: 'STRING' },
     language: { type: 'STRING' },
   },
   required: ['game', 'name', 'language'],
@@ -52,16 +64,20 @@ Deno.serve(async (req) => {
     )
   }
 
-  let image = ''
+  let cardImage = ''
+  let cornerImage = ''
   try {
     const body = await req.json()
-    image = typeof body?.image === 'string' ? body.image : ''
+    const card = typeof body?.cardImageBase64 === 'string' ? body.cardImageBase64 : body?.image
+    cardImage = typeof card === 'string' ? card : ''
+    cornerImage = typeof body?.cornerImageBase64 === 'string' ? body.cornerImageBase64 : ''
   } catch {
     return json({ error: 'No recibí la foto de la carta.' }, 400)
   }
 
-  image = cleanScanImage(image)
-  if (!image || image.length > MAX_IMAGE_CHARS) {
+  cardImage = cleanScanImage(cardImage)
+  cornerImage = cleanScanImage(cornerImage)
+  if (!cardImage || cardImage.length > MAX_IMAGE_CHARS || cornerImage.length > MAX_IMAGE_CHARS) {
     return json({ error: 'La foto no es válida. Acerca la carta al marco e inténtalo otra vez.' }, 400)
   }
 
@@ -79,12 +95,12 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const payload = await askGemini(key, image)
+    const payload = await askGemini(key, cardImage, cornerImage)
     const text = extractText(payload)
     const parsed = parseScan(text)
     console.error('scan-card extracted', JSON.stringify(parsed ?? { raw: text.slice(0, 500) }))
     if (!parsed) return json({ error: 'No pude reconocer la carta. Intenta otra vez.' }, 422)
-    return json(parsed)
+    return json({ ...parsed, remaining: DAILY_LIMIT - quota })
   } catch (error) {
     const status = error instanceof VisionError ? error.status : 0
     console.error('scan-card', error instanceof Error ? error.message : 'unknown', status || '')
@@ -112,7 +128,7 @@ class VisionError extends Error {
   }
 }
 
-async function reserveScan(req: Request): Promise<'ok' | 'limited' | 'unavailable'> {
+async function reserveScan(req: Request): Promise<number | 'limited' | 'unavailable'> {
   const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
   if (!url || !serviceKey) return 'unavailable'
@@ -133,7 +149,7 @@ async function reserveScan(req: Request): Promise<'ok' | 'limited' | 'unavailabl
       return 'unavailable'
     }
     const count = await response.json()
-    return typeof count === 'number' ? 'ok' : 'limited'
+    return typeof count === 'number' ? count : 'limited'
   } catch (error) {
     console.error('scan-card quota', error instanceof Error ? error.message : 'unknown')
     return 'unavailable'
@@ -173,17 +189,17 @@ async function sha256(value: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-async function askGemini(key: string, image: string): Promise<unknown> {
+async function askGemini(key: string, cardImage: string, cornerImage: string): Promise<unknown> {
   let lastStatus = 0
   for (const model of MODELS) {
-    const first = await callGemini(key, model, image, true)
-    console.error('scan-card gemini', JSON.stringify({ model, status: first.status }))
+    const first = await callGemini(key, model, cardImage, cornerImage, true)
+    console.error('scan-card gemini', JSON.stringify({ model, status: first.status, corner: Boolean(cornerImage) }))
     if (first.ok) return readGeminiPayload(first.text)
     lastStatus = first.status
     if (first.status === 400) console.error(first.text)
     if (first.status === 404) continue
     if (first.status !== 400) break
-    const second = await callGemini(key, model, image, false)
+    const second = await callGemini(key, model, cardImage, cornerImage, false)
     console.error('scan-card gemini', JSON.stringify({ model, status: second.status, schema: false }))
     if (second.ok) return readGeminiPayload(second.text)
     lastStatus = second.status
@@ -205,14 +221,20 @@ function readGeminiPayload(text: string): unknown {
 async function callGemini(
   key: string,
   model: string,
-  image: string,
+  cardImage: string,
+  cornerImage: string,
   withSchema: boolean,
 ): Promise<{ ok: boolean; status: number; text: string }> {
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 120,
+    maxOutputTokens: 280,
     responseMimeType: 'application/json',
   }
   if (withSchema) generationConfig.responseSchema = RESPONSE_SCHEMA
+  const parts: { text?: string; inlineData?: { mimeType: string; data: string } }[] = [
+    { text: PROMPT },
+    { inlineData: { mimeType: 'image/jpeg', data: cardImage } },
+  ]
+  if (cornerImage) parts.push({ inlineData: { mimeType: 'image/jpeg', data: cornerImage } })
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: {
@@ -220,12 +242,7 @@ async function callGemini(
       'x-goog-api-key': key,
     },
     body: JSON.stringify({
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: image } }],
-        },
-      ],
+      contents: [{ role: 'user', parts }],
       generationConfig,
     }),
   })
@@ -242,7 +259,11 @@ function extractText(payload: unknown): string {
 function parseScan(text: string): {
   name: string
   number: string | null
+  totalInSet: number | null
   setCode: string | null
+  hp: number | null
+  firstAttack: string | null
+  visualRarity: string | null
   game: 'pokemon' | 'other'
   language: string
 } | null {
@@ -251,10 +272,14 @@ function parseScan(text: string): {
   const game = normalizeGame(typeof value.game === 'string' ? value.game : '')
   const name = typeof value.name === 'string' ? value.name.trim() : ''
   const number = cleanNumber(value.number ?? value.localId)
+  const totalInSet = cleanInt(value.totalInSet)
   const setCode = cleanSetCode(value.setCode)
+  const hp = cleanInt(value.hp)
+  const firstAttack = cleanText(value.firstAttack)
+  const visualRarity = cleanText(value.visualRarity)
   const language = normalizeLanguage(typeof value.language === 'string' ? value.language : '')
-  if (game === 'pokemon' && !name) return null
-  return { name, number, setCode, game, language }
+  if (game === 'pokemon' && !name && !number) return null
+  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, game, language }
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
@@ -293,6 +318,22 @@ function normalizeLanguage(value: string): string {
   }
   if (text.startsWith('en') || text.includes('english') || text.includes('ingl')) return 'en'
   return 'other'
+}
+
+function cleanInt(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.round(value)
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim())
+    return parsed > 0 ? parsed : null
+  }
+  return null
+}
+
+function cleanText(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  if (!text || /^(null|none|n\/a|unknown|unk|desconocido)$/i.test(text)) return null
+  return text
 }
 
 function cleanNumber(value: unknown): string | null {

@@ -1,470 +1,740 @@
-import { useEffect, useRef, useState } from 'react'
-import type { CardLanguage } from '../../engine/priceEngine'
-import { searchCards, type CardHit } from '../../services/tcgdex'
-import { CardImage } from '../search/CardImage'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ActiveBinderBar } from '../binders/ActiveBinderBar'
+import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
+import { usePreferences } from '../../context/PreferencesContext'
+import { calculateCardPrices, formatDisplayAmount, type CardCondition, type CardLanguage } from '../../engine/priceEngine'
+import { CONDITIONS } from '../../lib/conditions'
 import { supabase } from '../../lib/supabase'
+import { preferredVariant, variantLabel } from '../../services/cardVariants'
+import { getFxRates, type FxRates } from '../../services/fx'
+import { getCardDetail, type CardHit } from '../../services/tcgdex'
+import { CardImage } from '../search/CardImage'
+import { captureFile, captureGuide, guideLuma, meanAbsDiff } from './crop'
+import { matchScan, printedNumber, sameCollectorNumber, type ScanRead } from './matchScan'
 
-const FRAME_RATIO = 2.5 / 3.5
-const STABLE_MS = 700
-const SAMPLE_SIZE = 48
 const STABLE_DIFF = 28
+const STABLE_MS = 700
+const SAMPLE_MS = 120
+const RESHOOT_GAP_MS = 1400
 
-type Phase = 'live' | 'reading' | 'done'
+type Screen = 'camera' | 'review'
 
-type ScanPayload = {
-  game: 'pokemon' | 'other'
-  name: string
-  number: string | null
-  setCode: string | null
-  language: string
-}
+type VariantChoice = { id: string; label: string }
 
-type ScanMiss = {
-  name: string
-  number: string | null
-  language: string
+type ScanItem = {
+  id: string
+  status: 'reading' | 'ready' | 'error'
+  previewUrl: string
+  message: string
+  read: ScanRead | null
   candidates: CardHit[]
+  selectedId: string | null
+  confidence: 'high' | 'review'
+  priceMxn: number | null
+  variants: VariantChoice[]
+  language: CardLanguage
+  condition: CardCondition
+  variant: string
+  quantity: number
 }
+
+type Quote = { priceMxn: number | null; variants: VariantChoice[]; variant: string }
 
 export function ScannerPanel({
+  onClose,
   onOpenCard,
   onSearchCatalog,
 }: {
+  onClose: () => void
   onOpenCard: (cardId: string, language: CardLanguage | null) => void
   onSearchCatalog: (query: string) => void
 }) {
+  const { cardLang, currency } = usePreferences()
+  const { session } = useActiveBinder()
   const videoRef = useRef<HTMLVideoElement>(null)
-  const streamRef = useRef<MediaStream | null>(null)
-  const phaseRef = useRef<Phase>('live')
-  const autoRef = useRef(true)
-  const captureRef = useRef<() => Promise<void>>(async () => {})
-  const [phase, setPhase] = useState<Phase>('live')
+  const frameRef = useRef<HTMLDivElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const itemsRef = useRef<ScanItem[]>([])
+  const [screen, setScreen] = useState<Screen>('camera')
+  const [items, setItems] = useState<ScanItem[]>([])
   const [auto, setAuto] = useState(true)
-  const [moving, setMoving] = useState(false)
   const [hold, setHold] = useState(0)
-  const [cameraError, setCameraError] = useState<string | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
-  const [tone, setTone] = useState<'info' | 'alert'>('info')
-  const [miss, setMiss] = useState<ScanMiss | null>(null)
+  const [cameraReady, setCameraReady] = useState(false)
+  const [cameraError, setCameraError] = useState('')
+  const [remaining, setRemaining] = useState<number | null>(null)
+  const [notice, setNotice] = useState('')
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [fx, setFx] = useState<FxRates>({ usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' })
+  const fxRef = useRef(fx)
+  const langRef = useRef(cardLang)
+  fxRef.current = fx
+  langRef.current = cardLang
+
+  itemsRef.current = items
+  const detail = items.find((item) => item.id === detailId) ?? null
+  const resolved = items.filter((item) => item.status === 'ready' && item.selectedId)
+  const batchCount = resolved.reduce((sum, item) => sum + item.quantity, 0)
+  const totalMxn = resolved.reduce((sum, item) => sum + (item.priceMxn ?? 0) * item.quantity, 0)
+  const canNext = resolved.length > 0
+  const tone = hold > 0 ? '#3dbe7a' : '#ffffff'
+
+  const totalLabel = useMemo(
+    () => formatDisplayAmount(totalMxn > 0 ? totalMxn : null, currency, fx.usdToMxn),
+    [currency, fx.usdToMxn, totalMxn],
+  )
 
   useEffect(() => {
-    autoRef.current = auto
-  }, [auto])
+    void getFxRates().then(setFx).catch(() => undefined)
+  }, [])
+
+  useEffect(
+    () => () => {
+      itemsRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    },
+    [],
+  )
 
   useEffect(() => {
-    phaseRef.current = phase
-  }, [phase])
-
-  useEffect(() => {
-    let stopped = false
+    if (screen !== 'camera') return
     const video = videoRef.current
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Este navegador no puede abrir la cámara.')
-      return
-    }
+    if (!video) return
+    let cancelled = false
+    let stream: MediaStream | null = null
+    setCameraError('')
+    setCameraReady(false)
 
     async function start() {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
+          video: { facingMode: { ideal: 'environment' } },
         })
-        if (stopped) {
+        if (cancelled) {
           stream.getTracks().forEach((track) => track.stop())
           return
         }
-        streamRef.current = stream
-        if (video) {
-          video.srcObject = stream
-          await video.play()
-        }
-      } catch (error) {
-        if (!stopped) setCameraError(cameraMessage(error))
+        video!.srcObject = stream
+        video!.muted = true
+        video!.playsInline = true
+        await video!.play()
+        if (!cancelled) setCameraReady(true)
+      } catch {
+        if (!cancelled) setCameraError('No pude abrir la cámara. Puedes elegir una foto de la galería.')
       }
     }
 
     void start()
     return () => {
-      stopped = true
-      streamRef.current?.getTracks().forEach((track) => track.stop())
-      streamRef.current = null
+      cancelled = true
+      setCameraReady(false)
+      setHold(0)
+      stream?.getTracks().forEach((track) => track.stop())
+      if (video.srcObject) video.srcObject = null
     }
-  }, [])
+  }, [screen])
 
   useEffect(() => {
+    if (screen !== 'camera' || !auto || !cameraReady) return
     const video = videoRef.current
-    if (!video) return
-    const sample = document.createElement('canvas')
-    sample.width = SAMPLE_SIZE
-    sample.height = SAMPLE_SIZE
-    const sampleCtx = sample.getContext('2d', { willReadFrequently: true })
+    const frame = frameRef.current
+    if (!video || !frame) return
     let previous: Uint8ClampedArray | null = null
-    let stableMs = 0
+    let stableFor = 0
     let last = performance.now()
-    let ticking = false
-    let paintedMoving = false
-    let paintedHold = 0
-
-    function paint(nextMoving: boolean, nextHold: number) {
-      if (paintedMoving !== nextMoving) {
-        paintedMoving = nextMoving
-        setMoving(nextMoving)
-      }
-      if (Math.abs(paintedHold - nextHold) >= 0.04 || (nextHold === 0 && paintedHold !== 0)) {
-        paintedHold = nextHold
-        setHold(nextHold)
-      }
-    }
-
+    let coolUntil = 0
     const timer = window.setInterval(() => {
-      if (ticking || phaseRef.current !== 'live' || !autoRef.current) {
-        stableMs = 0
-        previous = null
-        paint(false, 0)
-        return
-      }
-      const luma = readLuma(video, sample, sampleCtx)
       const now = performance.now()
       const elapsed = now - last
       last = now
-      if (!luma || contrastOf(luma) < 28) {
-        stableMs = 0
-        previous = luma
-        paint(false, 0)
+      const sample = guideLuma(video, frame)
+      if (!sample || !previous) {
+        previous = sample
+        stableFor = 0
+        setHold(0)
         return
       }
-      const diff = previous ? meanDiff(previous, luma) : STABLE_DIFF
-      previous = luma
-      if (diff < STABLE_DIFF) {
-        stableMs += elapsed
-        paint(false, Math.min(1, stableMs / STABLE_MS))
+      if (now < coolUntil || meanAbsDiff(previous, sample) > STABLE_DIFF) {
+        stableFor = 0
       } else {
-        stableMs = 0
-        paint(true, 0)
+        stableFor += elapsed
+        if (stableFor >= STABLE_MS) {
+          stableFor = 0
+          coolUntil = now + RESHOOT_GAP_MS
+          void captureFromCamera()
+        }
       }
-      if (stableMs >= STABLE_MS) {
-        stableMs = 0
-        paint(false, 1)
-        ticking = true
-        void captureRef.current().finally(() => {
-          ticking = false
-        })
-      }
-    }, 100)
-
+      previous = sample
+      setHold(Math.min(1, stableFor / STABLE_MS))
+    }, SAMPLE_MS)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [auto, cameraReady, screen])
 
-  async function capture() {
-    if (phaseRef.current === 'reading') return
+  async function captureFromCamera() {
     const video = videoRef.current
-    if (!video) return
-    phaseRef.current = 'reading'
-    setPhase('reading')
-    setMiss(null)
-    setTone('info')
-    setMessage('Leyendo la carta…')
-    const image = frameJpeg(video)
-    if (!image) {
-      phaseRef.current = 'live'
-      setPhase('live')
-      setMessage('Todavía no hay imagen de la cámara.')
+    const frame = frameRef.current
+    if (!video || !frame || !cameraReady) return
+    navigator.vibrate?.(25)
+    try {
+      const shot = await captureGuide(video, frame)
+      await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'No pude capturar la carta.')
+    }
+  }
+
+  async function captureFromFile(file: File) {
+    navigator.vibrate?.(25)
+    try {
+      const shot = await captureFile(file)
+      await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'No pude leer esa foto.')
+    }
+  }
+
+  async function readShot(cardImageBase64: string, cornerImageBase64: string, previewUrl: string) {
+    const id = crypto.randomUUID()
+    setItems((current) => [...current, blankItem(id, previewUrl, langRef.current)])
+    try {
+      const read = await scanCard(cardImageBase64, cornerImageBase64)
+      if (typeof read.remaining === 'number') setRemaining(read.remaining)
+      if (read.game !== 'pokemon') {
+        patchItem(id, { status: 'error', message: 'Esto no parece una carta de Pokémon TCG.', read })
+        return
+      }
+      const matched = await matchScan(read)
+      const language = languageFor(read, langRef.current)
+      const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
+      patchItem(id, {
+        status: 'ready',
+        read,
+        candidates: matched.candidates,
+        selectedId: matched.selected?.id ?? null,
+        confidence: matched.confidence,
+        priceMxn: quote?.priceMxn ?? null,
+        variants: quote?.variants ?? [{ id: 'normal', label: 'Normal' }],
+        variant: quote?.variant ?? 'normal',
+        language,
+        message: matched.selected ? '' : 'No encontré esa carta en el catálogo.',
+      })
+    } catch (error) {
+      patchItem(id, {
+        status: 'error',
+        message: error instanceof Error ? error.message : 'No pude leer la carta.',
+      })
+    }
+  }
+
+  function patchItem(id: string, patch: Partial<ScanItem>) {
+    setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)))
+  }
+
+  function removeItem(id: string) {
+    setItems((current) => {
+      const target = current.find((item) => item.id === id)
+      if (target) URL.revokeObjectURL(target.previewUrl)
+      return current.filter((item) => item.id !== id)
+    })
+    if (detailId === id) setDetailId(null)
+  }
+
+  async function chooseCandidate(item: ScanItem, hit: CardHit) {
+    const confidence = item.read?.number && sameCollectorNumber(hit.localId, item.read.number) ? 'high' : 'review'
+    patchItem(item.id, { selectedId: hit.id, confidence, status: 'ready', message: '', priceMxn: null })
+    try {
+      const quote = await loadQuote(hit.id, item.language, fx)
+      patchItem(item.id, { priceMxn: quote.priceMxn, variants: quote.variants, variant: quote.variant })
+    } catch {
+      patchItem(item.id, { message: 'No pude cargar el precio de esa carta.' })
+    }
+  }
+
+  async function saveBatch() {
+    if (!session) {
+      try {
+        await signInWithGoogle()
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : 'No pude iniciar sesión.')
+      }
       return
     }
+    const batch = itemsRef.current.filter((item) => item.status === 'ready' && item.selectedId)
+    if (!batch.length) return
+    setSaving(true)
+    setNotice('')
     try {
-      const scan = await scanCard(image)
-      if (scan.game === 'other') {
-        setMessage('Detectamos una carta de otro TCG — soporte próximamente')
-        phaseRef.current = 'done'
-        setPhase('done')
-        return
+      for (const item of batch) {
+        await addToActiveBinder({
+          cardId: item.selectedId!,
+          language: item.language,
+          condition: item.condition,
+          variant: item.variant,
+          quantity: item.quantity,
+        })
       }
-      setMessage('Buscando la carta…')
-      const found = await findCatalogMatch(scan)
-      if (found.hit) {
-        onOpenCard(found.hit.id, sheetLanguage(scan.language))
-        setMessage(`${found.hit.name} · ${found.hit.numberLabel || '—'}`)
-        phaseRef.current = 'done'
-        setPhase('done')
-        return
-      }
-      setMessage(null)
-      setMiss({
-        name: scan.name,
-        number: scan.number,
-        language: scan.language,
-        candidates: found.candidates,
-      })
-      phaseRef.current = 'done'
-      setPhase('done')
+      batch.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+      const saved = new Set(batch.map((item) => item.id))
+      setItems((current) => current.filter((item) => !saved.has(item.id)))
+      setScreen('camera')
     } catch (error) {
-      setTone('alert')
-      setMessage(error instanceof Error ? error.message : 'No pude leer la carta.')
-      phaseRef.current = 'done'
-      setPhase('done')
+      setNotice(error instanceof Error ? error.message : 'No pude agregar el lote.')
+    } finally {
+      setSaving(false)
     }
   }
 
-  captureRef.current = capture
-
-  function scanAgain() {
-    setMessage(null)
-    setMiss(null)
-    setTone('info')
-    phaseRef.current = 'live'
-    setPhase('live')
-  }
-
-  const steady = phase === 'live' && auto && !moving && hold > 0
-  const frameClass = steady ? 'border-[#3dbe7a]' : phase === 'live' && auto && moving ? 'border-[#f5c451]' : 'border-line'
-
-  return (
-    <section aria-label="Escanear carta" className="py-2">
-      <div
-        className={`relative mx-auto aspect-[2.5/3.5] h-[min(55dvh,calc(100dvh-30rem))] w-auto max-w-[min(100%,17.5rem)] overflow-hidden border-2 bg-black ${frameClass}`}
-      >
-        <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
-        <button
-          type="button"
-          aria-pressed={auto}
-          onClick={() => setAuto((value) => !value)}
-          className="absolute top-2 right-2 flex items-center gap-1.5 bg-ink/80 px-2 py-1 font-mono text-[11px] tracking-wide text-paper uppercase"
-        >
-          <span className={`flex h-4 w-7 items-center rounded-full border px-0.5 ${auto ? 'border-lime bg-lime' : 'border-line'}`}>
-            <span className={`h-2.5 w-2.5 rounded-full transition-transform ${auto ? 'translate-x-3 bg-ink' : 'bg-muted'}`} />
-          </span>
-          Auto
-        </button>
-        {cameraError ? (
-          <p className="absolute inset-x-2 bottom-3 text-center font-mono text-[11px] leading-snug text-alert">{cameraError}</p>
-        ) : null}
-        {steady ? (
-          <div className="absolute inset-x-0 bottom-0 h-1.5 bg-black/50" aria-hidden="true">
-            <div className="h-full bg-[#3dbe7a] transition-[width] duration-100" style={{ width: `${Math.round(hold * 100)}%` }} />
+  if (screen === 'review') {
+    return (
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-ink text-paper">
+        <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 pb-8 pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <header className="flex items-center gap-3">
+            <button type="button" onClick={() => setScreen('camera')} className="grid h-10 w-10 place-items-center text-2xl" aria-label="Volver al escáner">
+              ←
+            </button>
+            <h1 className="font-display text-2xl tracking-wide uppercase">Revisar lote</h1>
+          </header>
+          <div className="mt-3">
+            <ActiveBinderBar placement="sheet" />
           </div>
-        ) : null}
-      </div>
-      <p className="px-2 py-2 text-center text-sm text-muted">
-        {auto
-          ? 'El marco pasa a verde cuando la carta está quieta. También puedes disparar a mano.'
-          : 'Auto apagado. Pulsa Escanear ahora.'}
-      </p>
-      {message ? (
-        <p className={`pb-2 text-center font-mono text-xs ${tone === 'alert' ? 'text-alert' : 'text-lime'}`}>{message}</p>
-      ) : null}
-      {miss ? (
-        <div className="mx-auto mb-3 w-full max-w-sm">
-          <p className="text-center text-sm text-paper">{scanHeading(miss.name, miss.number)}</p>
-          {miss.candidates.length > 0 ? (
-            <ul className="mt-2 border border-line">
-              {miss.candidates.map((hit) => (
-                <li key={hit.id} className="border-b border-line last:border-b-0">
-                  <button
-                    type="button"
-                    onClick={() => onOpenCard(hit.id, sheetLanguage(miss.language))}
-                    className="flex w-full items-center gap-3 px-2 py-2 text-left"
-                  >
-                    <CardImage
-                      src={hit.imageUrl}
-                      fallbackSrc={hit.imageFallbackUrl}
-                      name={hit.name}
-                      number={hit.numberLabel}
-                      className="h-14 w-10 shrink-0 object-contain"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-display text-lg leading-none tracking-wide uppercase">{hit.name}</span>
-                      <span className="mt-1 block truncate text-[12px] text-muted">{hit.setName}</span>
-                    </span>
-                    <span className="shrink-0 font-mono text-xs text-lime">{hit.numberLabel || '—'}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-2 text-center text-sm text-muted">No hay candidatos en el catálogo.</p>
-          )}
+          <ul className="mt-4 flex flex-1 flex-col gap-3">
+            {items.map((item) => (
+              <ReviewRow
+                key={item.id}
+                item={item}
+                onChange={(patch) => patchItem(item.id, patch)}
+                onOpen={() => {
+                  if (item.selectedId) onOpenCard(item.selectedId, item.language)
+                }}
+              />
+            ))}
+          </ul>
+          {notice ? (
+            <p className="mt-3 font-mono text-xs text-alert" role="alert">
+              {notice}
+            </p>
+          ) : null}
           <button
             type="button"
-            onClick={scanAgain}
-            className="mt-2 w-full border border-lime py-2.5 font-display tracking-wide uppercase"
+            disabled={saving || batchCount < 1}
+            onClick={() => void saveBatch()}
+            className="mt-4 bg-lime px-4 py-3 font-display text-lg tracking-wide text-ink uppercase disabled:bg-white/10 disabled:text-white/40"
           >
-            Escanear otra
+            {saving ? 'Agregando…' : session ? `Agregar ${batchCount} cartas a mi carpeta` : 'Inicia sesión para guardar'}
           </button>
-          {miss.name ? (
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black text-white">
+      <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" playsInline muted autoPlay />
+      <div className="pointer-events-none absolute inset-x-0 top-[46%] flex -translate-y-1/2 flex-col items-center px-4">
+        <div
+          ref={frameRef}
+          className="relative aspect-[2.5/3.5] h-[min(54dvh,430px)] max-w-[86vw] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
+        >
+          <span className="absolute top-2 left-2 h-7 w-7 rounded-tl-lg border-t-2 border-l-2" style={{ borderColor: tone }} />
+          <span className="absolute top-2 right-2 h-7 w-7 rounded-tr-lg border-t-2 border-r-2" style={{ borderColor: tone }} />
+          <span className="absolute bottom-2 left-2 h-7 w-7 rounded-bl-lg border-b-2 border-l-2" style={{ borderColor: tone }} />
+          <span className="absolute right-2 bottom-2 h-7 w-7 rounded-br-lg border-r-2 border-b-2" style={{ borderColor: tone }} />
+          <span className="absolute inset-x-4 bottom-3 h-0.5 overflow-hidden rounded-full bg-white/25">
+            <span className="block h-full bg-[#3dbe7a]" style={{ width: `${hold * 100}%` }} />
+          </span>
+          {cameraError ? <p className="absolute inset-4 grid place-items-center text-center text-sm">{cameraError}</p> : null}
+        </div>
+        <p className="mt-3 rounded-full bg-black/55 px-3 py-1 font-mono text-[11px] tracking-wide text-white/90">
+          {remaining != null ? `Quedan ${remaining} lecturas` : 'Centra el frente de la carta'}
+        </p>
+      </div>
+
+      <header className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-full bg-black/45 text-xl" aria-label="Salir del escáner">
+          ←
+        </button>
+        <p className="min-w-0 flex-1 truncate text-center text-sm text-white/80">Escáner Pokémon TCG</p>
+        <button
+          type="button"
+          onClick={() => setAuto((value) => !value)}
+          className={`rounded-full px-3 py-1 font-mono text-[11px] tracking-wide ${auto ? 'bg-lime text-ink' : 'bg-black/45 text-white'}`}
+          aria-pressed={auto}
+        >
+          Auto {auto ? 'ON' : 'OFF'}
+        </button>
+      </header>
+
+      <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {items.length ? (
+          <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
+            {items.map((item) => (
+              <TrayCard key={item.id} item={item} currency={currency} usdToMxn={fx.usdToMxn} onOpen={() => setDetailId(item.id)} onRemove={() => removeItem(item.id)} />
+            ))}
+          </div>
+        ) : null}
+        <div className="mb-3 flex justify-end">
+          <p className="font-mono text-sm text-white/90">
+            Total: {totalLabel} {currency}
+          </p>
+        </div>
+        {notice ? (
+          <p className="mb-2 text-center font-mono text-[11px] text-[#ffb4a4]" role="alert">
+            {notice}
+          </p>
+        ) : null}
+        <div className="grid grid-cols-3 items-center">
+          <div>
+            <button type="button" onClick={() => fileRef.current?.click()} className="rounded-full bg-white/10 px-3 py-2 text-xs" aria-label="Galería">
+              Galería
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) void captureFromFile(file)
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void captureFromCamera()}
+            disabled={!cameraReady}
+            className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-white/85 disabled:opacity-40"
+            aria-label="Capturar"
+          >
+            <span className="h-14 w-14 rounded-full bg-white" />
+          </button>
+          <div className="flex justify-end">
             <button
               type="button"
-              onClick={() => onSearchCatalog(miss.name)}
-              className="mt-2 w-full py-2 font-mono text-[11px] tracking-wide text-muted uppercase"
+              disabled={!canNext}
+              onClick={() => setScreen('review')}
+              className={`rounded-full px-2.5 py-2 font-display text-[13px] tracking-wide whitespace-nowrap uppercase ${canNext ? 'bg-lime text-ink' : 'bg-white/10 text-white/35'}`}
             >
-              Buscar &quot;{miss.name}&quot; en el catálogo
+              Siguiente →
             </button>
-          ) : null}
+          </div>
         </div>
+      </div>
+
+      {detail ? (
+        <ScanDetail
+          item={detail}
+          onClose={() => setDetailId(null)}
+          onChoose={(hit) => void chooseCandidate(detail, hit)}
+          onSearch={() => {
+            const query = detail.read?.name || selectedHit(detail)?.name || ''
+            if (query) onSearchCatalog(query)
+          }}
+        />
       ) : null}
-      <button
-        type="button"
-        onClick={() => void (phase === 'done' ? scanAgain() : capture())}
-        disabled={phase === 'reading' || Boolean(cameraError)}
-        className="mx-auto flex w-full max-w-sm items-center justify-center gap-3 bg-lime py-3.5 font-display text-xl tracking-wide text-ink uppercase disabled:opacity-50"
-      >
-        <span className="grid h-6 w-6 place-items-center rounded-full border-2 border-ink" aria-hidden="true">
-          <span className="h-3 w-3 rounded-full bg-ink" />
-        </span>
-        {phase === 'reading' ? 'Leyendo…' : phase === 'done' ? 'Escanear otra' : 'Escanear ahora'}
-      </button>
-    </section>
+    </div>
   )
 }
 
-function coverSource(videoWidth: number, videoHeight: number) {
-  const videoRatio = videoWidth / videoHeight
-  if (videoRatio > FRAME_RATIO) {
-    const sw = videoHeight * FRAME_RATIO
-    return { sx: (videoWidth - sw) / 2, sy: 0, sw, sh: videoHeight }
+function TrayCard({
+  item,
+  currency,
+  usdToMxn,
+  onOpen,
+  onRemove,
+}: {
+  item: ScanItem
+  currency: 'MXN' | 'USD'
+  usdToMxn: number
+  onOpen: () => void
+  onRemove: () => void
+}) {
+  const hit = selectedHit(item)
+  const name = hit?.name || item.read?.name || 'Carta'
+  const number = printedNumber(item.read, hit)
+  return (
+    <div className="flex w-40 shrink-0 flex-col rounded-2xl bg-white/10 p-2 text-left">
+      <button type="button" onClick={onOpen} className="flex min-h-16 gap-2 text-left">
+        {item.status === 'reading' ? (
+          <img src={item.previewUrl} alt="" className="h-16 w-11 rounded-md object-cover" />
+        ) : (
+          <CardImage
+            src={hit?.imageUrl ?? null}
+            fallbackSrc={hit?.imageFallbackUrl ?? item.previewUrl}
+            name={name}
+            number={number}
+            className="h-16 w-11 rounded-md object-cover"
+          />
+        )}
+        <span className="min-w-0 flex-1">
+          {item.status === 'reading' ? (
+            <span className="text-sm text-white/80">Analizando...</span>
+          ) : item.status === 'error' ? (
+            <span className="line-clamp-3 text-xs text-[#ffb4a4]">{item.message}</span>
+          ) : (
+            <>
+              <span className="line-clamp-2 text-sm leading-tight">{number ? `${name} • ${number}` : name}</span>
+              <span className="mt-1 block font-mono text-[11px] text-lime">{formatDisplayAmount(item.priceMxn, currency, usdToMxn)}</span>
+            </>
+          )}
+          {item.status === 'ready' && item.confidence === 'review' ? (
+            <span className="mt-1 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">Revisar</span>
+          ) : null}
+        </span>
+      </button>
+      <button type="button" onClick={onRemove} className="mt-1 self-end px-1 text-sm text-white/70" aria-label="Quitar del lote">
+        ×
+      </button>
+    </div>
+  )
+}
+
+function ScanDetail({
+  item,
+  onClose,
+  onChoose,
+  onSearch,
+}: {
+  item: ScanItem
+  onClose: () => void
+  onChoose: (hit: CardHit) => void
+  onSearch: () => void
+}) {
+  const hit = selectedHit(item)
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end bg-black/70 sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-label="Detalle de escaneo">
+      <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-ink p-4 text-paper sm:rounded-3xl">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-2xl tracking-wide uppercase">Detalle de escaneo</h2>
+          <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center text-xl" aria-label="Cerrar">
+            ×
+          </button>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <figure>
+            <img src={item.previewUrl} alt="Tu foto" className="aspect-[2.5/3.5] w-full rounded-xl object-cover" />
+            <figcaption className="mt-1 text-center font-mono text-[10px] tracking-wide text-muted uppercase">Tu foto</figcaption>
+          </figure>
+          <figure>
+            <CardImage
+              src={hit?.imageUrl ?? null}
+              fallbackSrc={hit?.imageFallbackUrl ?? null}
+              name={hit?.name || item.read?.name || 'Carta'}
+              number={printedNumber(item.read, hit)}
+              className="aspect-[2.5/3.5] w-full rounded-xl object-cover"
+            />
+            <figcaption className="mt-1 text-center font-mono text-[10px] tracking-wide text-muted uppercase">Coincidencia</figcaption>
+          </figure>
+        </div>
+        {item.message ? <p className="mt-3 font-mono text-xs text-muted">{item.message}</p> : null}
+        <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Resultados alternativos</p>
+        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          {item.candidates.map((candidate) => (
+            <button
+              key={candidate.id}
+              type="button"
+              onClick={() => onChoose(candidate)}
+              className={`w-24 shrink-0 rounded-xl border p-1 text-left ${candidate.id === item.selectedId ? 'border-lime' : 'border-line'}`}
+            >
+              <CardImage
+                src={candidate.imageUrl}
+                fallbackSrc={candidate.imageFallbackUrl}
+                name={candidate.name}
+                number={candidate.numberLabel}
+                className="aspect-[2.5/3.5] w-full rounded-lg object-cover"
+              />
+              <span className="mt-1 block truncate text-[11px]">{candidate.name}</span>
+              <span className="block truncate font-mono text-[10px] text-muted">{candidate.numberLabel}</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={onSearch} className="mt-4 w-full border border-line py-2 font-display tracking-wide uppercase">
+          Buscar manualmente
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function ReviewRow({
+  item,
+  onChange,
+  onOpen,
+}: {
+  item: ScanItem
+  onChange: (patch: Partial<ScanItem>) => void
+  onOpen: () => void
+}) {
+  const hit = selectedHit(item)
+  const name = hit?.name || item.read?.name || 'Carta'
+  const number = printedNumber(item.read, hit)
+  return (
+    <li className="border border-line p-3">
+      <div className="flex gap-3">
+        <CardImage
+          src={hit?.imageUrl ?? null}
+          fallbackSrc={hit?.imageFallbackUrl ?? item.previewUrl}
+          name={name}
+          number={number}
+          className="h-20 w-14 object-cover"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-display text-xl tracking-wide uppercase">{name}</p>
+          <p className="font-mono text-xs text-muted">{number || item.message || 'Sin coincidencia'}</p>
+          {item.confidence === 'review' && item.status === 'ready' ? (
+            <span className="mt-1 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">Revisar</span>
+          ) : null}
+        </div>
+      </div>
+      {item.selectedId ? (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
+              Idioma
+              <select
+                value={item.language}
+                onChange={(event) => onChange({ language: event.target.value === 'EN' ? 'EN' : 'ES-LATAM' })}
+                className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
+              >
+                <option value="ES-LATAM">ES-LATAM</option>
+                <option value="EN">EN</option>
+              </select>
+            </label>
+            <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
+              Condición
+              <select
+                value={item.condition}
+                onChange={(event) => onChange({ condition: event.target.value as CardCondition })}
+                className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
+              >
+                {CONDITIONS.map((condition) => (
+                  <option key={condition} value={condition}>
+                    {condition}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
+              Variante
+              <select
+                value={item.variant}
+                onChange={(event) => onChange({ variant: event.target.value })}
+                className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
+              >
+                {item.variants.map((variant) => (
+                  <option key={variant.id} value={variant.id}>
+                    {variant.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
+              Cantidad
+              <input
+                type="number"
+                min={1}
+                value={item.quantity}
+                onChange={(event) => onChange({ quantity: Math.max(1, Number(event.target.value) || 1) })}
+                className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
+              />
+            </label>
+          </div>
+          <button type="button" onClick={onOpen} className="mt-3 font-mono text-xs text-lime">
+            Abrir ficha
+          </button>
+        </>
+      ) : (
+        <p className="mt-2 font-mono text-xs text-muted">{item.status === 'reading' ? 'Analizando...' : item.message}</p>
+      )}
+    </li>
+  )
+}
+
+function selectedHit(item: ScanItem): CardHit | null {
+  return item.candidates.find((hit) => hit.id === item.selectedId) ?? null
+}
+
+function blankItem(id: string, previewUrl: string, language: CardLanguage): ScanItem {
+  return {
+    id,
+    status: 'reading',
+    previewUrl,
+    message: '',
+    read: null,
+    candidates: [],
+    selectedId: null,
+    confidence: 'review',
+    priceMxn: null,
+    variants: [{ id: 'normal', label: 'Normal' }],
+    language,
+    condition: 'NM',
+    variant: 'normal',
+    quantity: 1,
   }
-  const sh = videoWidth / FRAME_RATIO
-  return { sx: 0, sy: (videoHeight - sh) / 2, sw: videoWidth, sh }
 }
 
-function frameJpeg(video: HTMLVideoElement): string | null {
-  if (!video.videoWidth || !video.videoHeight) return null
-  const height = 512
-  const width = Math.round(height * FRAME_RATIO)
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d')
-  if (!context) return null
-  const source = coverSource(video.videoWidth, video.videoHeight)
-  context.drawImage(video, source.sx, source.sy, source.sw, source.sh, 0, 0, width, height)
-  const url = canvas.toDataURL('image/jpeg', 0.82)
-  const comma = url.indexOf(',')
-  return comma >= 0 ? url.slice(comma + 1) : null
+function languageFor(read: ScanRead, fallback: CardLanguage): CardLanguage {
+  if (read.language === 'en') return 'EN'
+  if (read.language === 'es') return 'ES-LATAM'
+  return fallback
 }
 
-function readLuma(
-  video: HTMLVideoElement,
-  canvas: HTMLCanvasElement,
-  context: CanvasRenderingContext2D | null,
-): Uint8ClampedArray | null {
-  if (!context || !video.videoWidth || !video.videoHeight) return null
-  const source = coverSource(video.videoWidth, video.videoHeight)
-  context.drawImage(video, source.sx, source.sy, source.sw, source.sh, 0, 0, canvas.width, canvas.height)
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
-  const luma = new Uint8ClampedArray(canvas.width * canvas.height)
-  for (let index = 0, pixel = 0; index < pixels.length; index += 4, pixel += 1) {
-    luma[pixel] = Math.round((pixels[index] ?? 0) * 0.3 + (pixels[index + 1] ?? 0) * 0.59 + (pixels[index + 2] ?? 0) * 0.11)
+async function loadQuote(cardId: string, language: CardLanguage, fx: FxRates): Promise<Quote> {
+  const detail = await getCardDetail(cardId)
+  const chosen = preferredVariant(detail.variants)
+  const quote = calculateCardPrices({
+    tcgUsd: chosen?.tcgUsd ?? detail.tcgUsd,
+    marketUsd: chosen?.tcgUsd ?? null,
+    cmEur: chosen?.cmEur ?? detail.cmEur,
+    usdToMxn: fx.usdToMxn,
+    eurToMxn: fx.eurToMxn,
+    rarity: detail.rarity,
+    condition: 'NM',
+    language,
+  })
+  const source = detail.variants.length ? detail.variants : [{ id: 'normal', tcgUsd: null, cmEur: null }]
+  return {
+    priceMxn: quote.intercambio,
+    variant: chosen?.id ?? 'normal',
+    variants: source.map((item) => ({ id: item.id, label: variantLabel(item.id) })),
   }
-  return luma
 }
 
-function contrastOf(sample: Uint8ClampedArray): number {
-  let min = 255
-  let max = 0
-  for (const value of sample) {
-    if (value < min) min = value
-    if (value > max) max = value
-  }
-  return max - min
-}
-
-function meanDiff(left: Uint8ClampedArray, right: Uint8ClampedArray): number {
-  const count = Math.min(left.length, right.length)
-  if (count === 0) return 999
-  let total = 0
-  for (let index = 0; index < count; index += 1) total += Math.abs((left[index] ?? 0) - (right[index] ?? 0))
-  return total / count
-}
-
-function cameraMessage(error: unknown): string {
-  if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')) {
-    return 'Necesito permiso para usar la cámara.'
-  }
-  if (error instanceof DOMException && error.name === 'NotFoundError') {
-    return 'No encontré una cámara en este dispositivo.'
-  }
-  return 'No pude abrir la cámara.'
-}
-
-function sheetLanguage(value: string): CardLanguage | null {
-  const text = value.toLowerCase()
-  if (text.startsWith('es')) return 'ES-LATAM'
-  if (text.startsWith('en')) return 'EN'
-  return null
-}
-
-function collectorNumber(value: string): string {
-  const head = value.trim().replace(/^#/, '').split('/')[0]?.trim() ?? ''
-  if (!head) return ''
-  if (/^\d+$/.test(head)) return String(Number(head))
-  return head.toLowerCase()
-}
-
-function sameCollectorNumber(cardNumber: string, scanned: string): boolean {
-  const left = collectorNumber(cardNumber)
-  const right = collectorNumber(scanned)
-  if (!left || !right) return false
-  return left === right
-}
-
-function scanHeading(name: string, number: string | null): string {
-  const label = name && number ? `${name} (${number})` : name || 'la carta'
-  return `Leí "${label}" · Elige la carta correcta:`
-}
-
-function dedupeHits(hits: CardHit[]): CardHit[] {
-  const seen = new Set<string>()
-  const rows: CardHit[] = []
-  for (const hit of hits) {
-    if (seen.has(hit.id)) continue
-    seen.add(hit.id)
-    rows.push(hit)
-  }
-  return rows
-}
-
-async function findCatalogMatch(scan: ScanPayload): Promise<{ hit: CardHit | null; candidates: CardHit[] }> {
-  if (!scan.number) {
-    const byName = scan.name ? await searchCards(scan.name) : []
-    return { hit: null, candidates: dedupeHits(byName).slice(0, 8) }
-  }
-  const byBoth = scan.name ? await searchCards(`${scan.name} ${scan.number}`) : await searchCards(scan.number)
-  const exact = dedupeHits(byBoth.filter((hit) => sameCollectorNumber(hit.localId, scan.number ?? '')))
-  if (exact.length === 1) return { hit: exact[0] ?? null, candidates: [] }
-  if (exact.length > 1) return { hit: null, candidates: exact.slice(0, 8) }
-  const byName = scan.name ? await searchCards(scan.name) : []
-  return { hit: null, candidates: dedupeHits(byName).slice(0, 8) }
-}
-
-async function scanCard(image: string): Promise<ScanPayload> {
-  const { data, error } = await supabase.functions.invoke('scan-card', { body: { image } })
+async function scanCard(cardImageBase64: string, cornerImageBase64: string): Promise<ScanRead> {
+  const { data, error } = await supabase.functions.invoke('scan-card', {
+    body: { cardImageBase64, cornerImageBase64 },
+  })
   if (error) throw new Error(await readInvokeError(error))
   const body = data as {
     error?: string
     game?: string
     name?: string
     number?: string | null
+    totalInSet?: number | null
     setCode?: string | null
-    localId?: string
+    hp?: number | null
+    firstAttack?: string | null
+    visualRarity?: string | null
     language?: string
+    remaining?: number | null
   }
   if (body?.error) throw new Error(body.error)
   const game = String(body?.game ?? '').toLowerCase().includes('pokemon') ? 'pokemon' : 'other'
-  const rawNumber = body?.number ?? body?.localId
   return {
     game,
     name: typeof body?.name === 'string' ? body.name.trim() : '',
-    number: cleanScannedNumber(rawNumber),
-    setCode: cleanScannedSetCode(body?.setCode),
+    number: cleanNumber(body?.number),
+    totalInSet: positiveInt(body?.totalInSet),
+    setCode: cleanSetCode(body?.setCode),
+    hp: positiveInt(body?.hp),
+    firstAttack: cleanLabel(body?.firstAttack),
+    visualRarity: cleanLabel(body?.visualRarity),
     language: typeof body?.language === 'string' ? body.language : 'other',
+    remaining: typeof body?.remaining === 'number' ? body.remaining : null,
   }
 }
 
-function cleanScannedNumber(value: unknown): string | null {
+function cleanNumber(value: unknown): string | null {
   if (value == null) return null
   const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value : ''
   const head = raw.trim().replace(/^#/, '').split('/')[0]?.trim() ?? ''
@@ -473,11 +743,23 @@ function cleanScannedNumber(value: unknown): string | null {
   return head
 }
 
-function cleanScannedSetCode(value: unknown): string | null {
+function cleanSetCode(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const code = value.trim().toUpperCase()
   if (!/^[A-Z0-9]{2,10}$/.test(code)) return null
   return code
+}
+
+function cleanLabel(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  if (!text || /^(null|none|n\/a)$/i.test(text)) return null
+  return text
+}
+
+function positiveInt(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.round(value)
+  return null
 }
 
 async function readInvokeError(error: unknown): Promise<string> {

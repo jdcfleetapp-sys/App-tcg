@@ -6,7 +6,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - **Backend / DB:** Supabase (Auth Google, PostgreSQL, RLS, Edge Functions).
 - **Catálogo e Imágenes:** `TCGdex` (búsqueda unificada `EN + ES`, filtro estricto anti-TCG Pocket).
 - **Precios y Variantes:** `TCGCSV` (espejo diario gratuito de TCGplayer) + fallback `TCGdex` + caché 24h.
-- **Escáner IA:** Gemini Flash-Lite en `scan-card` (`thinkingBudget: 0`, `maxOutputTokens: 120`, cuota diaria).
+- **Escáner IA:** Gemini 3.5 Flash-Lite en `scan-card` (carta recortada + zoom de esquina, cuota diaria). Sin `thinkingBudget`.
 - **Motor de Precios (`priceEngine.ts`):** Moneda **MXN**, idiomas **`EN`** / **`ES-LATAM`**, condiciones (`NM` a `DMG`) y 3 niveles (**Intercambio 100%**, **Efectivo 85%**, **Tienda 115%**).
 
 ## Fase 0: Setup e Infraestructura ✅ COMPLETADA
@@ -18,6 +18,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [x] Buscador unificado `EN + ES` con filtro anti-TCG Pocket y ficha responsiva con etiqueta `MXN`.
 - [x] Migraciones base (`003_variants_and_history.sql`, `004_cache_variants.sql`).
 - [x] Estructura inicial de Carpetas (`/c/:share_slug`), Cambios y Escáner (`scan-card`).
+- [x] Escáner a pantalla completa: marco de carta, lote continuo, zoom de esquina y alta del lote en la carpeta activa.
 - [x] Selectores de idioma (`ES-LATAM` / `EN`) y moneda (`MXN` / `USD`) en la barra y en la ficha. La ficha puede cambiarlos solo para esa carta.
 
 ### Pendientes para cerrar Fase 1 (por bloques)

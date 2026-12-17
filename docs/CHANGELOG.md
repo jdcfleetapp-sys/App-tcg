@@ -2,6 +2,19 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Escáner a pantalla completa con lote
+
+- **Bloque:** Captura, lectura y alta de cartas.
+- **Resumen:** El escáner ocupa la pantalla, recorta el video al marco `2.5/3.5` y manda a Gemini la carta (hasta 960px) más un zoom del 35% inferior izquierdo. El número solo se acepta si se lee con seguridad; si no, los candidatos se ordenan por PS, primer ataque y rareza visual, y la bandeja marca `Revisar`. La cámara sigue abierta para escanear en lote, `Siguiente` abre la revisión (idioma, condición, variante y cantidad) y agrega el lote a la carpeta activa. La cámara se apaga al salir o al pasar a revisar.
+- **Archivos tocados:**
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `src/features/scanner/crop.ts`
+  - `src/features/scanner/matchScan.ts`
+  - `src/App.tsx`
+  - `supabase/functions/scan-card/index.ts`
+  - `docs/CHANGELOG.md`
+  - `docs/ROADMAP.md`
+
 ## 2026-12-17 — Escáner: número nulo y lista de candidatos
 
 - **Bloque:** Lectura y coincidencia del escáner.
