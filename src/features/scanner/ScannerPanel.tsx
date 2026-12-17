@@ -13,9 +13,11 @@ import { captureFile, captureGuide, guideLuma, meanAbsDiff } from './crop'
 import { matchScan, printedNumber, sameCollectorNumber, type ScanRead } from './matchScan'
 
 const STABLE_DIFF = 28
+const SCENE_CHANGE_DIFF = 40
 const STABLE_MS = 700
+const COOLDOWN_MS = 2500
 const SAMPLE_MS = 120
-const RESHOOT_GAP_MS = 1400
+const QUOTA_MESSAGE = 'Se agotaron las lecturas de hoy. El escaneo automático se apagó.'
 
 type Screen = 'camera' | 'review'
 
@@ -54,11 +56,13 @@ export function ScannerPanel({
   const videoRef = useRef<HTMLVideoElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const trayRef = useRef<HTMLDivElement>(null)
   const itemsRef = useRef<ScanItem[]>([])
   const [screen, setScreen] = useState<Screen>('camera')
   const [items, setItems] = useState<ScanItem[]>([])
   const [auto, setAuto] = useState(true)
   const [hold, setHold] = useState(0)
+  const [awaitingSwap, setAwaitingSwap] = useState(false)
   const [cameraReady, setCameraReady] = useState(false)
   const [cameraError, setCameraError] = useState('')
   const [remaining, setRemaining] = useState<number | null>(null)
@@ -87,6 +91,16 @@ export function ScannerPanel({
   useEffect(() => {
     void getFxRates().then(setFx).catch(() => undefined)
   }, [])
+
+  useEffect(() => {
+    const tray = trayRef.current
+    if (!tray) return
+    tray.scrollTo({ left: tray.scrollWidth, behavior: 'smooth' })
+  }, [items.length])
+
+  useEffect(() => {
+    if (screen !== 'camera' || !auto) setAwaitingSwap(false)
+  }, [auto, screen])
 
   useEffect(
     () => () => {
@@ -140,9 +154,12 @@ export function ScannerPanel({
     const frame = frameRef.current
     if (!video || !frame) return
     let previous: Uint8ClampedArray | null = null
+    let lastCaptured: Uint8ClampedArray | null = null
     let stableFor = 0
     let last = performance.now()
-    let coolUntil = 0
+    let lockedAt = 0
+    let sawChange = false
+    let changeStreak = 0
     const timer = window.setInterval(() => {
       const now = performance.now()
       const elapsed = now - last
@@ -154,26 +171,52 @@ export function ScannerPanel({
         setHold(0)
         return
       }
-      if (now < coolUntil || meanAbsDiff(previous, sample) > STABLE_DIFF) {
+      const locked = lastCaptured != null
+      if (locked && lastCaptured) {
+        const changed = meanAbsDiff(sample, lastCaptured) >= SCENE_CHANGE_DIFF
+        changeStreak = changed ? changeStreak + 1 : 0
+        if (changeStreak >= 3 && !sawChange) {
+          sawChange = true
+          setAwaitingSwap(false)
+        }
+        const cooled = now - lockedAt >= COOLDOWN_MS
+        if (!sawChange || !changed || !cooled || meanAbsDiff(previous, sample) > STABLE_DIFF) {
+          stableFor = 0
+        } else {
+          stableFor += elapsed
+          if (stableFor >= STABLE_MS) {
+            stableFor = 0
+            lastCaptured = sample
+            lockedAt = now
+            sawChange = false
+            changeStreak = 0
+            void captureFromCamera('auto')
+          }
+        }
+      } else if (meanAbsDiff(previous, sample) > STABLE_DIFF) {
         stableFor = 0
       } else {
         stableFor += elapsed
         if (stableFor >= STABLE_MS) {
           stableFor = 0
-          coolUntil = now + RESHOOT_GAP_MS
-          void captureFromCamera()
+          lastCaptured = sample
+          lockedAt = now
+          sawChange = false
+          changeStreak = 0
+          void captureFromCamera('auto')
         }
       }
       previous = sample
-      setHold(Math.min(1, stableFor / STABLE_MS))
+      setHold(locked && !sawChange ? 0 : Math.min(1, stableFor / STABLE_MS))
     }, SAMPLE_MS)
     return () => window.clearInterval(timer)
   }, [auto, cameraReady, screen])
 
-  async function captureFromCamera() {
+  async function captureFromCamera(source: 'auto' | 'manual' = 'manual') {
     const video = videoRef.current
     const frame = frameRef.current
     if (!video || !frame || !cameraReady) return
+    if (source === 'auto') setAwaitingSwap(true)
     navigator.vibrate?.(25)
     try {
       const shot = await captureGuide(video, frame)
@@ -219,6 +262,14 @@ export function ScannerPanel({
         message: matched.selected ? '' : 'No encontré esa carta en el catálogo.',
       })
     } catch (error) {
+      if (error instanceof ScanQuotaError) {
+        dropItem(id)
+        setAuto(false)
+        setAwaitingSwap(false)
+        setRemaining(0)
+        setNotice(error.message)
+        return
+      }
       patchItem(id, {
         status: 'error',
         message: error instanceof Error ? error.message : 'No pude leer la carta.',
@@ -230,7 +281,7 @@ export function ScannerPanel({
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)))
   }
 
-  function removeItem(id: string) {
+  function dropItem(id: string) {
     setItems((current) => {
       const target = current.find((item) => item.id === id)
       if (target) URL.revokeObjectURL(target.previewUrl)
@@ -331,6 +382,13 @@ export function ScannerPanel({
     <div className="fixed inset-0 z-50 bg-black text-white">
       <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" playsInline muted autoPlay />
       <div className="pointer-events-none absolute inset-x-0 top-[46%] flex -translate-y-1/2 flex-col items-center px-4">
+        <p className="mb-3 max-w-[92vw] rounded-full bg-black/55 px-3 py-1 text-center font-mono text-[11px] tracking-wide text-white/90">
+          {awaitingSwap
+            ? 'Carta capturada · Cambia de carta para escanear otra'
+            : remaining != null
+              ? `Quedan ${remaining} lecturas`
+              : 'Centra el frente de la carta'}
+        </p>
         <div
           ref={frameRef}
           className="relative aspect-[2.5/3.5] h-[min(54dvh,430px)] max-w-[86vw] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
@@ -344,9 +402,6 @@ export function ScannerPanel({
           </span>
           {cameraError ? <p className="absolute inset-4 grid place-items-center text-center text-sm">{cameraError}</p> : null}
         </div>
-        <p className="mt-3 rounded-full bg-black/55 px-3 py-1 font-mono text-[11px] tracking-wide text-white/90">
-          {remaining != null ? `Quedan ${remaining} lecturas` : 'Centra el frente de la carta'}
-        </p>
       </div>
 
       <header className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -366,9 +421,9 @@ export function ScannerPanel({
 
       <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {items.length ? (
-          <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
+          <div ref={trayRef} className="mb-3 flex gap-2 overflow-x-auto pb-1">
             {items.map((item) => (
-              <TrayCard key={item.id} item={item} currency={currency} usdToMxn={fx.usdToMxn} onOpen={() => setDetailId(item.id)} onRemove={() => removeItem(item.id)} />
+              <TrayCard key={item.id} item={item} currency={currency} usdToMxn={fx.usdToMxn} onOpen={() => setDetailId(item.id)} onRemove={() => dropItem(item.id)} />
             ))}
           </div>
         ) : null}
@@ -700,11 +755,16 @@ async function loadQuote(cardId: string, language: CardLanguage, fx: FxRates): P
   }
 }
 
+class ScanQuotaError extends Error {}
+
 async function scanCard(cardImageBase64: string, cornerImageBase64: string): Promise<ScanRead> {
   const { data, error } = await supabase.functions.invoke('scan-card', {
     body: { cardImageBase64, cornerImageBase64 },
   })
-  if (error) throw new Error(await readInvokeError(error))
+  if (error) {
+    if (isQuotaError(error)) throw new ScanQuotaError(QUOTA_MESSAGE)
+    throw new Error(await readInvokeError(error))
+  }
   const body = data as {
     error?: string
     game?: string
@@ -760,6 +820,12 @@ function cleanLabel(value: unknown): string | null {
 function positiveInt(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.round(value)
   return null
+}
+
+function isQuotaError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const context = (error as { context?: unknown }).context
+  return context instanceof Response && context.status === 429
 }
 
 async function readInvokeError(error: unknown): Promise<string> {

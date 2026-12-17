@@ -18,7 +18,7 @@ function json(body: unknown, status = 200): Response {
 
 const PROMPT = [
   'La primera imagen es la carta completa, recortada al marco.',
-  'Si llega una segunda imagen, es un zoom del 35% inferior izquierdo: ahí están el número (171/086) y el código de set.',
+  'Si llega una segunda imagen, es el 50% inferior izquierdo del marco, con un margen para no depender del borde. Ahí están el número (171/086) y el código de set, aunque la carta no llene todo el marco.',
   'Lee number, totalInSet y setCode en esa segunda imagen. No inventes dígitos a partir de la carta completa.',
   'Si el número está borroso, cortado o con poco contraste, number es null. No completes cifras.',
   'Cuando number sea null, completa igual hp, firstAttack y visualRarity: sirven de respaldo para identificar la carta.',

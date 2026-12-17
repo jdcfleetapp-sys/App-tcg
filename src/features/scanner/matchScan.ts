@@ -19,16 +19,6 @@ export type ScanMatch = {
   candidates: CardHit[]
 }
 
-const RARITY_KEYS = [
-  'special illustration rare',
-  'illustration rare',
-  'hyper rare',
-  'full art',
-  'ultra rare',
-  'double rare',
-  'secret rare',
-]
-
 type CardHints = { hp: number | null; rarity: string; attack: string }
 
 export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
@@ -39,7 +29,7 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
     scan.name ? searchCards(scan.name).catch(() => []) : Promise.resolve([]),
   ])
   const exact = scan.number ? dedupeHits(numbered.filter((hit) => sameCollectorNumber(hit.localId, scan.number ?? ''))) : []
-  const pool = dedupeHits([...exact, ...byName, ...numbered]).slice(0, 8)
+  const pool = dedupeHits([...exact, ...byName, ...numbered]).slice(0, 10)
 
   if (exact.length === 1) {
     const hit = exact[0] ?? null
@@ -93,11 +83,11 @@ async function rankByHints(hits: CardHit[], scan: ScanRead): Promise<CardHit[]> 
   if (hits.length < 2) return hits
   const wantsHints = scan.hp != null || Boolean(scan.firstAttack) || Boolean(scan.visualRarity)
   if (!wantsHints) return hits
-  const hints = await Promise.all(hits.slice(0, 6).map((hit) => cardHints(hit.id)))
+  const hints = await Promise.all(hits.map((hit) => cardHints(hit.id)))
   return hits
     .map((hit, index) => ({
       hit,
-      score: numberBoost(hit, scan) + (index < hints.length ? hintScore(scan, hints[index]) : 0),
+      score: numberBoost(hit, scan) + hintScore(scan, hints[index] ?? { hp: null, rarity: '', attack: '' }),
       index,
     }))
     .sort((left, right) => right.score - left.score || left.index - right.index)
@@ -105,10 +95,13 @@ async function rankByHints(hits: CardHit[], scan: ScanRead): Promise<CardHit[]> 
 }
 
 function hintScore(scan: ScanRead, hints: CardHints): number {
+  const hpMatch = scan.hp != null && hints.hp === scan.hp
+  const rarityMatch = Boolean(scan.visualRarity && sameRarityTier(scan.visualRarity, hints.rarity))
   let score = 0
-  if (scan.hp != null && hints.hp === scan.hp) score += 8
-  if (scan.firstAttack && fold(hints.attack) === fold(scan.firstAttack)) score += 6
-  if (scan.visualRarity && rarityOverlap(scan.visualRarity, hints.rarity)) score += 5
+  if (hpMatch && rarityMatch) score += 80
+  else if (hpMatch) score += 16
+  else if (rarityMatch) score += 14
+  if (scan.firstAttack && hints.attack && fold(hints.attack) === fold(scan.firstAttack)) score += 6
   return score
 }
 
@@ -129,12 +122,25 @@ async function cardHints(cardId: string): Promise<CardHints> {
   }
 }
 
-function rarityOverlap(visual: string, catalog: string): boolean {
-  const left = fold(visual)
-  const right = fold(catalog)
+function sameRarityTier(visual: string, catalog: string): boolean {
+  const left = rarityTier(visual)
+  const right = rarityTier(catalog)
   if (!left || !right) return false
-  if (left === right || left.includes(right) || right.includes(left)) return true
-  return RARITY_KEYS.some((key) => left.includes(key) && right.includes(key))
+  return left === right
+}
+
+function rarityTier(value: string): string | null {
+  const text = fold(value)
+  if (!text) return null
+  if (text.includes('special illustration') || text.includes('ilustracion especial')) return 'sir'
+  if (text.includes('hyper') || text.includes('hiper')) return 'hyper'
+  if (text.includes('full art') || text.includes('illustration') || text.includes('ilustracion')) return 'illustration'
+  if (text.includes('ultra')) return 'ultra'
+  if (text.includes('double') || text.includes('doble')) return 'double'
+  if (text.includes('secret') || text.includes('secreta')) return 'secret'
+  if (text.includes('rare') || text.includes('rara')) return 'rare'
+  if (text.includes('common') || text.includes('comun') || text.includes('uncommon') || text.includes('infrecuente')) return 'common'
+  return null
 }
 
 function fold(value: string): string {

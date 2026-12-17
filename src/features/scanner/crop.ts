@@ -1,6 +1,8 @@
 const CARD_RATIO = 2.5 / 3.5
 const CARD_MAX_HEIGHT = 960
 const CORNER_LONG_SIDE = 512
+const CORNER_SPAN = 0.5
+const CORNER_INSET = 0.04
 const JPEG_QUALITY = 0.85
 
 export type CardShot = {
@@ -116,15 +118,19 @@ function drawRegion(source: CanvasImageSource, region: Region, maxHeight: number
 }
 
 function cornerCanvas(card: HTMLCanvasElement): HTMLCanvasElement {
-  const sw = card.width * 0.35
-  const sh = card.height * 0.35
-  const scale = CORNER_LONG_SIDE / Math.max(sw, sh)
+  const sw = card.width * CORNER_SPAN
+  const sh = card.height * CORNER_SPAN
+  const sx = clamp(card.width * CORNER_INSET, 0, card.width - 1)
+  const sy = clamp(card.height - sh - card.height * CORNER_INSET, 0, card.height - 1)
+  const cropW = clamp(sw, 1, card.width - sx)
+  const cropH = clamp(sh, 1, card.height - sy)
+  const scale = CORNER_LONG_SIDE / Math.max(cropW, cropH)
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(sw * scale))
-  canvas.height = Math.max(1, Math.round(sh * scale))
+  canvas.width = Math.max(1, Math.round(cropW * scale))
+  canvas.height = Math.max(1, Math.round(cropH * scale))
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('No pude recortar la esquina.')
-  ctx.drawImage(card, 0, card.height - sh, sw, sh, 0, 0, canvas.width, canvas.height)
+  ctx.drawImage(card, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height)
   return canvas
 }
 

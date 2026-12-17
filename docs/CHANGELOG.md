@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Escáner: esquina más amplia, anti-ráfaga y cuota
+
+- **Bloque:** Lectura y disparo automático.
+- **Resumen:** El zoom de esquina cubre el 50% inferior izquierdo, con un margen para leer el número aunque la carta no llene el marco. Si el número no coincide, la sugerencia prioriza PS y rareza visual juntos (una Special Illustration Rare de 300 PS queda delante de una ex regular). En Auto, cada disparo espera 2,5 s y un cambio real de carta antes de volver a disparar. La píldora queda arriba del marco, el carrusel se desplaza a la carta nueva y un 429 apaga Auto sin meter una tarjeta rota al lote.
+- **Archivos tocados:**
+  - `src/features/scanner/crop.ts`
+  - `src/features/scanner/matchScan.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `supabase/functions/scan-card/index.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — Escáner a pantalla completa con lote
 
 - **Bloque:** Captura, lectura y alta de cartas.
