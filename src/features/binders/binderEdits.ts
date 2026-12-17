@@ -1,0 +1,20 @@
+import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
+import { supabase } from '../../lib/supabase'
+
+export type BinderCardPatch = {
+  language?: CardLanguage
+  condition?: CardCondition
+  variant?: string
+  quantity?: number
+  price_paid_mxn?: number | null
+}
+
+function failure(error: { message: string; code?: string }): Error {
+  if (error.code === '42501') return new Error('No tienes permiso para hacer eso.')
+  return new Error(error.message)
+}
+
+export async function patchBinderCard(id: string, patch: BinderCardPatch): Promise<void> {
+  const { error } = await supabase.from('binder_cards').update(patch).eq('id', id)
+  if (error) throw failure(error)
+}

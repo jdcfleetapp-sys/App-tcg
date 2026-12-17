@@ -1,0 +1,187 @@
+@property --rotate-x {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@property --rotate-y {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@property --card-opacity {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.holo-stage {
+  perspective: 900px;
+}
+
+.holo-card {
+  --pointer-x: 50%;
+  --pointer-y: 50%;
+  --rotate-x: 0deg;
+  --rotate-y: 0deg;
+  --background-x: 50%;
+  --background-y: 50%;
+  --card-opacity: 0;
+  position: relative;
+  height: 100%;
+  transform: rotateX(var(--rotate-x)) rotateY(var(--rotate-y));
+  transform-style: preserve-3d;
+  border-radius: 0.7rem;
+  isolation: isolate;
+  touch-action: none;
+  will-change: transform;
+}
+
+.holo-card.is-idle {
+  transition:
+    --rotate-x 0.55s ease,
+    --rotate-y 0.55s ease,
+    --card-opacity 0.45s ease,
+    transform 0.55s ease;
+}
+
+.holo-card img,
+.holo-fallback {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+  background: #0c100e;
+}
+
+.holo-fallback {
+  display: grid;
+  place-items: center;
+  padding: 0.75rem;
+  text-align: center;
+}
+
+.holo-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.holo-holo,
+.holo-reverse,
+.holo-prism {
+  opacity: calc(0.35 + (var(--card-opacity) * 0.2));
+}
+
+.holo-glare {
+  z-index: 4;
+  mix-blend-mode: soft-light;
+  opacity: calc(var(--card-opacity) * 0.45);
+  background: radial-gradient(
+    farthest-corner circle at var(--pointer-x) var(--pointer-y),
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.14) 18%,
+    rgba(255, 255, 255, 0.04) 36%,
+    transparent 58%
+  );
+}
+
+.holo-holo {
+  z-index: 2;
+  mix-blend-mode: color-dodge;
+  filter: saturate(0.72);
+  background:
+    repeating-linear-gradient(
+      115deg,
+      hsl(0 0% 100% / 0) 0%,
+      hsl(12 55% 58% / 0.2) 7%,
+      hsl(48 50% 58% / 0.18) 14%,
+      hsl(130 40% 52% / 0.16) 22%,
+      hsl(188 45% 54% / 0.18) 30%,
+      hsl(262 40% 60% / 0.18) 38%,
+      hsl(320 42% 58% / 0.18) 46%,
+      hsl(0 0% 100% / 0) 54%
+    ),
+    linear-gradient(115deg, transparent 36%, rgba(255, 255, 255, 0.08) 48%, transparent 62%);
+  background-position:
+    var(--background-x) var(--background-y),
+    var(--background-x) var(--background-y);
+  background-size: 240% 240%, 180% 180%;
+}
+
+.holo-reverse {
+  z-index: 2;
+  mix-blend-mode: soft-light;
+  filter: saturate(0.7);
+  background:
+    linear-gradient(
+      125deg,
+      rgba(170, 176, 184, 0.1) 0%,
+      rgba(255, 255, 255, 0.28) 18%,
+      rgba(120, 128, 138, 0.18) 36%,
+      rgba(236, 240, 244, 0.24) 54%,
+      rgba(92, 98, 108, 0.16) 72%,
+      rgba(210, 214, 220, 0.2) 100%
+    ),
+    repeating-linear-gradient(
+      115deg,
+      transparent 0 8px,
+      rgba(255, 255, 255, 0.12) 8px 9px
+    );
+  background-position:
+    var(--background-x) var(--background-y),
+    var(--background-x) var(--background-y);
+  background-size: 180% 180%, 140% 140%;
+}
+
+.holo-prism {
+  z-index: 2;
+  mix-blend-mode: overlay;
+  filter: saturate(0.65) brightness(0.96);
+  background:
+    conic-gradient(
+      from 18deg at var(--pointer-x) var(--pointer-y),
+      hsl(348 42% 58% / 0.55),
+      hsl(38 40% 56% / 0.45),
+      hsl(58 38% 60% / 0.4),
+      hsl(150 32% 50% / 0.45),
+      hsl(192 38% 54% / 0.45),
+      hsl(230 32% 60% / 0.45),
+      hsl(292 32% 58% / 0.45),
+      hsl(348 42% 58% / 0.55)
+    ),
+    repeating-linear-gradient(
+      128deg,
+      transparent 0 14px,
+      rgba(255, 255, 255, 0.1) 14px 15px
+    );
+  background-size: 160% 160%, 180% 180%;
+  background-position:
+    var(--background-x) var(--background-y),
+    var(--background-x) var(--background-y);
+}
+
+.holo-normal {
+  z-index: 2;
+  mix-blend-mode: soft-light;
+  opacity: calc(var(--card-opacity) * 0.35);
+  background: linear-gradient(
+    118deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.28) 48%,
+    transparent 66%
+  );
+  background-position: var(--background-x) var(--background-y);
+  background-size: 220% 220%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holo-card,
+  .holo-card.is-idle {
+    transform: none;
+    transition: none;
+  }
+}

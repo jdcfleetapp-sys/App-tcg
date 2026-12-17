@@ -1,0 +1,46 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Barlow', 'Avenir Next', 'Segoe UI', sans-serif;
+  --font-display: 'Barlow Condensed', 'Barlow', 'Arial Narrow', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Consolas', ui-monospace, monospace;
+  --color-ink: #101410;
+  --color-paper: #f4f7f2;
+  --color-muted: #c5d0c6;
+  --color-lime: #dff25a;
+  --color-line: #303a32;
+  --color-alert: #ff5d3a;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+::selection {
+  background: #dff25a;
+  color: #101410;
+}
+
+:focus-visible {
+  outline: 2px solid #dff25a;
+  outline-offset: 2px;
+}

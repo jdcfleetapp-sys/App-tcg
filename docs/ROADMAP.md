@@ -1,0 +1,59 @@
+# Roadmap — Tracker TCG LATAM (`app-tcg`)
+Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, diseñado para competir directamente con Collectr en México y LATAM mediante precios reales de mercado, soporte bilingüe (`EN / ES-LATAM`), carpetas compartibles y escaneo rápido con cámara.
+
+## Stack y Reglas Base
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS (PWA listo para móvil).
+- **Backend / DB:** Supabase (Auth Google, PostgreSQL, RLS, Edge Functions).
+- **Catálogo e Imágenes:** `TCGdex` (búsqueda unificada `EN + ES`, filtro estricto anti-TCG Pocket).
+- **Precios y Variantes:** `TCGCSV` (espejo diario gratuito de TCGplayer) + fallback `TCGdex` + caché 24h.
+- **Escáner IA:** Gemini Flash-Lite en `scan-card` (`thinkingBudget: 0`, `maxOutputTokens: 120`, cuota diaria).
+- **Motor de Precios (`priceEngine.ts`):** Moneda **MXN**, idiomas **`EN`** / **`ES-LATAM`**, condiciones (`NM` a `DMG`) y 3 niveles (**Intercambio 100%**, **Efectivo 85%**, **Tienda 115%**).
+
+## Fase 0: Setup e Infraestructura ✅ COMPLETADA
+- [x] Repo inicializado en `D:\app-tcg`, Supabase conectado, RLS y Google OAuth activos.
+
+## Fase 1: MVP Core 🚧 EN PULIDO FINAL
+### Ya implementado (base)
+- [x] Motor de precios (`priceEngine.ts`) y tipo de cambio (`fx.ts`).
+- [x] Buscador unificado `EN + ES` con filtro anti-TCG Pocket y ficha responsiva con etiqueta `MXN`.
+- [x] Migraciones base (`003_variants_and_history.sql`, `004_cache_variants.sql`).
+- [x] Estructura inicial de Carpetas (`/c/:share_slug`), Cambios y Escáner (`scan-card`).
+- [x] Selectores de idioma (`ES-LATAM` / `EN`) y moneda (`MXN` / `USD`) en la barra y en la ficha. La ficha puede cambiarlos solo para esa carta.
+
+### Pendientes para cerrar Fase 1 (por bloques)
+- [x] **Bloque A — Carpetas y Portafolio rápido (mejorando UX vs Collectr):**
+  - Selector de **carpeta activa por defecto** (`Agregando a: [Carpeta]`) con botón rápido `+` y stepper `- 1 +` directo en grid y ficha.
+  - Vista de carpeta dividida en **`Resumen`** (valor total Intercambio/Efectivo MXN, ganancia/pérdida real gratis, Top cartas más valiosas, link público) y **`Cartas`** (filtros de idioma/precio gratis).
+- [ ] **Bloque B — Selector de Set visual + Calculadora de Cambios real:**
+  - Selector de expansión en modal/panel agrupado por era con **logo oficial del set** y nombres bilingües (`ES · EN`).
+  - Evolucionar a un **Explorador Visual de Sets** con cards por expansión: logo oficial, fecha de lanzamiento, **barra de progreso de colección (`X/Y` cartas y `%`)** y **valor total acumulado de ese set en MXN**, con filtro por idioma (`ES-LATAM / EN`) y buscador de sets.
+  - [x] Calculadora de cambios con **porcentaje independiente por lado** (`100%`, `85%`, `80%`, `70%` o personalizado) + **campo de efectivo (`+$ MXN`)** para tratos asimétricos. Historial, resumen compartible y sync opcional de carpeta en `007`.
+- [ ] **Bloque C — Precios TCGCSV + Despliegue en Vercel (HTTPS):**
+  - [x] Edge Function `tcgcsv-prices` para igualar precios y variantes (*Unlimited*, *Shadowless*, *1st Edition*, *Reverse Holo*) contra Collectr.
+  - Configurar `GEMINI_API_KEY` en Supabase Secrets.
+  - [x] `vercel.json` con rewrite SPA y manifest PWA instalable (`Tracker TCG LATAM`, iconos 192 y 512, `theme-color` `#101410`).
+  - Deploy en **Vercel** (HTTPS obligatorio) para probar el escáner real desde el celular.
+
+## Fase 2: Analíticas, Producto Cerrado y Pulido Visual ⏳ PRÓXIMA
+- [ ] **Gráficas de precio histórico:** mínimo histórico, máximo y tendencia (7 / 30 / 90 días) desde `card_price_history`. La ficha ya tiene el bloque `Historial y métricas` (`7D | 30D | 90D | 1A`); falta la serie.
+- [ ] **Checklist visual descargable en PDF por expansión (100% en navegador, costo $0):**
+  - Dos plantillas en formato **Carta (Letter)**: **Checklist compacto (4×5 / 5×5)** con miniatura, número, nombre y casillas (`☐ Normal` / `☐ Reverse`) y **Plantilla de Binder (3×3)** a escala para ubicar cartas faltantes.
+  - Modo **en blanco** o **sincronizado con tu carpeta** (cartas que ya tienes marcadas/a color y faltantes en blanco y negro).
+  - Encabezado con logo oficial del set (imágenes `low` de TCGdex para PDF ligero) y pie de página discreto con QR de la app.
+- [ ] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres.
+- [x] **Efectos CSS en cartas (`<HoloCard/>`):** inclinación 2.5D y reflejos holo según `rarity` (solo en Ficha y apertura de sobres).
+- [ ] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**
+- [ ] **Soporte para Cartas Gradeadas (Slabs):** registro de certificadora (`PSA`, `BGS`, `CGC`, `TAG`, `ACE`) y grado.
+- [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones (portafolio MXN, escáner, calculadora de cambios, carpetas), bloque de **Creadores / Showcase LATAM** y CTA directo a la PWA.
+- [ ] **Plan PRO (Freemium):** escaneos ilimitados, exportación de inventario y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
+
+## Fase 3: Escaparate MX, Comunidad y Pre-Grading 🔮 FUTURO
+- [ ] **Escaparate de Tiendas MX (Intermediario sin pasarela de pagos):**
+  - Tablas `stores` y `store_listings` (enfocado a producto cerrado y *hits*).
+  - Bloque *"Disponible en tiendas MX"* en la Ficha con link directo a **WhatsApp** o web de la tienda, contador de clics salientes y confirmación de stock cada 15–30 días.
+- [x] **Mercado P2P (MVP):** `market_listings` separado del Tracker, fotos WebP, puente desde la ficha y contacto por WhatsApp. Tope de 15 activas en la cuenta gratuita.
+- [ ] **Vitrina Comunitaria P2P:** switch en carpetas (`Disponible para venta/cambio`) filtrable por ciudad/estado con contacto directo por WhatsApp.
+- [ ] **Pre-Grading Virtual:** evaluación asistida con cámara/IA de centrado, esquinas y bordes.
+
+## Fase 4: Expansión Multi-TCG 🔮 FUTURO
+- [ ] **Hub Multi-TCG:** soporte gradual para otros juegos populares en LATAM (One Piece, Yu-Gi-Oh!, Magic, Lorcana, Digimon, Dragon Ball) bajo la misma arquitectura de portafolio, escáner y precios en MXN.

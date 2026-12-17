@@ -1,0 +1,241 @@
+import type { Session } from '@supabase/supabase-js'
+import { useState } from 'react'
+import { useTrade, type TradeSide } from '../../context/TradeContext'
+import { usePreferences } from '../../context/PreferencesContext'
+import { calculateCardPrices } from '../../engine/priceEngine'
+import { listBinderCards, listMyBinders, type BinderCardRow, type BinderRow } from '../../services/binders'
+import { preferredVariant, variantLabel } from '../../services/cardVariants'
+import { getFxRates } from '../../services/fx'
+import { getCardDetail, searchCards, type CardHit } from '../../services/tcgdex'
+import { useBinderQuotes, type PricedBinderLine } from '../binders/useBinderQuotes'
+
+export function TradeSources({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
+  const { add } = useTrade()
+  const { cardLang } = usePreferences()
+  const [side, setSide] = useState<TradeSide>('give')
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<CardHit[]>([])
+  const [searching, setSearching] = useState(false)
+  const [pricingId, setPricingId] = useState<string | null>(null)
+  const [binderOpen, setBinderOpen] = useState(false)
+  const [binders, setBinders] = useState<BinderRow[]>([])
+  const [binderId, setBinderId] = useState('')
+  const [cards, setCards] = useState<BinderCardRow[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { lines } = useBinderQuotes(cards)
+
+  async function search() {
+    const trimmed = query.trim()
+    if (!trimmed) return
+    setSearching(true)
+    setError(null)
+    try {
+      const next = await searchCards(trimmed)
+      setHits(next.slice(0, 8))
+      if (next.length === 0) setError('No encontré cartas con esa búsqueda.')
+    } catch (reason: unknown) {
+      setHits([])
+      setError(reason instanceof Error ? reason.message : 'No pude buscar en el catálogo.')
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  async function addHit(hit: CardHit) {
+    setPricingId(hit.id)
+    setError(null)
+    try {
+      const [detail, fx] = await Promise.all([getCardDetail(hit.id), getFxRates()])
+      const variant = preferredVariant(detail.variants)
+      const quote = calculateCardPrices({
+        tcgUsd: variant?.tcgUsd ?? detail.tcgUsd,
+        marketUsd: detail.priceSource === 'tcgcsv' ? (variant?.tcgUsd ?? detail.tcgUsd) : null,
+        cmEur: variant?.cmEur ?? detail.cmEur,
+        usdToMxn: fx.usdToMxn,
+        eurToMxn: fx.eurToMxn,
+        rarity: detail.rarity,
+        condition: 'NM',
+        language: cardLang,
+      })
+      const name = cardLang === 'ES-LATAM' ? detail.nameEs || detail.nameEn : detail.nameEn
+      add(side, {
+        cardId: detail.id,
+        name,
+        setName: detail.setName,
+        numberLabel: detail.numberLabel,
+        localId: detail.localId,
+        variantId: variant?.id ?? 'normal',
+        variantLabel: variantLabel(variant?.id ?? 'normal'),
+        language: cardLang,
+        condition: 'NM',
+        intercambio: quote.intercambio,
+        imageUrl: detail.imageUrl ?? detail.imageFallbackUrl,
+      })
+      setNotice(`Agregada a ${side === 'give' ? 'Yo doy' : 'Yo recibo'}.`)
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : 'No pude agregar la carta.')
+    } finally {
+      setPricingId(null)
+    }
+  }
+
+  function addBinderLine(line: PricedBinderLine) {
+    add(side, {
+      cardId: line.cardId,
+      name: line.name,
+      setName: line.setName,
+      numberLabel: line.numberLabel,
+      localId: line.numberLabel,
+      variantId: line.variant,
+      variantLabel: variantLabel(line.variant),
+      language: line.language,
+      condition: line.condition,
+      intercambio: line.intercambio,
+      imageUrl: line.imageUrl,
+      binderCardId: line.id,
+      quantity: 1,
+    })
+    setNotice(`Agregada a ${side === 'give' ? 'Yo doy' : 'Yo recibo'}.`)
+  }
+
+  async function openBinder() {
+    if (!session) {
+      onSignIn()
+      return
+    }
+    setBinderOpen(true)
+    setError(null)
+    try {
+      const rows = await listMyBinders()
+      setBinders(rows)
+      const nextId = binderId || rows[0]?.id || ''
+      setBinderId(nextId)
+      if (nextId) setCards(await listBinderCards(nextId))
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : 'No pude abrir Mi Carpeta.')
+    }
+  }
+
+  return (
+    <div className="mt-4 border border-line px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">Agregar carta</p>
+        <div className="flex border border-line" role="group" aria-label="Lado">
+          {(
+            [
+              ['give', 'Yo doy'],
+              ['receive', 'Yo recibo'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={side === id}
+              onClick={() => setSide(id)}
+              className="px-2 py-1 font-display text-[12px] tracking-wide uppercase"
+              style={
+                side === id
+                  ? { backgroundColor: '#dff25a', color: '#101410', fontWeight: 700 }
+                  : { backgroundColor: '#101410', color: '#8b978c', fontWeight: 500 }
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <form
+        className="mt-2 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void search()
+        }}
+      >
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar en el catálogo"
+          aria-label="Buscar en el catálogo"
+          className="min-w-0 flex-1 border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
+        />
+        <button type="submit" className="border border-lime px-3 font-display text-sm text-lime uppercase">
+          {searching ? '…' : 'Buscar'}
+        </button>
+      </form>
+      <button type="button" onClick={() => void openBinder()} className="mt-2 font-display text-sm tracking-wide text-lime uppercase">
+        Agregar desde Mi Carpeta
+      </button>
+      {notice ? <p className="mt-2 font-mono text-xs text-lime">{notice}</p> : null}
+      {error ? <p className="mt-2 font-mono text-xs text-alert">{error}</p> : null}
+      {hits.length > 0 ? (
+        <ul className="mt-2 divide-y divide-line border-t border-line">
+          {hits.map((hit) => (
+            <li key={hit.id} className="flex items-center justify-between gap-2 py-2">
+              <p className="min-w-0 truncate text-sm">
+                {hit.name}
+                <span className="mt-0.5 block font-mono text-[11px] text-muted">
+                  {hit.numberLabel || hit.localId} · {hit.setName}
+                </span>
+              </p>
+              <button
+                type="button"
+                disabled={pricingId === hit.id}
+                onClick={() => void addHit(hit)}
+                className="shrink-0 border border-line px-2 py-1 font-display text-sm uppercase disabled:opacity-50"
+              >
+                {pricingId === hit.id ? '…' : 'Agregar'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {binderOpen ? (
+        <div className="mt-3 border border-line p-2">
+          <label className="block text-[11px] tracking-wider text-zinc-400 uppercase">
+            Carpeta
+            <select
+              value={binderId}
+              onChange={(event) => {
+                const next = event.target.value
+                setBinderId(next)
+                void listBinderCards(next)
+                  .then(setCards)
+                  .catch((reason: unknown) => {
+                    setError(reason instanceof Error ? reason.message : 'No pude leer la carpeta.')
+                  })
+              }}
+              className="mt-1 w-full border border-line bg-ink px-2 py-2 text-sm text-paper"
+            >
+              {binders.map((binder) => (
+                <option key={binder.id} value={binder.id}>
+                  {binder.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {lines.length === 0 ? <p className="py-2 text-sm text-muted">Esta carpeta no tiene cartas.</p> : null}
+          <ul className="max-h-56 divide-y divide-line overflow-y-auto">
+            {lines.map((line) => (
+              <li key={line.id} className="flex items-center justify-between gap-2 py-2">
+                <p className="min-w-0 truncate text-sm">
+                  {line.name}
+                  <span className="mt-0.5 block font-mono text-[11px] text-muted">
+                    {line.condition} · {line.language} · ×{line.quantity}
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => addBinderLine(line)}
+                  className="shrink-0 border border-line px-2 py-1 font-display text-sm uppercase"
+                >
+                  Agregar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  )
+}

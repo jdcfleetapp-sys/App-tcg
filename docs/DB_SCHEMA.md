@@ -1,0 +1,428 @@
+# Esquema de base de datos — `app-tcg`
+
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `007_trades_and_market.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+
+La cuenta de Supabase conectada al MCP no tiene permiso sobre el proyecto de la app (`ouvqxykjvgbqqvdwcvcq` en `.env`). `list_migrations` respondió *permission denied*, así que este documento no confirma qué versión está aplicada en el servidor remoto. La única organización visible en esa cuenta es otro proyecto, inactivo y distinto.
+
+Extensión: `pgcrypto` en el schema `extensions` (`001`). `gen_random_uuid()` viene de `pg_catalog` (PostgreSQL 17).
+
+Convención de acceso: cada tabla tiene RLS activo. `service_role` ignora RLS. Donde no hay políticas para `anon` / `authenticated`, el Data API no devuelve filas a esos roles aunque alguien les concediera `GRANT` después.
+
+---
+
+## `profiles`
+
+Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_user_created`; no hay política de `INSERT` para el cliente.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | — | **PK.** FK → `auth.users(id)` `ON DELETE CASCADE` |
+| `username` | `text` | — | **Único** (varios `NULL` permitidos) |
+| `avatar_url` | `text` | — | |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**Índices:** PK en `id`; unique en `username`.
+
+**Triggers:** ninguno sobre esta tabla. La fila nace en `auth.users`:
+
+- Trigger `on_auth_user_created` — `AFTER INSERT` en `auth.users`, por fila, ejecuta `public.handle_new_user()`.
+- `handle_new_user()` es `SECURITY DEFINER`, `search_path = ''`. Copia `id` y, si viene, `avatar_url` o `picture` de `raw_user_meta_data`. `ON CONFLICT (id) DO NOTHING`.
+- `EXECUTE` revocado a `public`, `anon` y `authenticated`; concedido solo a `supabase_auth_admin`.
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `profiles_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
+| `profiles_update_own` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) = id` |
+
+**Privilegios:** `SELECT` para `anon` y `authenticated`; `UPDATE` para `authenticated`. `INSERT`/`DELETE` del cliente no están concedidos. `service_role`: `SELECT`, `INSERT`, `UPDATE`, `DELETE`.
+
+---
+
+## `binders`
+
+Carpetas del usuario. El slug público alimenta `/c/:share_slug`.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `user_id` | `uuid` | — | `NOT NULL`. FK → `profiles(id)` `ON DELETE CASCADE` |
+| `name` | `text` | — | `NOT NULL` |
+| `is_public` | `boolean` | `true` | `NOT NULL` |
+| `share_slug` | `text` | — | `NOT NULL`, **único** |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**Índices:** PK en `id`; unique en `share_slug`; `binders_user_id_idx` en `user_id`.
+
+**Triggers:** ninguno.
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `binders_select_public_or_owner` | `SELECT` | `anon`, `authenticated` | `is_public` o `(select auth.uid()) = user_id` |
+| `binders_insert_own` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) = user_id` |
+| `binders_update_own` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) = user_id` |
+| `binders_delete_own` | `DELETE` | `authenticated` | `using`: `(select auth.uid()) = user_id` |
+
+**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT`, `UPDATE`, `DELETE` para `authenticated`. `anon` también tiene `INSERT` para que un cliente sin sesión reciba el rechazo de RLS y no un *permission denied*. `service_role`: CRUD completo.
+
+---
+
+## `binder_cards`
+
+Cartas dentro de una carpeta. `card_id` es el id de TCGdex (texto); no hay FK al caché de precios.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `binder_id` | `uuid` | — | `NOT NULL`. FK → `binders(id)` `ON DELETE CASCADE` |
+| `card_id` | `text` | — | `NOT NULL` |
+| `language` | `text` | — | Check `binder_cards_language_check`: `'ES-LATAM'` o `'EN'` |
+| `condition` | `text` | — | Check `binder_cards_condition_check`: `'NM'`, `'LP'`, `'MP'`, `'HP'`, `'DMG'` |
+| `quantity` | `integer` | `1` | `NOT NULL`. Check `binder_cards_quantity_check`: `quantity > 0` |
+| `price_paid_mxn` | `numeric` | — | Precio pagado, opcional |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+| `variant` | `text` | `'normal'` | `NOT NULL` (`003`). Check `binder_cards_variant_check`: `char_length(btrim(variant)) > 0` |
+
+**Índices:** PK en `id`; `binder_cards_binder_id_idx` en `binder_id`. No hay unique de carta+variante+idioma: la misma carta puede repetirse en filas distintas.
+
+**Triggers:** ninguno.
+
+**RLS:** activa. Todas las políticas comprueban la carpeta dueña (`binders.user_id`) o, en lectura, que la carpeta sea pública.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `binder_cards_select_public_or_owner` | `SELECT` | `anon`, `authenticated` | Existe un `binders` con ese `binder_id` y (`is_public` o `user_id = auth.uid()`) |
+| `binder_cards_insert_own` | `INSERT` | `authenticated` | `with check`: la carpeta pertenece a `auth.uid()` |
+| `binder_cards_update_own` | `UPDATE` | `authenticated` | `using` y `with check`: la carpeta pertenece a `auth.uid()` |
+| `binder_cards_delete_own` | `DELETE` | `authenticated` | `using`: la carpeta pertenece a `auth.uid()` |
+
+**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT`, `UPDATE`, `DELETE` para `authenticated`. `service_role`: CRUD completo.
+
+---
+
+## `card_prices_cache`
+
+Una fila por carta. El comentario de `003` fija que este caché guarda el precio de referencia (acabado `normal` cuando existe). `variants_pricing` (`004`) guarda el mapa de variantes; `NULL` significa caché anterior a esa columna y el cliente debe refrescarlo.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `card_id` | `text` | — | **PK** |
+| `name_en` | `text` | — | `NOT NULL` |
+| `name_es` | `text` | — | |
+| `set_name` | `text` | — | |
+| `local_id` | `text` | — | |
+| `rarity` | `text` | — | |
+| `image_url` | `text` | — | |
+| `tcg_usd` | `numeric` | — | |
+| `cm_eur` | `numeric` | — | |
+| `base_en_mxn` | `numeric` | — | |
+| `latam_mxn` | `numeric` | — | |
+| `confidence` | `text` | — | Check `card_prices_cache_confidence_check`: `'Mercado LATAM'`, `'Referencia Híbrida'`, `'Estimado ES'` |
+| `updated_at` | `timestamptz` | `now()` | `NOT NULL` |
+| `variants_pricing` | `jsonb` | — | `004`. Mapa de variantes con precios de origen (USD/EUR) y cotización MXN. El objeto incluye `source`: `'tcgcsv'` si el último refresco vino de la Edge Function, o `'tcgdex'` en el fallback. No hay columna `source` aparte |
+
+**Índices:** PK en `card_id`.
+
+**Triggers:**
+
+- `card_prices_cache_snapshot_history` — `AFTER INSERT OR UPDATE`, por fila, ejecuta `public.record_card_price_snapshot()`.
+- La función es `SECURITY INVOKER`, `search_path = ''`. Inserta en `card_price_history` con `variant = 'normal'`, `base_en_mxn`, `latam_mxn` y `recorded_at = current_date`. Si ya existe la fila del día, actualiza los dos precios (`ON CONFLICT (card_id, variant, recorded_at)`).
+- `EXECUTE` revocado a `public` y `anon`; concedido a `authenticated` y `service_role`.
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `card_prices_cache_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
+| `card_prices_cache_insert_authenticated` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) is not null` (`002`) |
+| `card_prices_cache_update_authenticated` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) is not null` (`002`) |
+
+No hay política de `DELETE` para el cliente.
+
+**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT` y `UPDATE` solo para `authenticated` (`002`; `anon` no los recibe). `service_role`: CRUD completo.
+
+---
+
+## `card_price_history`
+
+Snapshot diario del caché. Comentario de tabla: una fila por carta, variante y día. `card_id` no es FK.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `card_id` | `text` | — | `NOT NULL` |
+| `variant` | `text` | `'normal'` | `NOT NULL`. Check `card_price_history_variant_check`: `char_length(btrim(variant)) > 0` |
+| `base_en_mxn` | `numeric` | — | |
+| `latam_mxn` | `numeric` | — | |
+| `recorded_at` | `date` | `current_date` | `NOT NULL` |
+
+**Índices:** PK en `id`; **único** `card_price_history_card_variant_day_idx` en `(card_id, variant, recorded_at)`.
+
+**Triggers:** ninguno sobre esta tabla. Las filas las escribe el trigger de `card_prices_cache` (variante fija `'normal'`).
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `card_price_history_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
+| `card_price_history_insert_authenticated` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) is not null` |
+| `card_price_history_update_authenticated` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) is not null` |
+
+No hay política de `DELETE` para el cliente.
+
+**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT` y `UPDATE` para `authenticated`. `service_role`: CRUD completo.
+
+---
+
+## `sealed_products`
+
+Catálogo de producto cerrado. Sin políticas de escritura para el cliente.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `set_name` | `text` | — | `NOT NULL` |
+| `product_name` | `text` | — | `NOT NULL` |
+| `product_type` | `text` | — | `NOT NULL` |
+| `language` | `text` | — | `NOT NULL`. Sin check de idioma |
+| `packs_count` | `integer` | — | `NOT NULL`. Check `sealed_products_packs_count_check`: `packs_count > 0` |
+| `msrp_mxn` | `numeric` | — | |
+| `best_price_mxn` | `numeric` | — | |
+| `store_name` | `text` | — | |
+| `affiliate_url` | `text` | — | |
+| `image_url` | `text` | — | |
+| `updated_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**Índices:** PK en `id`. No hay unique de set+producto.
+
+**Triggers:** ninguno.
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `sealed_products_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
+
+**Privilegios:** `SELECT` para `anon` y `authenticated`. Escritura solo vía `service_role` (CRUD completo).
+
+---
+
+## `scan_quota`
+
+Cuota diaria del escáner (`005`). Comentario: lecturas por usuario o por IP anónima, un contador por día. El tope de 40 vive en `consume_scan_quota`, no en un check de la tabla.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `subject` | `text` | — | **PK** (con `scan_date`). Check `scan_quota_subject_check`: longitud del trim entre 1 y 80 |
+| `scan_date` | `date` | `current_date` | **PK**. `NOT NULL` |
+| `scan_count` | `integer` | `0` | `NOT NULL`. Check `scan_quota_count_check`: `scan_count >= 0` |
+
+**Índices:** PK compuesta `(subject, scan_date)`.
+
+**Triggers:** ninguno. El incremento lo hace `public.consume_scan_quota(p_subject text)`:
+
+- `SECURITY INVOKER`, `search_path = ''`, devuelve `integer`.
+- Rechaza subject vacío o de más de 80 caracteres.
+- `INSERT` del día con `scan_count = 1`, o suma 1 si `scan_count < 40`.
+- Devuelve el nuevo conteo, o `NULL` si ya iban 40 (el `WHERE` del `UPDATE` no aplica y no hay `RETURNING`).
+- `EXECUTE` revocado a `public`, `anon` y `authenticated`; concedido solo a `service_role`.
+
+**RLS:** activa. **No hay políticas.** `anon` y `authenticated` no tienen `GRANT`: no leen ni reinician el cupo. La Edge Function usa `service_role`.
+
+**Privilegios:** `SELECT`, `INSERT`, `UPDATE` para `service_role`. No hay `DELETE` concedido ni a `service_role` (ese rol igual ignora RLS; el `GRANT` de borrado no está en la migración).
+
+---
+
+## `tcgcsv_groups_cache`
+
+Mapa de grupos Pokémon de TCGCSV (`006`). Comentario: la Edge Function `tcgcsv-prices` lo reescribe cada 7 días. Pokémon es `category_id` 3. El navegador no lee esta tabla.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `category_id` | `integer` | — | **PK** |
+| `groups` | `jsonb` | — | `NOT NULL`. Check `tcgcsv_groups_cache_groups_array`: `jsonb_typeof(groups) = 'array'` |
+| `fetched_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**Índices:** PK en `category_id`.
+
+**Triggers:** ninguno.
+
+**RLS:** activa. **No hay políticas.**
+
+**Privilegios:** `SELECT`, `INSERT`, `UPDATE`, `DELETE` solo para `service_role`. `anon` y `authenticated` no tienen `GRANT`.
+
+---
+
+## `trades`
+
+Historial de intercambios cerrados (`007`). `cash_diff_mxn` > 0: el usuario recibe efectivo; < 0: el usuario da efectivo; 0: sin efectivo.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `user_id` | `uuid` | — | `NOT NULL`. FK → `profiles(id)` `ON DELETE CASCADE` |
+| `counterparty_name` | `text` | — | Nombre o alias de la otra persona |
+| `give_percent` | `numeric` | `100` | `NOT NULL`. Check: `> 0` y `<= 200` |
+| `receive_percent` | `numeric` | `100` | `NOT NULL`. Check: `> 0` y `<= 200` |
+| `give_total_mxn` | `numeric` | `0` | `NOT NULL`. Total de Yo doy ya con el porcentaje |
+| `receive_total_mxn` | `numeric` | `0` | `NOT NULL`. Total de Yo recibo ya con el porcentaje, sin el efectivo |
+| `cash_diff_mxn` | `numeric` | `0` | `NOT NULL` |
+| `currency_display` | `text` | `'MXN'` | `NOT NULL`. Check: `'MXN'` o `'USD'` |
+| `notes` | `text` | — | |
+| `synced_binder_id` | `uuid` | — | FK → `binders(id)` `ON DELETE SET NULL`. Carpeta tocada al cerrar, si el usuario lo pidió |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**Índices:** PK en `id`; `trades_user_created_idx` en `(user_id, created_at desc)`; `trades_synced_binder_idx` en `synced_binder_id` donde no es null.
+
+**Triggers:** ninguno.
+
+**RLS:** activa. `SELECT`, `INSERT`, `UPDATE`, `DELETE` solo para `authenticated` con `(select auth.uid()) = user_id`. `UPDATE` lleva `using` y `with check`.
+
+**Privilegios:** CRUD para `authenticated` y `service_role`. `anon` no tiene `GRANT`.
+
+---
+
+## `trade_items`
+
+Cartas de cada lado del intercambio. `photos` es un arreglo JSON (`fullPath`, `thumbPath`, `fullUrl`, `thumbUrl`, `provider`). Vacío si no había foto física.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `trade_id` | `uuid` | — | `NOT NULL`. FK → `trades(id)` `ON DELETE CASCADE` |
+| `side` | `text` | — | `NOT NULL`. Check: `'give'` o `'receive'` |
+| `card_id` | `text` | — | `NOT NULL`. Id de TCGdex |
+| `card_name` | `text` | — | `NOT NULL` |
+| `set_name` | `text` | — | |
+| `image_url` | `text` | — | Imagen oficial |
+| `language` | `text` | — | `NOT NULL`. `'ES-LATAM'` o `'EN'` |
+| `condition` | `text` | — | `NOT NULL`. `'NM'`, `'LP'`, `'MP'`, `'HP'`, `'DMG'` |
+| `variant` | `text` | `'normal'` | `NOT NULL`. Check: trim no vacío |
+| `quantity` | `integer` | `1` | `NOT NULL`. Check: `> 0` |
+| `unit_value_mxn` | `numeric` | `0` | `NOT NULL`. Valor unitario antes del porcentaje del lado |
+| `binder_card_id` | `uuid` | — | FK → `binder_cards(id)` `ON DELETE SET NULL` |
+| `photos` | `jsonb` | `'[]'` | `NOT NULL`. Check: es un arreglo |
+
+**Índices:** PK en `id`; `trade_items_trade_id_idx` en `trade_id`; `trade_items_binder_card_idx` en `binder_card_id` donde no es null.
+
+**Triggers:** ninguno.
+
+**RLS:** activa. `SELECT`, `INSERT`, `UPDATE`, `DELETE` para `authenticated` si el `trade_id` pertenece a `(select auth.uid())`.
+
+**Privilegios:** CRUD para `authenticated` y `service_role`. `anon` no tiene `GRANT`.
+
+---
+
+## `market_listings`
+
+Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza con el Tracker. `official_image_url` queda como respaldo cuando se borran las fotos físicas.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `user_id` | `uuid` | — | `NOT NULL`. FK → `profiles(id)` `ON DELETE CASCADE` |
+| `card_id` | `text` | — | `NOT NULL`. Id de TCGdex |
+| `card_name` | `text` | — | `NOT NULL` |
+| `set_name` | `text` | — | |
+| `local_id` | `text` | — | |
+| `official_image_url` | `text` | — | Respaldo visual |
+| `binder_card_id` | `uuid` | — | FK → `binder_cards(id)` `ON DELETE SET NULL` |
+| `language` | `text` | — | `NOT NULL`. `'ES-LATAM'` o `'EN'` |
+| `condition` | `text` | — | `NOT NULL`. `'NM'` … `'DMG'` |
+| `variant` | `text` | `'normal'` | `NOT NULL`. Check: trim no vacío |
+| `listing_type` | `text` | — | `NOT NULL`. `'sale'`, `'trade'`, `'both'` |
+| `price_mxn` | `numeric` | — | Check: null o `>= 0`. `market_listings_price_required`: si no es solo cambio, el precio es obligatorio y `> 0` |
+| `photos` | `jsonb` | `'[]'` | `NOT NULL`. Arreglo de hasta 4 fotos WebP |
+| `city` | `text` | — | |
+| `state` | `text` | — | |
+| `contact_whatsapp` | `text` | — | |
+| `notes` | `text` | — | |
+| `status` | `text` | `'active'` | `NOT NULL`. `'active'`, `'sold'`, `'expired'`, `'paused'` |
+| `expires_at` | `timestamptz` | `now() + 30 días` | `NOT NULL` |
+| `sold_at` | `timestamptz` | — | |
+| `photos_deleted_at` | `timestamptz` | — | Cuándo se liberaron las fotos |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+| `updated_at` | `timestamptz` | `now()` | `NOT NULL`. Lo mueve `touch_market_listing_updated_at` |
+
+**Índices:** PK en `id`; `market_listings_card_active_idx` en `(card_id, price_mxn)` donde `status = 'active'`; `market_listings_user_status_idx` en `(user_id, status)`; `market_listings_expires_idx` en `expires_at` donde `status = 'active'`; `market_listings_binder_card_idx` en `binder_card_id` donde no es null.
+
+**Triggers:**
+
+- `market_listings_free_cap` — `BEFORE INSERT OR UPDATE`, `enforce_free_listing_cap()`. Tope de **15** activas por usuario (`free_active_limit`). Sube ese número para Plan PRO.
+- `market_listings_set_updated_at` — `BEFORE UPDATE`, pone `updated_at = now()`.
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `market_listings_select_visible` | `SELECT` | `anon`, `authenticated` | Activa y no vencida, o el dueño |
+| `market_listings_insert_own` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) = user_id` |
+| `market_listings_update_own` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) = user_id` |
+| `market_listings_delete_own` | `DELETE` | `authenticated` | `using`: `(select auth.uid()) = user_id` |
+
+**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT`, `UPDATE`, `DELETE` para `authenticated`. `service_role`: CRUD completo.
+
+---
+
+## Storage `listing-photos`
+
+Bucket público, solo `image/webp`, tope **512 KB** (`524288`). Rutas `{userId}/{listingId}/{uuid}_full.webp` y `_thumb.webp`.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `listing_photos_select_public` | `SELECT` | `public` | `bucket_id = 'listing-photos'` |
+| `listing_photos_insert_own` | `INSERT` | `authenticated` | La primera carpeta del path es `(select auth.uid())` |
+| `listing_photos_update_own` | `UPDATE` | `authenticated` | Igual, con `using` y `with check` |
+| `listing_photos_delete_own` | `DELETE` | `authenticated` | Igual |
+
+---
+
+## Funciones y triggers (resumen)
+
+| Objeto | Tipo | Tabla / origen | Seguridad |
+| --- | --- | --- | --- |
+| `handle_new_user()` | función + trigger `on_auth_user_created` | `auth.users` → `profiles` | `SECURITY DEFINER`; execute solo `supabase_auth_admin` |
+| `record_card_price_snapshot()` | función + trigger `card_prices_cache_snapshot_history` | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
+| `consume_scan_quota(text)` | función (sin trigger) | `scan_quota` | `SECURITY INVOKER`; execute solo `service_role` |
+| `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas |
+| `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
+| `get_card_market_summary(text)` | función | `market_listings` | `SECURITY INVOKER`; execute `anon`, `authenticated`, `service_role`. Devuelve `active_count`, `min_price_mxn` |
+| `get_seller_trade_count(uuid)` | función | `trades` | `SECURITY DEFINER`; solo el conteo, sin filas. Execute `anon`, `authenticated`, `service_role` |
+| `purge_expired_listing_photos()` | función | `market_listings` + `storage.objects` | `SECURITY DEFINER`; execute solo `service_role`. Cron semanal |
+
+---
+
+## Historial de migraciones
+
+Archivos en `supabase/migrations/`, en el orden en que deben aplicarse. La aplicación remota no se pudo leer (MCP sin permiso sobre `ouvqxykjvgbqqvdwcvcq`).
+
+### `001` — `001_init.sql`
+
+Fase 0. Crea `profiles`, `binders`, `binder_cards`, `card_prices_cache` y `sealed_products`. Activa RLS, políticas de lectura pública / dueño, índices `binders_user_id_idx` y `binder_cards_binder_id_idx`, trigger de alta de perfil y `GRANT`/`REVOKE` iniciales. El caché de precios queda solo en `SELECT` para el cliente.
+
+### `002` — `002_card_prices_cache_authenticated_write.sql`
+
+Políticas `card_prices_cache_insert_authenticated` y `card_prices_cache_update_authenticated`, más `GRANT INSERT, UPDATE` a `authenticated`. `anon` sigue sin escritura.
+
+### `003` — `003_variants_and_history.sql`
+
+Columna `binder_cards.variant` (`default 'normal'`). Crea `card_price_history`, su índice único por carta+variante+día, RLS de lectura pública y upsert autenticado, y el trigger que copia el precio `normal` del caché al historial del día.
+
+### `004` — `004_cache_variants.sql`
+
+Columna `card_prices_cache.variants_pricing jsonb`. `NULL` marca filas de caché anteriores a este mapa.
+
+### `005` — `005_scan_quota.sql`
+
+Tabla `scan_quota` y función `consume_scan_quota` (tope 40 lecturas por subject y día). RLS sin políticas; solo `service_role`.
+
+### `006` — `006_tcgcsv_groups_cache.sql`
+
+Tabla `tcgcsv_groups_cache` (grupos TCGCSV por `category_id`). RLS sin políticas; CRUD solo `service_role`.
+
+### `007` — `007_trades_and_market.sql`
+
+Crea `trades`, `trade_items` y `market_listings`, con RLS de dueño (el mercado también se lee en público si está activo y no venció). RPC `get_card_market_summary` para el puente de la ficha y `get_seller_trade_count` para el conteo de reputación. Tope de 15 publicaciones activas. Bucket `listing-photos` (WebP, 512 KB) con lectura pública y escritura solo en la carpeta del usuario. `purge_expired_listing_photos()` borra fotos con `expires_at < now() - interval '7 days'` y `photos_deleted_at is null`; se llama con `service_role` desde un cron semanal (`select public.purge_expired_listing_photos();`).

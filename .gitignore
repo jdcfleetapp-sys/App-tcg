@@ -1,0 +1,20 @@
+# Dependencias y build
+node_modules
+dist
+dist-ssr
+dev-dist
+
+# Secretos locales. .env.example sí se versiona.
+.env
+.env.local
+.env.*.local
+
+# Logs y sistema
+logs
+*.log
+npm-debug.log*
+.DS_Store
+*.local
+
+# Estado local de la CLI de Supabase
+supabase/.temp

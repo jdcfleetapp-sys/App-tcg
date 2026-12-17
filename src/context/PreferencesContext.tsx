@@ -1,0 +1,80 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  DEFAULT_USD_TO_MXN,
+  formatDisplayAmount,
+  type CardLanguage,
+  type DisplayCurrency,
+} from '../engine/priceEngine'
+import { getFxRates } from '../services/fx'
+
+const STORAGE_KEY = 'app-tcg.preferences'
+
+type Preferences = {
+  cardLang: CardLanguage
+  currency: DisplayCurrency
+}
+
+type PreferencesValue = Preferences & {
+  setCardLang: (cardLang: CardLanguage) => void
+  setCurrency: (currency: DisplayCurrency) => void
+}
+
+const DEFAULTS: Preferences = { cardLang: 'ES-LATAM', currency: 'MXN' }
+
+const PreferencesContext = createContext<PreferencesValue | null>(null)
+
+function readPreferences(): Preferences {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return DEFAULTS
+    const parsed = JSON.parse(raw) as Partial<Preferences>
+    return {
+      cardLang: parsed.cardLang === 'EN' ? 'EN' : 'ES-LATAM',
+      currency: parsed.currency === 'USD' ? 'USD' : 'MXN',
+    }
+  } catch {
+    return DEFAULTS
+  }
+}
+
+export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const [prefs, setPrefs] = useState<Preferences>(readPreferences)
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs))
+  }, [prefs])
+
+  const value = useMemo<PreferencesValue>(
+    () => ({
+      ...prefs,
+      setCardLang: (cardLang) => setPrefs((current) => ({ ...current, cardLang })),
+      setCurrency: (currency) => setPrefs((current) => ({ ...current, currency })),
+    }),
+    [prefs],
+  )
+
+  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
+}
+
+export function usePreferences(): PreferencesValue {
+  const value = useContext(PreferencesContext)
+  if (!value) throw new Error('usePreferences tiene que usarse dentro de PreferencesProvider.')
+  return value
+}
+
+export function useFormatMoney() {
+  const { currency } = usePreferences()
+  const [usdToMxn, setUsdToMxn] = useState(DEFAULT_USD_TO_MXN)
+
+  useEffect(() => {
+    let active = true
+    void getFxRates().then((rates) => {
+      if (active) setUsdToMxn(rates.usdToMxn)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  return (mxn: number | null | undefined) => formatDisplayAmount(mxn, currency, usdToMxn)
+}
