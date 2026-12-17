@@ -12,7 +12,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 ## Fase 0: Setup e Infraestructura ✅ COMPLETADA
 - [x] Repo inicializado en `D:\app-tcg`, Supabase conectado, RLS y Google OAuth activos.
 
-## Fase 1: MVP Core 🚧 EN PULIDO FINAL
+## Fase 1: MVP Core ✅ COMPLETADA
 ### Ya implementado (base)
 - [x] Motor de precios (`priceEngine.ts`) y tipo de cambio (`fx.ts`).
 - [x] Buscador unificado `EN + ES` con filtro anti-TCG Pocket y ficha responsiva con etiqueta `MXN`.
@@ -21,19 +21,19 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [x] Escáner a pantalla completa: marco de carta, lote continuo, zoom de esquina y alta del lote en la carpeta activa.
 - [x] Selectores de idioma (`ES-LATAM` / `EN`) y moneda (`MXN` / `USD`) en la barra y en la ficha. La ficha puede cambiarlos solo para esa carta.
 
-### Pendientes para cerrar Fase 1 (por bloques)
+### Cierre de Fase 1 (por bloques)
 - [x] **Bloque A — Carpetas y Portafolio rápido (mejorando UX vs Collectr):**
   - Selector de **carpeta activa por defecto** (`Agregando a: [Carpeta]`) con botón rápido `+` y stepper `- 1 +` directo en grid y ficha.
   - Vista de carpeta dividida en **`Resumen`** (valor total Intercambio/Efectivo MXN, ganancia/pérdida real gratis, Top cartas más valiosas, link público) y **`Cartas`** (filtros de idioma/precio gratis).
-- [ ] **Bloque B — Selector de Set visual + Calculadora de Cambios real:**
-  - Selector de expansión en modal/panel agrupado por era con **logo oficial del set** y nombres bilingües (`ES · EN`).
-  - Evolucionar a un **Explorador Visual de Sets** con cards por expansión: logo oficial, fecha de lanzamiento, **barra de progreso de colección (`X/Y` cartas y `%`)** y **valor total acumulado de ese set en MXN**, con filtro por idioma (`ES-LATAM / EN`) y buscador de sets.
+- [x] **Bloque B — Selector de Set visual + Calculadora de Cambios real:**
+  - Explorador de expansiones en Buscar (`Cartas | Expansiones`), agrupado por era, con logo, símbolo, nombres `ES-LATAM` / `EN` y buscador que también entiende el nombre de España.
+  - Cada expansión muestra progreso de cartas únicas (`X/Y` y `%`) y valor acumulado en la moneda activa. El detalle lista las cartas por número, con `Todas | Tengo | Faltan` y stepper en la carpeta activa.
   - [x] Calculadora de cambios con **porcentaje independiente por lado** (`100%`, `85%`, `80%`, `70%` o personalizado) + **campo de efectivo (`+$ MXN`)** para tratos asimétricos. Historial, resumen compartible y sync opcional de carpeta en `007`.
-- [ ] **Bloque C — Precios TCGCSV + Despliegue en Vercel (HTTPS):**
+- [x] **Bloque C — Precios TCGCSV + Despliegue en Vercel (HTTPS):**
   - [x] Edge Function `tcgcsv-prices` para igualar precios y variantes (*Unlimited*, *Shadowless*, *1st Edition*, *Reverse Holo*) contra Collectr.
-  - Configurar `GEMINI_API_KEY` en Supabase Secrets.
+  - [x] `GEMINI_API_KEY` en Supabase Secrets.
   - [x] `vercel.json` con rewrite SPA y manifest PWA instalable (`Tracker TCG LATAM`, iconos 192 y 512, `theme-color` `#101410`).
-  - Deploy en **Vercel** (HTTPS obligatorio) para probar el escáner real desde el celular.
+  - [x] Deploy en **Vercel** (HTTPS) para probar el escáner desde el celular.
 
 ## Fase 2: Analíticas, Producto Cerrado y Pulido Visual ⏳ PRÓXIMA
 - [ ] **Gráficas de precio histórico:** mínimo histórico, máximo y tendencia (7 / 30 / 90 días) desde `card_price_history`. La ficha ya tiene el bloque `Historial y métricas` (`7D | 30D | 90D | 1A`); falta la serie.

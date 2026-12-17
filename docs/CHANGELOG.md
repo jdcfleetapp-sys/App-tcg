@@ -2,6 +2,20 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-17 — Explorador visual de expansiones
+
+- **Bloque:** Fase 1, Bloque B.
+- **Resumen:** Buscar tiene el cambio `Cartas | Expansiones`. El explorador agrupa las series de TCGdex (sin TCG Pocket), guarda el catálogo 24 h y usa nombres `ES-LATAM` cuando difieren de España (`sv09`, `me02`, `me02.5`, `me05`, `30th-c`). Cada expansión muestra logo, progreso de cartas únicas y valor en la moneda activa. El detalle ordena por número, filtra `Todas | Tengo | Faltan` y suma o quita copias en la carpeta activa. La fecha de lanzamiento sale al abrir el set, porque el listado de TCGdex no la trae.
+- **Archivos tocados:**
+  - `src/data/setNamesLatam.ts`
+  - `src/services/sets.ts`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/sets/index.ts`
+  - `src/features/search/SearchPanel.tsx`
+  - `docs/ROADMAP.md`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — Escáner: enfoque, linterna y disparo más quieto
 
 - **Bloque:** Cámara y lote del escáner.

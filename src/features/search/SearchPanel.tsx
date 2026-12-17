@@ -10,9 +10,11 @@ import { getFxRates, type FxRates } from '../../services/fx'
 import { getBilingualSets, searchCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { QuantityStepper } from '../binders/BinderBody'
+import { SetExplorer } from '../sets'
 import { CardImage } from './CardImage'
 
 const PAGE_SIZE = 30
+let searchMode: 'cartas' | 'expansiones' = 'cartas'
 
 function fold(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -35,6 +37,7 @@ export function SearchPanel({
   hint: string | null
   initialQuery?: string
 }) {
+  const [mode, setMode] = useState<'cartas' | 'expansiones'>(searchMode)
   const [query, setQuery] = useState(initialQuery)
   const [setId, setSetId] = useState<string | null>(null)
   const [sets, setSets] = useState<BilingualSet[]>([])
@@ -117,6 +120,35 @@ export function SearchPanel({
   return (
     <section aria-label="Buscar cartas">
       <ActiveBinderBar />
+      <div className="mt-3 grid grid-cols-2 border border-line" role="tablist" aria-label="Buscar o explorar expansiones">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'cartas'}
+          onClick={() => {
+            searchMode = 'cartas'
+            setMode('cartas')
+          }}
+          className={`py-2 font-display text-lg tracking-wide uppercase ${mode === 'cartas' ? 'bg-lime text-ink' : 'text-paper'}`}
+        >
+          Cartas
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'expansiones'}
+          onClick={() => {
+            searchMode = 'expansiones'
+            setMode('expansiones')
+          }}
+          className={`py-2 font-display text-lg tracking-wide uppercase ${mode === 'expansiones' ? 'bg-lime text-ink' : 'text-paper'}`}
+        >
+          Expansiones
+        </button>
+      </div>
+      {mode === 'expansiones' ? <SetExplorer onOpenCard={onOpenCard} /> : null}
+      {mode === 'cartas' ? (
+      <>
       <div className="grid gap-3 border-b border-line py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <div>
           <label className="block font-mono text-[10px] tracking-[0.16em] text-muted uppercase" htmlFor="card-query">
@@ -179,6 +211,8 @@ export function SearchPanel({
         >
           Cargar más
         </button>
+      ) : null}
+      </>
       ) : null}
     </section>
   )
