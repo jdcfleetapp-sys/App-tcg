@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf'
 import QRCode from 'qrcode'
 import type { CardLanguage } from '../../engine/priceEngine'
+import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
 import { parseStoredVariants, type VariantFlags } from '../../services/cardVariants'
 import { supabase } from '../../lib/supabase'
 import {
@@ -248,7 +249,7 @@ async function loadVariantMeta(cards: SetCard[]): Promise<Map<string, VariantMet
 
 async function fetchTcgdexVariants(cardId: string): Promise<VariantMeta | null> {
   try {
-    const response = await fetch(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`)
+    const response = await fetchWithTimeout(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`)
     if (!response.ok) return null
     const body = (await response.json()) as { rarity?: unknown; variants?: VariantFlags | null }
     const flags = body.variants
@@ -348,7 +349,7 @@ async function rasterize(url: string, gray: boolean): Promise<string | null> {
 
 async function loadBitmap(url: string): Promise<ImageBitmap | null> {
   try {
-    const response = await fetch(url, { mode: 'cors' })
+    const response = await fetchWithTimeout(url, { mode: 'cors' })
     if (response.ok) return await createImageBitmap(await response.blob())
   } catch {
     // Algunos CDN no mandan CORS en fetch; se intenta con Image.

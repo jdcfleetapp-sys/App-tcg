@@ -2,6 +2,30 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-19 — Caché de deploy y datos
+
+- **Bloque:** PWA, catálogo, precios y ficha.
+- **Resumen:** Cada deploy pide de nuevo `index.html`, el service worker y el manifiesto, y deja inmutables solo los assets con hash. El SW se actualiza solo, no intercepta Supabase ni las APIs de cartas, y una pestaña vieja recarga una vez si falta un chunk. El catálogo y el tipo de cambio salen al instante del caché local y se refrescan en segundo plano. Las llamadas externas cortan a los 9 segundos, reintentan una vez y no guardan listas vacías ni errores. Al arrancar se borran las claves viejas `app_tcg_sets_v2` a `v7`. El pie tiene `Actualizar datos` para limpiar catálogo y precios sin cerrar la sesión.
+- **Archivos tocados:**
+  - `vercel.json`
+  - `vite.config.ts`
+  - `src/main.tsx`
+  - `src/vite-env.d.ts`
+  - `src/lib/fetchWithTimeout.ts`
+  - `src/lib/inflight.ts`
+  - `src/lib/appCache.ts`
+  - `src/lib/deployReload.ts`
+  - `src/services/sets.ts`
+  - `src/services/tcgdex.ts`
+  - `src/services/fx.ts`
+  - `src/services/priceHistory.ts`
+  - `src/services/market.ts`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/checklistPdf.ts`
+  - `src/features/scanner/matchScan.ts`
+  - `src/App.tsx`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-19 — Pulido del checklist PDF
 
 - **Bloque:** Fase 2, checklist visual.

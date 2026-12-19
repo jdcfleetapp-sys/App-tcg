@@ -22,6 +22,7 @@ import { readCardPreview, rememberCardPreview, type CardPreview } from './featur
 import { SetExplorer } from './features/sets'
 import { TradePanel, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
+import { clearCatalogCaches } from './lib/appCache'
 import { supabase } from './lib/supabase'
 
 type TabId = 'buscar' | 'expansiones' | 'carpetas' | 'escanear' | 'cambios' | 'mercado'
@@ -333,6 +334,21 @@ function AppShell() {
           </>
         )}
       </main>
+
+      {shareSlug ? null : (
+        <p className="mx-auto w-full max-w-[1440px] px-4 pb-24 text-center sm:px-6 md:pb-6 lg:px-8">
+          <button
+            type="button"
+            onClick={() => {
+              clearCatalogCaches()
+              window.location.reload()
+            }}
+            className="text-xs text-muted hover:text-paper"
+          >
+            Actualizar datos
+          </button>
+        </p>
+      )}
 
       {!shareSlug && tab === 'escanear' ? (
         <ScannerPanel

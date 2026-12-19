@@ -18,6 +18,23 @@ export default defineConfig({
         'brand/kardexia-icon.png',
       ],
       manifest: false,
+      workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
+        navigateFallback: '/index.html',
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) =>
+              /(?:^|\.)supabase\.co$/i.test(url.hostname) ||
+              /(?:^|\.)tcgdex\.net$/i.test(url.hostname) ||
+              /(?:^|\.)tcgcsv\.com$/i.test(url.hostname) ||
+              /(?:^|\.)pokemontcg\.io$/i.test(url.hostname) ||
+              /(?:^|\.)er-api\.com$/i.test(url.hostname),
+            handler: 'NetworkOnly',
+          },
+        ],
+      },
     }),
   ],
 })

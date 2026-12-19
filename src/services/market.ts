@@ -1,4 +1,5 @@
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
+import { dedupe } from '../lib/inflight'
 import { supabase } from '../lib/supabase'
 import { deleteListingPhotos, type ListingPhotoAsset } from './mediaStorage'
 
@@ -12,6 +13,8 @@ export type MarketSummary = {
   activeCount: number
   minPriceMxn: number | null
 }
+
+const marketSummaryMemory = new Map<string, MarketSummary>()
 
 export type MarketListing = {
   id: string
@@ -172,13 +175,21 @@ function likeTerm(value: string): string {
 }
 
 export async function getCardMarketSummary(cardId: string): Promise<MarketSummary> {
-  const { data, error } = await supabase.rpc('get_card_market_summary', { p_card_id: cardId })
-  if (error) throw new Error(error.message)
-  const row = Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : null
-  return {
-    activeCount: Math.max(0, Math.trunc(asNumber(row?.active_count) ?? 0)),
-    minPriceMxn: asNumber(row?.min_price_mxn),
-  }
+  const cached = marketSummaryMemory.get(cardId)
+  if (cached) return cached
+  return dedupe(`market-summary:${cardId}`, async () => {
+    const hit = marketSummaryMemory.get(cardId)
+    if (hit) return hit
+    const { data, error } = await supabase.rpc('get_card_market_summary', { p_card_id: cardId })
+    if (error) throw new Error(error.message)
+    const row = Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : null
+    const summary = {
+      activeCount: Math.max(0, Math.trunc(asNumber(row?.active_count) ?? 0)),
+      minPriceMxn: asNumber(row?.min_price_mxn),
+    }
+    marketSummaryMemory.set(cardId, summary)
+    return summary
+  })
 }
 
 export async function listMarketListings(filter: MarketBrowseFilter): Promise<MarketListing[]> {

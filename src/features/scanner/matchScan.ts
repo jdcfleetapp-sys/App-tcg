@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
 import { searchCards, type CardHit } from '../../services/tcgdex'
 
 export type ScanRead = {
@@ -108,7 +109,7 @@ function hintScore(scan: ScanRead, hints: CardHints): number {
 
 async function cardHints(cardId: string): Promise<CardHints> {
   try {
-    const response = await fetch(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`)
+    const response = await fetchWithTimeout(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`)
     if (!response.ok) return { hp: null, rarity: '', attack: '' }
     const body = (await response.json()) as {
       hp?: unknown

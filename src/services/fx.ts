@@ -1,4 +1,8 @@
-export const FX_TTL_MS = 12 * 60 * 60 * 1000
+import { CATALOG_TTL_MS } from '../lib/appCache'
+import { fetchWithTimeout } from '../lib/fetchWithTimeout'
+import { dedupe } from '../lib/inflight'
+
+export const FX_TTL_MS = CATALOG_TTL_MS
 export const FX_FALLBACK = { usdToMxn: 20, eurToMxn: 21.5 }
 
 const STORAGE_KEY = 'app-tcg.fx.v1'
@@ -56,8 +60,12 @@ function fresh(value: StoredFx | null): value is StoredFx {
   return value != null && Date.now() - value.savedAt < FX_TTL_MS
 }
 
+function asRates(value: StoredFx, source: FxRates['source']): FxRates {
+  return { usdToMxn: value.usdToMxn, eurToMxn: value.eurToMxn, source }
+}
+
 async function readRates(url: string): Promise<Record<string, number>> {
-  const response = await fetch(url)
+  const response = await fetchWithTimeout(url)
   if (!response.ok) throw new Error(`Tipo de cambio respondió ${response.status}`)
   const body = (await response.json()) as RatesResponse
   if (body.result !== 'success' || !body.rates) {
@@ -82,23 +90,34 @@ async function fetchLive(): Promise<Pick<StoredFx, 'usdToMxn' | 'eurToMxn'>> {
   return { usdToMxn, eurToMxn }
 }
 
-export async function getFxRates(): Promise<FxRates> {
-  if (fresh(memory)) {
-    return { usdToMxn: memory.usdToMxn, eurToMxn: memory.eurToMxn, source: 'cache' }
-  }
+async function refreshFx(): Promise<FxRates> {
+  return dedupe('fx', async () => {
+    try {
+      const live = await fetchLive()
+      memory = { ...live, savedAt: Date.now() }
+      writeStorage(memory)
+      return { ...live, source: 'live' }
+    } catch {
+      const stale = memory ?? readStorage()
+      if (stale) return asRates(stale, 'cache')
+      return { ...FX_FALLBACK, source: 'fallback' }
+    }
+  })
+}
 
-  const stored = readStorage()
+export async function getFxRates(): Promise<FxRates> {
+  if (fresh(memory)) return asRates(memory, 'cache')
+
+  const stored = memory ?? readStorage()
   if (fresh(stored)) {
     memory = stored
-    return { usdToMxn: stored.usdToMxn, eurToMxn: stored.eurToMxn, source: 'cache' }
+    return asRates(stored, 'cache')
+  }
+  if (stored) {
+    memory = stored
+    void refreshFx()
+    return asRates(stored, 'cache')
   }
 
-  try {
-    const live = await fetchLive()
-    memory = { ...live, savedAt: Date.now() }
-    writeStorage(memory)
-    return { ...live, source: 'live' }
-  } catch {
-    return { ...FX_FALLBACK, source: 'fallback' }
-  }
+  return refreshFx()
 }

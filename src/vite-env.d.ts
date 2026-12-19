@@ -1,4 +1,18 @@
 /// <reference types="vite/client" />
+/// <reference types="vite-plugin-pwa/client" />
+
+interface WindowEventMap {
+  'vite:preloadError': Event
+}
+
+declare module 'virtual:pwa-register' {
+  export function registerSW(options?: {
+    immediate?: boolean
+    onNeedReload?: () => void
+    onRegisteredSW?: (swUrl: string, registration: ServiceWorkerRegistration | undefined) => void
+    onRegisterError?: (error: unknown) => void
+  }): (reloadPage?: boolean) => Promise<void>
+}
 
 interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL: string

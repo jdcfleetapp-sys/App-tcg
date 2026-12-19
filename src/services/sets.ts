@@ -1,9 +1,11 @@
 import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
+import { CATALOG_TTL_MS } from '../lib/appCache'
+import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
+import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
-import { supabase } from '../lib/supabase'
 
-const TTL_MS = 24 * 60 * 60 * 1000
+const TTL_MS = CATALOG_TTL_MS
 const STORAGE_KEY = 'app_tcg_sets_v8'
 const QUOTE_KEY = 'app_tcg_set_quotes_v1'
 const COVER_KEY = 'app_tcg_tcgcsv_covers_v1'
@@ -140,18 +142,46 @@ export const ERA_FILTERS: { id: string; label: string; series: string[] }[] = [
 
 let memory: StoredCatalog | null = null
 const cardMemory = new Map<string, { cards: SetCard[]; releaseDate: string | null }>()
+const catalogListeners = new Set<(series: SetSerie[]) => void>()
+
+export function subscribeSetCatalog(listener: (series: SetSerie[]) => void) {
+  catalogListeners.add(listener)
+  return () => {
+    catalogListeners.delete(listener)
+  }
+}
+
+function notifyCatalog(series: SetSerie[]) {
+  for (const listener of catalogListeners) listener(series)
+}
+
+function catalogIsComplete(series: SetSerie[]): boolean {
+  return series.some((serie) => serie.sets.some((set) => set.logoPtcg || set.releaseDate))
+}
+
+async function refreshCatalog(): Promise<SetSerie[]> {
+  return dedupe('catalog', async () => {
+    const series = await loadCatalog()
+    if (series.length === 0) throw new Error('No pude consultar las expansiones.')
+    memory = { savedAt: Date.now(), series }
+    if (catalogIsComplete(series)) writeStored(memory)
+    notifyCatalog(series)
+    return series
+  })
+}
 
 export async function listSetSeries(): Promise<SetSerie[]> {
-  if (memory && Date.now() - memory.savedAt < TTL_MS) return memory.series
+  if (memory?.series.length) {
+    if (Date.now() - memory.savedAt >= TTL_MS) void refreshCatalog().catch(() => undefined)
+    return memory.series
+  }
   const stored = readStored()
-  if (stored) {
+  if (stored?.series.length) {
     memory = stored
+    if (Date.now() - stored.savedAt >= TTL_MS) void refreshCatalog().catch(() => undefined)
     return stored.series
   }
-  const series = await loadCatalog()
-  memory = { savedAt: Date.now(), series }
-  if (series.some((serie) => serie.sets.some((set) => set.logoPtcg || set.releaseDate))) writeStored(memory)
-  return series
+  return refreshCatalog()
 }
 
 export async function getSetCards(
@@ -160,29 +190,33 @@ export async function getSetCards(
 ): Promise<{ cards: SetCard[]; releaseDate: string | null }> {
   const cached = cardMemory.get(setId)
   if (cached) return cached
-  const [english, spanish] = await Promise.all([
-    fetchJson<SetDetail>(`${API}/en/sets/${encodeURIComponent(setId)}`),
-    fetchJson<SetDetail>(`${API}/es/sets/${encodeURIComponent(setId)}`),
-  ])
-  const total =
-    positive(english?.cardCount?.total) ??
-    positive(spanish?.cardCount?.total) ??
-    positive(english?.cardCount?.official) ??
-    positive(spanish?.cardCount?.official)
-  const serieId = clean(english?.serie?.id) || clean(spanish?.serie?.id) || guessSerie(setId) || ''
-  const byId = new Map<string, SetCard>()
-  for (const row of english?.cards ?? []) addCard(byId, row, 'en', total, serieId, setId)
-  for (const row of spanish?.cards ?? []) addCard(byId, row, 'es', total, serieId, setId)
-  const cards = [...byId.values()].sort((a, b) => compareLocalId(a.localId, b.localId))
-  if (cards.some((card) => !card.imageFromApi)) {
-    await fillMissingCardImages(setId, hint?.nameEn ?? english?.name ?? '', cards)
-  }
-  const checklist = {
-    cards,
-    releaseDate: clean(english?.releaseDate) || clean(spanish?.releaseDate) || null,
-  }
-  cardMemory.set(setId, checklist)
-  return checklist
+  return dedupe(`set-cards:${setId}`, async () => {
+    const hit = cardMemory.get(setId)
+    if (hit) return hit
+    const [english, spanish] = await Promise.all([
+      fetchJson<SetDetail>(`${API}/en/sets/${encodeURIComponent(setId)}`),
+      fetchJson<SetDetail>(`${API}/es/sets/${encodeURIComponent(setId)}`),
+    ])
+    const total =
+      positive(english?.cardCount?.total) ??
+      positive(spanish?.cardCount?.total) ??
+      positive(english?.cardCount?.official) ??
+      positive(spanish?.cardCount?.official)
+    const serieId = clean(english?.serie?.id) || clean(spanish?.serie?.id) || guessSerie(setId) || ''
+    const byId = new Map<string, SetCard>()
+    for (const row of english?.cards ?? []) addCard(byId, row, 'en', total, serieId, setId)
+    for (const row of spanish?.cards ?? []) addCard(byId, row, 'es', total, serieId, setId)
+    const cards = [...byId.values()].sort((a, b) => compareLocalId(a.localId, b.localId))
+    if (cards.some((card) => !card.imageFromApi)) {
+      await fillMissingCardImages(setId, hint?.nameEn ?? english?.name ?? '', cards)
+    }
+    const checklist = {
+      cards,
+      releaseDate: clean(english?.releaseDate) || clean(spanish?.releaseDate) || null,
+    }
+    if (cards.length > 0) cardMemory.set(setId, checklist)
+    return checklist
+  })
 }
 
 export function setIdFromCard(cardId: string): string {
@@ -417,7 +451,7 @@ export async function resolveSetCover(setCode: string, setNameEn: string): Promi
   if (!key) return null
   if (coverMemory.has(key)) return coverMemory.get(key) ?? null
   const stored = readMedia<string | null>(COVER_KEY, key)
-  if (stored !== undefined) {
+  if (typeof stored === 'string' && stored.startsWith('https://')) {
     coverMemory.set(key, stored)
     return stored
   }
@@ -426,8 +460,10 @@ export async function resolveSetCover(setCode: string, setNameEn: string): Promi
   const request = fetchMedia(key, setNameEn, true, false)
     .then((media) => {
       const url = media.coverImageUrl
-      coverMemory.set(key, url)
-      if (url) writeMedia(COVER_KEY, key, url)
+      if (url) {
+        coverMemory.set(key, url)
+        writeMedia(COVER_KEY, key, url)
+      }
       return url
     })
     .finally(() => {
@@ -452,8 +488,10 @@ export async function loadSetCardImages(setCode: string, setNameEn: string): Pro
   if (pending) return pending
   const request = fetchMedia(key, setNameEn, false, true)
     .then((media) => {
-      cardMediaMemory.set(key, media.cardImages)
-      if (Object.keys(media.cardImages.byNumber).length > 0 || Object.keys(media.cardImages.byName).length > 0) {
+      const hasImages =
+        Object.keys(media.cardImages.byNumber).length > 0 || Object.keys(media.cardImages.byName).length > 0
+      if (hasImages) {
+        cardMediaMemory.set(key, media.cardImages)
         writeMedia(CARD_MEDIA_KEY, key, media.cardImages)
       }
       return media.cardImages
@@ -511,11 +549,12 @@ async function fetchMedia(
 ): Promise<{ coverImageUrl: string | null; cardImages: TcgcsvCardImages }> {
   const empty = { coverImageUrl: null, cardImages: { byNumber: {}, byName: {} } }
   try {
-    const { data, error } = await supabase.functions.invoke('tcgcsv-prices', {
-      body: { mode: 'media', setCode, setNameEn, needCover, needCards },
-    })
+    const { data, error } = await invokeFunction<{
+      coverImageUrl?: unknown
+      cardImages?: { byNumber?: unknown; byName?: unknown }
+    }>('tcgcsv-prices', { mode: 'media', setCode, setNameEn, needCover, needCards })
     if (error || !data || typeof data !== 'object') return empty
-    const payload = data as { coverImageUrl?: unknown; cardImages?: { byNumber?: unknown; byName?: unknown } }
+    const payload = data
     const cover = typeof payload.coverImageUrl === 'string' && payload.coverImageUrl.startsWith('https://') ? payload.coverImageUrl : null
     return {
       coverImageUrl: cover,
@@ -603,32 +642,40 @@ export async function loadSetQuotes(setId: string, setNameEn: string): Promise<S
   const cached = quoteMemory.get(key)
   if (cached) return cached
   const stored = readMedia<SetQuote[]>(QUOTE_KEY, key)
-  if (stored) {
+  if (stored?.length) {
     quoteMemory.set(key, stored)
     return stored
   }
-  try {
-    const { data, error } = await supabase.functions.invoke('tcgcsv-prices', {
-      body: { mode: 'quotes', setId: key, setNameEn },
-    })
-    if (error || !data || typeof data !== 'object') return []
-    const rows = (data as { quotes?: unknown }).quotes
-    if (!Array.isArray(rows)) return []
-    const quotes = rows.flatMap((row) => {
-      if (!row || typeof row !== 'object') return []
-      const item = row as { number?: unknown; name?: unknown; marketUsd?: unknown; rarity?: unknown }
-      const number = typeof item.number === 'string' ? item.number : ''
-      const name = typeof item.name === 'string' ? item.name : ''
-      if (!number && !name) return []
-      const marketUsd = typeof item.marketUsd === 'number' && Number.isFinite(item.marketUsd) && item.marketUsd > 0 ? item.marketUsd : null
-      return [{ number, name, marketUsd, rarity: typeof item.rarity === 'string' ? item.rarity : '' }]
-    })
-    quoteMemory.set(key, quotes)
-    if (quotes.length > 0) writeMedia(QUOTE_KEY, key, quotes)
-    return quotes
-  } catch {
-    return []
-  }
+  return dedupe(`set-quotes:${key}`, async () => {
+    const hit = quoteMemory.get(key)
+    if (hit?.length) return hit
+    try {
+      const { data, error } = await invokeFunction<{ quotes?: unknown }>('tcgcsv-prices', {
+        mode: 'quotes',
+        setId: key,
+        setNameEn,
+      })
+      if (error || !data || typeof data !== 'object') return []
+      const rows = data.quotes
+      if (!Array.isArray(rows)) return []
+      const quotes = rows.flatMap((row) => {
+        if (!row || typeof row !== 'object') return []
+        const item = row as { number?: unknown; name?: unknown; marketUsd?: unknown; rarity?: unknown }
+        const number = typeof item.number === 'string' ? item.number : ''
+        const name = typeof item.name === 'string' ? item.name : ''
+        if (!number && !name) return []
+        const marketUsd = typeof item.marketUsd === 'number' && Number.isFinite(item.marketUsd) && item.marketUsd > 0 ? item.marketUsd : null
+        return [{ number, name, marketUsd, rarity: typeof item.rarity === 'string' ? item.rarity : '' }]
+      })
+      if (quotes.length > 0) {
+        quoteMemory.set(key, quotes)
+        writeMedia(QUOTE_KEY, key, quotes)
+      }
+      return quotes
+    } catch {
+      return []
+    }
+  })
 }
 
 export type FeaturedCard = {
@@ -708,7 +755,7 @@ export function quoteForCard(card: SetCard, quotes: SetQuote[]): SetQuote | null
 async function loadMarketDates(): Promise<Map<string, string>> {
   const dates = new Map<string, string>()
   try {
-    const response = await fetch('https://api.pokemontcg.io/v2/sets?pageSize=250&select=id,name,releaseDate,images')
+    const response = await fetchWithTimeout('https://api.pokemontcg.io/v2/sets?pageSize=250&select=id,name,releaseDate,images')
     if (!response.ok) return dates
     const body = (await response.json()) as { data?: { id?: string; name?: string; releaseDate?: string; images?: { logo?: string } }[] }
     for (const row of body.data ?? []) {
@@ -857,7 +904,7 @@ async function fetchOptional<T>(url: string): Promise<T | null> {
 }
 
 async function fetchJson<T>(url: string): Promise<T | null> {
-  const response = await fetch(url)
+  const response = await fetchWithTimeout(url)
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`TCGdex respondió ${response.status}`)
   return (await response.json()) as T
@@ -869,8 +916,7 @@ function readStored(): StoredCatalog | null {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredCatalog
-    if (!Array.isArray(parsed.series) || !Number.isFinite(parsed.savedAt)) return null
-    if (Date.now() - parsed.savedAt >= TTL_MS) return null
+    if (!Array.isArray(parsed.series) || parsed.series.length === 0 || !Number.isFinite(parsed.savedAt)) return null
     return parsed
   } catch {
     return null
@@ -878,7 +924,7 @@ function readStored(): StoredCatalog | null {
 }
 
 function writeStored(value: StoredCatalog) {
-  if (typeof localStorage === 'undefined') return
+  if (typeof localStorage === 'undefined' || value.series.length === 0) return
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
   } catch {

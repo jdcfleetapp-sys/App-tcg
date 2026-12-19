@@ -8,6 +8,7 @@ import {
   collectionTarget,
   listSetSeries,
   setIdFromCard,
+  subscribeSetCatalog,
   type SetSerie,
 } from '../../services/sets'
 import { expansionSetId } from './expansionRoute'
@@ -57,8 +58,14 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
         setStatus('error')
         setError(reason instanceof Error ? reason.message : 'No pude abrir las expansiones.')
       })
+    const stop = subscribeSetCatalog((rows) => {
+      if (!active) return
+      setSeries(rows)
+      setStatus('ready')
+    })
     return () => {
       active = false
+      stop()
     }
   }, [])
 

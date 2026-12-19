@@ -8,11 +8,14 @@ import {
   type CardVariantPrice,
   type VariantSource,
 } from './cardVariants'
+import { CATALOG_TTL_MS } from '../lib/appCache'
+import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
+import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
 import { supabase } from '../lib/supabase'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
-const SETS_TTL_MS = 24 * 60 * 60 * 1000
+const SETS_TTL_MS = CATALOG_TTL_MS
 const SETS_STORAGE_KEY = 'app-tcg.sets.v1'
 export type { CardVariantPrice } from './cardVariants'
 
@@ -193,11 +196,22 @@ function sameLocalId(cardLocalId: string, wanted: string): boolean {
   return Number(cardLocalId) === Number(wanted)
 }
 
+const jsonMemory = new Map<string, { savedAt: number; value: unknown }>()
+
 async function fetchJson<T>(url: string): Promise<T | null> {
-  const response = await fetch(url)
-  if (response.status === 404) return null
-  if (!response.ok) throw new Error(`TCGdex respondió ${response.status}`)
-  return (await response.json()) as T
+  return dedupe(`json:${url}`, async () => {
+    const cached = jsonMemory.get(url)
+    if (cached && Date.now() - cached.savedAt < SETS_TTL_MS) return cached.value as T | null
+    const response = await fetchWithTimeout(url)
+    if (response.status === 404) {
+      jsonMemory.set(url, { savedAt: Date.now(), value: null })
+      return null
+    }
+    if (!response.ok) throw new Error(`TCGdex respondió ${response.status}`)
+    const value = (await response.json()) as T
+    jsonMemory.set(url, { savedAt: Date.now(), value })
+    return value
+  })
 }
 
 function isPocketSet(set: { id: string; logo?: string | null; symbol?: string | null }): boolean {
@@ -212,8 +226,7 @@ function readStoredSets(): { savedAt: number; sets: BilingualSet[] } | null {
     const raw = localStorage.getItem(SETS_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as { savedAt?: number; sets?: BilingualSet[] }
-    if (!Array.isArray(parsed.sets) || !Number.isFinite(parsed.savedAt)) return null
-    if (Date.now() - (parsed.savedAt ?? 0) >= SETS_TTL_MS) return null
+    if (!Array.isArray(parsed.sets) || parsed.sets.length === 0 || !Number.isFinite(parsed.savedAt)) return null
     return { savedAt: parsed.savedAt ?? 0, sets: parsed.sets }
   } catch {
     return null
@@ -221,7 +234,7 @@ function readStoredSets(): { savedAt: number; sets: BilingualSet[] } | null {
 }
 
 function writeStoredSets(value: { savedAt: number; sets: BilingualSet[] }) {
-  if (typeof localStorage === 'undefined') return
+  if (typeof localStorage === 'undefined' || value.sets.length === 0) return
   try {
     localStorage.setItem(SETS_STORAGE_KEY, JSON.stringify(value))
   } catch {
@@ -246,36 +259,46 @@ function mergeSet(english: RawSet | undefined, spanish: RawSet | undefined): Bil
   }
 }
 
+async function refreshBilingualSets(): Promise<BilingualSet[]> {
+  return dedupe('bilingual-sets', async () => {
+    const [english, spanish] = await Promise.all([
+      fetchJson<RawSet[]>('https://api.tcgdex.net/v2/en/sets'),
+      fetchJson<RawSet[]>('https://api.tcgdex.net/v2/es/sets'),
+    ])
+    const spanishById = new Map((spanish ?? []).map((set) => [set.id, set]))
+    const seen = new Set<string>()
+    const sets: BilingualSet[] = []
+
+    for (const row of english ?? []) {
+      if (isPocketSet(row)) continue
+      seen.add(row.id)
+      sets.push(mergeSet(row, spanishById.get(row.id)))
+    }
+    for (const row of spanish ?? []) {
+      if (seen.has(row.id) || isPocketSet(row)) continue
+      sets.push(mergeSet(undefined, row))
+    }
+
+    if (sets.length === 0) throw new Error('No pude consultar las expansiones.')
+    sets.sort((a, b) => a.nameEs.localeCompare(b.nameEs, 'es'))
+    setsMemory = { savedAt: Date.now(), sets }
+    writeStoredSets(setsMemory)
+    return sets
+  })
+}
+
 export async function getBilingualSets(): Promise<BilingualSet[]> {
-  if (setsMemory && Date.now() - setsMemory.savedAt < SETS_TTL_MS) return setsMemory.sets
+  if (setsMemory?.sets.length) {
+    if (Date.now() - setsMemory.savedAt >= SETS_TTL_MS) void refreshBilingualSets().catch(() => undefined)
+    return setsMemory.sets
+  }
   const stored = readStoredSets()
-  if (stored) {
+  if (stored?.sets.length) {
     setsMemory = stored
+    if (Date.now() - stored.savedAt >= SETS_TTL_MS) void refreshBilingualSets().catch(() => undefined)
     return stored.sets
   }
-
-  const [english, spanish] = await Promise.all([
-    fetchJson<RawSet[]>('https://api.tcgdex.net/v2/en/sets'),
-    fetchJson<RawSet[]>('https://api.tcgdex.net/v2/es/sets'),
-  ])
-  const spanishById = new Map((spanish ?? []).map((set) => [set.id, set]))
-  const seen = new Set<string>()
-  const sets: BilingualSet[] = []
-
-  for (const row of english ?? []) {
-    if (isPocketSet(row)) continue
-    seen.add(row.id)
-    sets.push(mergeSet(row, spanishById.get(row.id)))
-  }
-  for (const row of spanish ?? []) {
-    if (seen.has(row.id) || isPocketSet(row)) continue
-    sets.push(mergeSet(undefined, row))
-  }
-
-  sets.sort((a, b) => a.nameEs.localeCompare(b.nameEs, 'es'))
-  setsMemory = { savedAt: Date.now(), sets }
-  writeStoredSets(setsMemory)
-  return sets
+  return refreshBilingualSets()
 }
 
 async function searchLanguage(lang: 'es' | 'en', parsed: ParsedQuery, setId: string | null) {
@@ -346,6 +369,12 @@ export async function searchCards(query: string, setId?: string | null): Promise
   const parsed = parseCardQuery(query)
   const expansion = setId?.trim() || null
   if (!expansion && !parsed.cardId && parsed.name.length < 2) return []
+  return dedupe(`search:${expansion ?? ''}:${parsed.cardId ?? ''}:${parsed.name}:${parsed.localId ?? ''}`, () =>
+    runSearch(parsed, expansion),
+  )
+}
+
+async function runSearch(parsed: ParsedQuery, expansion: string | null): Promise<CardHit[]> {
 
   const [englishResult, spanishResult] = await Promise.allSettled([
     searchLanguage('en', parsed, expansion),
@@ -446,6 +475,7 @@ function readVariantMemory(cardId: string): CardVariantPrice[] | null {
 }
 
 function writeVariantMemory(cardId: string, variants: CardVariantPrice[]) {
+  if (variants.length === 0) return
   const savedAt = Date.now()
   variantMemory.set(cardId, { savedAt, variants })
   if (typeof localStorage === 'undefined') return
@@ -537,10 +567,7 @@ async function fetchTcgcsvPrices(input: {
 }): Promise<{ status: 'hit'; variants: TcgcsvVariant[] } | { status: 'miss' } | { status: 'error' }> {
   if (!input.setNameEn || !input.localId || !input.cardNameEn) return { status: 'miss' }
   try {
-    const { data, error } = await supabase.functions.invoke('tcgcsv-prices', {
-      body: input,
-      signal: AbortSignal.timeout(20000),
-    })
+    const { data, error } = await invokeFunction<{ variants?: unknown }>('tcgcsv-prices', { ...input })
     if (error) return { status: 'error' }
     const rows = (data as { variants?: unknown } | null)?.variants
     if (!Array.isArray(rows)) return { status: 'error' }
@@ -593,16 +620,21 @@ function isFresh(updatedAt: string): boolean {
 }
 
 async function readCache(cardId: string): Promise<CacheRow | null> {
-  const { data, error } = await supabase
-    .from('card_prices_cache')
-    .select(
-      'card_id,name_en,name_es,set_name,local_id,rarity,image_url,tcg_usd,cm_eur,confidence,variants_pricing,updated_at',
-    )
-    .eq('card_id', cardId)
-    .maybeSingle()
+  try {
+    const { data, error } = await supabase
+      .from('card_prices_cache')
+      .select(
+        'card_id,name_en,name_es,set_name,local_id,rarity,image_url,tcg_usd,cm_eur,confidence,variants_pricing,updated_at',
+      )
+      .eq('card_id', cardId)
+      .abortSignal(AbortSignal.timeout(9000))
+      .maybeSingle()
 
-  if (error || !data) return null
-  return data as CacheRow
+    if (error || !data) return null
+    return data as CacheRow
+  } catch {
+    return null
+  }
 }
 
 async function cacheToDetail(
@@ -704,6 +736,8 @@ async function persistCache(
   const { data } = await supabase.auth.getSession()
   if (!data.session) return
 
+  if (detail.tcgUsd == null && detail.cmEur == null && detail.variants.length === 0) return
+
   const { error } = await supabase.from('card_prices_cache').upsert(
     {
       card_id: detail.id,
@@ -744,6 +778,7 @@ async function writeVariantPricing(
 ) {
   const { data } = await supabase.auth.getSession()
   if (!data.session) return
+  if (variants.length === 0) return
   const fx = await getFxRates()
   const { error } = await supabase
     .from('card_prices_cache')
@@ -753,6 +788,10 @@ async function writeVariantPricing(
 }
 
 export async function getCardVariantPrices(cardId: string): Promise<CardVariantPrice[]> {
+  return dedupe(`card-variants:${cardId}`, () => loadCardVariantPrices(cardId))
+}
+
+async function loadCardVariantPrices(cardId: string): Promise<CardVariantPrice[]> {
   const cached = await readCache(cardId)
   const stored = cached ? parseStoredVariants(cached.variants_pricing) : null
   if (cached && stored && isFresh(cached.updated_at)) {
@@ -809,7 +848,21 @@ async function saveDetailPrices(detail: CardDetail) {
   }
 }
 
+const detailMemory = new Map<string, CardDetail>()
+
 export async function getCardDetail(cardId: string): Promise<CardDetail> {
+  const cached = detailMemory.get(cardId)
+  if (cached) return cached
+  return dedupe(`card-detail:${cardId}`, async () => {
+    const hit = detailMemory.get(cardId)
+    if (hit) return hit
+    const detail = await loadCardDetail(cardId)
+    detailMemory.set(cardId, detail)
+    return detail
+  })
+}
+
+async function loadCardDetail(cardId: string): Promise<CardDetail> {
   if (isPocketCard({ id: cardId })) {
     throw new Error('Esta carta es de Pokémon TCG Pocket.')
   }
@@ -968,6 +1021,10 @@ export function hasCardPlay(play: CardPlay | null): boolean {
 }
 
 export async function loadCardPlay(cardId: string, language: CardLanguage): Promise<CardPlay | null> {
+  return dedupe(`card-play:${cardId}:${language}`, () => readCardPlay(cardId, language))
+}
+
+async function readCardPlay(cardId: string, language: CardLanguage): Promise<CardPlay | null> {
   const [spanish, english] = await Promise.all([
     fetchJson<TcgdexPlayCard>(`https://api.tcgdex.net/v2/es/cards/${encodeURIComponent(cardId)}`),
     fetchJson<TcgdexPlayCard>(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`),
