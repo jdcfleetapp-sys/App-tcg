@@ -2,6 +2,14 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-18 — Node 22 en el cron de precios
+
+- **Bloque:** Historial de precios.
+- **Resumen:** El workflow falló porque `@supabase/supabase-js` pide WebSocket nativo y Node 20 no lo trae. El job pasa a Node 22.
+- **Archivos tocados:**
+  - `.github/workflows/daily-price-snapshot.yml`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-18 — Cron diario de precios TCGCSV
 
 - **Bloque:** Historial de precios.
