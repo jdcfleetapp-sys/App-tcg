@@ -1,0 +1,348 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { calculateCardPrices } from '../src/engine/priceEngine'
+import {
+  matchGroups,
+  matchImageGroup,
+  variantsFromCatalogs,
+  type GroupCatalog,
+  type TcgcsvGroup,
+  type TcgcsvPrice,
+  type TcgcsvProduct,
+} from '../supabase/functions/tcgcsv-prices/match'
+
+const POKEMON_CATEGORY = 3
+const UPSERT_BATCH = 500
+const SET_PAUSE_MS = 300
+const PAGE_SIZE = 1000
+const TCGCSV_HEADERS = {
+  accept: 'application/json',
+  'user-agent': 'app-tcg/0.1',
+}
+
+type ActiveCard = {
+  cardId: string
+  setId: string
+  localId: string
+  nameEn: string
+  rarity: string
+  cmEur: number | null
+}
+
+type HistoryRow = {
+  card_id: string
+  variant: string
+  base_en_mxn: number
+  latam_mxn: number
+  recorded_at: string
+}
+
+type CacheRow = {
+  card_id: string
+  name_en: string | null
+  local_id: string | null
+  rarity: string | null
+  cm_eur: number | null
+}
+
+type IdRow = { card_id: string }
+
+const NORMAL_PREFERENCE = [
+  'normal',
+  'unlimited',
+  'holofoil',
+  'unlimitedHolofoil',
+  'shadowlessHolofoil',
+  'reverse-holofoil',
+]
+
+function requiredEnv(name: string): string {
+  const value = process.env[name]?.trim() ?? ''
+  if (!value) throw new Error(`Falta ${name}.`)
+  return value
+}
+
+function mexicoToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Mexico_City',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+}
+
+function setIdFromCard(cardId: string): string {
+  const dash = cardId.lastIndexOf('-')
+  return dash > 0 ? cardId.slice(0, dash) : cardId
+}
+
+function localIdFromCard(cardId: string, localId: string | null): string {
+  const stored = localId?.trim() ?? ''
+  if (stored) return stored
+  const dash = cardId.lastIndexOf('-')
+  return dash > 0 ? cardId.slice(dash + 1) : cardId
+}
+
+function asNumber(value: unknown): number | null {
+  const numeric = typeof value === 'string' ? Number(value) : value
+  if (typeof numeric !== 'number' || !Number.isFinite(numeric) || numeric <= 0) return null
+  return numeric
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+async function fetchJson<T>(url: string, headers?: Record<string, string>): Promise<T> {
+  const response = await fetch(url, { headers })
+  if (!response.ok) throw new Error(`${response.status} ${url}`)
+  return (await response.json()) as T
+}
+
+async function loadFx(): Promise<{ usdToMxn: number; eurToMxn: number }> {
+  const [usd, eur] = await Promise.all([
+    fetchJson<{ rates?: Record<string, number> }>('https://open.er-api.com/v6/latest/USD'),
+    fetchJson<{ rates?: Record<string, number> }>('https://open.er-api.com/v6/latest/EUR'),
+  ])
+  const usdToMxn = asNumber(usd.rates?.MXN)
+  const eurToMxn = asNumber(eur.rates?.MXN)
+  if (usdToMxn == null || eurToMxn == null) throw new Error('No pude leer el tipo de cambio USD/EUR a MXN.')
+  return { usdToMxn, eurToMxn }
+}
+
+async function readAll<T>(supabase: SupabaseClient, table: string, columns: string): Promise<T[]> {
+  const rows: T[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase.from(table).select(columns).range(from, from + PAGE_SIZE - 1)
+    if (error) throw new Error(`${table}: ${error.message}`)
+    const page = (data ?? []) as T[]
+    rows.push(...page)
+    if (page.length < PAGE_SIZE) break
+  }
+  return rows
+}
+
+async function loadActiveCards(supabase: SupabaseClient): Promise<ActiveCard[]> {
+  const [cache, binders, watchlist, listings] = await Promise.all([
+    readAll<CacheRow>(supabase, 'card_prices_cache', 'card_id, name_en, local_id, rarity, cm_eur'),
+    readAll<IdRow>(supabase, 'binder_cards', 'card_id'),
+    readAll<IdRow>(supabase, 'user_watchlist', 'card_id'),
+    readAll<IdRow>(supabase, 'market_listings', 'card_id'),
+  ])
+
+  const byId = new Map<string, ActiveCard>()
+  for (const row of cache) {
+    const cardId = row.card_id?.trim()
+    if (!cardId) continue
+    byId.set(cardId, {
+      cardId,
+      setId: setIdFromCard(cardId),
+      localId: localIdFromCard(cardId, row.local_id),
+      nameEn: row.name_en?.trim() ?? '',
+      rarity: row.rarity?.trim() ?? '',
+      cmEur: asNumber(row.cm_eur),
+    })
+  }
+
+  for (const row of [...binders, ...watchlist, ...listings]) {
+    const cardId = row.card_id?.trim()
+    if (!cardId || byId.has(cardId)) continue
+    byId.set(cardId, {
+      cardId,
+      setId: setIdFromCard(cardId),
+      localId: localIdFromCard(cardId, null),
+      nameEn: '',
+      rarity: '',
+      cmEur: null,
+    })
+  }
+
+  const missing = [...byId.values()].filter((card) => !card.nameEn)
+  for (const card of missing) {
+    try {
+      const detail = await fetchJson<{ name?: string; localId?: string; rarity?: string }>(
+        `https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(card.cardId)}`,
+      )
+      card.nameEn = detail.name?.trim() ?? ''
+      card.localId = detail.localId?.trim() || card.localId
+      card.rarity = detail.rarity?.trim() || card.rarity
+    } catch {
+      // Sin nombre en inglés no se puede igualar el producto de TCGCSV.
+    }
+  }
+
+  return [...byId.values()].filter((card) => card.setId && card.localId && card.nameEn)
+}
+
+async function loadGroups(supabase: SupabaseClient): Promise<TcgcsvGroup[]> {
+  const { data } = await supabase
+    .from('tcgcsv_groups_cache')
+    .select('groups, fetched_at')
+    .eq('category_id', POKEMON_CATEGORY)
+    .maybeSingle()
+  const fetchedAt = typeof data?.fetched_at === 'string' ? Date.parse(data.fetched_at) : Number.NaN
+  const cached = Array.isArray(data?.groups) ? data.groups : []
+  if (cached.length > 0 && Number.isFinite(fetchedAt) && Date.now() - fetchedAt < 7 * 24 * 60 * 60 * 1000) {
+    return cached.flatMap((row) => {
+      if (!row || typeof row !== 'object') return []
+      const group = row as { groupId?: unknown; name?: unknown; abbreviation?: unknown }
+      if (typeof group.groupId !== 'number' || typeof group.name !== 'string') return []
+      return [{
+        groupId: group.groupId,
+        name: group.name,
+        abbreviation: typeof group.abbreviation === 'string' ? group.abbreviation : '',
+      }]
+    })
+  }
+
+  const body = await fetchJson<{ results?: TcgcsvGroup[] }>(
+    `https://tcgcsv.com/tcgplayer/${POKEMON_CATEGORY}/groups`,
+    TCGCSV_HEADERS,
+  )
+  return (body.results ?? []).filter((group) => typeof group.groupId === 'number' && Boolean(group.name?.trim()))
+}
+
+async function setNameEn(setId: string): Promise<string> {
+  const detail = await fetchJson<{ name?: string }>(`https://api.tcgdex.net/v2/en/sets/${encodeURIComponent(setId)}`)
+  return detail.name?.trim() ?? ''
+}
+
+async function loadCatalog(group: TcgcsvGroup): Promise<GroupCatalog> {
+  const [productsBody, pricesBody] = await Promise.all([
+    fetchJson<{ results?: TcgcsvProduct[] }>(
+      `https://tcgcsv.com/tcgplayer/${POKEMON_CATEGORY}/${group.groupId}/products`,
+      TCGCSV_HEADERS,
+    ),
+    fetchJson<{ results?: TcgcsvPrice[] }>(
+      `https://tcgcsv.com/tcgplayer/${POKEMON_CATEGORY}/${group.groupId}/prices`,
+      TCGCSV_HEADERS,
+    ),
+  ])
+  return { group, products: productsBody.results ?? [], prices: pricesBody.results ?? [] }
+}
+
+function quoteRow(
+  card: ActiveCard,
+  variant: string,
+  marketUsd: number,
+  fx: { usdToMxn: number; eurToMxn: number },
+  recordedAt: string,
+): HistoryRow | null {
+  const quote = calculateCardPrices({
+    tcgUsd: marketUsd,
+    marketUsd,
+    cmEur: card.cmEur,
+    usdToMxn: fx.usdToMxn,
+    eurToMxn: fx.eurToMxn,
+    rarity: card.rarity,
+    condition: 'NM',
+    language: 'EN',
+  })
+  if (quote.baseEnMxn == null || quote.latamMxn == null) return null
+  return {
+    card_id: card.cardId,
+    variant,
+    base_en_mxn: quote.baseEnMxn,
+    latam_mxn: quote.latamMxn,
+    recorded_at: recordedAt,
+  }
+}
+
+function preferredNormal(rows: HistoryRow[]): HistoryRow | null {
+  for (const key of NORMAL_PREFERENCE) {
+    const hit = rows.find((row) => row.variant === key)
+    if (hit) return hit
+  }
+  return rows[0] ?? null
+}
+
+async function upsertHistory(supabase: SupabaseClient, rows: HistoryRow[]): Promise<number> {
+  let written = 0
+  for (let index = 0; index < rows.length; index += UPSERT_BATCH) {
+    const batch = rows.slice(index, index + UPSERT_BATCH)
+    const { error } = await supabase.from('card_price_history').upsert(batch, {
+      onConflict: 'card_id,variant,recorded_at',
+    })
+    if (error) throw new Error(error.message)
+    written += batch.length
+  }
+  return written
+}
+
+async function main() {
+  const started = Date.now()
+  const supabase = createClient(requiredEnv('SUPABASE_URL'), requiredEnv('SUPABASE_SERVICE_ROLE_KEY'), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const recordedAt = mexicoToday()
+  const fx = await loadFx()
+  const cards = await loadActiveCards(supabase)
+  const groups = await loadGroups(supabase)
+
+  const bySet = new Map<string, ActiveCard[]>()
+  for (const card of cards) {
+    const list = bySet.get(card.setId) ?? []
+    list.push(card)
+    bySet.set(card.setId, list)
+  }
+
+  let setsProcessed = 0
+  let pricesWritten = 0
+  const errors: string[] = []
+
+  for (const [setId, setCards] of bySet) {
+    try {
+      const nameEn = await setNameEn(setId)
+      const matched = matchGroups(setId, nameEn, groups)
+      const fallback = matched.length > 0 ? matched : [matchImageGroup(setId, nameEn, [], groups)].filter((group) => group != null)
+      if (fallback.length === 0) throw new Error('sin grupo TCGCSV')
+
+      const catalogs: GroupCatalog[] = []
+      for (const group of fallback) {
+        catalogs.push(await loadCatalog(group))
+        await sleep(SET_PAUSE_MS)
+      }
+
+      const rows: HistoryRow[] = []
+      for (const card of setCards) {
+        const variants = variantsFromCatalogs(card.localId, card.nameEn, catalogs)
+        const priced: HistoryRow[] = []
+        for (const variant of variants) {
+          if (variant.marketUsd == null) continue
+          const row = quoteRow(card, variant.key, variant.marketUsd, fx, recordedAt)
+          if (row) priced.push(row)
+        }
+        const normal = preferredNormal(priced)
+        if (normal && normal.variant !== 'normal') {
+          priced.push({ ...normal, variant: 'normal' })
+        }
+        rows.push(...priced)
+      }
+
+      pricesWritten += await upsertHistory(supabase, rows)
+      setsProcessed += 1
+      console.log(`${setId}: ${setCards.length} cartas, ${rows.length} precios`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'error desconocido'
+      errors.push(`${setId}: ${message}`)
+      console.error(`${setId}: ${message}`)
+    }
+    await sleep(SET_PAUSE_MS)
+  }
+
+  const seconds = ((Date.now() - started) / 1000).toFixed(1)
+  console.log('')
+  console.log(`Fecha: ${recordedAt}`)
+  console.log(`Sets procesados: ${setsProcessed}/${bySet.size}`)
+  console.log(`Precios guardados/actualizados: ${pricesWritten}`)
+  console.log(`Errores: ${errors.length}`)
+  for (const error of errors) console.log(`- ${error}`)
+  console.log(`Tiempo total: ${seconds}s`)
+  if (errors.length > 0) process.exitCode = 1
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : 'No pude guardar el snapshot.')
+  process.exitCode = 1
+})

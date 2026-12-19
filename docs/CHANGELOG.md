@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-18 — Cron diario de precios TCGCSV
+
+- **Bloque:** Historial de precios.
+- **Resumen:** `card_price_history` ya tiene el único `(card_id, variant, recorded_at)`, así que no hizo falta otra migración. No existe tabla `cards` ni columna `tcgcsv_group_id`: el script toma las cartas de `card_prices_cache`, `binder_cards`, `user_watchlist` y `market_listings`, resuelve el grupo TCGCSV por set y hace upsert del día en México. GitHub Actions lo corre a las 3:00 AM centro (`0 9 * * *`) y a mano. Secrets: `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`.
+- **Archivos tocados:**
+  - `scripts/daily-price-snapshot.ts`
+  - `package.json`
+  - `.github/workflows/daily-price-snapshot.yml`
+  - `docs/ROADMAP.md`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-18 — Grid de Explorar, ficha y snapshot de precios
 
 - **Bloque:** Explorar, ficha de carta, expansiones e historial de precios.

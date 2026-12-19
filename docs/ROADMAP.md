@@ -37,6 +37,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 
 ## Fase 2: Analíticas, Producto Cerrado y Pulido Visual ⏳ PRÓXIMA
 - [ ] **Gráficas de precio histórico:** la ficha ya dibuja `1M | 3M | 6M | 1A` desde `card_price_history`. El snapshot diario (`snapshot-prices`) copia precios reales del caché; la serie crece un punto por día y la gráfica aparece cuando hay al menos dos fechas.
+- [ ] **Cron de precios TCGCSV:** GitHub Actions corre `npm run snapshot:prices` a las 3:00 AM hora del centro de México (`0 9 * * *` UTC) y también a mano con `workflow_dispatch`. El script lee las cartas activas, baja precios de TCGCSV y hace upsert en `card_price_history` por `(card_id, variant, recorded_at)`. Secrets del repo: `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`.
 - [ ] **Escáner vinculado por QR (PC ↔ Celular):** generar un QR temporal en escritorio y recibir en vivo las cartas escaneadas desde la cámara del celular mediante Supabase Realtime (Broadcast).
 - [ ] **Checklist visual descargable en PDF por expansión (100% en navegador, costo $0):**
   - Dos plantillas en formato **Carta (Letter)**: **Checklist compacto (4×5 / 5×5)** con miniatura, número, nombre y casillas (`☐ Normal` / `☐ Reverse`) y **Plantilla de Binder (3×3)** a escala para ubicar cartas faltantes.
