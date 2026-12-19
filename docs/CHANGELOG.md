@@ -2,6 +2,16 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-19 — Pulido del checklist PDF
+
+- **Bloque:** Fase 2, checklist visual.
+- **Resumen:** El PDF de expansión imprime el isotipo monocromático de Kardexia junto al wordmark, casillas según Reverse real o versión única, y nombres como `Nidoran(F)` sin caracteres rotos de Helvetica.
+- **Archivos tocados:**
+  - `src/features/sets/checklistPdf.ts`
+  - `src/features/sets/SetChecklistModal.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-19 — Checklist PDF por expansión
 
 - **Bloque:** Fase 2, checklist visual.

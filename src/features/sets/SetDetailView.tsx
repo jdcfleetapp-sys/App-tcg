@@ -148,6 +148,7 @@ export function SetDetailView({
         set={set}
         title={title}
         cards={cards}
+        quotes={quotesBySet}
         ownedIds={ownedIds}
         language={cardLang}
         canSync={Boolean(binder.session && binder.active)}

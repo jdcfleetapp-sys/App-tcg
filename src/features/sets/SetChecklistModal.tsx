@@ -1,7 +1,7 @@
 import { FileText } from 'lucide-react'
 import { useState } from 'react'
 import type { CardLanguage } from '../../engine/priceEngine'
-import type { CatalogSet, SetCard } from '../../services/sets'
+import type { CatalogSet, SetCard, SetQuote } from '../../services/sets'
 import type { ChecklistFilter, ChecklistMode, ChecklistTemplate } from './checklistPdf'
 
 export function SetChecklistModal({
@@ -9,6 +9,7 @@ export function SetChecklistModal({
   set,
   title,
   cards,
+  quotes,
   ownedIds,
   language,
   canSync,
@@ -18,6 +19,7 @@ export function SetChecklistModal({
   set: CatalogSet
   title: string
   cards: SetCard[]
+  quotes: SetQuote[]
   ownedIds: Set<string>
   language: CardLanguage
   canSync: boolean
@@ -44,6 +46,7 @@ export function SetChecklistModal({
         set,
         title,
         cards,
+        quotes,
         ownedIds,
         language,
         template,
