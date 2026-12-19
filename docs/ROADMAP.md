@@ -1,4 +1,4 @@
-# Roadmap — Tracker TCG LATAM (`app-tcg`)
+# Roadmap — Kardexia (`app-tcg`)
 Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, diseñado para competir directamente con Collectr en México y LATAM mediante precios reales de mercado, soporte bilingüe (`EN / ES-LATAM`), carpetas compartibles y escaneo rápido con cámara.
 
 ## Stack y Reglas Base
@@ -36,10 +36,10 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
   - [x] Deploy en **Vercel** (HTTPS) para probar el escáner desde el celular.
 
 ## Fase 2: Analíticas, Producto Cerrado y Pulido Visual ⏳ PRÓXIMA
-- [ ] **Gráficas de precio histórico:** la ficha ya dibuja `1M | 3M | 6M | 1A` desde `card_price_history`. El snapshot diario (`snapshot-prices`) copia precios reales del caché; la serie crece un punto por día y la gráfica aparece cuando hay al menos dos fechas.
-- [ ] **Cron de precios TCGCSV:** GitHub Actions corre `npm run snapshot:prices` a las 3:00 AM hora del centro de México (`0 9 * * *` UTC) y también a mano con `workflow_dispatch`. El script lee las cartas activas, baja precios de TCGCSV y hace upsert en `card_price_history` por `(card_id, variant, recorded_at)`. Secrets del repo: `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`.
+- [x] **Gráficas de precio histórico:** la ficha ya dibuja `1M | 3M | 6M | 1A` desde `card_price_history`. El snapshot diario (`snapshot-prices`) copia precios reales del caché; la serie crece un punto por día y la gráfica aparece cuando hay al menos dos fechas.
+- [x] **Cron de precios TCGCSV:** GitHub Actions corre `npm run snapshot:prices` a las 3:00 AM hora del centro de México (`0 9 * * *` UTC) y también a mano con `workflow_dispatch`. El script lee las cartas activas, baja precios de TCGCSV y hace upsert en `card_price_history` por `(card_id, variant, recorded_at)`. Secrets del repo: `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`.
 - [ ] **Escáner vinculado por QR (PC ↔ Celular):** generar un QR temporal en escritorio y recibir en vivo las cartas escaneadas desde la cámara del celular mediante Supabase Realtime (Broadcast).
-- [ ] **Checklist visual descargable en PDF por expansión (100% en navegador, costo $0):**
+- [x] **Checklist visual descargable en PDF por expansión (100% en navegador, costo $0):**
   - Dos plantillas en formato **Carta (Letter)**: **Checklist compacto (4×5 / 5×5)** con miniatura, número, nombre y casillas (`☐ Normal` / `☐ Reverse`) y **Plantilla de Binder (3×3)** a escala para ubicar cartas faltantes.
   - Modo **en blanco** o **sincronizado con tu carpeta** (cartas que ya tienes marcadas/a color y faltantes en blanco y negro).
   - Encabezado con logo oficial del set (imágenes `low` de TCGdex para PDF ligero) y pie de página discreto con QR de la app.

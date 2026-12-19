@@ -1,3 +1,4 @@
+import { FileText } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import {
   addToActiveBinder,
@@ -26,6 +27,7 @@ import { QuantityStepper } from '../binders/BinderBody'
 import { useBinderQuotes } from '../binders/useBinderQuotes'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
+import { SetChecklistModal } from './SetChecklistModal'
 import { SetLogo } from './SetLogo'
 
 type OwnFilter = 'todas' | 'tengo' | 'faltan'
@@ -55,6 +57,7 @@ export function SetDetailView({
   const [query, setQuery] = useState('')
   const [quotesBySet, setQuotesBySet] = useState<SetQuote[]>([])
   const [fx, setFx] = useState<FxRates>(FALLBACK_FX)
+  const [checklistOpen, setChecklistOpen] = useState(false)
   const ownedIds = useMemo(() => ownedSet(binder.cards, set.id, cardLang), [binder.cards, cardLang, set.id])
   const title = cardLang === 'EN' ? set.nameEn : set.nameLatam
   const target = collectionTarget(set)
@@ -130,7 +133,26 @@ export function SetDetailView({
             <span className="ml-2 text-accent-text">{value}</span>
           </p>
         </div>
+        <button
+          type="button"
+          disabled={status !== 'ready' || cards.length === 0}
+          onClick={() => setChecklistOpen(true)}
+          className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-subtle px-3 py-1.5 text-xs font-semibold text-paper transition hover:border-accent-text hover:text-accent-text disabled:opacity-50"
+        >
+          <FileText size={14} aria-hidden />
+          Checklist PDF
+        </button>
       </header>
+      <SetChecklistModal
+        open={checklistOpen}
+        set={set}
+        title={title}
+        cards={cards}
+        ownedIds={ownedIds}
+        language={cardLang}
+        canSync={Boolean(binder.session && binder.active)}
+        onClose={() => setChecklistOpen(false)}
+      />
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
           {(['todas', 'tengo', 'faltan'] as const).map((item) => (

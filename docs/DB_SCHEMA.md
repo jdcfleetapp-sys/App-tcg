@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `007_trades_and_market.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `009_snapshot_cached_prices.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 La cuenta de Supabase conectada al MCP no tiene permiso sobre el proyecto de la app (`ouvqxykjvgbqqvdwcvcq` en `.env`). `list_migrations` respondió *permission denied*, así que este documento no confirma qué versión está aplicada en el servidor remoto. La única organización visible en esa cuenta es otro proyecto, inactivo y distinto.
 
@@ -380,6 +380,34 @@ Bucket público, solo `image/webp`, tope **512 KB** (`524288`). Rutas `{userId}/
 
 ---
 
+## `user_watchlist`
+
+Cartas que cada usuario sigue desde la ficha (`008`). Comentario: una fila por usuario y carta.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `user_id` | `uuid` | — | **PK.** FK → `profiles(id)` `ON DELETE CASCADE` |
+| `card_id` | `text` | — | **PK.** Check `user_watchlist_card_id_check`: `char_length(btrim(card_id)) > 0` |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**Índices:** PK compuesta `(user_id, card_id)`.
+
+**Triggers:** ninguno.
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `user_watchlist_select_own` | `SELECT` | `authenticated` | `using`: `(select auth.uid()) = user_id` |
+| `user_watchlist_insert_own` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) = user_id` |
+| `user_watchlist_delete_own` | `DELETE` | `authenticated` | `using`: `(select auth.uid()) = user_id` |
+
+No hay política de `UPDATE`.
+
+**Privilegios:** `SELECT`, `INSERT` y `DELETE` para `authenticated`. `anon` no tiene `GRANT`. `service_role`: `SELECT`, `INSERT`, `UPDATE`, `DELETE`.
+
+---
+
 ## Funciones y triggers (resumen)
 
 | Objeto | Tipo | Tabla / origen | Seguridad |
@@ -427,6 +455,10 @@ Tabla `tcgcsv_groups_cache` (grupos TCGCSV por `category_id`). RLS sin política
 ### `007` — `007_trades_and_market.sql`
 
 Crea `trades`, `trade_items` y `market_listings`, con RLS de dueño (el mercado también se lee en público si está activo y no venció). RPC `get_card_market_summary` para el puente de la ficha y `get_seller_trade_count` para el conteo de reputación. Tope de 15 publicaciones activas. Bucket `listing-photos` (WebP, 512 KB) con lectura pública y escritura solo en la carpeta del usuario. `purge_expired_listing_photos()` borra fotos con `expires_at < now() - interval '7 days'` y `photos_deleted_at is null`; se llama con `service_role` desde un cron semanal (`select public.purge_expired_listing_photos();`).
+
+### `008` — `008_user_watchlist.sql`
+
+Tabla `user_watchlist` (`user_id`, `card_id`, `created_at`). PK `(user_id, card_id)`. RLS de lectura, alta y baja solo del dueño. `authenticated` puede `SELECT`, `INSERT` y `DELETE`. `service_role` tiene CRUD.
 
 ### `009` — `009_snapshot_cached_prices.sql`
 

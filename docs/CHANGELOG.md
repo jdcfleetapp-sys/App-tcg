@@ -2,6 +2,20 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-19 — Checklist PDF por expansión
+
+- **Bloque:** Fase 2, checklist visual.
+- **Resumen:** El detalle de una expansión descarga un PDF Carta generado en el navegador. Hay plantilla compacta 4×5 y binder 3×3, modo en blanco o sincronizado con la carpeta activa, e imágenes `low` con placeholder si una foto falla. El PDF es monocromático, con casillas imprimibles, pie `kardexia.app · @kardexiatcg` y QR a `/expansiones/<setId>`.
+- **Archivos tocados:**
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/sets/SetChecklistModal.tsx`
+  - `src/features/sets/checklistPdf.ts`
+  - `package.json`
+  - `package-lock.json`
+  - `docs/ROADMAP.md`
+  - `docs/DB_SCHEMA.md`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-18 — Omitir sets sin grupo TCGCSV
 
 - **Bloque:** Historial de precios.
