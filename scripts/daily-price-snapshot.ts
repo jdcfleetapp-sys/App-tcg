@@ -304,6 +304,7 @@ async function main() {
   }
 
   let setsProcessed = 0
+  let setsSkipped = 0
   let pricesWritten = 0
   const errors: string[] = []
 
@@ -312,7 +313,11 @@ async function main() {
       const nameEn = await setNameEn(setId)
       const matched = matchGroups(setId, nameEn, groups)
       const fallback = matched.length > 0 ? matched : [matchImageGroup(setId, nameEn, [], groups)].filter((group) => group != null)
-      if (fallback.length === 0) throw new Error('sin grupo TCGCSV')
+      if (fallback.length === 0) {
+        console.log(`${setId}: sin grupo TCGCSV, se omite`)
+        setsSkipped += 1
+        continue
+      }
 
       const catalogs: GroupCatalog[] = []
       for (const group of fallback) {
@@ -351,6 +356,7 @@ async function main() {
   console.log('')
   console.log(`Fecha: ${recordedAt}`)
   console.log(`Sets procesados: ${setsProcessed}/${bySet.size}`)
+  console.log(`Sets omitidos sin grupo TCGCSV: ${setsSkipped}`)
   console.log(`Precios guardados/actualizados: ${pricesWritten}`)
   console.log(`Errores: ${errors.length}`)
   for (const error of errors) console.log(`- ${error}`)

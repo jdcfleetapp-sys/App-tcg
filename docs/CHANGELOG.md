@@ -2,6 +2,14 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-18 — Omitir sets sin grupo TCGCSV
+
+- **Bloque:** Historial de precios.
+- **Resumen:** El cron guardó 33 precios de 22 sets y marcó error solo por `A2b` (Shining Revelry, TCG Pocket), que no está en TCGCSV. Un set sin grupo ahora se omite y no tumba el job.
+- **Archivos tocados:**
+  - `scripts/daily-price-snapshot.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-18 — URL de Supabase en el cron
 
 - **Bloque:** Historial de precios.
