@@ -27,7 +27,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
   - Vista de carpeta dividida en **`Resumen`** (valor total Intercambio/Efectivo MXN, ganancia/pérdida real gratis, Top cartas más valiosas, link público) y **`Cartas`** (filtros de idioma/precio gratis).
 - [x] **Bloque B — Selector de Set visual + Calculadora de Cambios real:**
   - Explorador denso en Buscar (`Cartas | Expansiones`), ordenado de más reciente a más antiguo, con idioma `ES-LATAM` / `EN` sincronizado a la barra, logos y progreso sutil.
-  - El detalle lista las cartas por número en el idioma activo, con `Todas | Tengo | Faltan` y stepper bajo el arte. Si falta la foto en español, usa la inglesa.
+  - El detalle lista las cartas por número en el idioma activo, con `Todas | Tengo | Faltan` y stepper bajo el arte. Si falta la foto en español, usa la inglesa. Portada y fotos que TCGdex no trae se piden a TCGCSV por la Edge Function.
   - [x] Calculadora de cambios con **porcentaje independiente por lado** (`100%`, `85%`, `80%`, `70%` o personalizado) + **campo de efectivo (`+$ MXN`)** para tratos asimétricos. Historial, resumen compartible y sync opcional de carpeta en `007`.
 - [x] **Bloque C — Precios TCGCSV + Despliegue en Vercel (HTTPS):**
   - [x] Edge Function `tcgcsv-prices` para igualar precios y variantes (*Unlimited*, *Shadowless*, *1st Edition*, *Reverse Holo*) contra Collectr.
@@ -36,7 +36,8 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
   - [x] Deploy en **Vercel** (HTTPS) para probar el escáner desde el celular.
 
 ## Fase 2: Analíticas, Producto Cerrado y Pulido Visual ⏳ PRÓXIMA
-- [ ] **Gráficas de precio histórico:** mínimo histórico, máximo y tendencia (7 / 30 / 90 días) desde `card_price_history`. La ficha ya tiene el bloque `Historial y métricas` (`7D | 30D | 90D | 1A`); falta la serie.
+- [ ] **Gráficas de precio histórico:** la ficha ya dibuja `1M | 3M | 6M | 1A` desde `card_price_history`. El snapshot diario (`snapshot-prices`) copia precios reales del caché; la serie crece un punto por día y la gráfica aparece cuando hay al menos dos fechas.
+- [ ] **Escáner vinculado por QR (PC ↔ Celular):** generar un QR temporal en escritorio y recibir en vivo las cartas escaneadas desde la cámara del celular mediante Supabase Realtime (Broadcast).
 - [ ] **Checklist visual descargable en PDF por expansión (100% en navegador, costo $0):**
   - Dos plantillas en formato **Carta (Letter)**: **Checklist compacto (4×5 / 5×5)** con miniatura, número, nombre y casillas (`☐ Normal` / `☐ Reverse`) y **Plantilla de Binder (3×3)** a escala para ubicar cartas faltantes.
   - Modo **en blanco** o **sincronizado con tu carpeta** (cartas que ya tienes marcadas/a color y faltantes en blanco y negro).

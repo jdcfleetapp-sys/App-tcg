@@ -1,23 +1,52 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { CardLanguage } from '../../engine/priceEngine'
+import { getSetLogoCandidates, type CatalogSet } from '../../services/sets'
 
-export function SetLogo({ urls, code }: { urls: string[]; code: string }) {
+export function SetLogo({
+  set,
+  lang,
+  name,
+  size = 'grid',
+}: {
+  set: CatalogSet
+  lang: CardLanguage
+  name: string
+  size?: 'grid' | 'hero'
+}) {
+  const chain = getSetLogoCandidates(set, lang)
   const [step, setStep] = useState(0)
-  const current = urls[step]
-  if (!current) return <SetCodeBadge code={code} />
+  const current = chain[step]
+
+  useEffect(() => {
+    setStep(0)
+  }, [set.id, lang, chain.join('|')])
+
+  if (!current) return <SetNameBadge name={name} code={set.id} />
+
   return (
     <img
+      key={`${set.id}-${lang}-${current}`}
       src={current}
       alt=""
-      className="max-h-14 max-w-[85%] object-contain"
+      className={
+        size === 'hero'
+          ? 'h-14 w-auto max-w-[260px] object-contain sm:h-16 md:h-20'
+          : 'max-h-24 w-[85%] object-contain'
+      }
       onError={() => setStep((value) => value + 1)}
+      onLoad={(event) => {
+        const image = event.currentTarget
+        if (image.naturalHeight > image.naturalWidth) setStep((value) => value + 1)
+      }}
     />
   )
 }
 
-function SetCodeBadge({ code }: { code: string }) {
+function SetNameBadge({ name, code }: { name: string; code: string }) {
   return (
-    <span className="grid h-12 min-w-14 place-items-center rounded-lg bg-gradient-to-br from-zinc-600/70 to-zinc-900 px-2 ring-1 ring-white/10">
-      <span className="font-display text-base tracking-wider text-zinc-100">{code}</span>
+    <span className="flex max-w-[90%] flex-col items-center gap-1 px-1 text-center">
+      <span className="line-clamp-3 font-display text-lg leading-none tracking-wide text-paper uppercase">{name}</span>
+      <span className="font-mono text-[10px] tracking-wider text-muted uppercase">{code}</span>
     </span>
   )
 }

@@ -1,12 +1,14 @@
 export type TcgcsvGroup = {
   groupId: number
   name: string
+  abbreviation?: string
 }
 
 export type TcgcsvProduct = {
   productId: number
   name: string
   cleanName?: string
+  imageUrl?: string
   extendedData?: { name?: string; displayName?: string; value?: string }[]
 }
 
@@ -126,6 +128,249 @@ export function matchGroups(setId: string, setNameEn: string, groups: TcgcsvGrou
     chosen = [...chosen, shadow]
   }
   return chosen
+}
+
+const LOOSE_STOP = new Set(['the', 'and', 'of', 'pokemon', 'tcg', 'cards', 'card', 'anniversary', 'celebration'])
+
+export function keywordsOf(value: string): string[] {
+  const tokens = foldName(value)
+    .split(' ')
+    .filter((token) => (token.length >= 3 || /^\d/.test(token)) && !LOOSE_STOP.has(token))
+  return [...new Set(tokens)]
+}
+
+function groupPrefix(name: string): string {
+  const match = /^([a-z0-9]+):/i.exec(name.trim())
+  return match?.[1]?.toLowerCase() ?? ''
+}
+
+/** Grupo de TCGCSV por código (`me06`, `mep`) o por palabras (`30th` + `classic`, `delta` + `reign`). */
+export function matchImageGroup(setId: string, setNameEn: string, aliases: string[], groups: TcgcsvGroup[]): TcgcsvGroup | null {
+  const exact = matchGroups(setId, setNameEn, groups)
+  if (exact.length === 1) return exact[0]
+
+  const code = setId.trim().toLowerCase()
+  const compact = code.replace(/[^a-z0-9]/g, '')
+  const byCode = groups.filter((group) => {
+    const abbr = (group.abbreviation ?? '').trim().toLowerCase()
+    const prefix = groupPrefix(group.name)
+    return (abbr !== '' && (abbr === code || abbr === compact)) || (prefix !== '' && (prefix === code || prefix === compact))
+  })
+  if (byCode.length === 1) return byCode[0]
+
+  const phrases = [setNameEn, ...aliases]
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0)
+    .sort((left, right) => keywordsOf(right).length - keywordsOf(left).length)
+
+  for (const phrase of phrases) {
+    const keys = keywordsOf(phrase)
+    if (keys.length < 2) continue
+    const hits = groups.filter((group) => {
+      const tokens = new Set(foldName(group.name).split(' '))
+      return keys.every((key) => tokens.has(key))
+    })
+    if (hits.length === 1) return hits[0]
+  }
+
+  return exact[0] ?? byCode[0] ?? null
+}
+
+/** Grupo para portada o fotos: abreviatura o código, y después palabras del nombre. */
+export function matchMediaGroup(setCode: string, setNameEn: string, groups: TcgcsvGroup[]): TcgcsvGroup | null {
+  const code = setCode.trim().toLowerCase()
+  const compact = code.replace(/[^a-z0-9]/g, '')
+  const byCode = groups.filter((group) => {
+    const abbr = (group.abbreviation ?? '').trim().toLowerCase()
+    const prefix = groupPrefix(group.name)
+    return (abbr !== '' && (abbr === code || abbr === compact)) || (prefix !== '' && (prefix === code || prefix === compact))
+  })
+  if (byCode.length === 1) return byCode[0]
+
+  const exact = matchGroups(setCode, setNameEn, groups)
+  if (exact.length === 1) return exact[0]
+
+  const keys = keywordsOf(setNameEn)
+  if (keys.length >= 2) {
+    const hits = groups.filter((group) => {
+      const tokens = new Set(foldName(group.name).split(' '))
+      return keys.every((key) => tokens.has(key))
+    })
+    if (hits.length === 1) return hits[0]
+  }
+
+  return null
+}
+
+const SEALED_NAME = /\b(booster|box|pack|elite trainer|etb|tin|bundle|blister|collection|deck|case|display|sleeves|binder)\b/
+
+function httpsImage(product: TcgcsvProduct): string | null {
+  const image = product.imageUrl?.trim() ?? ''
+  return image.startsWith('https://') ? image : null
+}
+
+function isSealedProduct(product: TcgcsvProduct): boolean {
+  if (productNumber(product)) return false
+  return SEALED_NAME.test(foldName(product.name))
+}
+
+function coverRank(name: string): number {
+  const folded = foldName(name)
+  if (/\bbooster pack\b/.test(folded) && !/\bcode\b/.test(folded)) return 3
+  if (/\bbooster box\b/.test(folded)) return 2
+  if (/\belite trainer box\b/.test(folded) || /\betb\b/.test(folded)) return 1
+  return 0
+}
+
+export function mediaFromProducts(products: TcgcsvProduct[]): {
+  coverImageUrl: string | null
+  cardImages: { byNumber: Record<string, string>; byName: Record<string, string> }
+} {
+  let coverImageUrl: string | null = null
+  let coverScore = 0
+  for (const product of products) {
+    const image = httpsImage(product)
+    if (!image) continue
+    const rank = coverRank(product.name)
+    if (rank > coverScore) {
+      coverScore = rank
+      coverImageUrl = image
+    }
+  }
+
+  const cards = products.filter((product) => !isSealedProduct(product) && httpsImage(product))
+  if (!coverImageUrl) {
+    const fallback = cards[0] ?? products.find((product) => httpsImage(product))
+    coverImageUrl = fallback ? httpsImage(fallback) : null
+  }
+
+  const mapped = marketImages(cards)
+  return {
+    coverImageUrl,
+    cardImages: { byNumber: mapped.images, byName: mapped.names },
+  }
+}
+
+export function marketImages(products: TcgcsvProduct[]): { images: Record<string, string>; names: Record<string, string> } {
+  const rows = products.flatMap((product) => {
+    const image = product.imageUrl?.trim() ?? ''
+    if (!image.startsWith('https://')) return []
+    return [{ raw: productNumber(product), image, name: product.name }]
+  })
+
+  const denoms = new Map<string, number>()
+  for (const row of rows) {
+    if (!row.raw?.includes('/')) continue
+    const denom = row.raw.split('/')[1]?.trim() ?? ''
+    if (/^\d+$/.test(denom)) denoms.set(denom, (denoms.get(denom) ?? 0) + 1)
+  }
+  let mode = ''
+  let modeCount = 0
+  for (const [denom, count] of denoms) {
+    if (count > modeCount) {
+      mode = denom
+      modeCount = count
+    }
+  }
+  const numbered = rows.filter((row) => row.raw)
+  const bare = numbered.filter((row) => row.raw && !row.raw.includes('/')).length
+  const sharedDenom = modeCount >= Math.ceil(numbered.length * 0.6)
+  const useNumbers = numbered.length > 0 && (sharedDenom || bare >= Math.ceil(numbered.length * 0.6))
+
+  const images: Record<string, string> = {}
+  if (useNumbers) {
+    for (const row of numbered) {
+      const denom = row.raw!.includes('/') ? (row.raw!.split('/')[1]?.trim() ?? '') : ''
+      if (sharedDenom && denom && denom !== mode) continue
+      const key = normalizeCollector(row.raw!)
+      if (!key || images[key]) continue
+      images[key] = row.image
+    }
+  }
+
+  const names: Record<string, string> = {}
+  const seen = new Set<string>()
+  const ambiguous = new Set<string>()
+  const claim = (key: string, image: string) => {
+    if (!key) return
+    if (ambiguous.has(key)) return
+    if (seen.has(key) && names[key] !== image) {
+      ambiguous.add(key)
+      delete names[key]
+      return
+    }
+    seen.add(key)
+    names[key] = image
+  }
+  for (const row of rows) {
+    const key = productNameKey(row.name)
+    if (!key) continue
+    claim(key, row.image)
+    const shorter = key.replace(/\s+lv x$/, '')
+    if (shorter !== key) claim(shorter, row.image)
+    const unnumbered = key.replace(/\s+\d{1,3}[a-z]?$/, '')
+    if (unnumbered !== key && unnumbered.length >= 3) claim(unnumbered, row.image)
+  }
+  return { images, names }
+}
+
+export type SetQuote = {
+  number: string
+  name: string
+  marketUsd: number | null
+  rarity: string
+}
+
+function productRarity(product: TcgcsvProduct): string {
+  for (const field of product.extendedData ?? []) {
+    const label = `${field.name ?? ''} ${field.displayName ?? ''}`.toLowerCase()
+    if (!label.includes('rarity')) continue
+    if (typeof field.value === 'string' && field.value.trim()) return field.value.trim()
+  }
+  return ''
+}
+
+function marketForProduct(rows: TcgcsvPrice[]): number | null {
+  const normal = rows.find((row) => foldName(row.subTypeName ?? '') === 'normal')
+  const ordered = normal ? [normal, ...rows.filter((row) => row !== normal)] : rows
+  for (const row of ordered) {
+    const market = marketUsdOf(row)
+    if (market != null) return market
+  }
+  return null
+}
+
+/** Una fila por carta del grupo, con el precio Normal cuando existe. */
+export function setQuotes(catalog: GroupCatalog): SetQuote[] {
+  const pricesByProduct = new Map<number, TcgcsvPrice[]>()
+  for (const price of catalog.prices) {
+    const list = pricesByProduct.get(price.productId) ?? []
+    list.push(price)
+    pricesByProduct.set(price.productId, list)
+  }
+  const quotes: SetQuote[] = []
+  for (const product of catalog.products) {
+    const raw = productNumber(product)
+    if (!raw) continue
+    quotes.push({
+      number: normalizeCollector(raw),
+      name: productNameKey(product.name),
+      marketUsd: marketForProduct(pricesByProduct.get(product.productId) ?? []),
+      rarity: productRarity(product),
+    })
+  }
+  return quotes
+}
+
+export function productNameKey(value: string): string {
+  const halves = value.replace(/\((top|bottom)\)/gi, ' $1 ')
+  return foldName(halves.replace(/\([^)]*\)/g, ' '))
+}
+
+export function normalizeCollector(value: string): string {
+  const head = value.split('/')[0]?.trim() ?? ''
+  if (/^\d+$/.test(head)) return String(Number(head))
+  return head.toLowerCase()
 }
 
 function positive(value: unknown): number | null {

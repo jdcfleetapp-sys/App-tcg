@@ -2,6 +2,191 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-18 — Grid de Explorar, ficha y snapshot de precios
+
+- **Bloque:** Explorar, ficha de carta, expansiones e historial de precios.
+- **Resumen:** El grid de Explorar agranda el precio, escala la carta al pasar el cursor y carga más cartas al bajar, con un botón `Cargar más` de respaldo. Los filtros compactos ordenan por destacadas, precio o nombre, y acotan rareza y rango de precio. La variación solo aparece cuando hay dos días reales en `card_price_history` y el precio cambió. La gráfica de la ficha lee la variante elegida y, si esa serie está vacía, usa el snapshot `normal` que ya guarda el caché. La ficha muestra `← Volver a resultados` como pill y, debajo de Detalles, los datos de juego de TCGdex cuando existen. El logo de la expansión abierta queda más grande. `snapshot_cached_prices` y la Edge Function `snapshot-prices` copian al historial del día los precios ya guardados en el caché, sin inventar cifras.
+- **Archivos tocados:**
+  - `src/features/search/SearchPanel.tsx`
+  - `src/features/search/ExploreGrid.tsx`
+  - `src/features/search/CardSheet.tsx`
+  - `src/features/sets/SetLogo.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/services/sets.ts`
+  - `src/services/priceHistory.ts`
+  - `src/services/tcgdex.ts`
+  - `supabase/migrations/009_snapshot_cached_prices.sql`
+  - `supabase/functions/snapshot-prices/index.ts`
+  - `docs/ROADMAP.md`
+  - `docs/DB_SCHEMA.md`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-18 — Ficha comercial, historial y watchlist
+
+- **Bloque:** Ficha de carta.
+- **Resumen:** La ficha pasa a un encabezado compacto (breadcrumb, título, precio y Watchlist) y a tres columnas en escritorio: carta y controles, historial más detalles, y colección, referencias y acciones. En móvil el orden es encabezado, imagen, acciones, gráfica y detalles. La gráfica lee `card_price_history` en rangos `1M`–`1A`; con menos de dos puntos muestra el precio actual y la nota de historial en construcción. Watchlist usa `user_watchlist` (`user_id`, `card_id`, `created_at`) con RLS por dueño. Sin sesión, el botón abre el modal de acceso. Precios en `tabular-nums` y pills de condición con los tokens de modo claro y oscuro.
+- **Archivos tocados:**
+  - `src/features/search/CardSheet.tsx`
+  - `src/features/search/PriceHistoryCard.tsx`
+  - `src/services/priceHistory.ts`
+  - `src/services/watchlist.ts`
+  - `src/index.css`
+  - `supabase/migrations/008_user_watchlist.sql`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-18 — Explorar, modo claro y ficha instantánea
+
+- **Bloque:** Navegación, modo claro y ficha de carta.
+- **Resumen:** `Explorar` y `Expansiones` quedan como secciones de primer nivel. En escritorio viven en el navbar; en móvil un pill compacto alterna entre ambas y la barra inferior conserva `Explorar`. Desaparece la barra `CARTAS | EXPANSIONES`. Atrás desde una expansión sigue volviendo a `/expansiones`. El modo claro usa fondo sutil `#F5F7F5`, borde `#E3E8E4` y texto `#111613` en toggles, filtros, condiciones y botones de la ficha, sin pills negros. Al abrir una carta, la imagen, el nombre, el set y el precio base se pintan con los datos del grid mientras el resto llega con skeletons suaves.
+- **Archivos tocados:**
+  - `src/index.css`
+  - `src/styles/holo-card.css`
+  - `src/App.tsx`
+  - `src/lib/pillStyle.ts`
+  - `src/features/search/cardPreview.ts`
+  - `src/features/search/SearchPanel.tsx`
+  - `src/features/search/CardSheet.tsx`
+  - `src/features/search/CardImage.tsx`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/sets/SetLogo.tsx`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `src/features/market/MarketPanel.tsx`
+  - `src/features/market/CreateListingModal.tsx`
+  - `src/features/market/ListingDetailModal.tsx`
+  - `src/features/trade/TradePanel.tsx`
+  - `src/features/trade/TradeSources.tsx`
+  - `src/features/trade/TradeHistory.tsx`
+  - `src/services/sets.ts`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-18 — Búsqueda, sesión y navegación de escritorio
+
+- **Bloque:** Buscar, autenticación, navbar y expansiones.
+- **Resumen:** Buscar queda en un solo campo (nombre, número o expansión), sin el título `BUSCAR`, sin el aviso de sesión y sin la línea de tipo de cambio. En vacío muestra cartas destacadas reales con precio. `Iniciar sesión` abre un modal de correo, Google, Apple y Microsoft. En escritorio la navegación pasa al navbar y el escáner queda como botón secundario; en móvil se conserva la barra inferior. El contenido usa `max-w-[1440px]`. Entrar a una expansión escribe `/expansiones/:setId` en el historial, así que Atrás vuelve al listado. Las portadas de expansión hacen zoom al pasar el cursor. El tema claro usa texto `#4D7C0F` y relleno `#A3E635`.
+- **Archivos tocados:**
+  - `index.html`
+  - `src/index.css`
+  - `src/App.tsx`
+  - `src/components/AuthModal.tsx`
+  - `src/context/authDialog.tsx`
+  - `src/features/search/SearchPanel.tsx`
+  - `src/features/binders/ActiveBinderBar.tsx`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/sets/expansionRoute.ts`
+  - `src/services/sets.ts`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-18 — Navbar compacto y búsqueda en vacío
+
+- **Bloque:** Navbar y Buscar > Cartas.
+- **Resumen:** El acento primario pasa a lima `#A3E635` con texto `#0B0E0C` en el botón de sesión, el toggle de idioma, la pestaña activa Cartas/Expansiones, el botón de escáner y los pills que aún usaban `#dff25a`. El navbar dice `Iniciar sesión` en una sola línea, sin la leyenda `EN · USD` bajo el logo. Con el buscador vacío aparecen hasta 5 búsquedas recientes (`app-tcg.recentSearches.v1`) y chips populares que disparan la búsqueda al momento. El tipo de cambio queda en una línea discreta con números tabulares.
+- **Archivos tocados:**
+  - `src/index.css`
+  - `src/App.tsx`
+  - `src/features/search/SearchPanel.tsx`
+  - `src/features/search/CardSheet.tsx`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/market/MarketPanel.tsx`
+  - `src/features/market/CreateListingModal.tsx`
+  - `src/features/trade/TradePanel.tsx`
+  - `src/features/trade/TradeSources.tsx`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-18 — Rebranding a Kardexia
+
+- **Bloque:** Identidad, PWA y navbar.
+- **Resumen:** La app pasa a llamarse Kardexia. El isotipo maestro `public/brand/kardexia-icon.png` alimenta los iconos PWA (192 y 512), el apple touch icon y el favicon de 32 px mediante `scripts/generate-brand-icons.py` (Pillow; `sharp` no está en el proyecto). El navbar muestra `<KardexiaLogo variant="full" />`. El manifiesto usa el nombre `Kardexia — Tracker TCG`, `short_name` Kardexia, `theme_color` `#101410` y `background_color` `#0B0E0C`. Títulos en Plus Jakarta Sans y UI en Inter. Los textos visibles de compartir, WhatsApp y referencia de precio dejan el nombre provisional. Se retira el favicon SVG anterior.
+- **Archivos tocados:**
+  - `scripts/generate-brand-icons.py`
+  - `public/icons/icon-192.png`
+  - `public/icons/icon-512.png`
+  - `public/apple-touch-icon.png`
+  - `public/favicon-32x32.png`
+  - `public/icon-192.png`
+  - `public/icon-512.png`
+  - `public/favicon.svg`
+  - `public/manifest.webmanifest`
+  - `index.html`
+  - `src/index.css`
+  - `src/components/KardexiaLogo.tsx`
+  - `src/App.tsx`
+  - `src/features/trade/shareTrade.ts`
+  - `src/features/market/ListingDetailModal.tsx`
+  - `src/features/market/CreateListingModal.tsx`
+  - `src/features/market/MarketPanel.tsx`
+  - `vite.config.ts`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-18 — Logos locales antes que el reverso de carta
+
+- **Bloque:** Explorador de expansiones.
+- **Resumen:** `public/logos/` va primero en la portada. `images.pokemontcg.io` responde 404 con el reverso de la carta, así que esa URL sale de la cadena. Si no hay logo local ni de API, queda el nombre y el código. El catálogo pasa a `app_tcg_sets_v8` y no se guarda si Pokémon TCG no entrega logos. `scripts/check-missing-logos.mjs` lista los sets que todavía necesitan un PNG.
+- **Archivos tocados:**
+  - `src/services/sets.ts`
+  - `src/features/sets/SetLogo.tsx`
+  - `public/logos/.gitkeep`
+  - `scripts/check-missing-logos.mjs`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-18 — Logos por idioma y foto de la ficha
+
+- **Bloque:** Explorador de expansiones y ficha de carta.
+- **Resumen:** El logo de cada expansión sigue el idioma activo: inglés pide TCGdex `en` y después el logo de Pokémon TCG; español pide TCGdex `es` y cae al inglés. Delta Reign y la Colección Clásica usan el logo que publica esa API cuando TCGdex no trae archivo. La ficha muestra la imagen del idioma elegido y, en español, cae al inglés si hace falta. La caché del catálogo es `app_tcg_sets_v7`.
+- **Archivos tocados:**
+  - `src/data/setNamesLatam.ts`
+  - `src/services/sets.ts`
+  - `src/features/sets/SetLogo.tsx`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/search/CardSheet.tsx`
+  - `src/components/HoloCard.tsx`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-18 — Logos oficiales, precio en el set y tarjetas más claras
+
+- **Bloque:** Explorador de expansiones.
+- **Resumen:** La portada usa el logo en español y, si falla, el de inglés; si no hay logo, el símbolo o el nombre. Ya no se usa la foto del sobre ni de una carta. Cada carta del detalle muestra el precio de intercambio en la moneda activa, con una sola consulta de precios por set. El pie queda en nombre, número y rareza, y el `+` pasa a `- 1 +` al tener copias. Se puede buscar y ordenar dentro del set. La caché del catálogo es `app_tcg_sets_v6`.
+- **Archivos tocados:**
+  - `supabase/functions/tcgcsv-prices/index.ts`
+  - `supabase/functions/tcgcsv-prices/match.ts`
+  - `src/services/sets.ts`
+  - `src/features/sets/SetLogo.tsx`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/search/SearchPanel.tsx`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-17 — Portadas y fotos faltantes desde TCGCSV
+
+- **Bloque:** Explorador de expansiones.
+- **Resumen:** La portada prueba TCGdex en español, TCGdex en inglés y pokemontcg.io; si esas fallan, `tcgcsv-prices` devuelve la imagen del sobre, la caja o el ETB. Si TCGdex no publicó la foto de una carta, o la imagen falla, el detalle pide una sola vez el mapa de ese set y la completa por número o por nombre. Ya no se piden PNG en `public/sets/`. La caché del catálogo es `app_tcg_sets_v5`.
+- **Archivos tocados:**
+  - `supabase/functions/tcgcsv-prices/index.ts`
+  - `supabase/functions/tcgcsv-prices/match.ts`
+  - `src/services/sets.ts`
+  - `src/data/setNamesLatam.ts`
+  - `src/features/sets/SetLogo.tsx`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/search/CardImage.tsx`
+  - `docs/ROADMAP.md`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-17 — Fotos de TCGCSV por la Edge Function y logos locales
+
+- **Bloque:** Explorador de expansiones.
+- **Resumen:** Si TCGdex no trae la foto, o la imagen falla, el explorador pide a `tcgcsv-prices` (`mode: images`) el mapa de número a `imageUrl`. El navegador no llama a TCGCSV. El grupo se elige por código (`me06`, `mep`) o por palabras (`30th` + `classic`, `delta` + `reign`). Si el número impreso es de otro set, como en la Colección Clásica, la foto se casa por nombre. `me06`, `30th-c`, `mep` y `mee` apuntan a `/sets/{id}.png`; si el archivo no está, queda el badge.
+- **Archivos tocados:**
+  - `supabase/functions/tcgcsv-prices/index.ts`
+  - `supabase/functions/tcgcsv-prices/match.ts`
+  - `src/services/sets.ts`
+  - `src/data/setNamesLatam.ts`
+  - `src/features/sets/SetDetailView.tsx`
+  - `public/sets/.gitkeep`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-17 — Explorador de sets al estilo Collectr
 
 - **Bloque:** Fase 1, Bloque B.

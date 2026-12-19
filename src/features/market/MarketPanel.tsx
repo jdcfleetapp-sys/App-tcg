@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS, CONDITION_TONE } from '../../lib/conditions'
+import { pillStyle } from '../../lib/pillStyle'
 import { listMarketListings, type ListingType, type MarketListing } from '../../services/market'
 import { variantLabel } from '../../services/cardVariants'
 import { ListingDetailModal } from './ListingDetailModal'
@@ -56,7 +57,7 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
   return (
     <section aria-label="Mercado" className="py-3">
       <p className="text-sm text-muted">
-        Anuncios de coleccionistas. El precio oficial del Tracker no se mezcla con estos precios.
+        Anuncios de coleccionistas. El precio oficial de Kardexia no se mezcla con estos precios.
       </p>
       <div className="mt-3 flex border border-line" role="tablist" aria-label="Vista del mercado">
         <button
@@ -146,7 +147,7 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
           <button
             type="button"
             onClick={onSignIn}
-            className="mt-3 rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold tracking-wide text-black! uppercase"
+            className="mt-3 rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold tracking-wide text-accent-fg uppercase"
           >
             Iniciar sesión con Google
           </button>
@@ -253,8 +254,3 @@ function FilterSelect({
   )
 }
 
-function pillStyle(active: boolean): { backgroundColor: string; color: string; fontWeight: number } {
-  return active
-    ? { backgroundColor: '#dff25a', color: '#101410', fontWeight: 700 }
-    : { backgroundColor: '#101410', color: '#8b978c', fontWeight: 500 }
-}

@@ -1,8 +1,13 @@
-import { SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
-import type { CardLanguage } from '../engine/priceEngine'
+import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
+import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
+import { getFxRates } from './fx'
+import { supabase } from '../lib/supabase'
 
 const TTL_MS = 24 * 60 * 60 * 1000
-const STORAGE_KEY = 'app_tcg_sets_v3'
+const STORAGE_KEY = 'app_tcg_sets_v8'
+const QUOTE_KEY = 'app_tcg_set_quotes_v1'
+const COVER_KEY = 'app_tcg_tcgcsv_covers_v1'
+const CARD_MEDIA_KEY = 'app_tcg_tcgcsv_cards_v2'
 const API = 'https://api.tcgdex.net/v2'
 
 export type CatalogSet = {
@@ -15,6 +20,7 @@ export type CatalogSet = {
   nameSpain: string
   searchTerms: string[]
   logoUrls: string[]
+  logoPtcg: string | null
   symbolUrl: string | null
   releaseDate: string | null
   cardCountOfficial: number | null
@@ -36,6 +42,8 @@ export type SetCard = {
   numberLabel: string
   imageEs: string | null
   imageEn: string | null
+  imageMarket: string | null
+  imageFromApi: boolean
 }
 
 type RawBrief = {
@@ -54,6 +62,7 @@ type SeriesDetail = {
 }
 
 type SetDetail = {
+  name?: string
   releaseDate?: string
   serie?: { id?: string }
   cardCount?: { total?: number; official?: number }
@@ -141,11 +150,14 @@ export async function listSetSeries(): Promise<SetSerie[]> {
   }
   const series = await loadCatalog()
   memory = { savedAt: Date.now(), series }
-  writeStored(memory)
+  if (series.some((serie) => serie.sets.some((set) => set.logoPtcg || set.releaseDate))) writeStored(memory)
   return series
 }
 
-export async function getSetCards(setId: string): Promise<{ cards: SetCard[]; releaseDate: string | null }> {
+export async function getSetCards(
+  setId: string,
+  hint?: { nameEn?: string; searchTerms?: string[] },
+): Promise<{ cards: SetCard[]; releaseDate: string | null }> {
   const cached = cardMemory.get(setId)
   if (cached) return cached
   const [english, spanish] = await Promise.all([
@@ -162,6 +174,9 @@ export async function getSetCards(setId: string): Promise<{ cards: SetCard[]; re
   for (const row of english?.cards ?? []) addCard(byId, row, 'en', total, serieId, setId)
   for (const row of spanish?.cards ?? []) addCard(byId, row, 'es', total, serieId, setId)
   const cards = [...byId.values()].sort((a, b) => compareLocalId(a.localId, b.localId))
+  if (cards.some((card) => !card.imageFromApi)) {
+    await fillMissingCardImages(setId, hint?.nameEn ?? english?.name ?? '', cards)
+  }
   const checklist = {
     cards,
     releaseDate: clean(english?.releaseDate) || clean(spanish?.releaseDate) || null,
@@ -191,6 +206,7 @@ export function cardImageSources(card: SetCard, language: CardLanguage): string[
   push(english, 'webp')
   push(active, 'png')
   push(english, 'png')
+  if (card.imageMarket && !urls.includes(card.imageMarket)) urls.push(card.imageMarket)
   return urls
 }
 
@@ -206,6 +222,7 @@ async function loadCatalog(): Promise<SetSerie[]> {
   const esById = new Map((spanish ?? []).filter((set) => set.id).map((set) => [set.id as string, set]))
   const mxById = new Map((latam ?? []).filter((set) => set.id).map((set) => [set.id as string, set]))
   const membership = await serieMembership(seriesEn ?? [])
+  const marketDates = await loadMarketDates()
   const seen = new Set<string>()
   const grouped = new Map<string, CatalogSet[]>()
 
@@ -218,7 +235,7 @@ async function loadCatalog(): Promise<SetSerie[]> {
     if (home.serieId === 'tcgp' || isPocket(id, home.brief?.logo, home.brief?.symbol)) return
     seen.add(id)
     const bucket = grouped.get(home.serieId) ?? []
-    bucket.push(toCatalogSet(id, row, es, mx, home))
+    bucket.push(toCatalogSet(id, row, es, mx, home, marketDates))
     grouped.set(home.serieId, bucket)
   }
 
@@ -236,7 +253,14 @@ async function loadCatalog(): Promise<SetSerie[]> {
     .sort((a, b) => (SERIE_RANK[a.id] ?? 40) - (SERIE_RANK[b.id] ?? 40))
 }
 
-function toCatalogSet(id: string, en: RawBrief | null, es: RawBrief | undefined, mx: RawBrief | undefined, home: SerieHome): CatalogSet {
+function toCatalogSet(
+  id: string,
+  en: RawBrief | null,
+  es: RawBrief | undefined,
+  mx: RawBrief | undefined,
+  home: SerieHome,
+  marketDates: Map<string, string>,
+): CatalogSet {
   const enName = clean(en?.name) || clean(home.brief?.name) || clean(es?.name) || id
   const esName = clean(es?.name) || enName
   const resolved = resolveSetNames(id, enName, esName)
@@ -244,7 +268,7 @@ function toCatalogSet(id: string, en: RawBrief | null, es: RawBrief | undefined,
   const nameLatam = dictionary ? resolved.primaryLatam : clean(mx?.name) || resolved.primaryLatam
   const serieId = home.serieId === 'misc' ? guessSerie(id) ?? 'misc' : home.serieId
   const apiEnLogo = asset(en?.logo) || asset(home.brief?.logo) || synthesizedLogo('en', serieId, id)
-  const apiEsLogo = asset(es?.logo) || asset(mx?.logo)
+  const apiEsLogo = asset(es?.logo) || asset(mx?.logo) || synthesizedLogo('es', serieId, id)
   return {
     id,
     serieId: home.serieId,
@@ -254,17 +278,103 @@ function toCatalogSet(id: string, en: RawBrief | null, es: RawBrief | undefined,
     nameEn: resolved.nameEn,
     nameSpain: resolved.nameSpain,
     searchTerms: unique([...resolved.searchTerms, clean(mx?.name)]),
-    logoUrls: logoChain(asset(dictionary?.logoUrl), apiEsLogo, apiEnLogo),
+    logoUrls: logoChain(apiEsLogo, apiEnLogo),
+    logoPtcg:
+      marketDates.get(`logo-id:${id.toLowerCase()}`) ||
+      marketDates.get(`logo-id:${pokemonTcgSetId(id).toLowerCase()}`) ||
+      marketDates.get(`logo-name:${foldDateName(enName)}`) ||
+      marketDates.get(`logo-name:${foldDateName(enName).replace(/\bcelebration\b/g, '').replace(/\s+/g, ' ').trim()}`) ||
+      null,
     symbolUrl: asset(en?.symbol || es?.symbol || mx?.symbol || home.brief?.symbol || null),
-    releaseDate: clean(en?.releaseDate) || clean(es?.releaseDate) || clean(home.brief?.releaseDate) || null,
+    releaseDate:
+      clean(en?.releaseDate) ||
+      clean(es?.releaseDate) ||
+      clean(home.brief?.releaseDate) ||
+      marketDates.get(`id:${id}`) ||
+      marketDates.get(`name:${foldDateName(enName)}`) ||
+      null,
     cardCountOfficial: positive(en?.cardCount?.official) ?? positive(es?.cardCount?.official) ?? positive(home.brief?.cardCount?.official),
     cardCountTotal: positive(en?.cardCount?.total) ?? positive(es?.cardCount?.total) ?? positive(home.brief?.cardCount?.total),
   }
 }
 
-function logoChain(override: string | null, esLogo: string | null, enLogo: string | null): string[] {
+/** Archivos en `public/logos/`. Van antes que cualquier API. */
+export const LOCAL_SET_LOGOS: Record<string, { es?: string; en?: string }> = {
+  me06: { es: '/logos/me06-es.png', en: '/logos/me06-en.png' },
+  '30th-c': { es: '/logos/30th-c-es.png', en: '/logos/30th-c-en.png' },
+  mep: { es: '/logos/mep.png', en: '/logos/mep.png' },
+  mee: { es: '/logos/mee.png', en: '/logos/mee.png' },
+}
+
+export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): string[] {
+  const local = LOCAL_SET_LOGOS[set.id]
+  const override = SET_LOGO_OVERRIDES[set.id]
   const urls: string[] = []
-  for (const base of [override, esLogo, enLogo]) {
+  const push = (url: string | null | undefined) => {
+    const cleanUrl = url?.trim() ?? ''
+    if (!cleanUrl || urls.includes(cleanUrl) || isCardBackUrl(cleanUrl)) return
+    urls.push(cleanUrl)
+  }
+  const pushDex = (dexLang: 'es' | 'en') => {
+    if (!set.serieId || set.serieId === 'misc') return
+    const base = `https://assets.tcgdex.net/${dexLang}/${set.serieId}/${set.id}/logo`
+    push(`${base}.webp`)
+    push(`${base}.png`)
+  }
+  const pushCatalogLogos = (targetLang: 'es' | 'en') => {
+    for (const url of set.logoUrls ?? []) {
+      const isEsUrl = /\/es(?:-mx)?\//i.test(url)
+      if (targetLang === 'es' ? isEsUrl : !isEsUrl) push(url)
+    }
+  }
+  if (lang === 'EN') {
+    push(local?.en)
+    push(`/logos/${set.id}-en.png`)
+    push(`/logos/${set.id}.png`)
+    push(override?.en)
+    pushCatalogLogos('en')
+    pushDex('en')
+    push(officialPtcgLogo(set.logoPtcg))
+    return urls
+  }
+  // ES-LATAM / ES-SPAIN: 1. -es.png -> 2. {id}.png -> 3. -en.png -> 4. API ES -> 5. API EN
+  push(local?.es)
+  push(`/logos/${set.id}-es.png`)
+  push(`/logos/${set.id}.png`)
+  push(local?.en)
+  push(`/logos/${set.id}-en.png`)
+  push(override?.es)
+  pushCatalogLogos('es')
+  pushDex('es')
+  push(override?.en)
+  pushCatalogLogos('en')
+  pushDex('en')
+  push(officialPtcgLogo(set.logoPtcg))
+  return urls
+}
+
+function officialPtcgLogo(url: string | null): string | null {
+  if (!url || isCardBackUrl(url)) return null
+  return url
+}
+
+function isCardBackUrl(url: string): boolean {
+  return url.includes('images.pokemontcg.io/')
+}
+
+function pokemonTcgSetId(setId: string): string {
+  if (setId === '30th') return 'me55'
+  if (setId === '30th-c') return 'me55c'
+  const mega = /^me0*(\d+)(?:\.(\d+))?$/i.exec(setId)
+  if (mega) return mega[2] ? `me${Number(mega[1])}pt${mega[2]}` : `me${Number(mega[1])}`
+  const scarlet = /^sv0*(\d+)(?:\.(\d+))?$/i.exec(setId)
+  if (scarlet) return scarlet[2] ? `sv${Number(scarlet[1])}pt${scarlet[2]}` : `sv${Number(scarlet[1])}`
+  return setId
+}
+
+function logoChain(esLogo: string | null, enLogo: string | null): string[] {
+  const urls: string[] = []
+  for (const base of [esLogo, enLogo]) {
     for (const url of expandLogo(base)) {
       if (!urls.includes(url)) urls.push(url)
     }
@@ -290,10 +400,340 @@ function guessSerie(setId: string): string | null {
   return prefixes.find((prefix) => id.startsWith(prefix)) ?? null
 }
 
+export type TcgcsvCardImages = {
+  byNumber: Record<string, string>
+  byName: Record<string, string>
+}
+
+type MediaCache<T> = { savedAt: number; value: T }
+
+const coverMemory = new Map<string, string | null>()
+const cardMediaMemory = new Map<string, TcgcsvCardImages>()
+const coverInflight = new Map<string, Promise<string | null>>()
+const cardMediaInflight = new Map<string, Promise<TcgcsvCardImages>>()
+
+export async function resolveSetCover(setCode: string, setNameEn: string): Promise<string | null> {
+  const key = setCode.trim().toLowerCase()
+  if (!key) return null
+  if (coverMemory.has(key)) return coverMemory.get(key) ?? null
+  const stored = readMedia<string | null>(COVER_KEY, key)
+  if (stored !== undefined) {
+    coverMemory.set(key, stored)
+    return stored
+  }
+  const pending = coverInflight.get(key)
+  if (pending) return pending
+  const request = fetchMedia(key, setNameEn, true, false)
+    .then((media) => {
+      const url = media.coverImageUrl
+      coverMemory.set(key, url)
+      if (url) writeMedia(COVER_KEY, key, url)
+      return url
+    })
+    .finally(() => {
+      coverInflight.delete(key)
+    })
+  coverInflight.set(key, request)
+  return request
+}
+
+export async function loadSetCardImages(setCode: string, setNameEn: string): Promise<TcgcsvCardImages> {
+  const key = setCode.trim().toLowerCase()
+  const empty = { byNumber: {}, byName: {} }
+  if (!key) return empty
+  const cached = cardMediaMemory.get(key)
+  if (cached) return cached
+  const stored = readMedia<TcgcsvCardImages>(CARD_MEDIA_KEY, key)
+  if (stored) {
+    cardMediaMemory.set(key, stored)
+    return stored
+  }
+  const pending = cardMediaInflight.get(key)
+  if (pending) return pending
+  const request = fetchMedia(key, setNameEn, false, true)
+    .then((media) => {
+      cardMediaMemory.set(key, media.cardImages)
+      if (Object.keys(media.cardImages.byNumber).length > 0 || Object.keys(media.cardImages.byName).length > 0) {
+        writeMedia(CARD_MEDIA_KEY, key, media.cardImages)
+      }
+      return media.cardImages
+    })
+    .finally(() => {
+      cardMediaInflight.delete(key)
+    })
+  cardMediaInflight.set(key, request)
+  return request
+}
+
+export function cardImageFromTcgcsv(card: SetCard, maps: TcgcsvCardImages): string | null {
+  const byNumber = maps.byNumber[normalizeCollector(card.localId)]
+  if (typeof byNumber === 'string' && byNumber.startsWith('https://')) return byNumber
+  const byName = maps.byName[marketNameKey(card.nameEn || card.name)]
+  if (typeof byName === 'string' && byName.startsWith('https://')) return byName
+  return null
+}
+
+async function fillMissingCardImages(setId: string, nameEn: string, cards: SetCard[]) {
+  try {
+    const maps = await loadSetCardImages(setId, nameEn)
+    const pending: SetCard[] = []
+    for (const card of cards) {
+      if (card.imageFromApi) continue
+      const url = cardImageFromTcgcsv(card, maps)
+      if (url) card.imageMarket = url
+      else pending.push(card)
+    }
+    const groups = new Map<string, SetCard[]>()
+    for (const card of pending) {
+      const key = marketNameKey(card.nameEn || card.name)
+      groups.set(key, [...(groups.get(key) ?? []), card])
+    }
+    for (const [key, list] of groups) {
+      const halves = [`${key} top`, `${key} bottom`]
+        .map((half) => maps.byName[half])
+        .filter((url): url is string => typeof url === 'string' && url.startsWith('https://'))
+      if (halves.length < list.length) continue
+      const ordered = [...list].sort((left, right) => compareLocalId(left.localId, right.localId))
+      ordered.forEach((card, index) => {
+        card.imageMarket = halves[index] ?? null
+      })
+    }
+  } catch {
+    // La carta sigue sin foto de mercado si la función no responde.
+  }
+}
+
+async function fetchMedia(
+  setCode: string,
+  setNameEn: string,
+  needCover: boolean,
+  needCards: boolean,
+): Promise<{ coverImageUrl: string | null; cardImages: TcgcsvCardImages }> {
+  const empty = { coverImageUrl: null, cardImages: { byNumber: {}, byName: {} } }
+  try {
+    const { data, error } = await supabase.functions.invoke('tcgcsv-prices', {
+      body: { mode: 'media', setCode, setNameEn, needCover, needCards },
+    })
+    if (error || !data || typeof data !== 'object') return empty
+    const payload = data as { coverImageUrl?: unknown; cardImages?: { byNumber?: unknown; byName?: unknown } }
+    const cover = typeof payload.coverImageUrl === 'string' && payload.coverImageUrl.startsWith('https://') ? payload.coverImageUrl : null
+    return {
+      coverImageUrl: cover,
+      cardImages: {
+        byNumber: stringMap(payload.cardImages?.byNumber),
+        byName: stringMap(payload.cardImages?.byName),
+      },
+    }
+  } catch {
+    return empty
+  }
+}
+
+function stringMap(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {}
+  const out: Record<string, string> = {}
+  for (const [key, url] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof url === 'string' && url.startsWith('https://')) out[key] = url
+  }
+  return out
+}
+
+function readMedia<T>(storageKey: string, setCode: string): T | undefined {
+  if (typeof localStorage === 'undefined') return undefined
+  try {
+    const raw = localStorage.getItem(storageKey)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as Record<string, MediaCache<T>>
+    const row = parsed[setCode]
+    if (!row || !Number.isFinite(row.savedAt) || Date.now() - row.savedAt >= TTL_MS) return undefined
+    return row.value
+  } catch {
+    return undefined
+  }
+}
+
+function writeMedia<T>(storageKey: string, setCode: string, value: T) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const raw = localStorage.getItem(storageKey)
+    const parsed = raw ? (JSON.parse(raw) as Record<string, MediaCache<T>>) : {}
+    parsed[setCode] = { savedAt: Date.now(), value }
+    localStorage.setItem(storageKey, JSON.stringify(parsed))
+  } catch {
+    // La portada o la foto se vuelven a pedir si el navegador bloquea el almacenamiento.
+  }
+}
+
+function marketNameKey(value: string): string {
+  return value
+    .replace(/\([^)]*\)/g, ' ')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
+function normalizeCollector(value: string): string {
+  const head = value.split('/')[0]?.trim() ?? ''
+  if (/^\d+$/.test(head)) return String(Number(head))
+  return head.toLowerCase()
+}
+
 function sizedCard(base: string | null, ext: 'webp' | 'png'): string | null {
   if (!base) return null
   const trimmed = base.replace(/\/+$/, '').replace(/\/low\.(?:webp|png|jpe?g)$/i, '').replace(/\.(?:webp|png|jpe?g)$/i, '')
   return `${trimmed}/low.${ext}`
+}
+
+export type SetQuote = {
+  number: string
+  name: string
+  marketUsd: number | null
+  rarity: string
+}
+
+const quoteMemory = new Map<string, SetQuote[]>()
+
+export async function loadSetQuotes(setId: string, setNameEn: string): Promise<SetQuote[]> {
+  const key = setId.trim().toLowerCase()
+  if (!key) return []
+  const cached = quoteMemory.get(key)
+  if (cached) return cached
+  const stored = readMedia<SetQuote[]>(QUOTE_KEY, key)
+  if (stored) {
+    quoteMemory.set(key, stored)
+    return stored
+  }
+  try {
+    const { data, error } = await supabase.functions.invoke('tcgcsv-prices', {
+      body: { mode: 'quotes', setId: key, setNameEn },
+    })
+    if (error || !data || typeof data !== 'object') return []
+    const rows = (data as { quotes?: unknown }).quotes
+    if (!Array.isArray(rows)) return []
+    const quotes = rows.flatMap((row) => {
+      if (!row || typeof row !== 'object') return []
+      const item = row as { number?: unknown; name?: unknown; marketUsd?: unknown; rarity?: unknown }
+      const number = typeof item.number === 'string' ? item.number : ''
+      const name = typeof item.name === 'string' ? item.name : ''
+      if (!number && !name) return []
+      const marketUsd = typeof item.marketUsd === 'number' && Number.isFinite(item.marketUsd) && item.marketUsd > 0 ? item.marketUsd : null
+      return [{ number, name, marketUsd, rarity: typeof item.rarity === 'string' ? item.rarity : '' }]
+    })
+    quoteMemory.set(key, quotes)
+    if (quotes.length > 0) writeMedia(QUOTE_KEY, key, quotes)
+    return quotes
+  } catch {
+    return []
+  }
+}
+
+export type FeaturedCard = {
+  id: string
+  name: string
+  localId: string
+  numberLabel: string
+  setName: string
+  imageUrl: string | null
+  imageFallbackUrl: string | null
+  priceMxn: number | null
+  rarity: string | null
+}
+
+const FEATURED_SET_IDS = ['sv09', 'sv08', 'sv3.5', 'sv3pt5', 'me02', 'me01', 'base1']
+
+export async function loadFeaturedCards(language: CardLanguage): Promise<FeaturedCard[]> {
+  const series = await listSetSeries()
+  const sets = series.flatMap((serie) => serie.sets)
+  const preferred = FEATURED_SET_IDS.map((id) => sets.find((set) => set.id === id)).find(Boolean)
+  const named = sets.find((set) => /151|surging|prismatic|paldea|aventura/i.test(`${set.nameEn} ${set.nameLatam}`))
+  const chosen = preferred ?? named ?? sets.find((set) => (set.cardCountTotal ?? 0) > 60) ?? sets[0]
+  if (!chosen) return []
+
+  const [{ cards }, quotes, fx] = await Promise.all([
+    getSetCards(chosen.id, { nameEn: chosen.nameEn, searchTerms: chosen.searchTerms }),
+    loadSetQuotes(chosen.id, chosen.nameEn),
+    getFxRates(),
+  ])
+  const setName = language === 'EN' ? chosen.nameEn : chosen.nameLatam
+  const ranked = cards
+    .map((card) => {
+      const sources = cardImageSources(card, language)
+      const quote = quoteForCard(card, quotes)
+      const priceMxn = quote?.marketUsd
+        ? calculateCardPrices({
+            tcgUsd: quote.marketUsd,
+            marketUsd: quote.marketUsd,
+            cmEur: null,
+            usdToMxn: fx.usdToMxn,
+            eurToMxn: fx.eurToMxn,
+            rarity: quote.rarity,
+            condition: 'NM',
+            language,
+          }).intercambio
+        : null
+      return { card, sources, priceMxn, rarity: quote?.rarity ?? null }
+    })
+    .filter((item) => item.sources.length > 0)
+    .sort((left, right) => (right.priceMxn ?? -1) - (left.priceMxn ?? -1))
+
+  return ranked.map((item) => ({
+    id: item.card.id,
+    name: language === 'EN' ? item.card.nameEn || item.card.name : item.card.name,
+    localId: item.card.localId,
+    numberLabel: item.card.numberLabel,
+    setName,
+    imageUrl: item.sources[0] ?? null,
+    imageFallbackUrl: item.sources[1] ?? null,
+    priceMxn: item.priceMxn,
+    rarity: item.rarity,
+  }))
+}
+
+export function quoteForCard(card: SetCard, quotes: SetQuote[]): SetQuote | null {
+  const number = normalizeCollector(card.localId)
+  const name = marketNameKey(card.nameEn || card.name)
+  const byNumber = quotes.filter((quote) => quote.number === number)
+  const named = byNumber.find((quote) => quote.name === name || quote.name.startsWith(`${name} `))
+  if (named) return named
+  if (byNumber.length === 1) return byNumber[0]
+  const byName = quotes.filter((quote) => quote.name === name || quote.name.replace(/\s+\d{1,3}[a-z]?$/, '') === name)
+  if (byName.length === 1) return byName[0]
+  return byName.find((quote) => quote.marketUsd != null) ?? null
+}
+
+async function loadMarketDates(): Promise<Map<string, string>> {
+  const dates = new Map<string, string>()
+  try {
+    const response = await fetch('https://api.pokemontcg.io/v2/sets?pageSize=250&select=id,name,releaseDate,images')
+    if (!response.ok) return dates
+    const body = (await response.json()) as { data?: { id?: string; name?: string; releaseDate?: string; images?: { logo?: string } }[] }
+    for (const row of body.data ?? []) {
+      const id = clean(row.id).toLowerCase()
+      const name = foldDateName(row.name ?? '')
+      const shortName = name.replace(/\bcelebration\b/g, '').replace(/\s+/g, ' ').trim()
+      const logo = clean(row.images?.logo)
+      if (logo.startsWith('https://') && !logo.includes('images.pokemontcg.io/')) {
+        if (id) dates.set(`logo-id:${id}`, logo)
+        if (name && !dates.has(`logo-name:${name}`)) dates.set(`logo-name:${name}`, logo)
+        if (shortName && !dates.has(`logo-name:${shortName}`)) dates.set(`logo-name:${shortName}`, logo)
+      }
+      const date = clean(row.releaseDate).replace(/\//g, '-')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
+      if (id) dates.set(`id:${id}`, date)
+      if (name && !dates.has(`name:${name}`)) dates.set(`name:${name}`, date)
+    }
+  } catch {
+    // El explorador sigue sin fecha si el listado de Pokémon TCG no responde.
+  }
+  return dates
+}
+
+function foldDateName(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 }
 
 async function serieMembership(series: RawBrief[]): Promise<Map<string, SerieHome>> {
@@ -335,6 +775,7 @@ function addCard(
   if (!id) return
   const localId = clean(row.localId) || (id.includes('-') ? id.slice(id.lastIndexOf('-') + 1) : id)
   const name = clean(row.name) || id
+  const fromApi = Boolean(asset(row.image))
   const image = asset(row.image) || (lang === 'en' && serieId ? `https://assets.tcgdex.net/en/${serieId}/${setId}/${localId}` : null)
   const current = byId.get(id)
   if (!current) {
@@ -346,9 +787,12 @@ function addCard(
       numberLabel: total ? `${stripNumber(localId)}/${total}` : stripNumber(localId),
       imageEs: lang === 'es' ? image : null,
       imageEn: lang === 'en' ? image : null,
+      imageMarket: null,
+      imageFromApi: fromApi,
     })
     return
   }
+  if (fromApi) current.imageFromApi = true
   if (lang === 'es') {
     current.name = name
     current.imageEs = image ?? current.imageEs

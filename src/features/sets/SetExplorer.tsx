@@ -10,12 +10,12 @@ import {
   setIdFromCard,
   type SetSerie,
 } from '../../services/sets'
+import { expansionSetId } from './expansionRoute'
+import type { CardPreview } from '../search/cardPreview'
 import { SetDetailView } from './SetDetailView'
 import { SetLogo } from './SetLogo'
 
-let openSetId: string | null = null
-
-export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => void }) {
+export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview) => void }) {
   const { cardLang, setCardLang } = usePreferences()
   const money = useFormatMoney()
   const binder = useActiveBinder()
@@ -25,7 +25,24 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [era, setEra] = useState('todas')
-  const [setId, setSetId] = useState<string | null>(openSetId)
+  const [setId, setSetId] = useState<string | null>(() => expansionSetId())
+
+  useEffect(() => {
+    const id = expansionSetId()
+    setSetId(id)
+    if (!id || history.state?.kardexia === 'set') return
+    const url = `${window.location.pathname}${window.location.search}`
+    history.replaceState({ kardexia: 'sets' }, '', '/expansiones')
+    history.pushState({ kardexia: 'set', setId: id }, '', url)
+  }, [])
+
+  useEffect(() => {
+    function onPop() {
+      setSetId(expansionSetId())
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -61,27 +78,35 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
     .filter((serie) => serie.sets.length > 0)
 
   function choose(next: string | null) {
-    openSetId = next
     setSetId(next)
+    if (!next) return
+    if (!window.location.pathname.startsWith('/expansiones')) {
+      history.pushState({ kardexia: 'sets' }, '', '/expansiones')
+    }
+    history.pushState({ kardexia: 'set', setId: next }, '', `/expansiones/${encodeURIComponent(next)}`)
+  }
+
+  function goBack() {
+    history.back()
   }
 
   if (selected) {
-    return <SetDetailView set={selected} onBack={() => choose(null)} onOpenCard={onOpenCard} />
+    return <SetDetailView set={selected} onBack={goBack} onOpenCard={onOpenCard} />
   }
 
   return (
     <section aria-label="Explorador de expansiones">
-      <header className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <header className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-2xl tracking-wide text-white uppercase">Expansiones Pokémon</h1>
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1" role="group" aria-label="Idioma de las expansiones">
+          <h1 className="font-display text-2xl tracking-wide text-paper uppercase">Expansiones Pokémon</h1>
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-subtle p-1" role="group" aria-label="Idioma de las expansiones">
             {(['ES-LATAM', 'EN'] as const).map((language) => (
               <button
                 key={language}
                 type="button"
                 aria-pressed={cardLang === language}
                 onClick={() => setCardLang(language)}
-                className={`rounded-md px-3 py-1 text-xs font-semibold ${cardLang === language ? 'bg-lime-400 text-zinc-950' : 'text-zinc-400'}`}
+                className={`rounded-md px-3 py-1 text-xs font-semibold ${cardLang === language ? 'bg-lime text-accent-fg' : 'text-paper hover:bg-subtle-hover'}`}
               >
                 {language}
               </button>
@@ -95,7 +120,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Buscar expansión..."
           aria-label="Buscar expansión"
-          className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500 sm:max-w-xs"
+          className="w-full rounded-lg border border-line bg-ink px-3 py-2 text-sm text-paper outline-none placeholder:text-muted sm:max-w-xs"
         />
       </header>
       <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
@@ -104,7 +129,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
             key={item.id}
             type="button"
             onClick={() => setEra(item.id)}
-            className={`shrink-0 rounded-full px-3 py-1 text-[11px] ${era === item.id ? 'bg-zinc-100 font-semibold text-zinc-950' : 'text-zinc-500'}`}
+            className={`shrink-0 rounded-full border px-3 py-1 text-[11px] ${era === item.id ? 'border-lime bg-lime font-semibold text-accent-fg' : 'border-line bg-subtle text-paper hover:bg-subtle-hover'}`}
           >
             {item.label}
           </button>
@@ -114,12 +139,12 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
       {status === 'loading' ? <SetSkeleton /> : null}
       {status === 'error' ? <p className="py-4 font-mono text-xs text-alert">{error}</p> : null}
       {status === 'ready' && visible.length === 0 ? (
-        <p className="py-6 text-center text-sm text-zinc-500">Ninguna expansión coincide con esa búsqueda.</p>
+        <p className="py-6 text-center text-sm text-muted">Ninguna expansión coincide con esa búsqueda.</p>
       ) : null}
 
       {visible.map((serie) => (
         <section key={serie.id} className="mt-5">
-          <h2 className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+          <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">
             {cardLang === 'EN' ? serie.nameEn : serie.nameLatam}
           </h2>
           <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
@@ -134,23 +159,25 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (cardId: string) => vo
                   <button
                     type="button"
                     onClick={() => choose(set.id)}
-                    className="relative flex h-full w-full flex-col items-center overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 pb-4 text-center transition hover:border-lime-400/60"
+                    className="group relative flex h-full w-full flex-col items-center overflow-hidden rounded-xl border border-line bg-ink p-3 pb-4 text-center transition hover:border-lime"
                   >
                     {set.releaseDate ? (
-                      <span className="absolute top-2 right-2 text-[10px] text-zinc-500">{formatRelease(set.releaseDate, cardLang)}</span>
+                      <span className="absolute top-2 right-2 text-[10px] text-muted">{formatRelease(set.releaseDate, cardLang)}</span>
                     ) : null}
-                    <span className="my-1 flex h-16 w-full items-center justify-center">
-                      <SetLogo urls={set.logoUrls} code={set.id.toUpperCase()} />
+                    <span className="mt-4 flex h-28 w-full items-center justify-center overflow-hidden">
+                      <span className="flex w-full items-center justify-center transition-transform duration-300 ease-out group-hover:scale-105">
+                        <SetLogo set={set} lang={cardLang} name={title} />
+                      </span>
                     </span>
-                    <p className="line-clamp-2 min-h-8 text-xs font-semibold text-zinc-100">{title}</p>
-                    <p className="mt-1 text-[10px] text-zinc-500">{target ? `${target} cartas` : 'Cartas'}</p>
+                    <p className="mt-2 line-clamp-2 min-h-8 text-xs font-semibold text-paper">{title}</p>
+                    <p className="mt-1 text-[10px] text-muted">{target ? `${target} cartas` : 'Cartas'}</p>
                     {owned.unique > 0 ? (
-                      <p className="mt-0.5 text-[10px] text-zinc-500">
+                      <p className="mt-0.5 text-[10px] text-muted">
                         {owned.unique}/{target ?? '—'} · {value}
                       </p>
                     ) : null}
-                    <span className="absolute inset-x-0 bottom-0 h-1 bg-zinc-800">
-                      <span className="block h-full bg-lime-400" style={{ width: `${percent}%` }} />
+                    <span className="absolute inset-x-0 bottom-0 h-1 bg-line">
+                      <span className="block h-full bg-lime" style={{ width: `${percent}%` }} />
                     </span>
                   </button>
                 </li>
@@ -167,7 +194,7 @@ function SetSkeleton() {
   return (
     <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6" aria-hidden>
       {Array.from({ length: 12 }, (_, index) => (
-        <li key={index} className="h-36 animate-pulse rounded-xl border border-zinc-800 bg-zinc-900/70" />
+        <li key={index} className="h-48 animate-pulse rounded-xl border border-line bg-subtle" />
       ))}
     </ul>
   )
@@ -197,7 +224,7 @@ function ownership(
 function formatRelease(value: string, language: CardLanguage): string {
   const date = new Date(`${value}T00:00:00`)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(language === 'EN' ? 'en-US' : 'es-MX', { month: 'short', year: 'numeric' }).format(date)
+  return new Intl.DateTimeFormat(language === 'EN' ? 'en-US' : 'es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
 }
 
 function fold(value: string): string {

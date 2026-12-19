@@ -1,15 +1,22 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Barlow', 'Avenir Next', 'Segoe UI', sans-serif;
-  --font-display: 'Barlow Condensed', 'Barlow', 'Arial Narrow', sans-serif;
+  --font-sans: 'Inter', 'Segoe UI', sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', sans-serif;
   --font-mono: 'IBM Plex Mono', 'Consolas', ui-monospace, monospace;
   --color-ink: #101410;
-  --color-paper: #f4f7f2;
-  --color-muted: #c5d0c6;
-  --color-lime: #dff25a;
-  --color-line: #303a32;
+  --color-paper: #f4f7f5;
+  --color-muted: #8e9b93;
+  --color-lime: #a3e635;
+  --color-accent-fg: #0b0e0c;
+  --color-accent-text: #a3e635;
+  --color-line: #232b26;
   --color-alert: #ff5d3a;
+  --color-subtle: #101410;
+  --color-subtle-hover: #1a211c;
+  --color-surface: #141916;
+  --color-up: #22c55e;
+  --color-down: #ef4444;
 }
 
 html,
@@ -38,13 +45,36 @@ body {
 }
 
 ::selection {
-  background: #dff25a;
-  color: #101410;
+  background: #a3e635;
+  color: #0b0e0c;
 }
 
 :focus-visible {
-  outline: 2px solid #dff25a;
+  outline: 2px solid #a3e635;
   outline-offset: 2px;
+}
+
+html[data-theme='light'] {
+  --color-ink: #ffffff;
+  --color-paper: #111613;
+  --color-muted: #55615a;
+  --color-accent-fg: #111613;
+  --color-accent-text: #4d7c0f;
+  --color-line: #e3e8e4;
+  --color-subtle: #f5f7f5;
+  --color-subtle-hover: #eaefea;
+  --color-surface: #ffffff;
+  --color-up: #15803d;
+  --color-down: #dc2626;
+  color-scheme: light;
+}
+
+html[data-theme='light'] .text-lime {
+  color: #4d7c0f;
+}
+
+html[data-theme='light'] .hover\:text-lime:hover {
+  color: #4d7c0f;
 }
 
 .no-scrollbar {

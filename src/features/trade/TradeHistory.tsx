@@ -137,14 +137,14 @@ function TradeDetail({
         <button
           type="button"
           onClick={onCopy}
-          className="rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold tracking-wide text-black! uppercase"
+          className="rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold tracking-wide text-accent-fg uppercase"
         >
           Compartir resumen
         </button>
         <button
           type="button"
           onClick={onPng}
-          className="rounded-lg border! border-zinc-700! bg-zinc-900! px-3 py-2 font-display text-sm tracking-wide uppercase"
+          className="rounded-lg border border-line bg-subtle px-3 py-2 font-display text-sm tracking-wide text-paper uppercase hover:bg-subtle-hover"
         >
           Exportar PNG
         </button>

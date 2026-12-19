@@ -4,6 +4,7 @@ import { ConditionGuideButton, ConditionGuideModal } from '../../components/Cond
 import { useFormatMoney } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
+import { pillStyle } from '../../lib/pillStyle'
 import { createListing, FREE_ACTIVE_LISTING_LIMIT, type ListingType } from '../../services/market'
 import { deleteListingPhotos, uploadListingPhoto, type ListingPhotoAsset } from '../../services/mediaStorage'
 import { variantLabel } from '../../services/cardVariants'
@@ -141,7 +142,7 @@ export function CreateListingModal({
         </div>
 
         <p className="mt-3 text-sm text-muted">
-          Referencia Tracker: Intercambio {money(seed.suggested.intercambio)} · Efectivo {money(seed.suggested.efectivo)} ·
+          Referencia Kardexia: Intercambio {money(seed.suggested.intercambio)} · Efectivo {money(seed.suggested.efectivo)} ·
           Tienda {money(seed.suggested.tienda)}
         </p>
         <p className="mt-1 font-mono text-[10px] text-muted">
@@ -287,7 +288,7 @@ export function CreateListingModal({
         <button
           type="submit"
           disabled={busy}
-          className="mt-4 w-full rounded-lg bg-lime! py-2.5 font-display font-bold tracking-wide text-black! uppercase disabled:opacity-60"
+          className="mt-4 w-full rounded-lg bg-lime! py-2.5 font-display font-bold tracking-wide text-accent-fg uppercase disabled:opacity-60"
         >
           {busy ? 'Comprimiendo y publicando…' : session ? 'Publicar' : 'Iniciar sesión con Google'}
         </button>
@@ -306,8 +307,3 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   )
 }
 
-function pillStyle(active: boolean): { backgroundColor: string; color: string; fontWeight: number } {
-  return active
-    ? { backgroundColor: '#dff25a', color: '#101410', fontWeight: 700 }
-    : { backgroundColor: '#101410', color: '#8b978c', fontWeight: 500 }
-}

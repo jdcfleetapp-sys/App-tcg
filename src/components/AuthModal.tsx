@@ -1,0 +1,241 @@
+import type { Provider } from '@supabase/supabase-js'
+import { useEffect, useId, useState, type FormEvent } from 'react'
+import { supabase } from '../lib/supabase'
+
+type Mode = 'signin' | 'signup'
+
+const PROVIDERS = [
+  { id: 'google' as const, label: 'Google' },
+  { id: 'apple' as const, label: 'Apple' },
+  { id: 'azure' as const, label: 'Microsoft' },
+]
+
+export function AuthModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const titleId = useId()
+  const [mode, setMode] = useState<Mode>('signin')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose, open])
+
+  if (!open) return null
+
+  async function submitEmail(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    const trimmed = email.trim()
+    try {
+      if (mode === 'signin') {
+        const { error: authError } = await supabase.auth.signInWithPassword({ email: trimmed, password })
+        if (authError) {
+          setError(friendlyAuthError(authError.message))
+          return
+        }
+        onClose()
+        return
+      }
+      const { data, error: authError } = await supabase.auth.signUp({
+        email: trimmed,
+        password,
+        options: { emailRedirectTo: window.location.origin },
+      })
+      if (authError) {
+        setError(friendlyAuthError(authError.message))
+        return
+      }
+      if (!data.session) {
+        setNotice('Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión.')
+        setMode('signin')
+        return
+      }
+      onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function signInProvider(provider: Provider, label: string) {
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    const { data, error: authError } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: window.location.origin, skipBrowserRedirect: true },
+    })
+    if (authError || !data.url) {
+      setError(friendlyAuthError(authError?.message ?? 'No pude iniciar sesión.', label))
+      setBusy(false)
+      return
+    }
+    try {
+      const probe = await fetch(data.url, { redirect: 'manual' })
+      if (probe.status >= 400) {
+        const body = (await probe.json().catch(() => null)) as { msg?: string; error_code?: string } | null
+        setError(friendlyAuthError(body?.msg || body?.error_code || 'No pude abrir ese proveedor.', label))
+        setBusy(false)
+        return
+      }
+    } catch {
+      setError(`${label} todavía no está habilitado en Kardexia. Entra con correo o con Google.`)
+      setBusy(false)
+      return
+    }
+    window.location.assign(data.url)
+  }
+
+  return (
+    <div className="fixed inset-0 z-[90] grid place-items-center bg-black/60 px-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-md rounded-2xl border border-line bg-ink p-6 text-paper shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id={titleId} className="font-display text-2xl leading-none font-bold tracking-tight">
+              {mode === 'signin' ? 'Iniciar sesión' : 'Crear cuenta'}
+            </h2>
+            <p className="mt-2 text-sm text-muted">Entra para guardar carpetas, cambios y publicaciones.</p>
+          </div>
+          <button type="button" onClick={onClose} className="text-sm text-muted" aria-label="Cerrar">
+            Cerrar
+          </button>
+        </div>
+
+        <form className="mt-5" onSubmit={(event) => void submitEmail(event)}>
+          <label className="block text-sm text-muted" htmlFor="auth-email">
+            Correo
+            <input
+              id="auth-email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+            />
+          </label>
+          <label className="mt-3 block text-sm text-muted" htmlFor="auth-password">
+            Contraseña
+            <input
+              id="auth-password"
+              type="password"
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+              required
+              minLength={6}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+            />
+          </label>
+          {error ? (
+            <p className="mt-3 text-sm text-alert" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {notice ? <p className="mt-3 text-sm text-paper">{notice}</p> : null}
+          <button
+            type="submit"
+            disabled={busy}
+            className="mt-4 w-full rounded-full bg-lime py-2.5 font-display font-bold tracking-tight text-accent-fg disabled:opacity-60"
+          >
+            {busy ? 'Espera…' : mode === 'signin' ? 'Iniciar sesión' : 'Crear cuenta'}
+          </button>
+        </form>
+
+        <button
+          type="button"
+          className="mt-3 text-sm text-muted"
+          onClick={() => {
+            setMode((current) => (current === 'signin' ? 'signup' : 'signin'))
+            setError(null)
+            setNotice(null)
+          }}
+        >
+          {mode === 'signin' ? '¿No tienes cuenta? Crear cuenta' : '¿Ya tienes cuenta? Iniciar sesión'}
+        </button>
+
+        <div className="mt-5 flex items-center gap-3 text-[11px] tracking-wide text-muted uppercase">
+          <span className="h-px flex-1 bg-line" />
+          o continúa con
+          <span className="h-px flex-1 bg-line" />
+        </div>
+        <div className="mt-3 grid gap-2">
+          {PROVIDERS.map((provider) => (
+            <button
+              key={provider.id}
+              type="button"
+              disabled={busy}
+              onClick={() => void signInProvider(provider.id, provider.label)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-60"
+            >
+              <ProviderMark id={provider.id} />
+              {provider.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function friendlyAuthError(message: string, provider?: string): string {
+  const text = message.toLowerCase()
+  if (
+    text.includes('provider is not enabled') ||
+    text.includes('unsupported provider') ||
+    text.includes('not enabled') ||
+    text.includes('validation_failed')
+  ) {
+    const name = provider ?? 'Ese proveedor'
+    return `${name} todavía no está habilitado en Kardexia. Entra con correo o con Google.`
+  }
+  if (text.includes('invalid login') || text.includes('invalid credentials')) return 'Correo o contraseña incorrectos.'
+  if (text.includes('already registered') || text.includes('already been registered')) {
+    return 'Ese correo ya tiene cuenta. Inicia sesión.'
+  }
+  if (text.includes('password')) return 'La contraseña debe tener al menos 6 caracteres.'
+  return message
+}
+
+function ProviderMark({ id }: { id: 'google' | 'apple' | 'azure' }) {
+  if (id === 'google') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
+        <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615z" />
+        <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" />
+        <path fill="#FBBC05" d="M3.964 10.706A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.706V4.962H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.038l3.007-2.332z" />
+        <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.962L3.964 7.294C4.672 5.163 6.656 3.58 9 3.58z" />
+      </svg>
+    )
+  }
+  if (id === 'apple') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="fill-current">
+        <path d="M12.6 8.4c0-1.7 1.4-2.5 1.5-2.6-0.8-1.2-2.1-1.3-2.5-1.4-1.1-0.1-2.1 0.6-2.6 0.6s-1.4-0.6-2.3-0.6c-1.2 0-2.3 0.7-2.9 1.8-1.2 2.2-0.3 5.4 0.9 7.1 0.6 0.9 1.3 1.8 2.2 1.8s1.2-0.6 2.3-0.6 1.4 0.6 2.3 0.6 1.6-0.9 2.2-1.7c0.7-1 1-1.9 1-2s-1.9-0.7-2.1-2.6zM10.8 3.6c0.5-0.6 0.8-1.4 0.7-2.2-0.7 0-1.5 0.5-2 1.1-0.4 0.5-0.8 1.4-0.7 2.2 0.8 0.1 1.5-0.4 2-1.1z" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path fill="#F25022" d="M1 1h6.5v6.5H1z" />
+      <path fill="#7FBA00" d="M8.5 1H15v6.5H8.5z" />
+      <path fill="#00A4EF" d="M1 8.5h6.5V15H1z" />
+      <path fill="#FFB900" d="M8.5 8.5H15V15H8.5z" />
+    </svg>
+  )
+}

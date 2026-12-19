@@ -1,6 +1,11 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import {
+  marketImages,
   matchGroups,
+  matchImageGroup,
+  matchMediaGroup,
+  mediaFromProducts,
+  setQuotes,
   variantsFromCatalogs,
   type GroupCatalog,
   type TcgcsvGroup,
@@ -19,15 +24,19 @@ const cors = {
 }
 
 type GroupsCache = { savedAt: number; groups: TcgcsvGroup[] }
-type CatalogCache = { savedAt: number; products: TcgcsvProduct[]; prices: TcgcsvPrice[] }
+type CatalogCache = { savedAt: number; products: TcgcsvProduct[]; prices: TcgcsvPrice[]; pricesLoaded: boolean }
 
 let groupsMemory: GroupsCache | null = null
 const catalogMemory = new Map<number, CatalogCache>()
 
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, cache = false): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...cors, 'Content-Type': 'application/json' },
+    headers: {
+      ...cors,
+      'Content-Type': 'application/json',
+      ...(cache ? { 'Cache-Control': 'public, max-age=86400' } : {}),
+    },
   })
 }
 
@@ -43,8 +52,11 @@ function clip(value: unknown, max: number): string {
 
 function isGroup(value: unknown): value is TcgcsvGroup {
   if (!value || typeof value !== 'object') return false
-  const row = value as { groupId?: unknown; name?: unknown }
-  return typeof row.groupId === 'number' && Number.isFinite(row.groupId) && typeof row.name === 'string' && row.name.trim().length > 0
+  const row = value as { groupId?: unknown; name?: unknown; abbreviation?: unknown }
+  if (!(typeof row.groupId === 'number' && Number.isFinite(row.groupId) && typeof row.name === 'string' && row.name.trim().length > 0)) {
+    return false
+  }
+  return row.abbreviation == null || typeof row.abbreviation === 'string'
 }
 
 async function fetchTcgcsv<T>(path: string): Promise<T> {
@@ -85,7 +97,9 @@ async function readStoredGroups(): Promise<TcgcsvGroup[] | null> {
     const fetchedAt = Date.parse(row.fetched_at)
     if (!Number.isFinite(fetchedAt) || Date.now() - fetchedAt >= GROUPS_TTL_MS) return null
     const groups = row.groups.filter(isGroup)
-    return groups.length > 0 ? groups : null
+    if (groups.length === 0) return null
+    if (groups.some((group) => !group.abbreviation)) return null
+    return groups
   } catch {
     return null
   }
@@ -105,7 +119,11 @@ async function writeStoredGroups(groups: TcgcsvGroup[]): Promise<void> {
       },
       body: JSON.stringify({
         category_id: POKEMON_CATEGORY,
-        groups: groups.map((group) => ({ groupId: group.groupId, name: group.name })),
+        groups: groups.map((group) => ({
+          groupId: group.groupId,
+          name: group.name,
+          abbreviation: group.abbreviation ?? '',
+        })),
         fetched_at: new Date().toISOString(),
       }),
     })
@@ -124,23 +142,39 @@ async function loadGroups(): Promise<TcgcsvGroup[]> {
   }
 
   const body = await fetchTcgcsv<{ results?: TcgcsvGroup[] }>(`/tcgplayer/${POKEMON_CATEGORY}/groups`)
-  const groups = (body.results ?? []).filter(isGroup)
+  const groups = (body.results ?? []).filter(isGroup).map((group) => ({
+    groupId: group.groupId,
+    name: group.name.trim(),
+    abbreviation: group.abbreviation?.trim() ?? '',
+  }))
   if (groups.length === 0) throw new Error('tcgcsv groups empty')
   groupsMemory = { savedAt: Date.now(), groups }
   await writeStoredGroups(groups)
   return groups
 }
 
-function rememberCatalog(groupId: number, products: TcgcsvProduct[], prices: TcgcsvPrice[]) {
-  catalogMemory.set(groupId, { savedAt: Date.now(), products, prices })
+function rememberCatalog(groupId: number, products: TcgcsvProduct[], prices: TcgcsvPrice[], pricesLoaded: boolean) {
+  catalogMemory.set(groupId, { savedAt: Date.now(), products, prices, pricesLoaded })
   if (catalogMemory.size <= CATALOG_LIMIT) return
   const oldest = [...catalogMemory.entries()].sort((a, b) => a[1].savedAt - b[1].savedAt)[0]
   if (oldest) catalogMemory.delete(oldest[0])
 }
 
+async function loadProducts(group: TcgcsvGroup): Promise<TcgcsvProduct[]> {
+  const cached = catalogMemory.get(group.groupId)
+  if (cached && Date.now() - cached.savedAt < CATALOG_TTL_MS) return cached.products
+  const productsBody = await fetchTcgcsv<{ results?: TcgcsvProduct[] }>(
+    `/tcgplayer/${POKEMON_CATEGORY}/${group.groupId}/products`,
+  )
+  const products = productsBody.results ?? []
+  const prices = cached?.prices ?? []
+  rememberCatalog(group.groupId, products, prices, cached?.pricesLoaded === true)
+  return products
+}
+
 async function loadCatalog(group: TcgcsvGroup): Promise<GroupCatalog> {
   const cached = catalogMemory.get(group.groupId)
-  if (cached && Date.now() - cached.savedAt < CATALOG_TTL_MS) {
+  if (cached?.pricesLoaded && Date.now() - cached.savedAt < CATALOG_TTL_MS) {
     return { group, products: cached.products, prices: cached.prices }
   }
 
@@ -150,7 +184,7 @@ async function loadCatalog(group: TcgcsvGroup): Promise<GroupCatalog> {
   ])
   const products = productsBody.results ?? []
   const prices = pricesBody.results ?? []
-  rememberCatalog(group.groupId, products, prices)
+  rememberCatalog(group.groupId, products, prices, true)
   return { group, products, prices }
 }
 
@@ -162,14 +196,86 @@ Deno.serve(async (req) => {
   let setNameEn = ''
   let localId = ''
   let cardNameEn = ''
+  let mode = ''
+  let setCode = ''
+  let needCover = true
+  let needCards = true
+  let aliases: string[] = []
   try {
     const body = await req.json()
     setId = clip(body?.setId, 40)
     setNameEn = clip(body?.setNameEn, 160)
     localId = clip(body?.localId, 24)
     cardNameEn = clip(body?.cardNameEn, 160)
+    mode = clip(body?.mode, 20)
+    setCode = clip(body?.setCode, 40)
+    if (typeof body?.needCover === 'boolean') needCover = body.needCover
+    if (typeof body?.needCards === 'boolean') needCards = body.needCards
+    aliases = Array.isArray(body?.aliases)
+      ? body.aliases.map((value: unknown) => clip(value, 80)).filter((value: string) => value.length > 0).slice(0, 8)
+      : []
   } catch {
     return empty(400)
+  }
+
+  const mediaRequest = mode === 'media' || (Boolean(setCode) && !localId && !cardNameEn && mode !== 'images' && mode !== 'quotes')
+  if (mediaRequest) {
+    const code = setCode || setId
+    if (!code && !setNameEn) {
+      return json({ coverImageUrl: null, cardImages: { byNumber: {}, byName: {} }, source: 'tcgcsv' }, 200, true)
+    }
+    try {
+      const groups = await loadGroups()
+      const group = matchMediaGroup(code, setNameEn, groups)
+      if (!group) {
+        return json({ coverImageUrl: null, cardImages: { byNumber: {}, byName: {} }, source: 'tcgcsv' }, 200, true)
+      }
+      const products = await loadProducts(group)
+      const media = mediaFromProducts(products)
+      return json(
+        {
+          coverImageUrl: needCover ? media.coverImageUrl : null,
+          cardImages: needCards ? media.cardImages : { byNumber: {}, byName: {} },
+          source: 'tcgcsv',
+          groupId: group.groupId,
+        },
+        200,
+        true,
+      )
+    } catch (error) {
+      console.error('tcgcsv-prices media', error instanceof Error ? error.message : 'unknown')
+      return json({ coverImageUrl: null, cardImages: { byNumber: {}, byName: {} }, source: 'tcgcsv' }, 502)
+    }
+  }
+
+  if (mode === 'quotes') {
+    const code = setId || setCode
+    if (!code && !setNameEn) return json({ quotes: [], source: 'tcgcsv' }, 200, true)
+    try {
+      const groups = await loadGroups()
+      const group = matchMediaGroup(code, setNameEn, groups)
+      if (!group) return json({ quotes: [], source: 'tcgcsv' }, 200, true)
+      const catalog = await loadCatalog(group)
+      return json({ quotes: setQuotes(catalog), source: 'tcgcsv', groupId: group.groupId }, 200, true)
+    } catch (error) {
+      console.error('tcgcsv-prices quotes', error instanceof Error ? error.message : 'unknown')
+      return json({ quotes: [], source: 'tcgcsv' }, 502)
+    }
+  }
+
+  if (mode === 'images') {
+    if (!setId && !setNameEn) return json({ images: {}, source: 'tcgcsv' })
+    try {
+      const groups = await loadGroups()
+      const group = matchImageGroup(setId, setNameEn, aliases, groups)
+      if (!group) return json({ images: {}, source: 'tcgcsv' })
+      const catalog = await loadCatalog(group)
+      const mapped = marketImages(catalog.products)
+      return json({ images: mapped.images, names: mapped.names, source: 'tcgcsv', groupId: group.groupId })
+    } catch (error) {
+      console.error('tcgcsv-prices images', error instanceof Error ? error.message : 'unknown')
+      return json({ images: {}, source: 'tcgcsv' }, 502)
+    }
   }
 
   if (!setNameEn || !localId || !cardNameEn) return empty()

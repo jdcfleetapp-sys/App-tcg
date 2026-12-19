@@ -1,4 +1,4 @@
-import { calculateCardPrices, type PriceConfidence } from '../engine/priceEngine'
+import { calculateCardPrices, type CardLanguage, type PriceConfidence } from '../engine/priceEngine'
 import {
   declaredVariantIds,
   extractVariantPrices,
@@ -934,4 +934,95 @@ export async function getCardDetail(cardId: string): Promise<CardDetail> {
   }
 
   return detail
+}
+
+export type CardAttack = {
+  name: string
+  damage: string | null
+  effect: string | null
+}
+
+export type CardPlay = {
+  hp: number | null
+  types: string[]
+  stage: string | null
+  category: string | null
+  evolveFrom: string | null
+  description: string | null
+  attacks: CardAttack[]
+  abilities: CardAttack[]
+}
+
+export function hasCardPlay(play: CardPlay | null): boolean {
+  if (!play) return false
+  return Boolean(
+    play.hp ||
+      play.types.length ||
+      play.stage ||
+      play.category ||
+      play.evolveFrom ||
+      play.description ||
+      play.attacks.length ||
+      play.abilities.length,
+  )
+}
+
+export async function loadCardPlay(cardId: string, language: CardLanguage): Promise<CardPlay | null> {
+  const [spanish, english] = await Promise.all([
+    fetchJson<TcgdexPlayCard>(`https://api.tcgdex.net/v2/es/cards/${encodeURIComponent(cardId)}`),
+    fetchJson<TcgdexPlayCard>(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`),
+  ])
+  const primary = language === 'EN' ? english ?? spanish : spanish ?? english
+  const secondary = primary === english ? spanish : english
+  if (!primary && !secondary) return null
+  const play = readPlay(primary, secondary)
+  return hasCardPlay(play) ? play : null
+}
+
+type TcgdexPlayCard = {
+  hp?: unknown
+  types?: unknown
+  stage?: unknown
+  category?: unknown
+  evolveFrom?: unknown
+  description?: unknown
+  effect?: unknown
+  attacks?: unknown
+  abilities?: unknown
+}
+
+function readPlay(primary: TcgdexPlayCard | null, secondary: TcgdexPlayCard | null): CardPlay {
+  return {
+    hp: positive(primary?.hp) ?? positive(secondary?.hp),
+    types: textList(primary?.types).length ? textList(primary?.types) : textList(secondary?.types),
+    stage: text(primary?.stage) ?? text(secondary?.stage),
+    category: text(primary?.category) ?? text(secondary?.category),
+    evolveFrom: text(primary?.evolveFrom) ?? text(secondary?.evolveFrom),
+    description: text(primary?.description) ?? text(primary?.effect) ?? text(secondary?.description) ?? text(secondary?.effect),
+    attacks: readMoves(primary?.attacks).length ? readMoves(primary?.attacks) : readMoves(secondary?.attacks),
+    abilities: readMoves(primary?.abilities).length ? readMoves(primary?.abilities) : readMoves(secondary?.abilities),
+  }
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function textList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim())
+}
+
+function readMoves(value: unknown): CardAttack[] {
+  if (!Array.isArray(value)) return []
+  const moves: CardAttack[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as { name?: unknown; damage?: unknown; effect?: unknown }
+    const name = text(row.name)
+    if (!name) continue
+    const damage = row.damage == null ? null : String(row.damage).trim() || null
+    moves.push({ name, damage, effect: text(row.effect) })
+  }
+  return moves
 }

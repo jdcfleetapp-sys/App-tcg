@@ -1,28 +1,60 @@
 import type { Session } from '@supabase/supabase-js'
+import { Bookmark } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
 import { HoloCard } from '../../components/HoloCard'
-import { addToActiveBinder, reloadActiveBinder } from '../../context/activeBinder'
-import { usePreferences } from '../../context/PreferencesContext'
+import {
+  addToActiveBinder,
+  changeCardQuantity,
+  reloadActiveBinder,
+  selectActiveBinder,
+  useActiveBinder,
+} from '../../context/activeBinder'
+import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import {
   calculateCardPrices,
-  presentLevels,
   type CardCondition,
   type CardLanguage,
-  type DisplayCurrency,
   type PriceQuote,
 } from '../../engine/priceEngine'
-import { formatMxn } from '../../lib/money'
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
-import { getCardDetail, type CardDetail } from '../../services/tcgdex'
+import { loadCardPriceHistory, type PriceHistoryPoint } from '../../services/priceHistory'
+import { setIdFromCard } from '../../services/sets'
+import { getCardDetail, hasCardPlay, loadCardPlay, type CardDetail, type CardPlay } from '../../services/tcgdex'
+import { addCardWatch, isCardWatched, removeCardWatch } from '../../services/watchlist'
+import { QuantityStepper } from '../binders/BinderBody'
 import { AddToBinderDialog } from '../binders'
-import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { useMarketIntent } from '../market'
 import { useTrade } from '../trade'
+import type { CardPreview } from './cardPreview'
+import {
+  historyChange,
+  PriceHistoryCard,
+  filterHistory,
+  type HistoryRange,
+} from './PriceHistoryCard'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
+
+function cardImageForLanguage(
+  detail: { imageUrl: string | null; imageFallbackUrl: string | null },
+  language: CardLanguage,
+): { src: string; fallback: string | null } {
+  const primary = detail.imageUrl
+  const alternate = detail.imageFallbackUrl
+  const spanish = primary?.includes('/es/') ? primary : alternate?.includes('/es/') ? alternate : null
+  const english =
+    (primary?.includes('/en/') ? primary : null) ??
+    (alternate?.includes('/en/') ? alternate : null) ??
+    (spanish ? spanish.replace(/\/es\//, '/en/') : primary)
+  if (language === 'EN') return { src: english ?? primary ?? '', fallback: null }
+  return {
+    src: spanish ?? english ?? primary ?? '',
+    fallback: spanish && english && spanish !== english ? english : null,
+  }
+}
 
 function fold(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -37,14 +69,34 @@ function setCaption(language: CardLanguage, detail: CardDetail): { primary: stri
   return { primary, secondary }
 }
 
+function openExpansions() {
+  if (window.location.pathname !== '/expansiones') {
+    history.pushState({ kardexia: 'sets' }, '', '/expansiones')
+  }
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+function openExpansion(setId: string) {
+  const path = `/expansiones/${encodeURIComponent(setId)}`
+  if (!window.location.pathname.startsWith('/expansiones')) {
+    history.pushState({ kardexia: 'sets' }, '', '/expansiones')
+  }
+  if (window.location.pathname !== path) {
+    history.pushState({ kardexia: 'set', setId }, '', path)
+  }
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
 export function CardSheet({
   cardId,
+  preview,
   initialLanguage,
   session,
   onSignIn,
   onClose,
 }: {
   cardId: string
+  preview: CardPreview | null
   initialLanguage: CardLanguage | null
   session: Session | null
   onSignIn: () => void
@@ -53,6 +105,8 @@ export function CardSheet({
   const { add } = useTrade()
   const { requestBrowse, openPublish } = useMarketIntent()
   const prefs = usePreferences()
+  const money = useFormatMoney()
+  const binder = useActiveBinder()
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
   const [detail, setDetail] = useState<CardDetail | null>(null)
@@ -66,6 +120,12 @@ export function CardSheet({
   const [guideOpen, setGuideOpen] = useState(false)
   const [market, setMarket] = useState<MarketSummary | null>(null)
   const [fx, setFx] = useState<FxRates>({ usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' })
+  const [historyPoints, setHistoryPoints] = useState<PriceHistoryPoint[] | null>(null)
+  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [range, setRange] = useState<HistoryRange>('3M')
+  const [watched, setWatched] = useState(false)
+  const [watchPending, setWatchPending] = useState(false)
+  const [play, setPlay] = useState<CardPlay | null>(null)
 
   useEffect(() => {
     let active = true
@@ -78,6 +138,10 @@ export function CardSheet({
   }, [])
 
   useEffect(() => {
+    setLanguage(prefs.cardLang)
+  }, [prefs.cardLang])
+
+  useEffect(() => {
     let active = true
     setDetail(null)
     setError(null)
@@ -86,6 +150,7 @@ export function CardSheet({
     setVariantId('normal')
     setNotice(null)
     setBinderOpen(false)
+    setPlay(null)
     void getCardDetail(cardId)
       .then((next) => {
         if (!active) return
@@ -116,8 +181,61 @@ export function CardSheet({
     }
   }, [cardId])
 
+  useEffect(() => {
+    let active = true
+    setPlay(null)
+    void loadCardPlay(cardId, language)
+      .then((next) => {
+        if (active) setPlay(next)
+      })
+      .catch(() => {
+        if (active) setPlay(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [cardId, language])
+
+  useEffect(() => {
+    let active = true
+    setHistoryStatus('loading')
+    void loadCardPriceHistory(cardId, variantId, language)
+      .then((rows) => {
+        if (!active) return
+        setHistoryPoints(rows)
+        setHistoryStatus('ready')
+      })
+      .catch(() => {
+        if (!active) return
+        setHistoryPoints([])
+        setHistoryStatus('error')
+      })
+    return () => {
+      active = false
+    }
+  }, [cardId, language, variantId])
+
+  useEffect(() => {
+    if (!session) {
+      setWatched(false)
+      return
+    }
+    let active = true
+    void isCardWatched(cardId)
+      .then((value) => {
+        if (active) setWatched(value)
+      })
+      .catch(() => {
+        if (active) setWatched(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [cardId, session])
+
   const selected =
     detail?.variants.find((item) => item.id === variantId) ?? preferredVariant(detail?.variants ?? [])
+  const activeVariant = selected?.id ?? variantId
   const selectedUsd = selected?.tcgUsd ?? detail?.tcgUsd ?? null
   const quote: PriceQuote | null = detail
     ? calculateCardPrices({
@@ -131,14 +249,50 @@ export function CardSheet({
         language,
       })
     : null
-  const shown = quote ? presentLevels(quote, prefs.currency, fx.usdToMxn) : null
-
-  const title =
-    language === 'ES-LATAM' ? detail?.nameEs || detail?.nameEn || 'Carta' : detail?.nameEn || 'Carta'
+  const title = detail
+    ? language === 'ES-LATAM'
+      ? detail.nameEs || detail.nameEn || 'Carta'
+      : detail.nameEn || 'Carta'
+    : preview?.name || 'Carta'
   const caption = detail ? setCaption(language, detail) : null
+  const previewImage = preview?.imageUrl || preview?.imageFallbackUrl || ''
+  const sheetImage = detail ? cardImageForLanguage(detail, language) : { src: previewImage, fallback: preview?.imageFallbackUrl ?? null }
+  const setLabel = caption?.primary || preview?.setName || '—'
+  const numberLabel = detail?.numberLabel || detail?.localId || preview?.numberLabel || '—'
+  const rarityText = detail?.rarity || preview?.rarity || null
+  const pending = !detail && !error
+  const headlineMxn = quote?.intercambio ?? preview?.priceMxn ?? null
+  const change = historyChange(filterHistory(historyPoints ?? [], range))
+  const setId = setIdFromCard(detail?.id || preview?.id || cardId)
+  const stack =
+    binder.cards.find(
+      (card) =>
+        card.card_id === cardId &&
+        card.language === language &&
+        card.condition === condition &&
+        card.variant === activeVariant,
+    ) ?? null
 
-  async function addSelectedCopy() {
-    if (!detail) return
+  async function toggleWatch() {
+    if (!session?.user.id) {
+      onSignIn()
+      return
+    }
+    setWatchPending(true)
+    const next = !watched
+    setWatched(next)
+    try {
+      if (next) await addCardWatch(session.user.id, cardId)
+      else await removeCardWatch(cardId)
+    } catch (reason: unknown) {
+      setWatched(!next)
+      setNotice(reason instanceof Error ? reason.message : 'No pude actualizar la watchlist.')
+    } finally {
+      setWatchPending(false)
+    }
+  }
+
+  async function setQuantity(next: number) {
     if (!session) {
       onSignIn()
       return
@@ -146,15 +300,24 @@ export function CardSheet({
     setSavingCopy(true)
     setNotice(null)
     try {
-      const binder = await addToActiveBinder({
-        cardId: detail.id,
-        language,
-        condition,
-        variant: selected?.id ?? variantId,
-      })
-      setNotice(`Sumada a ${binder.name}.`)
+      if (next < 1) {
+        if (stack) await changeCardQuantity(stack.id, 0)
+        return
+      }
+      if (!stack) {
+        const saved = await addToActiveBinder({
+          cardId,
+          language,
+          condition,
+          variant: activeVariant,
+          quantity: next,
+        })
+        setNotice(`Sumada a ${saved.name}.`)
+        return
+      }
+      await changeCardQuantity(stack.id, next)
     } catch (reason: unknown) {
-      setNotice(reason instanceof Error ? reason.message : 'No pude agregar la carta.')
+      setNotice(reason instanceof Error ? reason.message : 'No pude actualizar la carpeta.')
     } finally {
       setSavingCopy(false)
     }
@@ -168,8 +331,8 @@ export function CardSheet({
       setName: caption?.primary ?? detail.setName,
       numberLabel: detail.numberLabel,
       localId: detail.localId,
-      variantId: selected?.id ?? variantId,
-      variantLabel: variantLabel(selected?.id ?? variantId),
+      variantId: activeVariant,
+      variantLabel: variantLabel(activeVariant),
       language,
       condition,
       intercambio: quote.intercambio,
@@ -188,8 +351,8 @@ export function CardSheet({
       officialImageUrl: detail.imageUrl ?? detail.imageFallbackUrl,
       language,
       condition,
-      variant: selected?.id ?? variantId,
-      binderCardId: null,
+      variant: activeVariant,
+      binderCardId: stack?.id ?? null,
       suggested: {
         intercambio: quote.intercambio,
         efectivo: quote.efectivo,
@@ -198,195 +361,300 @@ export function CardSheet({
     })
   }
 
+  function goToSet() {
+    openExpansion(setId)
+    onClose()
+  }
+
   return (
-    <section aria-label="Ficha de carta" className="pb-4">
-      <div className="border-b border-line py-3">
-        <button
-          type="button"
-          onClick={onClose}
-          className="font-display text-sm tracking-wide text-muted uppercase"
-        >
-          ← Volver a resultados
-        </button>
-        <ActiveBinderBar placement="sheet" />
-      </div>
+    <section aria-label="Ficha de carta" className="py-4">
+      <button
+        type="button"
+        onClick={onClose}
+        className="inline-flex items-center rounded-full border border-line px-3 py-1.5 text-sm font-medium text-paper transition hover:border-accent-text hover:text-accent-text"
+      >
+        ← Volver a resultados
+      </button>
+      {error ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
 
-        {error ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
-        {!detail && !error ? <p className="py-3 font-mono text-xs text-muted">Abriendo ficha…</p> : null}
-
-        {detail && quote ? (
-          <>
-          <div className="grid gap-4 py-4 md:grid-cols-[260px_minmax(0,1fr)] md:items-start">
-            <HoloCard
-              src={detail.imageUrl ?? detail.imageFallbackUrl ?? ''}
-              alt={title}
-              variant={selected?.id ?? variantId}
-              rarity={detail.rarity}
-              className="mx-auto aspect-[2.5/3.5] w-full max-w-[260px]"
-            />
+      <div className="mt-3 grid items-start gap-6 lg:grid-cols-12">
+        <header className="order-1 flex flex-col gap-4 border-b border-line pb-4 lg:col-span-12 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <nav aria-label="Ruta de la carta" className="flex flex-wrap items-center gap-1 text-sm text-muted">
+              <button type="button" onClick={() => { openExpansions(); onClose() }} className="hover:text-accent-text">
+                Pokémon
+              </button>
+              <span aria-hidden="true">›</span>
+              <button type="button" onClick={goToSet} className="hover:text-accent-text">
+                {setLabel}
+              </button>
+              <span aria-hidden="true">›</span>
+              <span className="text-paper">{title}</span>
+            </nav>
+            <h2 className="mt-2 font-display text-3xl leading-none tracking-tight text-paper uppercase sm:text-4xl">{title}</h2>
+            <p className="mt-2 text-sm text-muted">
+              <span className="font-mono tabular-nums">{numberLabel}</span>
+              {rarityText ? ` · ${rarityText}` : pending ? ' · …' : ''}
+              {` · ${variantLabel(activeVariant)}`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
             <div>
-              <div className="border-b border-line py-3">
-                <h2 className="font-display text-4xl leading-none tracking-wide text-paper uppercase">{title}</h2>
-                <table className="mt-3 w-full text-sm">
-                  <tbody>
-                    <SpecRow label="Expansión">
-                      {caption?.primary || '—'}
-                      {caption?.secondary ? <span className="mt-0.5 block text-[11px] text-muted">{caption.secondary}</span> : null}
-                    </SpecRow>
-                    <SpecRow label="Número">{detail.numberLabel || detail.localId || '—'}</SpecRow>
-                    <SpecRow label="Rareza">{detail.rarity || '—'}</SpecRow>
-                    <SpecRow label="Variante">{variantLabel(selected?.id ?? variantId)}</SpecRow>
-                    <SpecRow label="Fuente de precio">{detail.priceSource === 'tcgcsv' ? 'TCGCSV' : 'TCGdex'}</SpecRow>
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="space-y-4 border-b border-line py-4">
-                <Field label="Idioma">
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Idioma">
-                    {(['ES-LATAM', 'EN'] as const).map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        aria-pressed={language === item}
-                        onClick={() => setLanguage(item)}
-                        className={`rounded-lg px-3 py-1.5 font-display text-sm tracking-wide uppercase ${choiceClass(language === item)}`}
-                        style={choiceStyle(language === item)}
-                      >
-                        {item}
-                      </button>
-                    ))}
-                  </div>
-                </Field>
-
-                <Field
-                  label={
-                    <span className="inline-flex items-center gap-2">
-                      Condición
-                      <ConditionGuideButton onClick={() => setGuideOpen(true)} />
-                    </span>
-                  }
-                >
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Condición">
-                    {CONDITIONS.map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        aria-pressed={condition === item}
-                        onClick={() => setCondition(item)}
-                        className={`rounded-lg px-3 py-1.5 font-mono text-[12px] ${choiceClass(condition === item)}`}
-                        style={choiceStyle(condition === item)}
-                      >
-                        {item}
-                      </button>
-                    ))}
-                  </div>
-                </Field>
-
-                {detail.variants.length > 1 ? (
-                  <Field label="Variante">
-                    <div className="flex flex-wrap gap-2" role="group" aria-label="Variante">
-                      {detail.variants.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          aria-pressed={variantId === item.id}
-                          onClick={() => setVariantId(item.id)}
-                          className={`rounded-lg px-3 py-1.5 font-mono text-[12px] ${choiceClass(variantId === item.id)}`}
-                          style={choiceStyle(variantId === item.id)}
-                        >
-                          {variantLabel(item.id)}
-                        </button>
-                      ))}
-                    </div>
-                  </Field>
-                ) : detail.variants.length === 1 && detail.declaredVariants.length > 0 ? (
-                  <Field label="Variante">
-                    <p className="font-mono text-[11px] tracking-wide text-muted">
-                      Cotizada:{' '}
-                      <span className="text-lime">{variantLabel(detail.variants[0]?.id ?? variantId)}</span>
-                    </p>
-                  </Field>
-                ) : null}
-              </div>
-
-              <div className="flex items-center justify-between gap-3 border-b border-line py-3">
-                <p className="min-w-0 font-mono text-[11px] tracking-[0.14em] text-lime uppercase">
-                  {quote.confidence ?? 'Sin referencia'}
+              <p className="font-display text-3xl leading-none text-paper tabular-nums">{money(headlineMxn)}</p>
+              {change != null ? (
+                <p className={`mt-1 font-mono text-sm tabular-nums ${change >= 0 ? 'text-up' : 'text-down'}`}>
+                  {change >= 0 ? '+' : ''}
+                  {change.toFixed(1)}% · {range}
                 </p>
-                <CurrencySelect value={prefs.currency} onChange={prefs.setCurrency} />
+              ) : (
+                <p className="mt-1 text-xs text-muted">{prefs.currency}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-pressed={watched}
+              disabled={watchPending}
+              onClick={() => void toggleWatch()}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${
+                watched ? 'border-lime bg-lime font-semibold text-accent-fg' : 'border-line bg-subtle text-paper hover:bg-subtle-hover'
+              }`}
+            >
+              <Bookmark size={16} fill={watched ? 'currentColor' : 'none'} aria-hidden="true" />
+              Watchlist
+            </button>
+          </div>
+        </header>
+
+        <div className="order-2 lg:col-span-4">
+          {sheetImage.src ? (
+            <HoloCard
+              key={`${cardId}-${language}-${sheetImage.src}`}
+              src={sheetImage.src}
+              fallbackSrc={sheetImage.fallback}
+              alt={title}
+              variant={activeVariant}
+              rarity={rarityText ?? undefined}
+              className="mx-auto aspect-[2.5/3.5] w-full max-w-[360px] overflow-hidden rounded-2xl shadow-[0_12px_32px_rgba(0,0,0,0.16)]"
+            />
+          ) : (
+            <div className="mx-auto aspect-[2.5/3.5] w-full max-w-[360px] animate-pulse rounded-2xl bg-line" />
+          )}
+          <div className="mt-4 space-y-4">
+            <Field label="Idioma">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Idioma">
+                {(['ES-LATAM', 'EN'] as const).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={language === item}
+                    onClick={() => setLanguage(item)}
+                    className={`rounded-full border px-3 py-1.5 font-display text-sm tracking-wide uppercase ${choiceClass(language === item)}`}
+                  >
+                    {item}
+                  </button>
+                ))}
               </div>
+            </Field>
+            {pending ? (
+              <Field label="Variante">
+                <Bone className="h-8 w-40" />
+              </Field>
+            ) : detail && detail.variants.length > 1 ? (
+              <Field label="Variante">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Variante">
+                  {detail.variants.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={activeVariant === item.id}
+                      onClick={() => setVariantId(item.id)}
+                      className={`rounded-full border px-3 py-1.5 font-mono text-[12px] ${choiceClass(activeVariant === item.id)}`}
+                    >
+                      {variantLabel(item.id)}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            ) : null}
+            <Field
+              label={
+                <span className="inline-flex items-center gap-2">
+                  Condición
+                  <ConditionGuideButton onClick={() => setGuideOpen(true)} />
+                </span>
+              }
+            >
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Condición">
+                {CONDITIONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={condition === item}
+                    onClick={() => setCondition(item)}
+                    className={`rounded-full border px-3 py-1.5 font-mono text-[12px] ${choiceClass(condition === item)}`}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </Field>
+          </div>
+        </div>
 
-              <dl className="grid grid-cols-3 border-b border-line">
-                <PriceCell label="Intercambio" value={shown?.intercambio ?? null} currency={prefs.currency} />
-                <PriceCell label="Efectivo" value={shown?.efectivo ?? null} currency={prefs.currency} />
-                <PriceCell label="Tienda" value={shown?.tienda ?? null} currency={prefs.currency} />
-              </dl>
-
-              {quote.intercambio == null ? (
-                <p className="py-3 text-sm text-muted">No hay precio de referencia para esta carta.</p>
-              ) : null}
-
-              {market && market.activeCount > 0 ? (
+        <aside className="order-3 flex flex-col gap-4 lg:order-4 lg:col-span-3">
+          <Panel title="Mi colección">
+            {session ? (
+              <>
+                <label className="block text-[11px] tracking-wider text-muted uppercase">
+                  Carpeta
+                  <select
+                    aria-label="Carpeta activa"
+                    value={binder.active?.id ?? ''}
+                    disabled={!binder.bindersReady || binder.binders.length === 0}
+                    onChange={(event) => {
+                      void selectActiveBinder(event.target.value).catch((reason: unknown) => {
+                        setNotice(reason instanceof Error ? reason.message : 'No pude cambiar la carpeta.')
+                      })
+                    }}
+                    className="mt-1 block w-full rounded-lg border border-line bg-subtle px-2 py-2 text-sm text-paper"
+                  >
+                    {binder.binders.length === 0 ? <option value="">Principal</option> : null}
+                    {binder.binders.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="mt-3">
+                  {stack && stack.quantity > 0 ? (
+                    <QuantityStepper
+                      className="inline-flex items-center rounded-full border border-line bg-subtle"
+                      quantity={stack.quantity}
+                      pending={savingCopy}
+                      onChange={(next) => void setQuantity(next)}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={savingCopy || pending}
+                      onClick={() => void setQuantity(1)}
+                      className="rounded-full border border-line bg-subtle px-3 py-1.5 text-sm text-paper hover:bg-subtle-hover disabled:opacity-60"
+                    >
+                      + Agregar a carpeta
+                    </button>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={() => requestBrowse({ cardId: detail.id, name: title })}
-                  className="mt-3 flex w-full items-center justify-between gap-3 rounded-full border border-line px-3 py-2 text-left text-sm"
-                >
-                  <span>
-                    🏪 {market.activeCount} {market.activeCount === 1 ? 'copia' : 'copias'} en Mercado
-                    {market.minPriceMxn != null ? ` · desde ${formatMxn(market.minPriceMxn)} MXN` : ''} → Ver
-                  </span>
-                </button>
-              ) : null}
-
-              <div className="grid gap-2 py-4">
-                <button
-                  type="button"
-                  disabled={savingCopy}
-                  onClick={() => void addSelectedCopy()}
-                  className="w-full rounded-lg bg-lime! py-2.5 font-display text-base font-bold tracking-wide text-black! uppercase disabled:opacity-60"
-                >
-                  {session ? '+ Agregar a carpeta' : 'Iniciar sesión con Google'}
-                </button>
-                <button
-                  type="button"
+                  disabled={!detail}
                   onClick={() => setBinderOpen(true)}
-                  className="w-full rounded-lg border! border-zinc-700! bg-zinc-900! py-2.5 font-display text-base tracking-wide uppercase hover:border-zinc-500!"
+                  className="mt-3 text-sm text-accent-text disabled:opacity-50"
                 >
                   Editar detalles
                 </button>
-                <button
-                  type="button"
-                  onClick={addToTrade}
-                  className="w-full rounded-lg border! border-zinc-700! bg-zinc-900/70! py-2.5 font-display text-base tracking-wide uppercase hover:border-lime! hover:text-lime!"
-                >
-                  Agregar a intercambio
-                </button>
-                <button
-                  type="button"
-                  onClick={publishListing}
-                  className="w-full rounded-lg py-2 font-display text-sm tracking-wide text-muted uppercase hover:text-lime!"
-                >
-                  Publicar en Mercado
-                </button>
-                {notice ? (
-                  <p
-                    className={`font-mono text-xs ${
-                      notice.startsWith('Sumada') || notice.startsWith('Guardada') || notice.startsWith('Agregada')
-                        ? 'text-lime'
-                        : 'text-alert'
-                    }`}
-                  >
-                    {notice}
-                  </p>
-                ) : null}
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="rounded-full border border-line bg-subtle px-3 py-1.5 text-sm text-paper hover:bg-subtle-hover"
+              >
+                Iniciar sesión para guardar
+              </button>
+            )}
+          </Panel>
+
+          <Panel title="Referencia de precios">
+            {pending ? (
+              <div className="space-y-2">
+                <Bone className="h-5" />
+                <Bone className="h-5" />
+                <Bone className="h-5" />
               </div>
+            ) : (
+              <dl>
+                <PriceLine label="Intercambio" value={money(quote?.intercambio)} />
+                <PriceLine label="Efectivo" value={money(quote?.efectivo)} />
+                <PriceLine label="Tienda" value={money(quote?.tienda)} />
+              </dl>
+            )}
+            {quote?.intercambio == null && !pending ? (
+              <p className="mt-2 text-sm text-muted">No hay precio de referencia para esta carta.</p>
+            ) : null}
+            {detail && market && market.activeCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => requestBrowse({ cardId: detail.id, name: title })}
+                className="mt-3 text-left text-sm text-accent-text"
+              >
+                {market.activeCount} {market.activeCount === 1 ? 'copia' : 'copias'} en Mercado
+              </button>
+            ) : null}
+          </Panel>
+
+          <Panel title="Acciones">
+            <div className="grid gap-2">
+              <button
+                type="button"
+                disabled={!detail || !quote}
+                onClick={addToTrade}
+                className="rounded-full bg-lime px-3 py-2 font-display text-sm font-bold tracking-wide text-accent-fg uppercase disabled:opacity-60"
+              >
+                Agregar a intercambio
+              </button>
+              <button
+                type="button"
+                disabled={!detail || !quote}
+                onClick={publishListing}
+                className="rounded-full border border-line bg-subtle px-3 py-2 font-display text-sm tracking-wide text-paper uppercase hover:bg-subtle-hover disabled:opacity-60"
+              >
+                Publicar en Mercado
+              </button>
             </div>
-          </div>
-          <PriceMetrics />
-          </>
-        ) : null}
+            {notice ? (
+              <p className={`mt-2 font-mono text-xs ${notice.startsWith('Sumada') || notice.startsWith('Guardada') || notice.startsWith('Agregada') ? 'text-up' : 'text-alert'}`}>
+                {notice}
+              </p>
+            ) : null}
+          </Panel>
+        </aside>
+
+        <div className="order-4 flex flex-col gap-4 lg:order-3 lg:col-span-5">
+          <PriceHistoryCard
+            points={historyPoints}
+            status={historyStatus}
+            range={range}
+            onRange={setRange}
+            currency={prefs.currency}
+            usdToMxn={fx.usdToMxn}
+            currentMxn={headlineMxn}
+            format={money}
+          />
+          <section aria-label="Detalles de la carta" className="rounded-2xl border border-line bg-surface p-4">
+            <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">Detalles</h3>
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <Detail label="Expansión">
+                <button type="button" onClick={goToSet} className="text-left text-accent-text">
+                  {setLabel}
+                </button>
+                {caption?.secondary ? <span className="mt-0.5 block text-[11px] text-muted">{caption.secondary}</span> : null}
+              </Detail>
+              <Detail label="Número">
+                <span className="font-mono tabular-nums">{numberLabel}</span>
+              </Detail>
+              <Detail label="Rareza">{rarityText || (pending ? <Bone className="h-4 w-24" /> : '—')}</Detail>
+              <Detail label="Idioma">{language}</Detail>
+              <Detail label="Variante">{pending ? <Bone className="h-4 w-20" /> : variantLabel(activeVariant)}</Detail>
+              <Detail label="Fuente de precio">
+                {detail ? (detail.priceSource === 'tcgcsv' ? 'TCGCSV' : 'Híbrido') : <Bone className="h-4 w-16" />}
+              </Detail>
+            </dl>
+          </section>
+          {hasCardPlay(play) && play ? <CardPlaySection play={play} /> : null}
+        </div>
+      </div>
+
       <ConditionGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
       {detail ? (
         <AddToBinderDialog
@@ -403,186 +671,100 @@ export function CardSheet({
           variants={detail.variants}
           initialLanguage={language}
           initialCondition={condition}
-          initialVariant={selected?.id ?? variantId}
+          initialVariant={activeVariant}
         />
       ) : null}
     </section>
   )
 }
 
-const CURRENCIES = ['MXN', 'USD'] as const satisfies readonly DisplayCurrency[]
-
-function SpecRow({ label, children }: { label: string; children: ReactNode }) {
+function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <tr className="border-b border-line last:border-b-0">
-      <th className="w-36 py-2 pr-3 text-left align-top font-mono text-[10px] font-medium tracking-wider text-muted uppercase">
-        {label}
-      </th>
-      <td className="py-2 text-paper">{children}</td>
-    </tr>
+    <section className="rounded-2xl border border-line bg-surface p-4">
+      <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
+      <div className="mt-3">{children}</div>
+    </section>
   )
 }
 
 function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="space-y-2">
-      <div className="text-[11px] tracking-wider text-zinc-400 uppercase">{label}</div>
+      <div className="text-[11px] tracking-wider text-muted uppercase">{label}</div>
       {children}
     </div>
   )
 }
 
-function CurrencySelect({
-  value,
-  onChange,
-}: {
-  value: DisplayCurrency
-  onChange: (value: DisplayCurrency) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    function onPointer(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
+function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div ref={rootRef} className="relative shrink-0">
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`Moneda ${value}`}
-        onClick={() => setOpen((current) => !current)}
-        className="flex items-center gap-1 rounded-lg border! border-zinc-700! bg-zinc-900! px-2.5 py-1 font-display text-[12px] tracking-wide text-paper uppercase"
-      >
-        {value}
-        <span aria-hidden="true">▾</span>
-      </button>
-      {open ? (
-        <ul
-          role="listbox"
-          aria-label="Moneda"
-          className="absolute right-0 z-20 mt-1 min-w-[5.5rem] rounded-lg border border-zinc-700 bg-zinc-900 py-1 shadow-lg"
-        >
-          {CURRENCIES.map((option) => {
-            const active = option === value
-            return (
-              <li key={option}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  onClick={() => {
-                    onChange(option)
-                    setOpen(false)
-                  }}
-                  className={`block w-full px-3 py-1.5 text-left font-display text-[12px] tracking-wide uppercase ${
-                    active ? 'text-lime' : 'text-paper hover:text-lime'
-                  }`}
-                >
-                  {option}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      ) : null}
+    <div>
+      <dt className="font-mono text-[10px] tracking-wider text-muted uppercase">{label}</dt>
+      <dd className="mt-1 text-paper">{children}</dd>
     </div>
   )
 }
 
-const HISTORY_RANGES = ['7D', '30D', '90D', '1A'] as const
-
-function PriceMetrics() {
-  const [range, setRange] = useState<(typeof HISTORY_RANGES)[number]>('30D')
-
+function PriceLine({ label, value }: { label: string; value: string }) {
   return (
-    <section aria-label="Historial y métricas de precio" className="mt-6 border-t border-line pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-2xl tracking-wide uppercase">Historial y métricas de precio</h2>
-        <div className="flex border border-line" role="group" aria-label="Rango del historial">
-          {HISTORY_RANGES.map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={range === item}
-              onClick={() => setRange(item)}
-              className="px-3 py-1 font-mono text-[12px]"
-              style={choiceStyle(range === item)}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-      </div>
-      <dl className="mt-3 grid grid-cols-3 border border-line">
-        <MetricCell label="Mínimo" />
-        <MetricCell label="Máximo" />
-        <MetricCell label="Tendencia" />
-      </dl>
-      <div className="mt-3 grid min-h-36 place-items-center border border-dashed border-line px-4 py-8 text-center">
-        <p className="font-mono text-[11px] tracking-[0.14em] text-muted uppercase">
-          Gráfica {range} · Fase 2
-        </p>
-      </div>
-    </section>
-  )
-}
-
-function MetricCell({ label }: { label: string }) {
-  return (
-    <div className="border-r border-line px-2 py-3 last:border-r-0">
-      <dt className="font-mono text-[10px] tracking-wider text-muted uppercase">{label}</dt>
-      <dd className="mt-1 font-display text-2xl leading-none tracking-wide">—</dd>
+    <div className="flex items-baseline justify-between gap-3 border-b border-line py-2 last:border-b-0">
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="font-mono text-sm text-paper tabular-nums">{value}</dd>
     </div>
   )
 }
 
 function choiceClass(active: boolean): string {
-  return active ? 'bg-lime font-bold text-ink' : 'bg-ink font-medium text-muted hover:text-paper'
-}
-
-function choiceStyle(active: boolean): { backgroundColor: string; color: string; fontWeight: number } {
   return active
-    ? { backgroundColor: '#dff25a', color: '#101410', fontWeight: 700 }
-    : { backgroundColor: '#101410', color: '#8b978c', fontWeight: 500 }
+    ? 'border-lime bg-lime font-bold text-accent-fg'
+    : 'border-line bg-subtle font-medium text-paper hover:bg-subtle-hover'
 }
 
-function PriceCell({
-  label,
-  value,
-  currency,
-}: {
-  label: string
-  value: number | null
-  currency: DisplayCurrency
-}) {
-  const text =
-    value == null
-      ? '—'
-      : new Intl.NumberFormat('es-MX', {
-          style: 'currency',
-          currency,
-          maximumFractionDigits: currency === 'USD' ? 2 : 0,
-          minimumFractionDigits: currency === 'USD' ? 2 : 0,
-        }).format(value)
+function Bone({ className }: { className?: string }) {
+  return <span aria-hidden className={`block animate-pulse rounded-md bg-line ${className ?? ''}`} />
+}
+
+function CardPlaySection({ play }: { play: CardPlay }) {
+  const facts = [
+    play.hp ? { label: 'PS', value: String(play.hp) } : null,
+    play.types.length ? { label: 'Tipo', value: play.types.join(', ') } : null,
+    play.stage ? { label: 'Etapa', value: play.stage } : null,
+    play.category ? { label: 'Categoría', value: play.category } : null,
+    play.evolveFrom ? { label: 'Evoluciona de', value: play.evolveFrom } : null,
+  ].filter((item): item is { label: string; value: string } => item != null)
+
   return (
-    <div className="border-r border-line px-2 py-3 last:border-r-0">
-      <dt className="font-mono text-[10px] tracking-wider text-muted uppercase">{label}</dt>
-      <dd className="mt-1 font-display text-2xl leading-none tracking-wide">{text}</dd>
+    <section aria-label="Datos de juego" className="rounded-2xl border border-line bg-surface p-4">
+      <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">Datos de juego</h3>
+      {facts.length > 0 ? (
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+          {facts.map((item) => (
+            <Detail key={item.label} label={item.label}>
+              {item.value}
+            </Detail>
+          ))}
+        </dl>
+      ) : null}
+      {play.description ? <p className="mt-3 text-sm leading-relaxed text-paper">{play.description}</p> : null}
+      {play.abilities.length > 0 ? <MoveList title="Habilidades" moves={play.abilities} /> : null}
+      {play.attacks.length > 0 ? <MoveList title="Ataques" moves={play.attacks} /> : null}
+    </section>
+  )
+}
+
+function MoveList({ title, moves }: { title: string; moves: CardPlay['attacks'] }) {
+  return (
+    <div className="mt-3">
+      <p className="font-mono text-[10px] tracking-wider text-muted uppercase">{title}</p>
+      <ul className="mt-2 space-y-2">
+        {moves.map((move) => (
+          <li key={`${title}-${move.name}`} className="text-sm text-paper">
+            <span className="font-medium">{move.name}</span>
+            {move.damage ? <span className="ml-2 font-mono text-accent-text tabular-nums">{move.damage}</span> : null}
+            {move.effect ? <p className="mt-0.5 text-muted">{move.effect}</p> : null}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

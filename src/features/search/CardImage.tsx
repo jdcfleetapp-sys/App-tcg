@@ -1,5 +1,5 @@
 import { ImageOff } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export function CardImage({
   src,
@@ -8,6 +8,7 @@ export function CardImage({
   name,
   number,
   className,
+  onExhausted,
 }: {
   src: string | null
   fallbackSrc: string | null
@@ -15,21 +16,29 @@ export function CardImage({
   name: string
   number: string
   className: string
+  onExhausted?: () => void
 }) {
   const candidates = sources && sources.length > 0 ? sources : imageCandidates(src, fallbackSrc)
   const [step, setStep] = useState(0)
   const sourceKey = sources?.join('|') ?? ''
+  const exhaustedFor = useRef('')
 
   useEffect(() => {
     setStep(0)
+    exhaustedFor.current = ''
   }, [src, fallbackSrc, sourceKey])
 
   const current = candidates[step]
+  useEffect(() => {
+    if (current || exhaustedFor.current === sourceKey) return
+    exhaustedFor.current = sourceKey
+    onExhausted?.()
+  }, [current, onExhausted, sourceKey])
   if (!current) {
     return (
-      <div className={`grid place-items-center overflow-hidden bg-gradient-to-b from-zinc-800 to-zinc-950 px-3 text-center ${className}`}>
+      <div className={`grid place-items-center overflow-hidden bg-subtle px-3 text-center ${className}`}>
         <div>
-          <ImageOff className="mx-auto h-5 w-5 text-zinc-500" aria-hidden />
+          <ImageOff className="mx-auto h-5 w-5 text-muted" aria-hidden />
           <p className="mt-2 font-display text-sm leading-tight tracking-wide uppercase">{name}</p>
           <p className="mt-1 font-mono text-[11px] text-lime">{number || '—'}</p>
         </div>
@@ -41,7 +50,7 @@ export function CardImage({
     <img
       src={current}
       alt={name}
-      className={`bg-zinc-950 ${className}`}
+      className={`bg-subtle ${className}`}
       onError={() => setStep((value) => value + 1)}
     />
   )

@@ -64,7 +64,7 @@ export function downloadTradePng(trade: ClosedTrade, usdToMxn: number): void {
   context.fillRect(0, 0, width, 8)
   context.font = '600 22px sans-serif'
   context.fillStyle = '#f4f7f2'
-  context.fillText('Tracker TCG · Intercambio', padding, padding + 8)
+  context.fillText('Kardexia · Intercambio', padding, padding + 8)
   context.font = '16px sans-serif'
   lines.forEach((line, index) => {
     const y = padding + 48 + index * lineHeight

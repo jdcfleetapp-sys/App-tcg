@@ -1,9 +1,9 @@
 {
-  "name": "Tracker TCG LATAM",
-  "short_name": "Tracker TCG",
+  "name": "Kardexia — Tracker TCG",
+  "short_name": "Kardexia",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#101410",
+  "background_color": "#0B0E0C",
   "theme_color": "#101410",
   "lang": "es-MX",
   "icons": [

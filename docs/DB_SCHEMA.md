@@ -386,6 +386,7 @@ Bucket público, solo `image/webp`, tope **512 KB** (`524288`). Rutas `{userId}/
 | --- | --- | --- | --- |
 | `handle_new_user()` | función + trigger `on_auth_user_created` | `auth.users` → `profiles` | `SECURITY DEFINER`; execute solo `supabase_auth_admin` |
 | `record_card_price_snapshot()` | función + trigger `card_prices_cache_snapshot_history` | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
+| `snapshot_cached_prices()` | función (sin trigger) | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute solo `service_role`. Copia los precios reales del caché al día actual (`ON CONFLICT` por carta, variante y fecha). La llama la Edge Function `snapshot-prices`. |
 | `consume_scan_quota(text)` | función (sin trigger) | `scan_quota` | `SECURITY INVOKER`; execute solo `service_role` |
 | `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas |
 | `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
@@ -426,3 +427,7 @@ Tabla `tcgcsv_groups_cache` (grupos TCGCSV por `category_id`). RLS sin política
 ### `007` — `007_trades_and_market.sql`
 
 Crea `trades`, `trade_items` y `market_listings`, con RLS de dueño (el mercado también se lee en público si está activo y no venció). RPC `get_card_market_summary` para el puente de la ficha y `get_seller_trade_count` para el conteo de reputación. Tope de 15 publicaciones activas. Bucket `listing-photos` (WebP, 512 KB) con lectura pública y escritura solo en la carpeta del usuario. `purge_expired_listing_photos()` borra fotos con `expires_at < now() - interval '7 days'` y `photos_deleted_at is null`; se llama con `service_role` desde un cron semanal (`select public.purge_expired_listing_photos();`).
+
+### `009` — `009_snapshot_cached_prices.sql`
+
+Función `snapshot_cached_prices()` (`SECURITY INVOKER`, `search_path = ''`). Inserta o actualiza en `card_price_history` una fila `normal` por carta con precio real en `card_prices_cache`, fecha `current_date`. `EXECUTE` solo para `service_role`. La Edge Function `snapshot-prices` la invoca con la service role; el cron diario se programa en el Dashboard o con `pg_cron`.

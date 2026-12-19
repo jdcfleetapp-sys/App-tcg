@@ -9,6 +9,7 @@ import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates, type FxRates } from '../../services/fx'
 import { getCardDetail, type CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
+import type { CardPreview } from '../search/cardPreview'
 import { applyContinuousFocus, applyTorch, readCameraCaps, refocusTrack } from './camera'
 import { captureFile, captureGuide, guideLuma, lumaVariance, meanAbsDiff } from './crop'
 import { matchScan, printedNumber, sameCollectorNumber, type ScanRead } from './matchScan'
@@ -51,7 +52,7 @@ export function ScannerPanel({
   onSearchCatalog,
 }: {
   onClose: () => void
-  onOpenCard: (cardId: string, language: CardLanguage | null) => void
+  onOpenCard: (cardId: string, language: CardLanguage | null, preview?: CardPreview | null) => void
   onSearchCatalog: (query: string) => void
 }) {
   const { cardLang, currency } = usePreferences()
@@ -446,7 +447,19 @@ export function ScannerPanel({
                   item={item}
                   onChange={(patch) => patchItem(item.id, patch)}
                   onOpen={() => {
-                    if (item.selectedId) onOpenCard(item.selectedId, item.language)
+                    if (item.selectedId) {
+                      const hit = selectedHit(item)
+                      onOpenCard(item.selectedId, item.language, hit ? {
+                        id: hit.id,
+                        name: hit.name,
+                        imageUrl: hit.imageUrl,
+                        imageFallbackUrl: hit.imageFallbackUrl,
+                        setName: hit.setName,
+                        numberLabel: hit.numberLabel,
+                        rarity: null,
+                        priceMxn: item.priceMxn,
+                      } : null)
+                    }
                   }}
                   onChangeCard={() => setDetailId(item.id)}
                   onRemove={() => dropItem(item.id)}

@@ -5,15 +5,15 @@
  *
  * Para agregar un set:
  *   'sv11': { nameLatam: 'Nombre en LATAM', nameEsSpain: 'Nombre en España', aliases: ['nombre en ingles'] }
- * Si TCGdex todavía no publica el logo, deja el archivo en `public/sets/` y apunta `logoUrl`:
- *   'me06': { nameLatam: 'Dominio Delta', logoUrl: '/sets/me06.png' }
  */
 export type LatamSetName = {
   nameLatam: string
   nameEsSpain?: string
   aliases?: string[]
-  logoUrl?: string
 }
+
+/** Logos oficiales que las APIs públicas todavía no publican. Clave: id de TCGdex. */
+export const SET_LOGO_OVERRIDES: Record<string, { es?: string; en?: string }> = {}
 
 export const SET_NAMES_LATAM: Record<string, LatamSetName> = {
   sv09: {
@@ -40,6 +40,20 @@ export const SET_NAMES_LATAM: Record<string, LatamSetName> = {
     nameLatam: 'Colección Clásica del 30.º Aniversario',
     nameEsSpain: 'Colección Clásica del 30.º Aniversario',
     aliases: ['30 aniversario', '30th classic collection', 'classic collection'],
+  },
+  me06: {
+    nameLatam: 'Dominio Delta',
+    nameEsSpain: 'Dominio Delta',
+    aliases: ['delta reign'],
+  },
+  mep: {
+    nameLatam: 'MEP Black Star Promos',
+    aliases: ['mega evolution promo'],
+  },
+  mee: {
+    nameLatam: 'Megaevolución Energía',
+    nameEsSpain: 'Megaevolución Energía',
+    aliases: ['mega evolution energies'],
   },
 }
 

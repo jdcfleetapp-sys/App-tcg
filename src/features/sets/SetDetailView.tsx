@@ -2,19 +2,36 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   addToActiveBinder,
   changeCardQuantity,
-  signInWithGoogle,
   useActiveBinder,
 } from '../../context/activeBinder'
+import { useAuthDialog } from '../../context/authDialog'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
-import type { CardLanguage } from '../../engine/priceEngine'
+import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
+import { getFxRates, type FxRates } from '../../services/fx'
 import type { BinderCardRow } from '../../services/binders'
-import { cardImageSources, collectionTarget, getSetCards, setIdFromCard, type CatalogSet, type SetCard } from '../../services/sets'
+import {
+  cardImageFromTcgcsv,
+  cardImageSources,
+  collectionTarget,
+  getSetCards,
+  loadSetCardImages,
+  loadSetQuotes,
+  quoteForCard,
+  setIdFromCard,
+  type CatalogSet,
+  type SetCard,
+  type SetQuote,
+} from '../../services/sets'
 import { QuantityStepper } from '../binders/BinderBody'
 import { useBinderQuotes } from '../binders/useBinderQuotes'
 import { CardImage } from '../search/CardImage'
+import type { CardPreview } from '../search/cardPreview'
 import { SetLogo } from './SetLogo'
 
 type OwnFilter = 'todas' | 'tengo' | 'faltan'
+type SortKey = 'numero' | 'precio-desc' | 'precio-asc'
+
+const FALLBACK_FX: FxRates = { usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' }
 
 export function SetDetailView({
   set,
@@ -23,7 +40,7 @@ export function SetDetailView({
 }: {
   set: CatalogSet
   onBack: () => void
-  onOpenCard: (cardId: string) => void
+  onOpenCard: (preview: CardPreview) => void
 }) {
   const { cardLang } = usePreferences()
   const money = useFormatMoney()
@@ -34,6 +51,10 @@ export function SetDetailView({
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [own, setOwn] = useState<OwnFilter>('todas')
+  const [sort, setSort] = useState<SortKey>('numero')
+  const [query, setQuery] = useState('')
+  const [quotesBySet, setQuotesBySet] = useState<SetQuote[]>([])
+  const [fx, setFx] = useState<FxRates>(FALLBACK_FX)
   const ownedIds = useMemo(() => ownedSet(binder.cards, set.id, cardLang), [binder.cards, cardLang, set.id])
   const title = cardLang === 'EN' ? set.nameEn : set.nameLatam
   const target = collectionTarget(set)
@@ -43,10 +64,16 @@ export function SetDetailView({
   useEffect(() => {
     let active = true
     setStatus('loading')
-    void getSetCards(set.id)
-      .then((checklist) => {
+    void Promise.all([
+      getSetCards(set.id, { nameEn: set.nameEn, searchTerms: set.searchTerms }),
+      loadSetQuotes(set.id, set.nameEn),
+      getFxRates(),
+    ])
+      .then(([checklist, quotes, rates]) => {
         if (!active) return
         setCards(checklist.cards)
+        setQuotesBySet(quotes)
+        setFx(rates)
         setReleaseDate(checklist.releaseDate ?? set.releaseDate)
         setStatus('ready')
       })
@@ -60,57 +87,113 @@ export function SetDetailView({
     }
   }, [set.id])
 
-  const shown = cards.filter((card) => {
-    const has = ownedIds.has(card.id)
-    if (own === 'tengo') return has
-    if (own === 'faltan') return !has
-    return true
-  })
+  const needle = fold(query)
+  const shown = cards
+    .filter((card) => {
+      const has = ownedIds.has(card.id)
+      if (own === 'tengo' && !has) return false
+      if (own === 'faltan' && has) return false
+      if (!needle) return true
+      const name = cardLang === 'EN' ? card.nameEn || card.name : card.name
+      return fold(name).includes(needle) || fold(card.nameEn).includes(needle) || fold(card.localId).includes(needle) || fold(card.numberLabel).includes(needle)
+    })
+    .sort((left, right) => {
+      if (sort === 'numero') return 0
+      const leftPrice = priceMxn(left, quotesBySet, cardLang, fx)
+      const rightPrice = priceMxn(right, quotesBySet, cardLang, fx)
+      if (leftPrice == null && rightPrice == null) return 0
+      if (leftPrice == null) return 1
+      if (rightPrice == null) return -1
+      return sort === 'precio-desc' ? rightPrice - leftPrice : leftPrice - rightPrice
+    })
 
   return (
     <section aria-label={title}>
-      <button type="button" onClick={onBack} className="mt-3 text-xs font-semibold text-lime-400">
+      <button
+        type="button"
+        onClick={onBack}
+        className="mt-3 inline-flex items-center rounded-full border border-line px-3 py-1.5 text-sm font-medium text-paper transition hover:border-accent-text hover:text-accent-text"
+      >
         ← Expansiones
       </button>
-      <header className="mt-3 flex items-center gap-3">
-        <span className="grid h-16 w-24 shrink-0 place-items-center">
-          <SetLogo urls={set.logoUrls} code={set.id.toUpperCase()} />
+      <header className="mt-3 flex items-center gap-4">
+        <span className="grid shrink-0 place-items-center">
+          <SetLogo set={set} lang={cardLang} name={title} size="hero" />
         </span>
         <div className="min-w-0">
-          <h2 className="truncate font-display text-2xl leading-none tracking-wide text-white uppercase">{title}</h2>
-          <p className="mt-1 text-[11px] text-zinc-500">
+          <h2 className="font-display text-2xl leading-none tracking-wide text-paper uppercase">{title}</h2>
+          <p className="mt-1 text-[11px] text-muted">
             {[releaseDate ? formatRelease(releaseDate, cardLang) : null, set.id.toUpperCase()].filter(Boolean).join(' · ')}
           </p>
-          <p className="mt-1 text-xs text-zinc-300">
+          <p className="mt-1 text-xs text-paper">
             {owned.unique} / {target ?? '—'}
-            <span className="ml-2 text-lime-400">{value}</span>
+            <span className="ml-2 text-accent-text">{value}</span>
           </p>
         </div>
       </header>
-      <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
-        {(['todas', 'tengo', 'faltan'] as const).map((item) => (
-          <button
-            key={item}
-            type="button"
-            onClick={() => setOwn(item)}
-            className={`shrink-0 rounded-full px-3 py-1 text-[11px] ${own === item ? 'bg-zinc-100 font-semibold text-zinc-950' : 'text-zinc-500'}`}
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+          {(['todas', 'tengo', 'faltan'] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => setOwn(item)}
+              className={`shrink-0 rounded-full border px-3 py-1 text-[11px] ${own === item ? 'border-lime bg-lime font-semibold text-accent-fg' : 'border-line bg-subtle text-paper hover:bg-subtle-hover'}`}
+            >
+              {item === 'todas' ? 'Todas' : item === 'tengo' ? 'Tengo' : 'Faltan'}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2 sm:ml-auto">
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as SortKey)}
+            aria-label="Ordenar cartas"
+            className="rounded-lg border border-line bg-subtle px-2 py-1 text-[11px] text-paper"
           >
-            {item === 'todas' ? 'Todas' : item === 'tengo' ? 'Tengo' : 'Faltan'}
-          </button>
-        ))}
+            <option value="numero">Número (#)</option>
+            <option value="precio-desc">Mayor precio</option>
+            <option value="precio-asc">Menor precio</option>
+          </select>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Nombre o número"
+            aria-label="Buscar carta en la expansión"
+            className="min-w-0 flex-1 rounded-lg border border-line bg-subtle px-2 py-1 text-[11px] text-paper outline-none placeholder:text-muted sm:w-40"
+          />
+        </div>
       </div>
       {status === 'loading' ? <CardSkeleton /> : null}
       {status === 'error' ? <p className="py-4 font-mono text-xs text-alert">{error}</p> : null}
-      {status === 'ready' && shown.length === 0 ? <p className="py-4 text-sm text-zinc-500">No hay cartas en este filtro.</p> : null}
-      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+      {status === 'ready' && shown.length === 0 ? <p className="py-4 text-sm text-muted">No hay cartas en este filtro.</p> : null}
+      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {shown.map((card) => {
-          const has = ownedIds.has(card.id)
           const stack = stackFor(binder.cards, card.id, cardLang)
           const displayName = cardLang === 'EN' ? card.nameEn || card.name : card.name
           const sources = cardImageSources(card, cardLang)
+          const quote = quoteForCard(card, quotesBySet)
+          const price = priceMxn(card, quotesBySet, cardLang, fx)
+          const quantity = stack?.quantity ?? 0
           return (
-            <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-zinc-900/70 ${has ? 'border-lime-400/50' : 'border-zinc-800'}`}>
-              <button type="button" onClick={() => onOpenCard(card.id)} className="block w-full text-left">
+            <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-subtle ${quantity > 0 ? 'border-accent-text' : 'border-line'}`}>
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenCard({
+                    id: card.id,
+                    name: displayName,
+                    imageUrl: sources[0] ?? null,
+                    imageFallbackUrl: sources[1] ?? null,
+                    setName: title,
+                    numberLabel: card.numberLabel,
+                    rarity: quote?.rarity ?? null,
+                    priceMxn: price,
+                  })
+                }
+                className="block w-full text-left"
+              >
                 <CardImage
                   src={sources[0] ?? null}
                   fallbackSrc={null}
@@ -118,21 +201,51 @@ export function SetDetailView({
                   name={displayName}
                   number={card.numberLabel}
                   className="aspect-[2.5/3.5] w-full object-contain"
+                  onExhausted={() => {
+                    if (card.imageMarket) return
+                    void loadSetCardImages(set.id, set.nameEn).then((maps) => {
+                      const url = cardImageFromTcgcsv(card, maps)
+                      if (!url) return
+                      setCards((current) =>
+                        current.map((row) => (row.id === card.id && !row.imageMarket ? { ...row, imageMarket: url } : row)),
+                      )
+                    })
+                  }}
                 />
               </button>
-              <div className="flex items-end justify-between gap-2 px-2 py-2">
-                <button type="button" onClick={() => onOpenCard(card.id)} className="min-w-0 text-left">
-                  <p className="truncate text-xs font-semibold text-zinc-100">{displayName}</p>
-                  <p className="mt-0.5 font-mono text-[11px] text-lime-400">{card.numberLabel}</p>
-                  <p className="text-[10px] tracking-wide text-zinc-500 uppercase">{has ? 'Tengo' : 'Falta'}</p>
+              <div className="flex flex-col gap-1.5 px-2 py-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenCard({
+                      id: card.id,
+                      name: displayName,
+                      imageUrl: sources[0] ?? null,
+                      imageFallbackUrl: sources[1] ?? null,
+                      setName: title,
+                      numberLabel: card.numberLabel,
+                      rarity: quote?.rarity ?? null,
+                      priceMxn: price,
+                    })
+                  }
+                  className="min-w-0 text-left"
+                >
+                  <p className="truncate text-xs font-semibold text-paper">{displayName}</p>
+                  <p className="mt-0.5 truncate text-[11px] text-muted">
+                    {numberLine(card, target)}
+                    {quote?.rarity ? ` · ${rarityLabel(quote.rarity, cardLang)}` : ''}
+                  </p>
                 </button>
-                <CopyStepper
-                  cardId={card.id}
-                  signedIn={Boolean(binder.session)}
-                  language={cardLang}
-                  quantity={stack?.quantity ?? 0}
-                  rowId={stack?.id ?? null}
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <p className={`text-xs font-bold ${price == null ? 'text-muted' : 'text-paper'}`}>{money(price)}</p>
+                  <CopyStepper
+                    cardId={card.id}
+                    signedIn={Boolean(binder.session)}
+                    language={cardLang}
+                    quantity={quantity}
+                    rowId={stack?.id ?? null}
+                  />
+                </div>
               </div>
             </li>
           )
@@ -146,7 +259,7 @@ function CardSkeleton() {
   return (
     <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" aria-hidden>
       {Array.from({ length: 10 }, (_, index) => (
-        <li key={index} className="aspect-[2.5/3.5] animate-pulse rounded-xl border border-zinc-800 bg-zinc-900/70" />
+        <li key={index} className="aspect-[2.5/3.5] animate-pulse rounded-xl border border-line bg-subtle" />
       ))}
     </ul>
   )
@@ -165,6 +278,7 @@ function CopyStepper({
   quantity: number
   rowId: string | null
 }) {
+  const { openAuth } = useAuthDialog()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -173,7 +287,7 @@ function CopyStepper({
     setError(null)
     try {
       if (!signedIn) {
-        await signInWithGoogle()
+        openAuth()
         return
       }
       if (next < 1) {
@@ -194,15 +308,71 @@ function CopyStepper({
 
   return (
     <div className="shrink-0">
-      <QuantityStepper
-        className="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-950"
-        quantity={quantity}
-        pending={pending}
-        onChange={(next) => void change(next)}
-      />
+      {quantity < 1 ? (
+        <button
+          type="button"
+          disabled={pending}
+          aria-label="Sumar una copia"
+          onClick={() => void change(1)}
+          className="grid h-7 w-7 place-items-center rounded-full border border-line bg-ink font-display text-lg leading-none text-paper"
+        >
+          +
+        </button>
+      ) : (
+        <QuantityStepper
+          className="inline-flex items-center rounded-full border border-line bg-ink"
+          quantity={quantity}
+          pending={pending}
+          onChange={(next) => void change(next)}
+        />
+      )}
       {error ? <p className="mt-1 max-w-24 font-mono text-[10px] text-alert">{error}</p> : null}
     </div>
   )
+}
+
+function priceMxn(card: SetCard, quotes: SetQuote[], language: CardLanguage, fx: FxRates): number | null {
+  const quote = quoteForCard(card, quotes)
+  if (!quote?.marketUsd) return null
+  return calculateCardPrices({
+    tcgUsd: quote.marketUsd,
+    marketUsd: quote.marketUsd,
+    cmEur: null,
+    usdToMxn: fx.usdToMxn,
+    eurToMxn: fx.eurToMxn,
+    rarity: quote.rarity,
+    condition: 'NM',
+    language,
+  }).intercambio
+}
+
+function numberLine(card: SetCard, total: number | null): string {
+  const number = /^\d+$/.test(card.localId) ? card.localId.padStart(3, '0') : card.localId
+  return total ? `${number}/${total}` : number
+}
+
+function rarityLabel(rarity: string, language: CardLanguage): string {
+  if (language === 'EN') return rarity
+  const key = rarity.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  return RARITY_ES[key] ?? rarity
+}
+
+function fold(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+}
+
+const RARITY_ES: Record<string, string> = {
+  common: 'Común',
+  uncommon: 'Infrecuente',
+  rare: 'Rara',
+  'rare holo': 'Rara Holo',
+  'double rare': 'Doble Rara',
+  'ultra rare': 'Ultra Rara',
+  'illustration rare': 'Ilustración Rara',
+  'special illustration rare': 'Ilustración Rara Especial',
+  'hyper rare': 'Hiper Rara',
+  'ace spec rare': 'ACE SPEC',
+  promo: 'Promo',
 }
 
 function ownedSet(cards: BinderCardRow[], setId: string, language: CardLanguage): Set<string> {

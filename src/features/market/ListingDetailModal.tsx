@@ -149,7 +149,7 @@ export function ListingDetailModal({
         {place ? <p className="mt-1 text-sm text-muted">{place}</p> : null}
         {listing.notes ? <p className="mt-2 text-sm">{listing.notes}</p> : null}
         {official != null ? (
-          <p className="mt-3 font-mono text-[11px] text-muted">Referencia Tracker · Intercambio {money(official)}</p>
+          <p className="mt-3 font-mono text-[11px] text-muted">Referencia Kardexia · Intercambio {money(official)}</p>
         ) : null}
 
         <div className="mt-4 border-t border-line pt-3">
@@ -164,7 +164,7 @@ export function ListingDetailModal({
             href={whatsapp}
             target="_blank"
             rel="noreferrer"
-            className="mt-3 block w-full rounded-lg bg-lime! py-2.5 text-center font-display font-bold tracking-wide text-black! uppercase"
+            className="mt-3 block w-full rounded-lg bg-lime! py-2.5 text-center font-display font-bold tracking-wide text-accent-fg uppercase"
           >
             Contactar por WhatsApp
           </a>
@@ -208,7 +208,7 @@ export function ListingDetailModal({
                 type="button"
                 disabled={busy}
                 onClick={() => void run(() => markListingAsSold(listing.id))}
-                className="rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold text-black! uppercase"
+                className="rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold text-accent-fg uppercase"
               >
                 Confirmar
               </button>
@@ -228,6 +228,6 @@ function whatsappHref(phone: string | null, cardName: string): string | null {
   if (!phone) return null
   const digits = phone.replace(/\D/g, '')
   if (digits.length < 10) return null
-  const text = encodeURIComponent(`Hola, vi tu ${cardName} en Tracker TCG.`)
+  const text = encodeURIComponent(`Hola, vi tu ${cardName} en Kardexia.`)
   return `https://wa.me/${digits}?text=${text}`
 }

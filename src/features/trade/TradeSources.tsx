@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useTrade, type TradeSide } from '../../context/TradeContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { calculateCardPrices } from '../../engine/priceEngine'
+import { pillStyle } from '../../lib/pillStyle'
 import { listBinderCards, listMyBinders, type BinderCardRow, type BinderRow } from '../../services/binders'
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
@@ -134,11 +135,7 @@ export function TradeSources({ session, onSignIn }: { session: Session | null; o
               aria-pressed={side === id}
               onClick={() => setSide(id)}
               className="px-2 py-1 font-display text-[12px] tracking-wide uppercase"
-              style={
-                side === id
-                  ? { backgroundColor: '#dff25a', color: '#101410', fontWeight: 700 }
-                  : { backgroundColor: '#101410', color: '#8b978c', fontWeight: 500 }
-              }
+              style={pillStyle(side === id)}
             >
               {label}
             </button>

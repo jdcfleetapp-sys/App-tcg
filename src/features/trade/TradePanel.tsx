@@ -5,6 +5,7 @@ import { useTrade, type TradeLine, type TradeSide } from '../../context/TradeCon
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { amountInCurrency, type CardCondition } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
+import { pillStyle } from '../../lib/pillStyle'
 import { listMyBinders, type BinderRow } from '../../services/binders'
 import { closeTrade, type CloseTradeResult } from '../../services/trades'
 import { getFxRates } from '../../services/fx'
@@ -21,11 +22,6 @@ function adjusted(lines: TradeLine[], percent: number): number {
   return Math.round(rawTotal(lines) * percent) / 100
 }
 
-function pillStyle(active: boolean): { backgroundColor: string; color: string; fontWeight: number } {
-  return active
-    ? { backgroundColor: '#dff25a', color: '#101410', fontWeight: 700 }
-    : { backgroundColor: '#101410', color: '#8b978c', fontWeight: 500 }
-}
 
 export function TradePanel({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
   const trade = useTrade()
@@ -184,7 +180,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               }
               setCloseOpen(true)
             }}
-            className="mt-4 w-full rounded-lg bg-lime! py-2.5 font-display text-base font-bold tracking-wide text-black! uppercase disabled:opacity-40"
+            className="mt-4 w-full rounded-lg bg-lime! py-2.5 font-display text-base font-bold tracking-wide text-accent-fg uppercase disabled:opacity-40"
           >
             Guardar / Cerrar intercambio
           </button>
@@ -222,7 +218,7 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
       <button
         type="button"
         onClick={onSignIn}
-        className="mt-3 rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold tracking-wide text-black! uppercase"
+        className="mt-3 rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold tracking-wide text-accent-fg uppercase"
       >
         Iniciar sesión con Google
       </button>
@@ -594,7 +590,7 @@ function CloseTradeDialog({
           <button
             type="submit"
             disabled={busy}
-            className="rounded-lg bg-lime! py-2 font-display font-bold tracking-wide text-black! uppercase disabled:opacity-60"
+            className="rounded-lg bg-lime! py-2 font-display font-bold tracking-wide text-accent-fg uppercase disabled:opacity-60"
           >
             {busy ? 'Guardando…' : 'Confirmar'}
           </button>

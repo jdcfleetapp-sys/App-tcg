@@ -92,12 +92,14 @@ function reset(element: HTMLDivElement) {
 
 export function HoloCard({
   src,
+  fallbackSrc,
   alt,
   variant,
   rarity,
   className,
 }: {
   src: string
+  fallbackSrc?: string | null
   alt: string
   variant?: string
   rarity?: string
@@ -154,7 +156,16 @@ export function HoloCard({
         }}
       >
         {src ? (
-          <img src={src} alt={alt} draggable={false} />
+          <img
+            key={src}
+            src={src}
+            alt={alt}
+            draggable={false}
+            onError={(event) => {
+              if (!fallbackSrc || event.currentTarget.src === fallbackSrc) return
+              event.currentTarget.src = fallbackSrc
+            }}
+          />
         ) : (
           <div className="holo-fallback">
             <p className="font-display text-sm tracking-wide uppercase">{alt}</p>
