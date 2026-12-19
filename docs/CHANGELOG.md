@@ -2,6 +2,14 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-18 — URL de Supabase en el cron
+
+- **Bloque:** Historial de precios.
+- **Resumen:** El cron falló con `Invalid path specified in request URL` porque el cliente vuelve a agregar `/rest/v1`. El script ahora deja `SUPABASE_URL` en el origen del proyecto antes de consultar.
+- **Archivos tocados:**
+  - `scripts/daily-price-snapshot.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-18 — Node 22 en el cron de precios
 
 - **Bloque:** Historial de precios.

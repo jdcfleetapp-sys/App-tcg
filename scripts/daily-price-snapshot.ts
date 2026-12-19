@@ -61,6 +61,20 @@ function requiredEnv(name: string): string {
   return value
 }
 
+/** El cliente ya agrega /rest/v1. Si el secret lo trae, PostgREST responde PGRST125. */
+function supabaseProjectUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/^['"]|['"]$/g, '').replace(/\/+$/, '')
+  const url = trimmed.replace(/\/rest\/v1$/i, '')
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('SUPABASE_URL no es una URL válida.')
+  }
+  if (parsed.protocol !== 'https:') throw new Error('SUPABASE_URL tiene que empezar con https://.')
+  return parsed.origin
+}
+
 function mexicoToday(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Mexico_City',
@@ -272,7 +286,9 @@ async function upsertHistory(supabase: SupabaseClient, rows: HistoryRow[]): Prom
 
 async function main() {
   const started = Date.now()
-  const supabase = createClient(requiredEnv('SUPABASE_URL'), requiredEnv('SUPABASE_SERVICE_ROLE_KEY'), {
+  const projectUrl = supabaseProjectUrl(requiredEnv('SUPABASE_URL'))
+  console.log(`Supabase: ${new URL(projectUrl).host}`)
+  const supabase = createClient(projectUrl, requiredEnv('SUPABASE_SERVICE_ROLE_KEY'), {
     auth: { persistSession: false, autoRefreshToken: false },
   })
   const recordedAt = mexicoToday()
