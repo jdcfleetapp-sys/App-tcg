@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `009_snapshot_cached_prices.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `010_binder_free_cap.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 La cuenta de Supabase conectada al MCP no tiene permiso sobre el proyecto de la app (`ouvqxykjvgbqqvdwcvcq` en `.env`). `list_migrations` respondió *permission denied*, así que este documento no confirma qué versión está aplicada en el servidor remoto. La única organización visible en esa cuenta es otro proyecto, inactivo y distinto.
 
@@ -55,7 +55,12 @@ Carpetas del usuario. El slug público alimenta `/c/:share_slug`.
 
 **Índices:** PK en `id`; unique en `share_slug`; `binders_user_id_idx` en `user_id`.
 
-**Triggers:** ninguno.
+**Triggers:**
+
+- `binders_free_cap` — `BEFORE INSERT`, por fila, ejecuta `public.enforce_free_binder_cap()` (`010`).
+- La función es `SECURITY INVOKER`, `search_path = ''`. Bloquea el perfil del dueño (`FOR UPDATE`), cuenta las carpetas de ese `user_id` y rechaza el alta si ya hay `free_binder_limit` (hoy 5). Error `23514`: `Puedes tener hasta 5 carpetas en la cuenta gratuita.`
+- `EXECUTE` revocado a `public`, `anon` y `authenticated`; concedido a `authenticated` y `service_role`, porque el trigger corre como el usuario que escribe.
+- No hay tope de cartas por carpeta.
 
 **RLS:** activa.
 
@@ -463,3 +468,7 @@ Tabla `user_watchlist` (`user_id`, `card_id`, `created_at`). PK `(user_id, card_
 ### `009` — `009_snapshot_cached_prices.sql`
 
 Función `snapshot_cached_prices()` (`SECURITY INVOKER`, `search_path = ''`). Inserta o actualiza en `card_price_history` una fila `normal` por carta con precio real en `card_prices_cache`, fecha `current_date`. `EXECUTE` solo para `service_role`. La Edge Function `snapshot-prices` la invoca con la service role; el cron diario se programa en el Dashboard o con `pg_cron`.
+
+### `010` — `010_binder_free_cap.sql`
+
+Función `enforce_free_binder_cap()` y trigger `binders_free_cap` (`BEFORE INSERT` en `binders`). Tope de 5 carpetas por `user_id` en la cuenta gratuita (`free_binder_limit = 5`), listo para subirse cuando exista Plan PRO. Mismo patrón que `enforce_free_listing_cap()`: `SECURITY INVOKER`, `search_path = ''`, bloqueo del perfil y error `23514`.

@@ -36,6 +36,9 @@ export function PriceHistoryCard({
   usdToMxn,
   currentMxn,
   format,
+  title = 'Historial de precios',
+  emptyNote = 'Historial en construcción — se actualiza diariamente',
+  label = 'Historial de precios',
 }: {
   points: PriceHistoryPoint[] | null
   status: 'loading' | 'ready' | 'error'
@@ -45,14 +48,17 @@ export function PriceHistoryCard({
   usdToMxn: number
   currentMxn: number | null
   format: (mxn: number | null | undefined) => string
+  title?: string
+  emptyNote?: string
+  label?: string
 }) {
   const shown = useMemo(() => filterHistory(points ?? [], range), [points, range])
   const current = amountInCurrency(currentMxn, currency, usdToMxn)
 
   return (
-    <section aria-label="Historial de precios" className="rounded-2xl border border-line bg-surface p-4">
+    <section aria-label={label} className="rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">Historial de precios</h3>
+        <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
         <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="Rango del historial">
           {HISTORY_RANGES.map((item) => (
             <button
@@ -74,7 +80,7 @@ export function PriceHistoryCard({
       {status === 'ready' && shown.length < 2 ? (
         <div className="mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center">
           <p className="font-display text-3xl leading-none text-paper tabular-nums">{format(currentMxn)}</p>
-          <p className="mt-3 text-sm text-muted">Historial en construcción — se actualiza diariamente</p>
+          <p className="mt-3 text-sm text-muted">{emptyNote}</p>
         </div>
       ) : null}
       {status === 'ready' && shown.length >= 2 ? (

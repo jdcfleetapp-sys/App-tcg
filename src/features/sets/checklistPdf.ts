@@ -2,8 +2,6 @@ import { jsPDF } from 'jspdf'
 import QRCode from 'qrcode'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
-import { parseStoredVariants, type VariantFlags } from '../../services/cardVariants'
-import { supabase } from '../../lib/supabase'
 import {
   cardImageSources,
   collectionTarget,
@@ -13,6 +11,10 @@ import {
   type SetCard,
   type SetQuote,
 } from '../../services/sets'
+import { getChecklistVariants, loadChecklistVariantMeta } from './checklistVariants'
+
+export { getChecklistVariants, loadChecklistVariantMeta }
+export type { ChecklistVariantCard, ChecklistVariantMeta } from './checklistVariants'
 
 export type ChecklistTemplate = 'checklist' | 'binder'
 export type ChecklistMode = 'blank' | 'synced'
@@ -31,31 +33,12 @@ export type ChecklistPdfInput = {
   onProgress: (done: number, total: number) => void
 }
 
-export type ChecklistVariantCard = {
-  localId: string
-  name: string
-  nameEn?: string
-  rarity?: string | null
-  reverse?: boolean | null
-  holo?: boolean | null
-  normal?: boolean | null
-  variantIds?: string[] | null
-}
-
 type PreparedCard = {
   number: string
   name: string
   owned: boolean
   image: string | null
   checks: string[]
-}
-
-type VariantMeta = {
-  rarity: string | null
-  reverse: boolean | null
-  holo: boolean | null
-  normal: boolean | null
-  variantIds: string[]
 }
 
 const INK = '#111613'
@@ -66,10 +49,6 @@ const PAGE_H = 792
 const MARGIN = 28
 const FOOTER_H = 50
 const CONCURRENCY = 7
-const UNIQUE_RARITY =
-  /double rare|ultra rare|illustration|special illustration|hyper|ace spec|shiny|secret|full art|radiant|amazing|promo|rare holo (?:ex|v|vmax|vstar|gx)|holo rare (?:ex|v|vmax|vstar|gx)/i
-const UNIQUE_NAME = /\s(?:ex|v|vmax|vstar|gx)$/i
-const RARE_HOLO = /rare holo|holo rare|rara holo/i
 
 export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<void> {
   const synced = input.mode === 'synced'
@@ -113,14 +92,6 @@ export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<vo
   doc.save(`kardexia-checklist-${input.set.id}-${kind}.pdf`)
 }
 
-export function getChecklistVariants(card: ChecklistVariantCard, setOfficialCount: number | null): string[] {
-  const reverse = reverseFromMeta(card)
-  const hasReverse = reverse ?? !isUniquePrint(card, setOfficialCount)
-  if (!hasReverse) return ['Tengo']
-  const rareHolo = card.holo === true || RARE_HOLO.test(card.rarity ?? '')
-  return [rareHolo ? 'Holo' : 'Normal', 'Reverse']
-}
-
 export function sanitizePdfText(text: string): string {
   let out = ''
   for (const char of text.normalize('NFC')) {
@@ -158,7 +129,7 @@ export function sanitizePdfText(text: string): string {
 
 async function prepareCards(cards: SetCard[], input: ChecklistPdfInput, total: number | null): Promise<PreparedCard[]> {
   const prepared: PreparedCard[] = new Array(cards.length)
-  const meta = await loadVariantMeta(cards)
+  const meta = await loadChecklistVariantMeta(cards)
   let done = 0
   input.onProgress(0, cards.length)
 
@@ -200,87 +171,19 @@ async function prepareCards(cards: SetCard[], input: ChecklistPdfInput, total: n
   return prepared
 }
 
-async function loadVariantMeta(cards: SetCard[]): Promise<Map<string, VariantMeta>> {
-  const meta = new Map<string, VariantMeta>()
-  try {
-    const { data } = await supabase
-      .from('card_prices_cache')
-      .select('card_id, rarity, variants_pricing')
-      .in(
-        'card_id',
-        cards.map((card) => card.id),
-      )
-    for (const row of data ?? []) {
-      const stored = parseStoredVariants(row.variants_pricing)
-      const variantIds = stored ? [...new Set([...stored.declared, ...stored.variants.map((item) => item.id)])] : []
-      meta.set(row.card_id, {
-        rarity: typeof row.rarity === 'string' ? row.rarity : null,
-        reverse: variantIds.length > 0 ? variantIds.some((id) => /reverse/i.test(id)) : null,
-        holo: variantIds.length > 0 ? variantIds.some((id) => /holo/i.test(id) && !/reverse/i.test(id)) : null,
-        normal: variantIds.length > 0 ? variantIds.includes('normal') : null,
-        variantIds,
-      })
-    }
-  } catch {
-    // El PDF sigue con TCGdex o con las reglas de rareza.
-  }
-
-  for (let start = 0; start < cards.length; start += CONCURRENCY) {
-    const batch = cards.slice(start, start + CONCURRENCY)
-    await Promise.all(
-      batch.map(async (card) => {
-        const remote = await fetchTcgdexVariants(card.id)
-        if (!remote) return
-        const current = meta.get(card.id)
-        meta.set(card.id, {
-          rarity: remote.rarity || current?.rarity || null,
-          reverse: remote.reverse,
-          holo: remote.holo,
-          normal: remote.normal,
-          variantIds: remote.variantIds,
-        })
-      }),
-    )
-    await pause()
-  }
-
-  return meta
-}
-
-async function fetchTcgdexVariants(cardId: string): Promise<VariantMeta | null> {
-  try {
-    const response = await fetchWithTimeout(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`)
-    if (!response.ok) return null
-    const body = (await response.json()) as { rarity?: unknown; variants?: VariantFlags | null }
-    const flags = body.variants
-    if (!flags || typeof flags !== 'object') return null
-    const variantIds: string[] = []
-    if (flags.normal) variantIds.push('normal')
-    if (flags.holo) variantIds.push('holofoil')
-    if (flags.reverse) variantIds.push('reverse-holofoil')
-    return {
-      rarity: typeof body.rarity === 'string' ? body.rarity : null,
-      reverse: flags.reverse === true,
-      holo: flags.holo === true,
-      normal: flags.normal === true,
-      variantIds,
-    }
-  } catch {
-    return null
-  }
-}
-
 async function loadBrandMark(): Promise<string | null> {
   try {
     const bitmap = await loadBitmap('/brand/kardexia-icon.png')
     if (!bitmap) return null
-    const size = 96
+    const size = 256
     const canvas = document.createElement('canvas')
     canvas.width = size
     canvas.height = size
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    const radius = 18
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, size, size)
+    const radius = 56
     ctx.beginPath()
     ctx.moveTo(radius, 0)
     ctx.arcTo(size, 0, size, size, radius)
@@ -291,19 +194,6 @@ async function loadBrandMark(): Promise<string | null> {
     ctx.clip()
     ctx.drawImage(bitmap, 0, 0, size, size)
     bitmap.close()
-    const pixels = ctx.getImageData(0, 0, size, size)
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      const lum = pixels.data[i] * 0.3 + pixels.data[i + 1] * 0.59 + pixels.data[i + 2] * 0.11
-      if (pixels.data[i + 3] < 16 || lum < 48) {
-        pixels.data[i + 3] = 0
-        continue
-      }
-      pixels.data[i] = 17
-      pixels.data[i + 1] = 22
-      pixels.data[i + 2] = 19
-      pixels.data[i + 3] = 255
-    }
-    ctx.putImageData(pixels, 0, 0)
     return canvas.toDataURL('image/png')
   } catch {
     return null
@@ -329,6 +219,8 @@ async function rasterize(url: string, gray: boolean): Promise<string | null> {
     canvas.height = Math.max(1, Math.round(bitmap.height * scale))
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     bitmap.close()
     if (gray) {
@@ -376,9 +268,11 @@ function drawHeader(
   const y = MARGIN
   const logoW = input.compact ? 54 : 78
   const logoH = input.compact ? 22 : 32
+  const mark = mm(input.compact ? 8.5 : 9)
+  const headerH = Math.max(logoH, mark, input.compact ? 28 : 34)
   if (input.logo) {
     try {
-      doc.addImage(input.logo, 'JPEG', MARGIN, y, logoW, logoH)
+      doc.addImage(input.logo, 'JPEG', MARGIN, y + (headerH - logoH) / 2, logoW, logoH)
     } catch {
       // El nombre del set alcanza si el logo no entra al PDF.
     }
@@ -387,29 +281,38 @@ function drawHeader(
   doc.setTextColor(INK)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(input.compact ? 11 : 14)
-  drawText(doc, input.title, textX, y + (input.compact ? 12 : 14))
+  drawText(doc, input.title, textX, y + (input.compact ? 14 : 16))
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
   doc.setTextColor(MUTED)
-  drawText(doc, `${input.progress}  ·  ${input.date}`, textX, y + (input.compact ? 22 : 28))
-  drawBrand(doc, input.brand, y, input.compact)
-  const lineY = y + Math.max(logoH, input.compact ? 24 : 32) + 8
+  drawText(doc, `${input.progress}  ·  ${input.date}`, textX, y + (input.compact ? 24 : 30))
+  drawBrand(doc, input.brand, y, headerH, input.compact)
+  const lineY = y + headerH + 8
   doc.setDrawColor(LINE)
   doc.line(MARGIN, lineY, PAGE_W - MARGIN, lineY)
   return lineY + 12
 }
 
-function drawBrand(doc: jsPDF, brand: string | null, y: number, compact: boolean) {
-  const mark = compact ? 14 : 18
-  const baseline = y + (compact ? 12 : 16)
+function mm(value: number): number {
+  return (value * 72) / 25.4
+}
+
+function drawBrand(doc: jsPDF, brand: string | null, y: number, headerH: number, compact: boolean) {
+  const mark = mm(compact ? 8.5 : 9)
+  const gap = mm(2.5)
+  const fontSize = compact ? 13 : 14
   doc.setTextColor(INK)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(compact ? 9 : 11)
+  doc.setFontSize(fontSize)
+  const textW = doc.getTextWidth('Kardexia')
+  const lockupW = (brand ? mark + gap : 0) + textW
+  const left = PAGE_W - MARGIN - lockupW
+  const markY = y + (headerH - mark) / 2
+  const baseline = markY + mark / 2 + fontSize * 0.35
   if (brand) {
     try {
-      const markY = baseline - mark + 3
-      doc.addImage(brand, 'PNG', PAGE_W - MARGIN - mark, markY, mark, mark)
-      drawText(doc, 'Kardexia', PAGE_W - MARGIN - mark - 5, baseline, { align: 'right' })
+      doc.addImage(brand, 'PNG', left, markY, mark, mark)
+      drawText(doc, 'Kardexia', left + mark + gap, baseline)
       return
     } catch {
       // Si el isotipo no entra, queda el wordmark.
@@ -553,21 +456,6 @@ function drawPrintChecks(doc: jsPDF, labels: string[], right: number, baseline: 
     cursor -= 7
   }
   doc.setLineWidth(0.2)
-}
-
-function reverseFromMeta(card: ChecklistVariantCard): boolean | null {
-  if (card.reverse === true || card.reverse === false) return card.reverse
-  const ids = card.variantIds ?? []
-  if (ids.length === 0) return null
-  return ids.some((id) => /reverse/i.test(id))
-}
-
-function isUniquePrint(card: ChecklistVariantCard, setOfficialCount: number | null): boolean {
-  const numeric = Number.parseInt(card.localId, 10)
-  if (setOfficialCount != null && Number.isFinite(numeric) && numeric > setOfficialCount) return true
-  const rarity = card.rarity ?? ''
-  if (UNIQUE_RARITY.test(rarity)) return true
-  return UNIQUE_NAME.test(card.name.trim()) || UNIQUE_NAME.test((card.nameEn ?? '').trim())
 }
 
 function clipToWidth(doc: jsPDF, value: string, maxWidth: number): string {

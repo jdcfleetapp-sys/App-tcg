@@ -328,7 +328,9 @@ function AppShell() {
               />
             ) : null}
             {tab === 'expansiones' ? <SetExplorer onOpenCard={openPreview} /> : null}
-            {tab === 'carpetas' ? <BindersPanel session={session} onSignIn={openAuth} /> : null}
+            {tab === 'carpetas' ? (
+              <BindersPanel session={session} onSignIn={openAuth} />
+            ) : null}
             {tab === 'cambios' ? <TradePanel session={session} onSignIn={openAuth} /> : null}
             {tab === 'mercado' ? <MarketPanel session={session} onSignIn={openAuth} /> : null}
           </>

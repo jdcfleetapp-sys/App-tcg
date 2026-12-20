@@ -2,6 +2,53 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-19 — Carpetas en grid y portafolio estable
+
+- **Bloque:** Fase 2, carpetas y portafolio.
+- **Resumen:** La lista de carpetas pasa a un grid de tarjetas con mosaico, valor, conteo y acciones rápidas. El interior deja una sola cifra de valor total, tarjetas compactas y la gráfica de evolución. Los nombres e imágenes se hidratan desde el catálogo del set, y los precios se leen del caché en un lote y se actualizan por expansión, sin mostrar el id crudo ni hacer saltar el total carta por carta.
+- **Archivos tocados:**
+  - `src/features/binders/BindersPanel.tsx`
+  - `src/features/binders/BinderBody.tsx`
+  - `src/features/binders/useBinderQuotes.ts`
+  - `src/features/binders/binderCatalog.ts`
+  - `src/features/binders/binderFromSet.ts`
+  - `src/features/binders/PublicBinder.tsx`
+  - `src/features/search/PriceHistoryCard.tsx`
+  - `src/services/binders.ts`
+  - `src/services/priceHistory.ts`
+  - `src/App.tsx`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-19 — Rediseño de Carpetas
+
+- **Bloque:** Fase 2, carpetas y portafolio.
+- **Resumen:** La cuenta gratuita queda en 5 carpetas, con aviso en la UI y tope en base de datos. El resumen de la carpeta activa destaca el valor total, la variación de 30 días cuando hay historial real y la ganancia o pérdida si hay precio pagado. `+ Nueva carpeta` abre un modal para crear una carpeta vacía, un Base Set o un Master Set, con idioma, condición y carga por lotes. Las cartas Reverse solo se agregan cuando la carta tiene esa versión.
+- **Archivos tocados:**
+  - `supabase/migrations/010_binder_free_cap.sql`
+  - `src/services/binders.ts`
+  - `src/services/priceHistory.ts`
+  - `src/context/activeBinder.tsx`
+  - `src/features/sets/checklistPdf.ts`
+  - `src/features/sets/checklistVariants.ts`
+  - `src/features/binders/binderFromSet.ts`
+  - `src/features/binders/CreateBinderModal.tsx`
+  - `src/features/binders/BindersPanel.tsx`
+  - `src/features/binders/BinderBody.tsx`
+  - `src/features/binders/useBinderQuotes.ts`
+  - `src/features/binders/AddToBinderDialog.tsx`
+  - `src/App.tsx`
+  - `docs/ROADMAP.md`
+  - `docs/DB_SCHEMA.md`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-19 — Encabezado del checklist PDF
+
+- **Bloque:** Fase 2, checklist visual.
+- **Resumen:** El logo de la expansión se imprime sobre blanco, sin el recuadro negro del JPEG transparente. El encabezado usa el lockup oficial: isotipo de Kardexia a la izquierda y el wordmark a la derecha, nítido y alineado al borde.
+- **Archivos tocados:**
+  - `src/features/sets/checklistPdf.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-19 — Caché de deploy y datos
 
 - **Bloque:** PWA, catálogo, precios y ficha.

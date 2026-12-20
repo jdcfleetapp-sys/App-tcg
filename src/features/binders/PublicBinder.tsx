@@ -16,7 +16,7 @@ export function PublicBinder({ slug }: { slug: string }) {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(false)
-  const { lines, totals, error: priceError } = useBinderQuotes(cards)
+  const { lines, totals, refreshing, error: priceError, fx } = useBinderQuotes(cards)
 
   useEffect(() => {
     let active = true
@@ -80,7 +80,15 @@ export function PublicBinder({ slug }: { slug: string }) {
             </button>
           </div>
           <p className="py-2 font-mono text-[11px] tracking-[0.14em] text-muted uppercase">Solo lectura</p>
-          <BinderPortfolio lines={lines} totals={totals} editable={false} copied={copied} onCopy={() => void copy()} />
+          <BinderPortfolio
+            lines={lines}
+            totals={totals}
+            editable={false}
+            copied={copied}
+            refreshing={refreshing}
+            usdToMxn={fx.usdToMxn}
+            onCopy={() => void copy()}
+          />
         </>
       ) : null}
     </section>

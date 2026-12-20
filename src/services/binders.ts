@@ -1,6 +1,9 @@
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { supabase } from '../lib/supabase'
 
+export const FREE_BINDER_LIMIT = 5
+export const BINDER_CARD_BATCH = 120
+
 export type BinderRow = {
   id: string
   name: string
@@ -40,6 +43,8 @@ export type CachePrice = {
   image_url: string | null
   tcg_usd: number | null
   cm_eur: number | null
+  variants_pricing: unknown
+  updated_at: string | null
 }
 
 const SLUG_ALPHABET = 'abcdefghijkmnopqrstuvwxyz23456789'
@@ -98,6 +103,9 @@ function failure(error: { message: string; code?: string }): Error {
   if (error.code === '23503') {
     return new Error('Tu perfil todavía no está listo. Cierra sesión y vuelve a entrar con Google.')
   }
+  if (error.code === '23514' && /carpetas/i.test(error.message)) {
+    return new Error(`Puedes tener hasta ${FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.`)
+  }
   return new Error(error.message)
 }
 
@@ -120,7 +128,7 @@ export async function listMyBinders(): Promise<BinderRow[]> {
   return (data ?? []).map((row) => mapBinder(row as Record<string, unknown>))
 }
 
-export async function createBinder(name: string): Promise<BinderRow> {
+export async function createBinder(name: string, isPublic = true): Promise<BinderRow> {
   const trimmed = name.trim()
   if (!trimmed) throw new Error('Escribe un nombre para la carpeta.')
   const { data: userData, error: userError } = await supabase.auth.getUser()
@@ -136,7 +144,7 @@ export async function createBinder(name: string): Promise<BinderRow> {
         user_id: userId,
         name: trimmed.slice(0, 80),
         share_slug: makeShareSlug(),
-        is_public: true,
+        is_public: isPublic,
       })
       .select('id,name,share_slug,is_public,created_at')
       .single()
@@ -180,6 +188,30 @@ export async function listBinderCards(binderId: string): Promise<BinderCardRow[]
   return (data ?? []).map((row) => mapCard(row as Record<string, unknown>))
 }
 
+export async function listBinderCardsForBinders(binderIds: string[]): Promise<BinderCardRow[]> {
+  const unique = [...new Set(binderIds.filter(Boolean))]
+  if (unique.length === 0) return []
+  const rows: BinderCardRow[] = []
+  for (let start = 0; start < unique.length; start += 20) {
+    const slice = unique.slice(start, start + 20)
+    let from = 0
+    for (;;) {
+      const { data, error } = await supabase
+        .from('binder_cards')
+        .select('id,binder_id,card_id,language,condition,variant,quantity,price_paid_mxn')
+        .in('binder_id', slice)
+        .order('created_at', { ascending: true })
+        .range(from, from + 999)
+      if (error) throw failure(error)
+      const page = (data ?? []).map((row) => mapCard(row as Record<string, unknown>))
+      rows.push(...page)
+      if (page.length < 1000) break
+      from += 1000
+    }
+  }
+  return rows
+}
+
 export async function addBinderCard(input: NewBinderCard): Promise<void> {
   const { error } = await supabase.from('binder_cards').insert({
     binder_id: input.binderId,
@@ -191,6 +223,28 @@ export async function addBinderCard(input: NewBinderCard): Promise<void> {
     price_paid_mxn: input.pricePaidMxn,
   })
   if (error) throw failure(error)
+}
+
+export async function insertBinderCards(
+  rows: NewBinderCard[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<void> {
+  const total = rows.length
+  onProgress?.(0, total)
+  for (let start = 0; start < rows.length; start += BINDER_CARD_BATCH) {
+    const batch = rows.slice(start, start + BINDER_CARD_BATCH).map((input) => ({
+      binder_id: input.binderId,
+      card_id: input.cardId,
+      language: input.language,
+      condition: input.condition,
+      variant: input.variant.trim() || 'normal',
+      quantity: input.quantity,
+      price_paid_mxn: input.pricePaidMxn,
+    }))
+    const { error } = await supabase.from('binder_cards').insert(batch)
+    if (error) throw failure(error)
+    onProgress?.(Math.min(total, start + batch.length), total)
+  }
 }
 
 export async function removeBinderCard(id: string): Promise<void> {
@@ -239,25 +293,30 @@ export async function loadPriceCache(cardIds: string[]): Promise<Map<string, Cac
   const unique = [...new Set(cardIds.filter(Boolean))]
   const map = new Map<string, CachePrice>()
   if (unique.length === 0) return map
-  const { data, error } = await supabase
-    .from('card_prices_cache')
-    .select('card_id,name_en,name_es,set_name,local_id,rarity,image_url,tcg_usd,cm_eur')
-    .in('card_id', unique)
-  if (error) throw failure(error)
-  for (const row of data ?? []) {
-    const item = row as Record<string, unknown>
-    const cardId = String(item.card_id)
-    map.set(cardId, {
-      card_id: cardId,
-      name_en: String(item.name_en ?? cardId),
-      name_es: typeof item.name_es === 'string' ? item.name_es : null,
-      set_name: typeof item.set_name === 'string' ? item.set_name : null,
-      local_id: typeof item.local_id === 'string' ? item.local_id : null,
-      rarity: typeof item.rarity === 'string' ? item.rarity : null,
-      image_url: typeof item.image_url === 'string' ? item.image_url : null,
-      tcg_usd: asNumber(item.tcg_usd),
-      cm_eur: asNumber(item.cm_eur),
-    })
+  for (let start = 0; start < unique.length; start += 60) {
+    const slice = unique.slice(start, start + 60)
+    const { data, error } = await supabase
+      .from('card_prices_cache')
+      .select('card_id,name_en,name_es,set_name,local_id,rarity,image_url,tcg_usd,cm_eur,variants_pricing,updated_at')
+      .in('card_id', slice)
+    if (error) throw failure(error)
+    for (const row of data ?? []) {
+      const item = row as Record<string, unknown>
+      const cardId = String(item.card_id)
+      map.set(cardId, {
+        card_id: cardId,
+        name_en: String(item.name_en ?? cardId),
+        name_es: typeof item.name_es === 'string' ? item.name_es : null,
+        set_name: typeof item.set_name === 'string' ? item.set_name : null,
+        local_id: typeof item.local_id === 'string' ? item.local_id : null,
+        rarity: typeof item.rarity === 'string' ? item.rarity : null,
+        image_url: typeof item.image_url === 'string' ? item.image_url : null,
+        tcg_usd: asNumber(item.tcg_usd),
+        cm_eur: asNumber(item.cm_eur),
+        variants_pricing: item.variants_pricing ?? null,
+        updated_at: typeof item.updated_at === 'string' ? item.updated_at : null,
+      })
+    }
   }
   return map
 }

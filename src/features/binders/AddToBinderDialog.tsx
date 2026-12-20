@@ -5,6 +5,7 @@ import { variantLabel } from '../../services/cardVariants'
 import {
   addBinderCard,
   createBinder,
+  FREE_BINDER_LIMIT,
   listMyBinders,
   type BinderRow,
 } from '../../services/binders'
@@ -104,6 +105,9 @@ export function AddToBinderDialog({
       const createdName = newName.trim()
       if (createdName || !targetId) {
         if (!createdName) throw new Error('Elige o crea una carpeta.')
+        if (binders.length >= FREE_BINDER_LIMIT) {
+          throw new Error(`Puedes tener hasta ${FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.`)
+        }
         const created = await createBinder(createdName)
         targetId = created.id
         targetName = created.name
@@ -179,17 +183,25 @@ export function AddToBinderDialog({
                 ))}
               </select>
             ) : null}
-            <label className="mt-3 block font-mono text-[10px] tracking-[0.16em] text-muted uppercase" htmlFor="binder-new">
-              {binders.length > 0 ? 'O crea una carpeta' : 'Nueva carpeta'}
-            </label>
-            <input
-              id="binder-new"
-              value={newName}
-              onChange={(event) => setNewName(event.target.value)}
-              maxLength={80}
-              placeholder="Nombre"
-              className="mt-2 w-full border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
-            />
+            {binders.length >= FREE_BINDER_LIMIT ? (
+              <p className="mt-3 text-sm text-muted">
+                Llegaste al máximo de {FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.
+              </p>
+            ) : (
+              <>
+                <label className="mt-3 block font-mono text-[10px] tracking-[0.16em] text-muted uppercase" htmlFor="binder-new">
+                  {binders.length > 0 ? 'O crea una carpeta' : 'Nueva carpeta'}
+                </label>
+                <input
+                  id="binder-new"
+                  value={newName}
+                  onChange={(event) => setNewName(event.target.value)}
+                  maxLength={80}
+                  placeholder="Nombre"
+                  className="mt-2 w-full border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+                />
+              </>
+            )}
 
             <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Idioma</p>
             <div className="mt-2 grid grid-cols-2 gap-px bg-line">

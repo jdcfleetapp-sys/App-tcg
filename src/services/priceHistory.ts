@@ -67,6 +67,140 @@ export type PriceDelta = {
   deltaPct: number
 }
 
+export type PortfolioMonthChange = {
+  deltaMxn: number
+  deltaPct: number
+}
+
+type HistoryLine = {
+  cardId: string
+  variant: string
+  language: CardLanguage
+  quantity: number
+}
+
+const portfolioHistoryMemory = new Map<string, PriceHistoryPoint[]>()
+
+export async function loadPortfolioHistory(lines: HistoryLine[]): Promise<PriceHistoryPoint[]> {
+  if (lines.length === 0) return []
+  const cardIds = [...new Set(lines.map((line) => line.cardId).filter(Boolean))]
+  const key = lines
+    .map((line) => `${line.cardId}:${line.variant}:${line.language}:${line.quantity}`)
+    .sort()
+    .join('|')
+  const cached = portfolioHistoryMemory.get(key)
+  if (cached) return cached
+
+  const since = new Date()
+  since.setUTCDate(since.getUTCDate() - 370)
+  const sinceDay = since.toISOString().slice(0, 10)
+  const grouped = new Map<string, { day: string; en: number | null; latam: number | null }[]>()
+
+  for (const slice of chunks(cardIds, 40)) {
+    let from = 0
+    for (;;) {
+      const { data, error } = await supabase
+        .from('card_price_history')
+        .select('card_id, variant, recorded_at, base_en_mxn, latam_mxn')
+        .in('card_id', slice)
+        .gte('recorded_at', sinceDay)
+        .order('recorded_at', { ascending: true })
+        .range(from, from + 999)
+        .abortSignal(AbortSignal.timeout(9000))
+      if (error) throw new Error(error.message)
+      const page = data ?? []
+      for (const row of page) {
+        if (typeof row.card_id !== 'string' || typeof row.recorded_at !== 'string') continue
+        const variant = typeof row.variant === 'string' && row.variant.trim() ? row.variant : 'normal'
+        const seriesKey = `${row.card_id}:${variant}`
+        const series = grouped.get(seriesKey) ?? []
+        series.push({
+          day: row.recorded_at,
+          en: asNumber(row.base_en_mxn),
+          latam: asNumber(row.latam_mxn),
+        })
+        grouped.set(seriesKey, series)
+      }
+      if (page.length < 1000) break
+      from += 1000
+    }
+  }
+
+  const days = [...new Set([...grouped.values()].flatMap((series) => series.map((point) => point.day)))].sort()
+  const points: PriceHistoryPoint[] = []
+  for (const day of days) {
+    let total = 0
+    let covered = 0
+    for (const line of lines) {
+      const series = grouped.get(`${line.cardId}:${line.variant}`) ?? grouped.get(`${line.cardId}:normal`) ?? []
+      const point = [...series].reverse().find((item) => item.day <= day)
+      if (!point) continue
+      const mxn = line.language === 'EN' ? (point.en ?? point.latam) : (point.latam ?? point.en)
+      if (mxn == null) continue
+      total += mxn * line.quantity
+      covered += 1
+    }
+    if (covered === 0) continue
+    points.push({ recordedAt: day, mxn: total })
+  }
+  portfolioHistoryMemory.set(key, points)
+  return points
+}
+
+export async function loadPortfolioMonthChange(lines: HistoryLine[]): Promise<PortfolioMonthChange | null> {
+  if (lines.length === 0) return null
+  const cardIds = [...new Set(lines.map((line) => line.cardId).filter(Boolean))]
+  const grouped = new Map<string, { day: string; en: number | null; latam: number | null }[]>()
+  const since = new Date()
+  since.setUTCDate(since.getUTCDate() - 40)
+  const sinceDay = since.toISOString().slice(0, 10)
+  const target = new Date()
+  target.setUTCDate(target.getUTCDate() - 30)
+  const targetDay = target.toISOString().slice(0, 10)
+
+  for (const slice of chunks(cardIds, 30)) {
+    const { data, error } = await supabase
+      .from('card_price_history')
+      .select('card_id, variant, recorded_at, base_en_mxn, latam_mxn')
+      .in('card_id', slice)
+      .gte('recorded_at', sinceDay)
+      .order('recorded_at', { ascending: true })
+      .abortSignal(AbortSignal.timeout(9000))
+    if (error) throw new Error(error.message)
+    for (const row of data ?? []) {
+      if (typeof row.card_id !== 'string' || typeof row.recorded_at !== 'string') continue
+      const variant = typeof row.variant === 'string' && row.variant.trim() ? row.variant : 'normal'
+      const key = `${row.card_id}:${variant}`
+      const series = grouped.get(key) ?? []
+      series.push({
+        day: row.recorded_at,
+        en: asNumber(row.base_en_mxn),
+        latam: asNumber(row.latam_mxn),
+      })
+      grouped.set(key, series)
+    }
+  }
+
+  let past = 0
+  let current = 0
+  let matched = 0
+  for (const line of lines) {
+    const series = grouped.get(`${line.cardId}:${line.variant}`) ?? grouped.get(`${line.cardId}:normal`) ?? []
+    const latest = series[series.length - 1]
+    const earlier = [...series].reverse().find((point) => point.day <= targetDay)
+    if (!latest || !earlier || latest.day === earlier.day) continue
+    const latestMxn = line.language === 'EN' ? (latest.en ?? latest.latam) : (latest.latam ?? latest.en)
+    const earlierMxn = line.language === 'EN' ? (earlier.en ?? earlier.latam) : (earlier.latam ?? earlier.en)
+    if (latestMxn == null || earlierMxn == null) continue
+    past += earlierMxn * line.quantity
+    current += latestMxn * line.quantity
+    matched += 1
+  }
+  if (matched === 0 || past === 0) return null
+  const deltaMxn = current - past
+  return { deltaMxn, deltaPct: (deltaMxn / past) * 100 }
+}
+
 export type CachedQuote = {
   priceMxn: number | null
   rarity: string | null

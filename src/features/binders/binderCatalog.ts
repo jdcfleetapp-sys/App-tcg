@@ -1,0 +1,159 @@
+import { supabase } from '../../lib/supabase'
+import { cardImageSources, getSetCards, listSetSeries, setIdFromCard, type SetCard } from '../../services/sets'
+import { loadPriceCache, type CachePrice } from '../../services/binders'
+
+export type CatalogIdentity = {
+  nameEn: string
+  nameEs: string | null
+  setName: string | null
+  localId: string | null
+  imageUrl: string | null
+}
+
+const CATALOG_BATCH = 80
+
+export function isRawCardLabel(value: string | null | undefined, cardId: string): boolean {
+  const trimmed = value?.trim() ?? ''
+  if (!trimmed) return true
+  if (trimmed.toLowerCase() === cardId.toLowerCase()) return true
+  return /^[a-z0-9.]+-\d+[a-z]?$/i.test(trimmed)
+}
+
+export function localIdFromCardId(cardId: string): string {
+  const dash = cardId.lastIndexOf('-')
+  return dash >= 0 ? cardId.slice(dash + 1) : cardId
+}
+
+function catalogImage(card: SetCard): string | null {
+  const base = card.imageEs || card.imageEn
+  if (base) return `${base.replace(/\/+$/, '')}/high.webp`
+  return cardImageSources(card, 'ES-LATAM')[0] ?? null
+}
+
+function identityFromSetCard(card: SetCard, setName: string): CatalogIdentity {
+  const nameEs = card.name && !isRawCardLabel(card.name, card.id) ? card.name : null
+  const nameEn = card.nameEn && !isRawCardLabel(card.nameEn, card.id) ? card.nameEn : nameEs || card.id
+  return {
+    nameEn,
+    nameEs,
+    setName: setName || null,
+    localId: card.localId || localIdFromCardId(card.id),
+    imageUrl: catalogImage(card),
+  }
+}
+
+function needsIdentity(cardId: string, row: CachePrice | undefined): boolean {
+  if (!row) return true
+  const named = !isRawCardLabel(row.name_es, cardId) || !isRawCardLabel(row.name_en, cardId)
+  return !named || !row.image_url || !row.local_id
+}
+
+async function persistCatalogRows(rows: { cardId: string; identity: CatalogIdentity; existing?: CachePrice }[]): Promise<void> {
+  const { data } = await supabase.auth.getSession()
+  if (!data.session || rows.length === 0) return
+
+  for (let start = 0; start < rows.length; start += CATALOG_BATCH) {
+    const batch = rows.slice(start, start + CATALOG_BATCH)
+    const inserts = batch
+      .filter((row) => !row.existing)
+      .map((row) => ({
+        card_id: row.cardId,
+        name_en: row.identity.nameEn,
+        name_es: row.identity.nameEs,
+        set_name: row.identity.setName,
+        local_id: row.identity.localId,
+        image_url: row.identity.imageUrl,
+      }))
+    if (inserts.length > 0) {
+      const { error } = await supabase.from('card_prices_cache').upsert(inserts, { onConflict: 'card_id' })
+      if (error && error.code !== '42501') throw new Error(error.message)
+    }
+
+    await Promise.all(
+      batch
+        .filter((row) => row.existing)
+        .map(async (row) => {
+          const patch: Record<string, string | null> = {}
+          if (isRawCardLabel(row.existing?.name_en, row.cardId) && !isRawCardLabel(row.identity.nameEn, row.cardId)) {
+            patch.name_en = row.identity.nameEn
+          }
+          if (isRawCardLabel(row.existing?.name_es, row.cardId) && row.identity.nameEs) patch.name_es = row.identity.nameEs
+          if (!row.existing?.set_name && row.identity.setName) patch.set_name = row.identity.setName
+          if (!row.existing?.local_id && row.identity.localId) patch.local_id = row.identity.localId
+          if (!row.existing?.image_url && row.identity.imageUrl) patch.image_url = row.identity.imageUrl
+          if (Object.keys(patch).length === 0) return
+          const { error } = await supabase.from('card_prices_cache').update(patch).eq('card_id', row.cardId)
+          if (error && error.code !== '42501') throw new Error(error.message)
+        }),
+    )
+  }
+}
+
+export async function persistSetCatalog(setName: string, cards: SetCard[]): Promise<Map<string, CatalogIdentity>> {
+  const identities = new Map<string, CatalogIdentity>()
+  for (const card of cards) identities.set(card.id, identityFromSetCard(card, setName))
+  try {
+    const existing = await loadPriceCache(cards.map((card) => card.id))
+    await persistCatalogRows(
+      cards.map((card) => ({
+        cardId: card.id,
+        identity: identities.get(card.id)!,
+        existing: existing.get(card.id),
+      })),
+    )
+  } catch {
+    // La carpeta sigue con el catálogo en memoria si el caché no se pudo escribir.
+  }
+  return identities
+}
+
+export async function hydrateBinderCatalog(cardIds: string[]): Promise<Map<string, CatalogIdentity>> {
+  const unique = [...new Set(cardIds.filter(Boolean))]
+  const identities = new Map<string, CatalogIdentity>()
+  if (unique.length === 0) return identities
+
+  const cache = await loadPriceCache(unique)
+  const missing = unique.filter((cardId) => needsIdentity(cardId, cache.get(cardId)))
+  if (missing.length === 0) return identities
+
+  const bySet = new Map<string, string[]>()
+  for (const cardId of missing) {
+    const setId = setIdFromCard(cardId)
+    const list = bySet.get(setId) ?? []
+    list.push(cardId)
+    bySet.set(setId, list)
+  }
+
+  let setNames = new Map<string, string>()
+  try {
+    const series = await listSetSeries()
+    setNames = new Map(series.flatMap((serie) => serie.sets.map((set) => [set.id, set.nameLatam || set.nameEn])))
+  } catch {
+    setNames = new Map()
+  }
+
+  for (const [setId, ids] of bySet) {
+    try {
+      const { cards } = await getSetCards(setId)
+      const wanted = new Set(ids)
+      const selected = cards.filter((card) => wanted.has(card.id))
+      const saved = await persistSetCatalog(setNames.get(setId) || setId, selected)
+      for (const [cardId, identity] of saved) identities.set(cardId, identity)
+    } catch {
+      // Si una expansión no responde, el resto de la carpeta sigue hidratándose.
+    }
+  }
+  return identities
+}
+
+export function identityFromCache(cardId: string, row: CachePrice | undefined): CatalogIdentity | null {
+  if (!row) return null
+  if (needsIdentity(cardId, row) && isRawCardLabel(row.name_es, cardId) && isRawCardLabel(row.name_en, cardId)) return null
+  return {
+    nameEn: row.name_en,
+    nameEs: row.name_es,
+    setName: row.set_name,
+    localId: row.local_id,
+    imageUrl: row.image_url,
+  }
+}

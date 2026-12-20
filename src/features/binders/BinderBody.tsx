@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
-import { useFormatMoney } from '../../context/PreferencesContext'
+import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { useTrade } from '../trade'
 import { useMarketIntent } from '../market'
 import { variantLabel } from '../../services/cardVariants'
 import { CardImage } from '../search/CardImage'
-import type { BinderTotals, PricedBinderLine } from './useBinderQuotes'
+import { PriceHistoryCard, type HistoryRange } from '../search/PriceHistoryCard'
+import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
 const VARIANTS = [
@@ -19,28 +20,15 @@ const VARIANTS = [
 ]
 
 type LanguageFilter = 'all' | CardLanguage
+type ConditionFilter = 'all' | CardCondition
 type SortKey = 'price-desc' | 'price-asc' | 'name'
 
-export function BinderSummary({ totals }: { totals: BinderTotals }) {
-  const money = useFormatMoney()
+function MetricCard({ label, value, tone }: { label: string; value: string; tone?: number }) {
+  const color = tone == null ? '' : tone > 0 ? 'text-up' : tone < 0 ? 'text-down' : ''
   return (
-    <dl className={`grid border-b border-line ${totals.balance == null ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
-      <SummaryCell label="Intercambio" value={money(totals.intercambio)} />
-      <SummaryCell label="Efectivo" value={money(totals.efectivo)} />
-      <SummaryCell label="Cantidad" value={String(totals.quantity)} />
-      {totals.balance != null ? (
-        <SummaryCell label="Ganancia/Pérdida" value={money(totals.balance)} tone={totals.balance} />
-      ) : null}
-    </dl>
-  )
-}
-
-function SummaryCell({ label, value, tone }: { label: string; value: string; tone?: number }) {
-  const color = tone == null ? '' : tone > 0 ? 'text-lime' : tone < 0 ? 'text-alert' : ''
-  return (
-    <div className="border-r border-line px-2 py-3 last:border-r-0">
-      <dt className="font-mono text-[10px] tracking-wider text-muted uppercase">{label}</dt>
-      <dd className={`mt-1 font-display text-2xl leading-none tracking-wide ${color}`}>{value}</dd>
+    <div className="rounded-2xl border border-line bg-surface px-4 py-3">
+      <p className="font-mono text-[10px] tracking-wider text-muted uppercase">{label}</p>
+      <p className={`mt-2 font-display text-2xl leading-none tracking-tight tabular-nums ${color}`}>{value}</p>
     </div>
   )
 }
@@ -61,9 +49,10 @@ export function BinderPortfolio({
   totals,
   editable,
   copied,
+  refreshing,
+  usdToMxn,
   onCopy,
   onRename,
-  onCreate,
   onDelete,
   onQuantity,
   onSave,
@@ -72,9 +61,10 @@ export function BinderPortfolio({
   totals: BinderTotals
   editable: boolean
   copied: boolean
+  refreshing?: boolean
+  usdToMxn?: number
   onCopy: () => void
   onRename?: (name: string) => Promise<void>
-  onCreate?: (name: string) => Promise<void>
   onDelete?: () => Promise<void>
   onQuantity?: (id: string, quantity: number) => Promise<void>
   onSave?: (
@@ -89,18 +79,60 @@ export function BinderPortfolio({
   ) => Promise<void>
 }) {
   const [tab, setTab] = useState<'resumen' | 'cartas'>('resumen')
+  const [editing, setEditing] = useState(false)
+  const money = useFormatMoney()
+  const { currency } = usePreferences()
+  const month = useBinderMonthChange(lines)
+  const unique = useMemo(() => new Set(lines.map((line) => line.cardId)).size, [lines])
 
   return (
     <div>
-      <div className="grid grid-cols-2 gap-px border-b border-line bg-line">
+      {editable ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 py-3">
+          <button type="button" onClick={onCopy} className="rounded-full border border-line px-3 py-1.5 text-sm">
+            {copied ? 'Link copiado' : 'Compartir link'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditing((current) => !current)}
+            className="rounded-full border border-line px-3 py-1.5 text-sm"
+          >
+            Editar / Eliminar
+          </button>
+        </div>
+      ) : null}
+      {editing && onRename && onDelete ? <BinderActions onRename={onRename} onDelete={onDelete} /> : null}
+      <div className="py-2">
+        <p className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Valor total · {currency}</p>
+        <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight">{money(totals.intercambio)}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {month ? (
+            <p className={`tabular-nums ${month.deltaMxn > 0 ? 'text-up' : month.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
+              30 días {month.deltaMxn > 0 ? '+' : ''}
+              {money(month.deltaMxn)} ({month.deltaPct > 0 ? '+' : ''}
+              {month.deltaPct.toFixed(1)}%)
+            </p>
+          ) : null}
+          {refreshing ? <p className="text-sm text-muted">Actualizando precios...</p> : null}
+        </div>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <MetricCard label="Efectivo (85%)" value={money(totals.efectivo)} />
+        <MetricCard label="Cartas totales / únicas" value={`${totals.quantity} / ${unique}`} />
+        {totals.balance != null ? (
+          <MetricCard label="Ganancia / Pérdida" value={money(totals.balance)} tone={totals.balance} />
+        ) : null}
+      </div>
+      <div className="mt-4 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista de la carpeta">
         {(['resumen', 'cartas'] as const).map((item) => (
           <button
             key={item}
             type="button"
-            aria-pressed={tab === item}
+            role="tab"
+            aria-selected={tab === item}
             onClick={() => setTab(item)}
-            className={`py-2 font-display text-lg tracking-wide uppercase ${
-              tab === item ? 'bg-lime text-ink' : 'bg-ink text-muted'
+            className={`rounded-full px-4 py-1.5 text-sm capitalize ${
+              tab === item ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
             }`}
           >
             {item}
@@ -108,16 +140,7 @@ export function BinderPortfolio({
         ))}
       </div>
       {tab === 'resumen' ? (
-        <BinderOverview
-          lines={lines}
-          totals={totals}
-          editable={editable}
-          copied={copied}
-          onCopy={onCopy}
-          onRename={onRename}
-          onCreate={onCreate}
-          onDelete={onDelete}
-        />
+        <BinderOverview lines={lines} totals={totals} usdToMxn={usdToMxn ?? 20} />
       ) : (
         <BinderCardsTab lines={lines} editable={editable} onQuantity={onQuantity} onSave={onSave} />
       )}
@@ -128,23 +151,16 @@ export function BinderPortfolio({
 function BinderOverview({
   lines,
   totals,
-  editable,
-  copied,
-  onCopy,
-  onRename,
-  onCreate,
-  onDelete,
+  usdToMxn,
 }: {
   lines: PricedBinderLine[]
   totals: BinderTotals
-  editable: boolean
-  copied: boolean
-  onCopy: () => void
-  onRename?: (name: string) => Promise<void>
-  onCreate?: (name: string) => Promise<void>
-  onDelete?: () => Promise<void>
+  usdToMxn: number
 }) {
   const money = useFormatMoney()
+  const { currency } = usePreferences()
+  const history = useBinderHistory(lines)
+  const [range, setRange] = useState<HistoryRange>('3M')
   const top = useMemo(
     () =>
       [...lines]
@@ -155,64 +171,59 @@ function BinderOverview({
   )
 
   return (
-    <div>
-      <p className="pt-3 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Valor</p>
-      <BinderSummary totals={totals} />
-      <p className="py-2 font-mono text-[11px] text-muted">
-        {totals.balance == null
-          ? 'La ganancia o pérdida aparece cuando una carta tiene precio pagado.'
-          : 'Ganancia o pérdida sobre intercambio, solo en cartas con precio pagado.'}
-      </p>
-      <h3 className="border-t border-line pt-3 font-display text-xl tracking-wide uppercase">Más valiosas</h3>
-      {top.length === 0 ? (
-        <p className="py-3 text-sm text-muted">Todavía no hay valores para ordenar.</p>
-      ) : (
-        <ol className="divide-y divide-line border-b border-line">
-          {top.map((line, index) => (
-            <li key={line.id} className="flex items-center gap-3 py-2">
-              <span className="w-5 font-mono text-xs text-lime">{index + 1}</span>
-              <CardImage
-                src={line.imageUrl}
-                fallbackSrc={null}
-                name={line.name}
-                number={line.numberLabel}
-                className="h-16 w-12 shrink-0 object-contain"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-display text-lg leading-none tracking-wide uppercase">{line.name}</p>
-                <p className="mt-1 font-mono text-[11px] text-muted">
-                  {line.quantity} × {money(line.intercambio)}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-      <button
-        type="button"
-        onClick={onCopy}
-        className="mt-3 w-full bg-lime py-3 font-display text-lg tracking-wide text-ink uppercase"
-      >
-        {copied ? 'Link copiado' : 'Copiar link público'}
-      </button>
-      {editable && onRename && onCreate && onDelete ? (
-        <BinderActions onRename={onRename} onCreate={onCreate} onDelete={onDelete} />
-      ) : null}
+    <div className="mt-4 grid gap-4">
+      <PriceHistoryCard
+        points={history.points}
+        status={history.status}
+        range={range}
+        onRange={setRange}
+        currency={currency}
+        usdToMxn={usdToMxn}
+        currentMxn={totals.intercambio}
+        format={money}
+        title="Evolución del portafolio"
+        label="Evolución del portafolio"
+        emptyNote="Historial de carpeta en construcción — se actualiza diariamente"
+      />
+      <section className="rounded-2xl border border-line bg-surface p-4">
+        <h3 className="font-display text-sm font-semibold tracking-wide uppercase">Más valiosas</h3>
+        {top.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">Todavía no hay valores para ordenar.</p>
+        ) : (
+          <ol className="mt-2 divide-y divide-line">
+            {top.map((line, index) => (
+              <li key={line.id} className="flex items-center gap-3 py-2">
+                <span className="w-5 font-mono text-xs text-accent-text tabular-nums">{index + 1}</span>
+                <CardImage
+                  src={line.imageUrl}
+                  fallbackSrc={null}
+                  name={line.name}
+                  number={line.numberLabel}
+                  className="h-16 w-12 shrink-0 object-contain"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-display text-lg leading-none tracking-wide uppercase">{line.name}</p>
+                  <p className="mt-1 font-mono text-[11px] text-muted tabular-nums">
+                    {line.quantity} × {money(line.intercambio)}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
     </div>
   )
 }
 
 function BinderActions({
   onRename,
-  onCreate,
   onDelete,
 }: {
   onRename: (name: string) => Promise<void>
-  onCreate: (name: string) => Promise<void>
   onDelete: () => Promise<void>
 }) {
   const [rename, setRename] = useState('')
-  const [created, setCreated] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -230,7 +241,7 @@ function BinderActions({
   }
 
   return (
-    <div className="grid gap-3 border-t border-line py-3">
+    <div className="grid gap-3 border-b border-line py-3">
       <form
         className="flex gap-2"
         onSubmit={(event) => {
@@ -247,32 +258,14 @@ function BinderActions({
           maxLength={80}
           placeholder="Nuevo nombre"
           aria-label="Renombrar carpeta"
-          className="w-full border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+          className="w-full rounded-xl border border-line bg-subtle px-3 py-2 text-base text-paper outline-none"
         />
-        <button type="submit" disabled={busy || !rename.trim()} className="shrink-0 border border-line px-3 font-display text-sm uppercase">
+        <button
+          type="submit"
+          disabled={busy || !rename.trim()}
+          className="shrink-0 rounded-full border border-line px-3 text-sm"
+        >
           Renombrar
-        </button>
-      </form>
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void run(async () => {
-            await onCreate(created)
-            setCreated('')
-          })
-        }}
-      >
-        <input
-          value={created}
-          onChange={(event) => setCreated(event.target.value)}
-          maxLength={80}
-          placeholder="Nueva carpeta"
-          aria-label="Crear carpeta"
-          className="w-full border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
-        />
-        <button type="submit" disabled={busy || !created.trim()} className="shrink-0 border border-line px-3 font-display text-sm uppercase">
-          Crear
         </button>
       </form>
       {confirming ? (
@@ -280,12 +273,12 @@ function BinderActions({
           type="button"
           disabled={busy}
           onClick={() => void run(onDelete)}
-          className="border border-alert py-2 font-display text-sm text-alert uppercase"
+          className="rounded-full border border-alert py-2 text-sm text-alert"
         >
           Confirmar eliminación
         </button>
       ) : (
-        <button type="button" onClick={() => setConfirming(true)} className="border border-line py-2 font-display text-sm uppercase">
+        <button type="button" onClick={() => setConfirming(true)} className="rounded-full border border-line py-2 text-sm">
           Eliminar carpeta
         </button>
       )}
@@ -316,6 +309,7 @@ function BinderCardsTab({
 }) {
   const [query, setQuery] = useState('')
   const [language, setLanguage] = useState<LanguageFilter>('all')
+  const [condition, setCondition] = useState<ConditionFilter>('all')
   const [minPrice, setMinPrice] = useState('')
   const [maxPrice, setMaxPrice] = useState('')
   const [sort, setSort] = useState<SortKey>('price-desc')
@@ -327,6 +321,7 @@ function BinderCardsTab({
     const next = lines.filter((line) => {
       if (needle && !fold(line.name).includes(needle) && !fold(line.numberLabel).includes(needle)) return false
       if (language !== 'all' && line.language !== language) return false
+      if (condition !== 'all' && line.condition !== condition) return false
       if (min != null && (line.intercambio == null || line.intercambio < min)) return false
       if (max != null && (line.intercambio == null || line.intercambio > max)) return false
       return true
@@ -341,7 +336,7 @@ function BinderCardsTab({
       return sort === 'price-asc' ? left - right : right - left
     })
     return next
-  }, [lines, query, language, minPrice, maxPrice, sort])
+  }, [lines, query, language, condition, minPrice, maxPrice, sort])
 
   return (
     <div>
@@ -353,7 +348,7 @@ function BinderCardsTab({
           aria-label="Buscar en la carpeta"
           className="w-full border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
         />
-        <div className="grid grid-cols-3 gap-px bg-line">
+        <div className="flex flex-wrap gap-2">
           {(
             [
               ['all', 'Todos'],
@@ -366,9 +361,26 @@ function BinderCardsTab({
               type="button"
               aria-pressed={language === id}
               onClick={() => setLanguage(id)}
-              className={`py-2 font-mono text-[11px] ${language === id ? 'bg-lime text-ink' : 'bg-ink text-muted'}`}
+              className={`rounded-full px-3 py-1.5 font-mono text-[11px] ${
+                language === id ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+              }`}
             >
               {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {(['all', ...CONDITIONS] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={condition === item}
+              onClick={() => setCondition(item)}
+              className={`rounded-full px-3 py-1.5 font-mono text-[11px] ${
+                condition === item ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+              }`}
+            >
+              {item === 'all' ? 'Todas' : item}
             </button>
           ))}
         </div>
@@ -401,7 +413,11 @@ function BinderCardsTab({
           <option value="name">Nombre</option>
         </select>
       </div>
-      <BinderCardList lines={shown} editable={editable} onQuantity={onQuantity} onSave={onSave} />
+      {shown.length === 0 && lines.length > 0 ? (
+        <p className="py-4 text-sm text-muted">Ninguna carta coincide con los filtros.</p>
+      ) : (
+        <BinderCardList lines={shown} editable={editable} onQuantity={onQuantity} onSave={onSave} />
+      )}
     </div>
   )
 }

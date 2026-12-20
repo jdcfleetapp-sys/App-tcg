@@ -48,6 +48,10 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [ ] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**
 - [ ] **Soporte para Cartas Gradeadas (Slabs):** registro de certificadora (`PSA`, `BGS`, `CGC`, `TAG`, `ACE`) y grado.
 - [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones (portafolio MXN, escáner, calculadora de cambios, carpetas), bloque de **Creadores / Showcase LATAM** y CTA directo a la PWA.
+- [x] **Rediseño de Carpetas (tope de 5 gratis + precarga desde Base Set / Master Set).**
+- [ ] **Calculadora de Cambios v2:** barra visual de balance en vivo ("Trato justo" / diferencia en efectivo) y guardado de múltiples borradores de intercambio con nombre.
+- [ ] **Disclaimer legal de propiedad intelectual:** nota en footer y términos indicando que Pokémon y sus marcas pertenecen a The Pokémon Company / Nintendo y que Kardexia es una herramienta independiente de coleccionismo.
+- [ ] **Detalle de límites Plan Free vs PRO:** 5 carpetas gratis (ilimitadas en PRO), manteniendo cartas por carpeta sin límites restrictivos.
 - [ ] **Plan PRO (Freemium):** escaneos ilimitados, exportación de inventario y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
 
 ## Fase 3: Escaparate MX, Comunidad y Pre-Grading 🔮 FUTURO

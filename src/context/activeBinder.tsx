@@ -183,12 +183,16 @@ export async function selectActiveBinder(id: string) {
   await loadCards(id, loadToken)
 }
 
-export async function createNamedBinder(name: string): Promise<BinderRow> {
-  const created = await createBinder(name)
+export async function createNamedBinder(name: string, isPublic = true): Promise<BinderRow> {
+  const created = await createBinder(name, isPublic)
   const binders = [created, ...snapshot.binders.filter((binder) => binder.id !== created.id)]
   remember(created.id)
   commit({ binders, activeId: created.id, cards: [], cardsReady: true, error: null })
   return created
+}
+
+export async function refreshActiveBinderCards() {
+  await reloadCards()
 }
 
 async function ensureActiveBinder(): Promise<BinderRow> {
