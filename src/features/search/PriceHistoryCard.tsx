@@ -66,7 +66,7 @@ export function PriceHistoryCard({
               type="button"
               aria-pressed={range === item.id}
               onClick={() => onRange(item.id)}
-              className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+              className={`min-h-9 rounded-full px-2.5 py-1 font-mono text-[11px] ${
                 range === item.id ? 'bg-lime font-bold text-accent-fg' : 'text-paper hover:bg-subtle-hover'
               }`}
             >
@@ -131,9 +131,10 @@ function PriceChart({
     <div className="relative mt-3">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-44 w-full"
+        className="h-44 w-full touch-none"
         role="img"
         aria-label="Gráfica de precio"
+        onPointerDown={(event) => move(event.clientX, event.currentTarget.getBoundingClientRect())}
         onPointerMove={(event) => move(event.clientX, event.currentTarget.getBoundingClientRect())}
         onPointerLeave={() => setHover(null)}
       >
@@ -156,7 +157,10 @@ function PriceChart({
       {active ? (
         <div
           className="pointer-events-none absolute top-0 z-10 rounded-lg border border-line bg-subtle px-2 py-1 text-paper shadow-sm"
-          style={{ left: `${(active.x / width) * 100}%`, transform: 'translateX(-50%)' }}
+          style={{
+            left: `${Math.min(86, Math.max(14, (active.x / width) * 100))}%`,
+            transform: 'translateX(-50%)',
+          }}
         >
           <p className="font-mono text-[10px] text-muted">{fullDate(active.point.recordedAt)}</p>
           <p className="font-mono text-sm tabular-nums">{format(active.point.mxn)}</p>

@@ -1,6 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
-import { calculateCardPrices } from '../../engine/priceEngine'
 import {
   changeCardQuantity,
   removeActiveBinder,
@@ -10,52 +9,66 @@ import {
   useActiveBinder,
 } from '../../context/activeBinder'
 import { useFormatMoney } from '../../context/PreferencesContext'
-import { parseStoredVariants } from '../../services/cardVariants'
 import {
   binderShareUrl,
   FREE_BINDER_LIMIT,
   listBinderCardsForBinders,
-  loadPriceCache,
-  type BinderCardRow,
   type BinderRow,
-  type CachePrice,
 } from '../../services/binders'
 import { CardImage } from '../search/CardImage'
+import type { CardPreview } from '../search/cardPreview'
 import { BinderPortfolio } from './BinderBody'
-import { hydrateBinderCatalog, isRawCardLabel, type CatalogIdentity } from './binderCatalog'
 import { CreateBinderModal } from './CreateBinderModal'
+import {
+  folderPreviewKey,
+  patchFolderPreview,
+  readFolderPreviews,
+  writeFolderPreviews,
+  type FolderPreview,
+} from './folderPreviewCache'
+import {
+  loadBinderQuoteState,
+  needsPrice,
+  priceBinderCards,
+  refreshMissingBinderPrices,
+  sumBinderLines,
+} from './binderPricing'
 import { useBinderQuotes } from './useBinderQuotes'
-
-type FolderPreview = {
-  cards: BinderCardRow[]
-  quantity: number
-  value: number
-  thumbs: { cardId: string; name: string; imageUrl: string | null; number: string }[]
-}
 
 export function BindersPanel({
   session,
   onSignIn,
+  onOpenCard,
 }: {
   session: Session | null
   onSignIn: () => void
+  onOpenCard?: (preview: CardPreview) => void
 }) {
   const store = useActiveBinder()
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [previews, setPreviews] = useState<Map<string, FolderPreview>>(new Map())
+  const binderKey = folderPreviewKey(store.binders.map((binder) => binder.id))
+  const [previews, setPreviews] = useState<Map<string, FolderPreview>>(() => readFolderPreviews(binderKey) ?? new Map())
   const opened = store.binders.find((binder) => binder.id === openedId) ?? null
   const atCap = store.binders.length >= FREE_BINDER_LIMIT
-  const binderKey = store.binders.map((binder) => binder.id).join('|')
 
   useEffect(() => {
     if (openedId || store.binders.length === 0) return
+    const cached = readFolderPreviews(binderKey)
+    if (cached) setPreviews(cached)
     let active = true
-    void loadFolderPreviews(store.binders)
+    void loadFolderPreviews(store.binders, (next) => {
+      if (!active) return
+      const merged = mergeFolderPreviews(readFolderPreviews(binderKey), next)
+      writeFolderPreviews(binderKey, merged)
+      setPreviews(new Map(merged))
+    })
       .then((next) => {
-        if (active) setPreviews(next)
+        if (!active) return
+        writeFolderPreviews(binderKey, next)
+        setPreviews(next)
       })
       .catch((reason: unknown) => {
         if (active) setError(reason instanceof Error ? reason.message : 'No pude cargar las carpetas.')
@@ -82,7 +95,7 @@ export function BindersPanel({
         <button
           type="button"
           onClick={onSignIn}
-          className="mt-4 rounded-full bg-lime px-4 py-3 font-display text-lg tracking-wide text-accent-fg"
+          className="mt-4 min-h-10 rounded-full bg-lime px-4 py-3 font-display text-lg tracking-wide text-accent-fg"
         >
           Iniciar sesión con Google
         </button>
@@ -99,6 +112,7 @@ export function BindersPanel({
           cardsReady={store.activeId === opened.id && store.cardsReady}
           cards={store.activeId === opened.id ? store.cards : []}
           copied={copiedId === opened.id}
+          onOpenCard={onOpenCard}
           onBack={() => {
             setCopiedId(null)
             setOpenedId(null)
@@ -122,7 +136,7 @@ export function BindersPanel({
               type="button"
               disabled={atCap}
               onClick={() => setCreating(true)}
-              className="rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
+              className="min-h-10 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
             >
               + Nueva carpeta
             </button>
@@ -132,7 +146,15 @@ export function BindersPanel({
               Llegaste al máximo de {FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.
             </p>
           ) : null}
-          {!store.bindersReady ? <p className="py-3 font-mono text-xs text-muted">Cargando carpetas…</p> : null}
+          {!store.bindersReady ? (
+            <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 3 }, (_, index) => (
+                <li key={index}>
+                  <FolderSkeleton />
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {store.bindersReady && store.binders.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line bg-surface px-4 py-10 text-center">
               <p className="text-sm text-muted">Aún no tienes carpetas. Crea una vacía o desde un set.</p>
@@ -175,6 +197,17 @@ export function BindersPanel({
   )
 }
 
+function FolderSkeleton() {
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-4" aria-hidden="true">
+      <div className="h-28 animate-pulse rounded-xl bg-subtle" />
+      <div className="mt-3 h-6 w-2/3 animate-pulse rounded bg-line" />
+      <div className="mt-3 h-8 w-1/2 animate-pulse rounded bg-line" />
+      <div className="mt-2 h-4 w-1/3 animate-pulse rounded bg-line" />
+    </div>
+  )
+}
+
 function FolderCard({
   binder,
   active,
@@ -198,13 +231,16 @@ function FolderCard({
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const ready = Boolean(preview?.ready)
   const thumbs = preview?.thumbs ?? []
 
   return (
     <article className="flex h-full flex-col rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-accent-text">
       <button type="button" onClick={onOpen} className="text-left">
         <div className="grid h-28 grid-cols-4 gap-1 overflow-hidden rounded-xl bg-subtle p-2">
-          {thumbs.length === 0 ? (
+          {!ready ? (
+            <div className="col-span-4 animate-pulse rounded-lg bg-line/60" />
+          ) : thumbs.length === 0 ? (
             <div className="col-span-4 grid place-items-center text-xs text-muted">Sin cartas</div>
           ) : (
             thumbs.map((thumb) => (
@@ -228,16 +264,25 @@ function FolderCard({
             {binder.is_public ? 'Pública' : 'Privada'}
           </span>
         </div>
-        <p className="mt-3 text-2xl font-bold tabular-nums tracking-tight">{money(preview?.value ?? 0)}</p>
-        <p className="mt-1 text-sm text-muted tabular-nums">{preview?.quantity ?? 0} cartas</p>
+        {ready ? (
+          <>
+            <p className="mt-3 text-2xl font-bold tabular-nums tracking-tight">{money(preview?.value ?? 0)}</p>
+            <p className="mt-1 text-sm text-muted tabular-nums">{preview?.quantity ?? 0} cartas</p>
+          </>
+        ) : (
+          <>
+            <div className="mt-3 h-8 w-1/2 animate-pulse rounded bg-line" />
+            <div className="mt-2 h-4 w-1/3 animate-pulse rounded bg-line" />
+          </>
+        )}
       </button>
       <div className="mt-4 flex flex-wrap gap-2">
         {active ? null : (
-          <button type="button" onClick={onActivate} className="rounded-full border border-line px-3 py-1.5 text-xs">
+          <button type="button" onClick={onActivate} className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs">
             Marcar como activa
           </button>
         )}
-        <button type="button" onClick={onShare} className="rounded-full border border-line px-3 py-1.5 text-xs">
+        <button type="button" onClick={onShare} className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs">
           {copied ? 'Link copiado' : 'Compartir'}
         </button>
         {confirming ? (
@@ -253,12 +298,12 @@ function FolderCard({
                 })
                 .finally(() => setBusy(false))
             }}
-            className="rounded-full border border-alert px-3 py-1.5 text-xs text-alert"
+            className="min-h-9 rounded-full border border-alert px-3 py-1.5 text-xs text-alert"
           >
             Confirmar
           </button>
         ) : (
-          <button type="button" onClick={() => setConfirming(true)} className="rounded-full border border-line px-3 py-1.5 text-xs">
+          <button type="button" onClick={() => setConfirming(true)} className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs">
             Eliminar
           </button>
         )}
@@ -268,71 +313,86 @@ function FolderCard({
   )
 }
 
-async function loadFolderPreviews(binders: BinderRow[]): Promise<Map<string, FolderPreview>> {
-  const cards = await listBinderCardsForBinders(binders.map((binder) => binder.id))
-  const cardIds = [...new Set(cards.map((card) => card.card_id))]
-  let cache = await loadPriceCache(cardIds)
-  const hydrated = await hydrateBinderCatalog(cardIds)
-  if (hydrated.size > 0) cache = await loadPriceCache(cardIds)
+function mergeFolderPreviews(
+  current: Map<string, FolderPreview> | null,
+  incoming: Map<string, FolderPreview>,
+): Map<string, FolderPreview> {
+  if (!current) return incoming
+  const merged = new Map(incoming)
+  for (const [id, preview] of current) {
+    const next = merged.get(id)
+    if (preview.ready && next && !next.ready) merged.set(id, preview)
+  }
+  return merged
+}
 
-  const byBinder = new Map<string, BinderCardRow[]>()
+function previewFromLines(
+  cards: FolderPreview['cards'],
+  lines: ReturnType<typeof priceBinderCards>,
+  ready: boolean,
+): FolderPreview {
+  const ranked = [...lines].sort((left, right) => (right.intercambio ?? 0) * right.quantity - (left.intercambio ?? 0) * left.quantity)
+  const seen = new Set<string>()
+  const thumbs: FolderPreview['thumbs'] = []
+  for (const line of ranked) {
+    if (seen.has(line.cardId)) continue
+    seen.add(line.cardId)
+    thumbs.push({
+      cardId: line.cardId,
+      name: line.name,
+      imageUrl: line.imageUrl,
+      number: line.numberLabel,
+    })
+    if (thumbs.length === 4) break
+  }
+  const totals = sumBinderLines(lines)
+  return {
+    cards,
+    quantity: totals.quantity,
+    value: totals.intercambio,
+    ready,
+    thumbs,
+  }
+}
+
+async function loadFolderPreviews(
+  binders: BinderRow[],
+  onPartial: (previews: Map<string, FolderPreview>) => void,
+): Promise<Map<string, FolderPreview>> {
+  const cards = await listBinderCardsForBinders(binders.map((binder) => binder.id))
+  const byBinder = new Map<string, FolderPreview['cards']>()
   for (const card of cards) {
     const list = byBinder.get(card.binder_id) ?? []
     list.push(card)
     byBinder.set(card.binder_id, list)
   }
 
-  const previews = new Map<string, FolderPreview>()
+  const cardIds = [...new Set(cards.map((card) => card.card_id))]
+  let state = await loadBinderQuoteState(cardIds)
+  const first = new Map<string, FolderPreview>()
   for (const binder of binders) {
     const rows = byBinder.get(binder.id) ?? []
-    const ranked = rows
-      .map((card) => ({ card, value: lineValue(card, cache.get(card.card_id)) }))
-      .sort((left, right) => right.value - left.value)
-    const seen = new Set<string>()
-    const thumbs: FolderPreview['thumbs'] = []
-    for (const item of ranked) {
-      if (seen.has(item.card.card_id)) continue
-      seen.add(item.card.card_id)
-      const row = cache.get(item.card.card_id)
-      const identity = hydrated.get(item.card.card_id)
-      thumbs.push({
-        cardId: item.card.card_id,
-        name: previewName(item.card.card_id, row, identity),
-        imageUrl: identity?.imageUrl || row?.image_url || null,
-        number: identity?.localId || row?.local_id || '',
-      })
-      if (thumbs.length === 4) break
-    }
-    previews.set(binder.id, {
-      cards: rows,
-      quantity: rows.reduce((sum, card) => sum + card.quantity, 0),
-      value: ranked.reduce((sum, item) => sum + item.value, 0),
-      thumbs,
-    })
+    const lines = priceBinderCards(rows, state)
+    first.set(binder.id, previewFromLines(rows, lines, rows.length === 0))
   }
-  return previews
-}
 
-function lineValue(card: BinderCardRow, cache: CachePrice | undefined): number {
-  const variants = parseStoredVariants(cache?.variants_pricing)?.variants ?? []
-  const match =
-    variants.find((item) => item.id === card.variant) ??
-    variants.find((item) => item.id === 'normal') ??
-    variants[0]
-  const quote = calculateCardPrices({
-    tcgUsd: match?.tcgUsd ?? cache?.tcg_usd ?? null,
-    cmEur: match?.cmEur ?? cache?.cm_eur ?? null,
-    rarity: cache?.rarity ?? '',
-    condition: card.condition === 'LP' || card.condition === 'MP' || card.condition === 'HP' || card.condition === 'DMG' ? card.condition : 'NM',
-    language: card.language === 'EN' ? 'EN' : 'ES-LATAM',
-  })
-  return (quote.intercambio ?? 0) * card.quantity
-}
+  const needsRefresh = cards.some((card) =>
+    needsPrice(card, state.cache.get(card.card_id), state.variants.get(card.card_id) ?? []),
+  )
+  if (!needsRefresh) {
+    for (const [id, preview] of first) first.set(id, { ...preview, ready: true })
+  }
+  onPartial(first)
+  if (needsRefresh) {
+    state = await refreshMissingBinderPrices(cards, state)
+  }
 
-function previewName(cardId: string, cache: CachePrice | undefined, identity: CatalogIdentity | undefined): string {
-  const name = identity?.nameEs || cache?.name_es || identity?.nameEn || cache?.name_en
-  if (name && !isRawCardLabel(name, cardId)) return name
-  return 'Carta'
+  const done = new Map<string, FolderPreview>()
+  for (const binder of binders) {
+    const rows = byBinder.get(binder.id) ?? []
+    done.set(binder.id, previewFromLines(rows, priceBinderCards(rows, state), true))
+  }
+  return done
 }
 
 function OpenedBinder({
@@ -340,6 +400,7 @@ function OpenedBinder({
   cards,
   cardsReady,
   copied,
+  onOpenCard,
   onBack,
   onCopy,
   onRenamed,
@@ -349,6 +410,7 @@ function OpenedBinder({
   cards: ReturnType<typeof useActiveBinder>['cards']
   cardsReady: boolean
   copied: boolean
+  onOpenCard?: (preview: CardPreview) => void
   onBack: () => void
   onCopy: () => void
   onRenamed: (name: string) => Promise<void>
@@ -358,17 +420,34 @@ function OpenedBinder({
   const [actionError, setActionError] = useState<string | null>(null)
   const ready = cardsReady && !loading
 
+  useEffect(() => {
+    if (!ready || refreshing) return
+    patchFolderPreview(binder.id, {
+      quantity: totals.quantity,
+      value: totals.intercambio,
+      ready: true,
+    })
+  }, [binder.id, ready, refreshing, totals.intercambio, totals.quantity])
+
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 py-3">
-        <button type="button" onClick={onBack} className="rounded-full border border-line px-3 py-1 text-sm">
+        <button type="button" onClick={onBack} className="min-h-9 rounded-full border border-line px-3 py-1 text-sm">
           ← Volver
         </button>
-        <h2 className="min-w-0 flex-1 truncate font-display text-3xl leading-none tracking-tight">{binder.name}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-display text-2xl leading-none tracking-tight md:text-3xl">{binder.name}</h2>
       </div>
       {actionError ? <p className="py-3 font-mono text-xs text-alert">{actionError}</p> : null}
       {error ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
-      {!ready ? <p className="py-3 font-mono text-xs text-muted">Abriendo carpeta…</p> : null}
+      {!ready ? (
+        <div className="grid gap-3 py-3" aria-hidden="true">
+          <div className="h-10 w-1/2 animate-pulse rounded bg-line" />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="h-20 animate-pulse rounded-2xl bg-subtle" />
+            <div className="h-20 animate-pulse rounded-2xl bg-subtle" />
+          </div>
+        </div>
+      ) : null}
       {ready ? (
         <BinderPortfolio
           lines={lines}
@@ -377,6 +456,7 @@ function OpenedBinder({
           copied={copied}
           refreshing={refreshing}
           usdToMxn={fx.usdToMxn}
+          onOpenCard={onOpenCard}
           onCopy={onCopy}
           onRename={onRenamed}
           onDelete={onDeleted}

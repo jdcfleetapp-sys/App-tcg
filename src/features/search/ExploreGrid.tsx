@@ -64,7 +64,7 @@ export function ExploreGrid({
 
   return (
     <>
-      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+      <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {shown.map((card) => {
           const delta = deltas.get(card.id)
           return (
@@ -98,9 +98,9 @@ export function ExploreGrid({
                   />
                 </span>
                 <div className="px-2 py-2 pr-3">
-                  <p className="truncate font-display text-lg leading-none tracking-wide uppercase">{card.name}</p>
+                  <p className="line-clamp-1 font-display text-sm leading-tight tracking-wide uppercase sm:text-base">{card.name}</p>
                   <p className="mt-1 font-mono text-[12px] text-lime">{card.numberLabel || '—'}</p>
-                  <p className="truncate text-[12px] text-muted">{card.setName}</p>
+                  <p className="line-clamp-1 text-[12px] text-muted">{card.setName}</p>
                   <p className="mt-1 text-base font-bold text-paper tabular-nums">{money(card.priceMxn)}</p>
                   {delta ? <PriceDeltaLine delta={delta} money={money} /> : null}
                 </div>
@@ -120,7 +120,7 @@ export function ExploreGrid({
           <button
             type="button"
             onClick={() => setVisible((count) => Math.min(cards.length, count + PAGE_SIZE))}
-            className="mt-1 w-full rounded-full border border-line bg-subtle py-2 text-sm text-paper hover:bg-subtle-hover"
+            className="mt-1 min-h-10 w-full rounded-full border border-line bg-subtle py-2 text-sm text-paper hover:bg-subtle-hover"
           >
             Cargar más
           </button>

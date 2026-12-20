@@ -1,4 +1,4 @@
-import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { getFxRates } from '../../services/fx'
@@ -10,7 +10,46 @@ import { ExploreGrid, type ExploreCard } from './ExploreGrid'
 import type { CardPreview } from './cardPreview'
 
 const RECENT_KEY = 'app-tcg.recentSearches.v1'
+const EXPLORE_SEED_KEY = 'app-tcg.exploreSeed.v1'
+const EXPLORE_SCROLL_KEY = 'app-tcg.exploreScroll.v1'
 type SortKey = 'destacadas' | 'precio-desc' | 'precio-asc' | 'nombre'
+
+function readExploreSeed(): string {
+  try {
+    const saved = sessionStorage.getItem(EXPLORE_SEED_KEY)
+    if (saved) return saved
+    const next = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    sessionStorage.setItem(EXPLORE_SEED_KEY, next)
+    return next
+  } catch {
+    return new Date().toISOString().slice(0, 10)
+  }
+}
+
+function writeExploreSeed(seed: string) {
+  try {
+    sessionStorage.setItem(EXPLORE_SEED_KEY, seed)
+  } catch {
+    // El navegador puede bloquear sessionStorage.
+  }
+}
+
+function readExploreScroll(): number {
+  try {
+    const saved = Number(sessionStorage.getItem(EXPLORE_SCROLL_KEY))
+    return Number.isFinite(saved) && saved > 0 ? saved : 0
+  } catch {
+    return 0
+  }
+}
+
+function writeExploreScroll(value: number) {
+  try {
+    sessionStorage.setItem(EXPLORE_SCROLL_KEY, String(Math.max(0, Math.round(value))))
+  } catch {
+    // El navegador puede bloquear sessionStorage.
+  }
+}
 
 function readRecent(): string[] {
   try {
@@ -82,6 +121,7 @@ export function SearchPanel({
   const [recent, setRecent] = useState<string[]>(readRecent)
   const [featured, setFeatured] = useState<FeaturedCard[]>([])
   const [featuredStatus, setFeaturedStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [exploreSeed, setExploreSeed] = useState(readExploreSeed)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [sort, setSort] = useState<SortKey>('destacadas')
   const [rarity, setRarity] = useState('todas')
@@ -111,7 +151,7 @@ export function SearchPanel({
   useEffect(() => {
     let active = true
     setFeaturedStatus('loading')
-    void loadFeaturedCards(cardLang)
+    void loadFeaturedCards(cardLang, exploreSeed)
       .then((rows) => {
         if (!active) return
         setFeatured(rows)
@@ -125,7 +165,18 @@ export function SearchPanel({
     return () => {
       active = false
     }
-  }, [cardLang])
+  }, [cardLang, exploreSeed])
+
+  useEffect(() => {
+    const saved = readExploreScroll()
+    if (saved <= 0) return
+    const frame = window.requestAnimationFrame(() => window.scrollTo(0, saved))
+    return () => window.cancelAnimationFrame(frame)
+  }, [featuredStatus])
+
+  useEffect(() => {
+    return () => writeExploreScroll(window.scrollY)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -303,7 +354,7 @@ export function SearchPanel({
           type="button"
           aria-expanded={filtersOpen}
           onClick={() => setFiltersOpen((open) => !open)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-subtle px-3 py-1.5 text-sm text-paper hover:bg-subtle-hover"
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-subtle px-3 py-1.5 text-sm text-paper hover:bg-subtle-hover"
         >
           <SlidersHorizontal size={14} aria-hidden="true" />
           Filtros
@@ -380,7 +431,22 @@ export function SearchPanel({
               </div>
             </div>
           ) : null}
-          <p className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Destacadas</p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Destacadas</p>
+            <button
+              type="button"
+              onClick={() => {
+                const next = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+                writeExploreSeed(next)
+                writeExploreScroll(0)
+                setExploreSeed(next)
+              }}
+              className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs text-muted hover:text-paper"
+            >
+              <RefreshCw size={13} aria-hidden="true" />
+              Mezclar
+            </button>
+          </div>
           {featuredStatus === 'loading' ? <p className="py-3 font-mono text-xs text-muted">Cargando cartas…</p> : null}
           {featuredStatus === 'error' ? <p className="py-3 text-sm text-muted">No pude cargar las destacadas.</p> : null}
           {featuredStatus === 'ready' && exploreCards.length === 0 ? (

@@ -2,6 +2,24 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-19 — Explorar mixto, Carpetas en grid y carga estable
+
+- **Bloque:** Fase 2, Explorar, carpetas y experiencia móvil.
+- **Resumen:** Explorar deja de abrir siempre el mismo set y mezcla cartas con imagen y precio de expansiones recientes y clásicas, con orden estable por sesión y un botón `Mezclar`. Dentro de la carpeta, `Más valiosas` muestra 5 cartas y `Cartas` abre en grid compacto con filtros en una fila. Las carpetas pintan skeletons en lugar de `$0` o `Sin cartas` mientras cargan, reutilizan el resumen en memoria al volver y calculan el total con la misma cotización que el interior. En móvil el grid queda en 2 columnas, los filtros avanzados van detrás de `Filtros` y los controles tienen área táctil cómoda.
+- **Archivos tocados:**
+  - `src/services/sets.ts`
+  - `src/features/search/SearchPanel.tsx`
+  - `src/features/search/ExploreGrid.tsx`
+  - `src/features/search/PriceHistoryCard.tsx`
+  - `src/features/binders/binderPricing.ts`
+  - `src/features/binders/folderPreviewCache.ts`
+  - `src/features/binders/useBinderQuotes.ts`
+  - `src/features/binders/BindersPanel.tsx`
+  - `src/features/binders/BinderBody.tsx`
+  - `src/features/binders/PublicBinder.tsx`
+  - `src/App.tsx`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-19 — Carpetas en grid y portafolio estable
 
 - **Bloque:** Fase 2, carpetas y portafolio.

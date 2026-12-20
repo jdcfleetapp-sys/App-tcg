@@ -1,3 +1,4 @@
+import { LayoutGrid, List, MoreVertical, SlidersHorizontal } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
@@ -5,6 +6,7 @@ import { useTrade } from '../trade'
 import { useMarketIntent } from '../market'
 import { variantLabel } from '../../services/cardVariants'
 import { CardImage } from '../search/CardImage'
+import type { CardPreview } from '../search/cardPreview'
 import { PriceHistoryCard, type HistoryRange } from '../search/PriceHistoryCard'
 import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
 
@@ -22,13 +24,14 @@ const VARIANTS = [
 type LanguageFilter = 'all' | CardLanguage
 type ConditionFilter = 'all' | CardCondition
 type SortKey = 'price-desc' | 'price-asc' | 'name'
+type CardsView = 'grid' | 'lista'
 
 function MetricCard({ label, value, tone }: { label: string; value: string; tone?: number }) {
   const color = tone == null ? '' : tone > 0 ? 'text-up' : tone < 0 ? 'text-down' : ''
   return (
-    <div className="rounded-2xl border border-line bg-surface px-4 py-3">
+    <div className="rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4">
       <p className="font-mono text-[10px] tracking-wider text-muted uppercase">{label}</p>
-      <p className={`mt-2 font-display text-2xl leading-none tracking-tight tabular-nums ${color}`}>{value}</p>
+      <p className={`mt-2 font-display text-xl leading-none tracking-tight tabular-nums sm:text-2xl ${color}`}>{value}</p>
     </div>
   )
 }
@@ -51,6 +54,7 @@ export function BinderPortfolio({
   copied,
   refreshing,
   usdToMxn,
+  onOpenCard,
   onCopy,
   onRename,
   onDelete,
@@ -63,6 +67,7 @@ export function BinderPortfolio({
   copied: boolean
   refreshing?: boolean
   usdToMxn?: number
+  onOpenCard?: (preview: CardPreview) => void
   onCopy: () => void
   onRename?: (name: string) => Promise<void>
   onDelete?: () => Promise<void>
@@ -89,13 +94,13 @@ export function BinderPortfolio({
     <div>
       {editable ? (
         <div className="flex flex-wrap items-center justify-end gap-2 py-3">
-          <button type="button" onClick={onCopy} className="rounded-full border border-line px-3 py-1.5 text-sm">
+          <button type="button" onClick={onCopy} className="min-h-9 rounded-full border border-line px-3 py-1.5 text-sm">
             {copied ? 'Link copiado' : 'Compartir link'}
           </button>
           <button
             type="button"
             onClick={() => setEditing((current) => !current)}
-            className="rounded-full border border-line px-3 py-1.5 text-sm"
+            className="min-h-9 rounded-full border border-line px-3 py-1.5 text-sm"
           >
             Editar / Eliminar
           </button>
@@ -104,7 +109,7 @@ export function BinderPortfolio({
       {editing && onRename && onDelete ? <BinderActions onRename={onRename} onDelete={onDelete} /> : null}
       <div className="py-2">
         <p className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Valor total · {currency}</p>
-        <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight">{money(totals.intercambio)}</p>
+        <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight md:text-3xl">{money(totals.intercambio)}</p>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {month ? (
             <p className={`tabular-nums ${month.deltaMxn > 0 ? 'text-up' : month.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
@@ -116,7 +121,7 @@ export function BinderPortfolio({
           {refreshing ? <p className="text-sm text-muted">Actualizando precios...</p> : null}
         </div>
       </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-3">
         <MetricCard label="Efectivo (85%)" value={money(totals.efectivo)} />
         <MetricCard label="Cartas totales / únicas" value={`${totals.quantity} / ${unique}`} />
         {totals.balance != null ? (
@@ -131,7 +136,7 @@ export function BinderPortfolio({
             role="tab"
             aria-selected={tab === item}
             onClick={() => setTab(item)}
-            className={`rounded-full px-4 py-1.5 text-sm capitalize ${
+            className={`min-h-9 rounded-full px-4 py-1.5 text-sm capitalize ${
               tab === item ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
             }`}
           >
@@ -140,9 +145,9 @@ export function BinderPortfolio({
         ))}
       </div>
       {tab === 'resumen' ? (
-        <BinderOverview lines={lines} totals={totals} usdToMxn={usdToMxn ?? 20} />
+        <BinderOverview lines={lines} totals={totals} usdToMxn={usdToMxn ?? 20} onOpenCard={onOpenCard} />
       ) : (
-        <BinderCardsTab lines={lines} editable={editable} onQuantity={onQuantity} onSave={onSave} />
+        <BinderCardsTab lines={lines} editable={editable} onOpenCard={onOpenCard} onQuantity={onQuantity} onSave={onSave} />
       )}
     </div>
   )
@@ -152,10 +157,12 @@ function BinderOverview({
   lines,
   totals,
   usdToMxn,
+  onOpenCard,
 }: {
   lines: PricedBinderLine[]
   totals: BinderTotals
   usdToMxn: number
+  onOpenCard?: (preview: CardPreview) => void
 }) {
   const money = useFormatMoney()
   const { currency } = usePreferences()
@@ -166,7 +173,7 @@ function BinderOverview({
       [...lines]
         .filter((line) => line.intercambio != null)
         .sort((a, b) => (b.intercambio ?? 0) * b.quantity - (a.intercambio ?? 0) * a.quantity)
-        .slice(0, 3),
+        .slice(0, 5),
     [lines],
   )
 
@@ -192,21 +199,41 @@ function BinderOverview({
         ) : (
           <ol className="mt-2 divide-y divide-line">
             {top.map((line, index) => (
-              <li key={line.id} className="flex items-center gap-3 py-2">
-                <span className="w-5 font-mono text-xs text-accent-text tabular-nums">{index + 1}</span>
-                <CardImage
-                  src={line.imageUrl}
-                  fallbackSrc={null}
-                  name={line.name}
-                  number={line.numberLabel}
-                  className="h-16 w-12 shrink-0 object-contain"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-display text-lg leading-none tracking-wide uppercase">{line.name}</p>
-                  <p className="mt-1 font-mono text-[11px] text-muted tabular-nums">
-                    {line.quantity} × {money(line.intercambio)}
-                  </p>
-                </div>
+              <li key={line.id}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenCard?.({
+                      id: line.cardId,
+                      name: line.name,
+                      imageUrl: line.imageUrl,
+                      imageFallbackUrl: null,
+                      setName: line.setName,
+                      numberLabel: line.numberLabel,
+                      rarity: null,
+                      priceMxn: line.intercambio,
+                    })
+                  }
+                  className="flex min-h-10 w-full items-center gap-3 py-2 text-left"
+                >
+                  <span className="w-5 font-mono text-xs text-accent-text tabular-nums">{index + 1}</span>
+                  <CardImage
+                    src={line.imageUrl}
+                    fallbackSrc={null}
+                    name={line.name}
+                    number={line.numberLabel}
+                    className="h-16 w-12 shrink-0 object-contain"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-1 font-display text-base leading-none tracking-wide uppercase sm:text-lg">{line.name}</p>
+                    <p className="mt-1 font-mono text-[11px] text-muted">
+                      {variantLabel(line.variant)} · {line.condition}
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] text-muted tabular-nums">
+                      {line.quantity} × {money(line.intercambio)}
+                    </p>
+                  </div>
+                </button>
               </li>
             ))}
           </ol>
@@ -290,11 +317,13 @@ function BinderActions({
 function BinderCardsTab({
   lines,
   editable,
+  onOpenCard,
   onQuantity,
   onSave,
 }: {
   lines: PricedBinderLine[]
   editable: boolean
+  onOpenCard?: (preview: CardPreview) => void
   onQuantity?: (id: string, quantity: number) => Promise<void>
   onSave?: (
     id: string,
@@ -313,6 +342,8 @@ function BinderCardsTab({
   const [minPrice, setMinPrice] = useState('')
   const [maxPrice, setMaxPrice] = useState('')
   const [sort, setSort] = useState<SortKey>('price-desc')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [view, setView] = useState<CardsView>('grid')
 
   const shown = useMemo(() => {
     const needle = fold(query.trim())
@@ -340,83 +371,137 @@ function BinderCardsTab({
 
   return (
     <div>
-      <div className="grid gap-2 border-b border-line py-3">
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar en la carpeta"
-          aria-label="Buscar en la carpeta"
-          className="w-full border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
-        />
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              ['all', 'Todos'],
-              ['ES-LATAM', 'ES-LATAM'],
-              ['EN', 'EN'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={language === id}
-              onClick={() => setLanguage(id)}
-              className={`rounded-full px-3 py-1.5 font-mono text-[11px] ${
-                language === id ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {(['all', ...CONDITIONS] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={condition === item}
-              onClick={() => setCondition(item)}
-              className={`rounded-full px-3 py-1.5 font-mono text-[11px] ${
-                condition === item ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
-              }`}
-            >
-              {item === 'all' ? 'Todas' : item}
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
+      <div className="border-b border-line py-3">
+        <div className="flex flex-col gap-2 md:flex-row md:items-center">
           <input
-            inputMode="decimal"
-            value={minPrice}
-            onChange={(event) => setMinPrice(event.target.value)}
-            placeholder="Min MXN"
-            aria-label="Precio mínimo MXN"
-            className="border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Buscar en la carpeta"
+            aria-label="Buscar en la carpeta"
+            className="min-h-10 w-full min-w-0 rounded-xl border border-line bg-ink px-3 py-2 text-base text-paper outline-none md:flex-1"
           />
-          <input
-            inputMode="decimal"
-            value={maxPrice}
-            onChange={(event) => setMaxPrice(event.target.value)}
-            placeholder="Max MXN"
-            aria-label="Precio máximo MXN"
-            className="border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
-          />
+          <div className="flex items-center gap-2">
+          <select
+            aria-label="Ordenar cartas"
+            value={sort}
+            onChange={(event) => setSort(event.target.value as SortKey)}
+            className="hidden min-h-10 rounded-xl border border-line bg-ink px-2 py-2 text-sm text-paper md:block"
+          >
+            <option value="price-desc">Mayor precio</option>
+            <option value="price-asc">Menor precio</option>
+            <option value="name">Nombre</option>
+          </select>
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-subtle px-3 text-sm"
+          >
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            Filtros
+          </button>
+          <div className="inline-flex shrink-0 rounded-full border border-line p-0.5" role="group" aria-label="Vista de cartas">
+            <button
+              type="button"
+              aria-pressed={view === 'grid'}
+              aria-label="Vista en grid"
+              onClick={() => setView('grid')}
+              className={`grid min-h-9 min-w-9 place-items-center rounded-full ${view === 'grid' ? 'bg-lime text-accent-fg' : 'text-muted'}`}
+            >
+              <LayoutGrid size={16} />
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === 'lista'}
+              aria-label="Vista en lista"
+              onClick={() => setView('lista')}
+              className={`grid min-h-9 min-w-9 place-items-center rounded-full ${view === 'lista' ? 'bg-lime text-accent-fg' : 'text-muted'}`}
+            >
+              <List size={16} />
+            </button>
+          </div>
+          </div>
         </div>
-        <select
-          aria-label="Ordenar cartas"
-          value={sort}
-          onChange={(event) => setSort(event.target.value as SortKey)}
-          className="border border-line bg-ink px-3 py-2 text-base text-paper"
-        >
-          <option value="price-desc">Mayor precio</option>
-          <option value="price-asc">Menor precio</option>
-          <option value="name">Nombre</option>
-        </select>
+        {filtersOpen ? (
+          <div className="mt-2 grid gap-2 rounded-xl border border-line bg-surface p-3">
+            <select
+              aria-label="Ordenar cartas"
+              value={sort}
+              onChange={(event) => setSort(event.target.value as SortKey)}
+              className="min-h-10 rounded-xl border border-line bg-ink px-2 py-2 text-sm text-paper md:hidden"
+            >
+              <option value="price-desc">Mayor precio</option>
+              <option value="price-asc">Menor precio</option>
+              <option value="name">Nombre</option>
+            </select>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ['all', 'Todos'],
+                  ['ES-LATAM', 'ES-LATAM'],
+                  ['EN', 'EN'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={language === id}
+                  onClick={() => setLanguage(id)}
+                  className={`min-h-9 rounded-full px-3 py-1.5 font-mono text-[11px] ${
+                    language === id ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(['all', ...CONDITIONS] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={condition === item}
+                  onClick={() => setCondition(item)}
+                  className={`min-h-9 rounded-full px-3 py-1.5 font-mono text-[11px] ${
+                    condition === item ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+                  }`}
+                >
+                  {item === 'all' ? 'Todas' : item}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                inputMode="decimal"
+                value={minPrice}
+                onChange={(event) => setMinPrice(event.target.value)}
+                placeholder="Min MXN"
+                aria-label="Precio mínimo MXN"
+                className="min-h-10 rounded-xl border border-line bg-ink px-3 py-2 text-base text-paper outline-none tabular-nums"
+              />
+              <input
+                inputMode="decimal"
+                value={maxPrice}
+                onChange={(event) => setMaxPrice(event.target.value)}
+                placeholder="Max MXN"
+                aria-label="Precio máximo MXN"
+                className="min-h-10 rounded-xl border border-line bg-ink px-3 py-2 text-base text-paper outline-none tabular-nums"
+              />
+            </div>
+          </div>
+        ) : null}
       </div>
       {shown.length === 0 && lines.length > 0 ? (
         <p className="py-4 text-sm text-muted">Ninguna carta coincide con los filtros.</p>
       ) : (
-        <BinderCardList lines={shown} editable={editable} onQuantity={onQuantity} onSave={onSave} />
+        <BinderCardList
+          lines={shown}
+          editable={editable}
+          view={view}
+          onOpenCard={onOpenCard}
+          onQuantity={onQuantity}
+          onSave={onSave}
+        />
       )}
     </div>
   )
@@ -425,13 +510,17 @@ function BinderCardsTab({
 export function BinderCardList({
   lines,
   editable,
+  view = 'lista',
   onRemove,
+  onOpenCard,
   onQuantity,
   onSave,
 }: {
   lines: PricedBinderLine[]
   editable: boolean
+  view?: CardsView
   onRemove?: (id: string) => void
+  onOpenCard?: (preview: CardPreview) => void
   onQuantity?: (id: string, quantity: number) => Promise<void>
   onSave?: (
     id: string,
@@ -445,6 +534,7 @@ export function BinderCardList({
   ) => Promise<void>
 }) {
   const [editing, setEditing] = useState<string | null>(null)
+  const [menuId, setMenuId] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const money = useFormatMoney()
   const { add } = useTrade()
@@ -454,28 +544,178 @@ export function BinderCardList({
     return <p className="py-4 text-sm text-muted">Todavía no hay cartas en esta carpeta.</p>
   }
 
+  function openLine(line: PricedBinderLine) {
+    onOpenCard?.({
+      id: line.cardId,
+      name: line.name,
+      imageUrl: line.imageUrl,
+      imageFallbackUrl: null,
+      setName: line.setName,
+      numberLabel: line.numberLabel,
+      rarity: null,
+      priceMxn: line.intercambio,
+    })
+  }
+
+  function sendToTrade(line: PricedBinderLine) {
+    add('give', {
+      cardId: line.cardId,
+      name: line.name,
+      setName: line.setName,
+      numberLabel: line.numberLabel,
+      localId: line.numberLabel,
+      variantId: line.variant,
+      variantLabel: variantLabel(line.variant),
+      language: line.language,
+      condition: line.condition,
+      intercambio: line.intercambio,
+      imageUrl: line.imageUrl,
+      binderCardId: line.id,
+    })
+    setFlash(line.id)
+    setMenuId(null)
+  }
+
+  function publish(line: PricedBinderLine) {
+    openPublish({
+      cardId: line.cardId,
+      cardName: line.name,
+      setName: line.setName || null,
+      localId: line.numberLabel || null,
+      officialImageUrl: line.imageUrl,
+      language: line.language,
+      condition: line.condition,
+      variant: line.variant,
+      binderCardId: line.id,
+      suggested: {
+        intercambio: line.intercambio,
+        efectivo: line.efectivo,
+        tienda: line.intercambio == null ? null : Math.round(line.intercambio * 1.15),
+      },
+    })
+    setMenuId(null)
+  }
+
+  if (view === 'grid') {
+    return (
+      <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+        {lines.map((line) => (
+          <li
+            key={line.id}
+            className={`relative overflow-visible rounded-xl border border-line bg-surface ${editing === line.id ? 'col-span-full' : ''}`}
+          >
+            <button type="button" onClick={() => openLine(line)} className="block w-full text-left">
+              <CardImage
+                src={line.imageUrl}
+                fallbackSrc={null}
+                name={line.name}
+                number={line.numberLabel}
+                className="aspect-[2.5/3.5] w-full object-contain"
+              />
+              <div className="px-2 py-2">
+                <p className="line-clamp-1 font-display text-sm leading-tight tracking-wide uppercase">{line.name}</p>
+                <p className="mt-1 font-mono text-[11px] text-lime">{line.numberLabel || '—'}</p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  <span className="rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">{line.language}</span>
+                  <span className="rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">{line.condition}</span>
+                  <span className="rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">{variantLabel(line.variant)}</span>
+                </div>
+                <p className="mt-1 text-sm font-bold text-paper tabular-nums">{money(line.intercambio)}</p>
+              </div>
+            </button>
+            <div className="flex items-center justify-between gap-1 px-2 pb-2">
+              {editable && onQuantity ? (
+                <QuantityStepper
+                  className="inline-flex min-h-9 items-center rounded-full border border-line"
+                  quantity={line.quantity}
+                  onChange={(quantity) => void onQuantity(line.id, quantity)}
+                />
+              ) : (
+                <p className="font-mono text-[11px] text-muted tabular-nums">× {line.quantity}</p>
+              )}
+              {editable ? (
+                <button
+                  type="button"
+                  aria-label="Acciones de la carta"
+                  aria-expanded={menuId === line.id}
+                  onClick={() => setMenuId((current) => (current === line.id ? null : line.id))}
+                  className="grid min-h-9 min-w-9 place-items-center rounded-full border border-line"
+                >
+                  <MoreVertical size={16} />
+                </button>
+              ) : null}
+            </div>
+            {menuId === line.id && editable ? (
+              <div className="absolute right-2 bottom-12 z-10 grid min-w-36 gap-1 rounded-xl border border-line bg-surface p-1 shadow-sm">
+                {onSave ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(line.id)
+                      setMenuId(null)
+                    }}
+                    className="min-h-9 rounded-lg px-3 text-left text-sm"
+                  >
+                    Editar
+                  </button>
+                ) : null}
+                <button type="button" onClick={() => sendToTrade(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
+                  {flash === line.id ? 'Agregada' : 'A intercambio'}
+                </button>
+                <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
+                  Publicar
+                </button>
+                {onRemove ? (
+                  <button type="button" onClick={() => onRemove(line.id)} className="min-h-9 rounded-lg px-3 text-left text-sm">
+                    Quitar
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {editing === line.id && onSave ? (
+              <div className="px-2 pb-2">
+                <CardEditor
+                  line={line}
+                  onClose={() => setEditing(null)}
+                  onSave={async (patch) => {
+                    await onSave(line.id, patch)
+                    setEditing(null)
+                  }}
+                />
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
   return (
     <ul className="divide-y divide-line border-b border-line">
       {lines.map((line) => (
         <li key={line.id} className="py-3">
           <div className="flex gap-3">
-            <CardImage
-              src={line.imageUrl}
-              fallbackSrc={null}
-              name={line.name}
-              number={line.numberLabel}
-              className="h-24 w-[4.3rem] shrink-0 object-contain"
-            />
+            <button type="button" onClick={() => openLine(line)} className="shrink-0">
+              <CardImage
+                src={line.imageUrl}
+                fallbackSrc={null}
+                name={line.name}
+                number={line.numberLabel}
+                className="h-24 w-[4.3rem] object-contain"
+              />
+            </button>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-display text-xl leading-none tracking-wide uppercase">{line.name}</p>
-              <p className="mt-1 font-mono text-[11px] text-lime">
-                {line.numberLabel || '—'} · {line.language} · {line.condition} · {variantLabel(line.variant)}
-              </p>
-              <p className="mt-1 text-sm text-muted">
-                {money(line.intercambio)}
-                {line.pricePaid != null ? ` · pagado ${money(line.pricePaid)}` : ''}
-              </p>
-              {line.setName ? <p className="truncate text-[12px] text-muted">{line.setName}</p> : null}
+              <button type="button" onClick={() => openLine(line)} className="block w-full text-left">
+                <p className="line-clamp-1 font-display text-lg leading-none tracking-wide uppercase">{line.name}</p>
+                <p className="mt-1 font-mono text-[11px] text-lime">
+                  {line.numberLabel || '—'} · {line.language} · {line.condition} · {variantLabel(line.variant)}
+                </p>
+                <p className="mt-1 text-sm font-bold tabular-nums">
+                  {money(line.intercambio)}
+                  {line.pricePaid != null ? ` · pagado ${money(line.pricePaid)}` : ''}
+                </p>
+              </button>
+              {line.setName ? <p className="line-clamp-1 text-[12px] text-muted">{line.setName}</p> : null}
               {editable && onQuantity ? (
                 <QuantityStepper
                   quantity={line.quantity}
@@ -484,77 +724,44 @@ export function BinderCardList({
               ) : (
                 <p className="mt-1 font-mono text-[11px] text-muted">× {line.quantity}</p>
               )}
-              {editable ? (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      add('give', {
-                        cardId: line.cardId,
-                        name: line.name,
-                        setName: line.setName,
-                        numberLabel: line.numberLabel,
-                        localId: line.numberLabel,
-                        variantId: line.variant,
-                        variantLabel: variantLabel(line.variant),
-                        language: line.language,
-                        condition: line.condition,
-                        intercambio: line.intercambio,
-                        imageUrl: line.imageUrl,
-                        binderCardId: line.id,
-                      })
-                      setFlash(line.id)
-                    }}
-                    className="border border-line px-2 py-1 font-display text-sm tracking-wide uppercase"
-                  >
-                    {flash === line.id ? 'Agregada' : 'A intercambio'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openPublish({
-                        cardId: line.cardId,
-                        cardName: line.name,
-                        setName: line.setName || null,
-                        localId: line.numberLabel || null,
-                        officialImageUrl: line.imageUrl,
-                        language: line.language,
-                        condition: line.condition,
-                        variant: line.variant,
-                        binderCardId: line.id,
-                        suggested: {
-                          intercambio: line.intercambio,
-                          efectivo: line.efectivo,
-                          tienda: line.intercambio == null ? null : Math.round(line.intercambio * 1.15),
-                        },
-                      })
-                    }
-                    className="border border-line px-2 py-1 font-display text-sm tracking-wide uppercase"
-                  >
-                    Publicar
-                  </button>
-                </div>
-              ) : null}
             </div>
             {editable ? (
-              <div className="flex shrink-0 flex-col gap-1">
-                {onSave ? (
-                  <button
-                    type="button"
-                    onClick={() => setEditing((current) => (current === line.id ? null : line.id))}
-                    className="border border-line px-2 py-1 font-display text-sm tracking-wide uppercase"
-                  >
-                    Editar
-                  </button>
-                ) : null}
-                {onRemove ? (
-                  <button
-                    type="button"
-                    onClick={() => onRemove(line.id)}
-                    className="border border-line px-2 py-1 font-display text-sm tracking-wide uppercase"
-                  >
-                    Quitar
-                  </button>
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  aria-label="Acciones de la carta"
+                  aria-expanded={menuId === line.id}
+                  onClick={() => setMenuId((current) => (current === line.id ? null : line.id))}
+                  className="grid min-h-9 min-w-9 place-items-center rounded-full border border-line"
+                >
+                  <MoreVertical size={16} />
+                </button>
+                {menuId === line.id ? (
+                  <div className="absolute top-10 right-0 z-10 grid min-w-36 gap-1 rounded-xl border border-line bg-surface p-1 shadow-sm">
+                    {onSave ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditing(line.id)
+                          setMenuId(null)
+                        }}
+                        className="min-h-9 rounded-lg px-3 text-left text-sm"
+                      >
+                        Editar
+                      </button>
+                    ) : null}
+                    <button type="button" onClick={() => sendToTrade(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
+                      {flash === line.id ? 'Agregada' : 'A intercambio'}
+                    </button>
+                    <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
+                      Publicar
+                    </button>
+                    {onRemove ? (
+                      <button type="button" onClick={() => onRemove(line.id)} className="min-h-9 rounded-lg px-3 text-left text-sm">
+                        Quitar
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             ) : null}
@@ -587,23 +794,23 @@ export function QuantityStepper({
   className?: string
 }) {
   return (
-    <div className={className ?? 'mt-2 inline-flex items-center border border-line'}>
+    <div className={className ?? 'mt-2 inline-flex min-h-9 items-center border border-line'}>
       <button
         type="button"
         disabled={pending}
         aria-label="Quitar una copia"
         onClick={() => onChange(quantity - 1)}
-        className="px-2 py-1 font-display text-lg leading-none"
+        className="grid min-h-9 min-w-9 place-items-center font-display text-lg leading-none"
       >
         -
       </button>
-      <span className="min-w-6 text-center font-mono text-sm">{quantity}</span>
+      <span className="min-w-6 text-center font-mono text-sm tabular-nums">{quantity}</span>
       <button
         type="button"
         disabled={pending}
         aria-label="Sumar una copia"
         onClick={() => onChange(quantity + 1)}
-        className="px-2 py-1 font-display text-lg leading-none"
+        className="grid min-h-9 min-w-9 place-items-center font-display text-lg leading-none"
       >
         +
       </button>
