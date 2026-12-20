@@ -2,6 +2,27 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-19 — Explorar compacto, ficha instantánea y precios en lote
+
+- **Bloque:** Fase 2, Explorar, ficha, carpetas y velocidad.
+- **Resumen:** Explorar concentra buscador, Filtros y carpeta en una fila, con recientes al enfocar y el conteo de resultados debajo. Al abrir una carta se conservan búsqueda, filtros y scroll, también con el botón Atrás. La ficha pinta de inmediato la imagen `low` y cruza a `high` al cargar. Las búsquedas leen precios del caché en lote y completan faltantes por set y por carta. Las carpetas siguen en skeleton hasta tener resumen y rellenan por expansión los precios que falten.
+- **Archivos tocados:**
+  - `src/App.tsx`
+  - `src/index.css`
+  - `src/components/HoloCard.tsx`
+  - `src/styles/holo-card.css`
+  - `src/services/priceHistory.ts`
+  - `src/features/search/SearchPanel.tsx`
+  - `src/features/search/ExploreGrid.tsx`
+  - `src/features/search/CardSheet.tsx`
+  - `src/features/search/CardImage.tsx`
+  - `src/features/search/cardAssets.ts`
+  - `src/features/search/searchQuotes.ts`
+  - `src/features/binders/ActiveBinderBar.tsx`
+  - `src/features/binders/BindersPanel.tsx`
+  - `src/features/binders/binderPricing.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-19 — Explorar mixto, Carpetas en grid y carga estable
 
 - **Bloque:** Fase 2, Explorar, carpetas y experiencia móvil.

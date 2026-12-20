@@ -231,7 +231,7 @@ function FolderCard({
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const ready = Boolean(preview?.ready)
+  const ready = preview?.ready === true
   const thumbs = preview?.thumbs ?? []
 
   return (
@@ -264,10 +264,10 @@ function FolderCard({
             {binder.is_public ? 'Pública' : 'Privada'}
           </span>
         </div>
-        {ready ? (
+        {ready && preview ? (
           <>
-            <p className="mt-3 text-2xl font-bold tabular-nums tracking-tight">{money(preview?.value ?? 0)}</p>
-            <p className="mt-1 text-sm text-muted tabular-nums">{preview?.quantity ?? 0} cartas</p>
+            <p className="mt-3 text-2xl font-bold tabular-nums tracking-tight">{money(preview.value)}</p>
+            <p className="mt-1 text-sm text-muted tabular-nums">{preview.quantity} cartas</p>
           </>
         ) : (
           <>
@@ -418,7 +418,8 @@ function OpenedBinder({
 }) {
   const { lines, totals, loading, refreshing, error, fx } = useBinderQuotes(cards)
   const [actionError, setActionError] = useState<string | null>(null)
-  const ready = cardsReady && !loading
+  const priced = lines.some((line) => line.intercambio != null)
+  const ready = cardsReady && !loading && !(refreshing && !priced && cards.length > 0)
 
   useEffect(() => {
     if (!ready || refreshing) return

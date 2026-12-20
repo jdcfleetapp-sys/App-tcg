@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import '../styles/holo-card.css'
 
 export type HoloEffect = 'reverse' | 'normal' | 'prism' | 'holo'
@@ -92,6 +92,7 @@ function reset(element: HTMLDivElement) {
 
 export function HoloCard({
   src,
+  lowSrc,
   fallbackSrc,
   alt,
   variant,
@@ -99,6 +100,7 @@ export function HoloCard({
   className,
 }: {
   src: string
+  lowSrc?: string | null
   fallbackSrc?: string | null
   alt: string
   variant?: string
@@ -109,6 +111,15 @@ export function HoloCard({
   const frame = useRef(0)
   const point = useRef({ x: 0, y: 0 })
   const effect = resolveEffectType(variant, rarity)
+  const instantSrc = lowSrc || src
+  const highSrc = src && instantSrc && src !== instantSrc ? src : ''
+  const [highReady, setHighReady] = useState(false)
+  const [highFailed, setHighFailed] = useState(false)
+
+  useEffect(() => {
+    setHighReady(false)
+    setHighFailed(false)
+  }, [highSrc, instantSrc])
 
   function track(clientX: number, clientY: number) {
     point.current = { x: clientX, y: clientY }
@@ -155,12 +166,12 @@ export function HoloCard({
           leave()
         }}
       >
-        {src ? (
+        {instantSrc ? (
           <img
-            key={src}
-            src={src}
+            src={instantSrc}
             alt={alt}
             draggable={false}
+            decoding="async"
             onError={(event) => {
               if (!fallbackSrc || event.currentTarget.src === fallbackSrc) return
               event.currentTarget.src = fallbackSrc
@@ -171,6 +182,23 @@ export function HoloCard({
             <p className="font-display text-sm tracking-wide uppercase">{alt}</p>
           </div>
         )}
+        {highSrc && !highFailed ? (
+          <img
+            className={`holo-high${highReady ? ' is-ready' : ''}`}
+            src={highSrc}
+            alt=""
+            draggable={false}
+            decoding="async"
+            onLoad={() => setHighReady(true)}
+            onError={(event) => {
+              if (fallbackSrc && event.currentTarget.src !== fallbackSrc) {
+                event.currentTarget.src = fallbackSrc
+                return
+              }
+              setHighFailed(true)
+            }}
+          />
+        ) : null}
         <div className={`holo-layer holo-${effect}`} />
         <div className="holo-layer holo-glare" />
       </div>

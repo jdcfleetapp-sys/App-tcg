@@ -36,11 +36,11 @@ export function CardImage({
   }, [current, onExhausted, sourceKey])
   if (!current) {
     return (
-      <div className={`grid place-items-center overflow-hidden bg-subtle px-3 text-center ${className}`}>
-        <div>
-          <ImageOff className="mx-auto h-5 w-5 text-muted" aria-hidden />
-          <p className="mt-2 font-display text-sm leading-tight tracking-wide uppercase">{name}</p>
-          <p className="mt-1 font-mono text-[11px] text-lime">{number || '—'}</p>
+      <div className={`grid place-items-center overflow-hidden bg-subtle px-2 text-center ${className}`}>
+        <div className="min-w-0">
+          <ImageOff className="mx-auto h-4 w-4 text-muted" aria-hidden />
+          <p className="mt-1.5 line-clamp-2 font-display text-[11px] leading-tight tracking-wide uppercase">{name}</p>
+          <p className="mt-1 font-mono text-[10px] text-accent-text tabular-nums">{number || '—'}</p>
         </div>
       </div>
     )
@@ -51,6 +51,7 @@ export function CardImage({
       src={current}
       alt={name}
       className={`bg-subtle ${className}`}
+      decoding="async"
       onError={() => setStep((value) => value + 1)}
     />
   )

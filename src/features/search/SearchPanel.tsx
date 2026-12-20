@@ -2,12 +2,13 @@ import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { getFxRates } from '../../services/fx'
-import { loadCachedQuotes, loadPriceDeltas, type CachedQuote, type PriceDelta } from '../../services/priceHistory'
+import { loadPriceDeltas, type CachedQuote, type PriceDelta } from '../../services/priceHistory'
 import { loadFeaturedCards, type FeaturedCard } from '../../services/sets'
 import { getBilingualSets, searchCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
-import { ActiveBinderBar } from '../binders/ActiveBinderBar'
+import { CompactFolderSelect } from '../binders/ActiveBinderBar'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
 import type { CardPreview } from './cardPreview'
+import { loadSearchQuotes } from './searchQuotes'
 
 const RECENT_KEY = 'app-tcg.recentSearches.v1'
 const EXPLORE_SEED_KEY = 'app-tcg.exploreSeed.v1'
@@ -108,10 +109,12 @@ export function SearchPanel({
   onOpenCard,
   hint,
   initialQuery = '',
+  visible = true,
 }: {
   onOpenCard: (preview: CardPreview) => void
   hint: string | null
   initialQuery?: string
+  visible?: boolean
 }) {
   const [query, setQuery] = useState(initialQuery)
   const [sets, setSets] = useState<BilingualSet[]>([])
@@ -128,9 +131,12 @@ export function SearchPanel({
   const [minPrice, setMinPrice] = useState('')
   const [maxPrice, setMaxPrice] = useState('')
   const [quotes, setQuotes] = useState<Map<string, CachedQuote>>(new Map())
+  const [quotesPending, setQuotesPending] = useState(false)
   const [deltas, setDeltas] = useState<Map<string, PriceDelta>>(new Map())
   const [usdToMxn, setUsdToMxn] = useState(20)
+  const [recentOpen, setRecentOpen] = useState(false)
   const instantRef = useRef(false)
+  const searchBox = useRef<HTMLDivElement>(null)
   const { cardLang, currency } = usePreferences()
   const money = useFormatMoney()
 
@@ -167,12 +173,27 @@ export function SearchPanel({
     }
   }, [cardLang, exploreSeed])
 
+  const wasVisible = useRef(false)
   useEffect(() => {
+    if (!visible) {
+      wasVisible.current = false
+      return
+    }
+    if (wasVisible.current) return
+    wasVisible.current = true
     const saved = readExploreScroll()
     if (saved <= 0) return
-    const frame = window.requestAnimationFrame(() => window.scrollTo(0, saved))
-    return () => window.cancelAnimationFrame(frame)
-  }, [featuredStatus])
+    const restore = () => window.scrollTo(0, saved)
+    const frame = window.requestAnimationFrame(() => {
+      restore()
+      window.requestAnimationFrame(restore)
+    })
+    const timer = window.setTimeout(restore, 40)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [visible])
 
   useEffect(() => {
     return () => writeExploreScroll(window.scrollY)
@@ -226,7 +247,18 @@ export function SearchPanel({
     }
   }, [query, sets])
 
+  useEffect(() => {
+    if (!recentOpen) return
+    function onPointer(event: PointerEvent) {
+      if (!searchBox.current?.contains(event.target as Node)) setRecentOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointer)
+    return () => document.removeEventListener('pointerdown', onPointer)
+  }, [recentOpen])
+
   const inputsEmpty = query.trim() === ''
+  const filterCount =
+    Number(sort !== 'destacadas') + Number(rarity !== 'todas') + Number(minPrice.trim() !== '') + Number(maxPrice.trim() !== '')
   const exploreCards = useMemo(() => {
     const source: (ExploreCard & { rank: number })[] = inputsEmpty
       ? featured.map((card, index) => ({
@@ -245,12 +277,17 @@ export function SearchPanel({
           return {
             id: hit.id,
             name: hit.name,
+            nameEn: hit.nameEn,
+            localId: hit.localId,
             numberLabel: hit.numberLabel,
+            setId: hit.setId,
             setName: hit.setName,
+            setNameEn: hit.setNameEn,
             imageUrl: hit.imageUrl,
             imageFallbackUrl: hit.imageFallbackUrl,
             rarity: quote?.rarity ?? null,
             priceMxn: quote?.priceMxn ?? null,
+            pricePending: quotesPending && quote?.priceMxn == null,
             rank: index,
           }
         })
@@ -270,7 +307,7 @@ export function SearchPanel({
     } else if (sort === 'nombre') sorted.sort((left, right) => left.name.localeCompare(right.name, 'es'))
     else sorted.sort((left, right) => left.rank - right.rank)
     return sorted
-  }, [currency, featured, hits, inputsEmpty, maxPrice, minPrice, quotes, rarity, sort, usdToMxn])
+  }, [currency, featured, hits, inputsEmpty, maxPrice, minPrice, quotes, quotesPending, rarity, sort, usdToMxn])
   const rarities = useMemo(() => {
     const names = new Set<string>()
     for (const card of inputsEmpty ? featured : hits) {
@@ -297,11 +334,24 @@ export function SearchPanel({
   }, [query, cardLang])
 
   useEffect(() => {
-    if (hits.length === 0) return
+    if (hits.length === 0) {
+      setQuotes(new Map())
+      setQuotesPending(false)
+      return
+    }
     let active = true
-    void loadCachedQuotes(hits.map((hit) => hit.id), cardLang).then((next) => {
+    setQuotesPending(true)
+    void loadSearchQuotes(hits, cardLang, (next) => {
       if (active) setQuotes(next)
     })
+      .then((next) => {
+        if (!active) return
+        setQuotes(next)
+        setQuotesPending(false)
+      })
+      .catch(() => {
+        if (active) setQuotesPending(false)
+      })
     return () => {
       active = false
     }
@@ -309,56 +359,79 @@ export function SearchPanel({
 
   function runSearch(term: string) {
     instantRef.current = true
+    setRecentOpen(false)
     setQuery(term)
   }
 
-  function clearRecent() {
-    try {
-      localStorage.removeItem(RECENT_KEY)
-    } catch {
-      // El navegador puede bloquear localStorage.
-    }
-    setRecent([])
+  function clearQuery() {
+    setQuery('')
+    setRecentOpen(false)
   }
 
+  const resultLabel = `${exploreCards.length} ${exploreCards.length === 1 ? 'resultado' : 'resultados'} para "${query.trim()}"`
+
   return (
-    <section aria-label="Buscar cartas">
-      <ActiveBinderBar />
-      <div className="relative mt-3">
-        <Search className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" size={18} aria-hidden="true" />
-        <input
-          id="card-query"
-          type="search"
-          enterKeyHint="search"
-          autoCapitalize="none"
-          autoCorrect="off"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Nombre, número o expansión"
-          aria-label="Buscar por nombre, número o expansión"
-          className="w-full rounded-xl border border-line bg-ink py-3 pr-11 pl-10 text-base text-paper outline-none"
-        />
-        {query ? (
-          <button
-            type="button"
-            onClick={() => setQuery('')}
-            aria-label="Limpiar búsqueda"
-            className="absolute top-1/2 right-2 grid h-8 w-8 -translate-y-1/2 place-items-center text-muted"
-          >
-            <X size={16} />
-          </button>
-        ) : null}
-      </div>
-      <div className="mt-2 flex justify-end">
+    <section aria-label="Buscar cartas" hidden={!visible}>
+      <div className="mt-3 flex items-center gap-2">
+        <div ref={searchBox} className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
+          <input
+            id="card-query"
+            type="search"
+            enterKeyHint="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onFocus={() => {
+              if (query.trim() === '' && recent.length > 0) setRecentOpen(true)
+            }}
+            placeholder="Nombre, número o expansión"
+            aria-label="Buscar por nombre, número o expansión"
+            className="h-10 w-full rounded-full border border-line bg-surface py-2 pr-10 pl-9 text-sm text-paper outline-none"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={clearQuery}
+              aria-label="Limpiar búsqueda"
+              className="absolute top-1/2 right-1.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-paper"
+            >
+              <X size={15} />
+            </button>
+          ) : null}
+          {recentOpen && inputsEmpty && recent.length > 0 ? (
+            <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-2xl border border-line bg-surface py-1 shadow-lg">
+              {recent.map((term) => (
+                <li key={term}>
+                  <button
+                    type="button"
+                    onClick={() => runSearch(term)}
+                    className="block w-full px-3 py-2 text-left text-sm text-paper hover:bg-subtle"
+                  >
+                    {term}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
         <button
           type="button"
           aria-expanded={filtersOpen}
+          aria-label="Filtros"
           onClick={() => setFiltersOpen((open) => !open)}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-subtle px-3 py-1.5 text-sm text-paper hover:bg-subtle-hover"
+          className="relative inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-subtle px-3 text-sm text-paper hover:bg-subtle-hover"
         >
           <SlidersHorizontal size={14} aria-hidden="true" />
-          Filtros
+          <span className="hidden sm:inline">Filtros</span>
+          {filterCount > 0 ? (
+            <span className="grid h-5 min-w-5 place-items-center rounded-full bg-lime px-1 font-mono text-[10px] font-bold text-accent-fg tabular-nums">
+              {filterCount}
+            </span>
+          ) : null}
         </button>
+        <CompactFolderSelect />
       </div>
       {filtersOpen ? (
         <div className="mt-2 grid gap-2 rounded-xl border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -410,29 +483,11 @@ export function SearchPanel({
           </label>
         </div>
       ) : null}
-      {inputsEmpty ? (
-        <div className="py-4">
-          {recent.length > 0 ? (
-            <div className="mb-4">
-              <div className="flex items-center justify-between gap-3">
-                <p className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Búsquedas recientes</p>
-                <button
-                  type="button"
-                  onClick={clearRecent}
-                  className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase"
-                >
-                  Limpiar
-                </button>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {recent.map((term) => (
-                  <SearchChip key={term} label={term} onClick={() => runSearch(term)} />
-                ))}
-              </div>
-            </div>
-          ) : null}
-          <div className="flex items-center justify-between gap-3">
-            <p className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Destacadas</p>
+
+      <div className="mt-2 flex min-h-8 items-center justify-between gap-3">
+        {inputsEmpty ? (
+          <>
+            <p className="text-sm font-medium text-paper">Destacadas</p>
             <button
               type="button"
               onClick={() => {
@@ -441,23 +496,45 @@ export function SearchPanel({
                 writeExploreScroll(0)
                 setExploreSeed(next)
               }}
-              className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs text-muted hover:text-paper"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-line bg-subtle px-2.5 text-xs text-paper hover:bg-subtle-hover"
             >
               <RefreshCw size={13} aria-hidden="true" />
               Mezclar
             </button>
-          </div>
+          </>
+        ) : (
+          <>
+            <p className="min-w-0 truncate text-sm text-muted tabular-nums">
+              {status === 'loading' ? 'Buscando…' : status === 'ready' ? resultLabel : query.trim()}
+            </p>
+            <button type="button" onClick={clearQuery} className="shrink-0 text-sm text-accent-text">
+              Limpiar
+            </button>
+          </>
+        )}
+      </div>
+
+      {hint ? <p className="border-b border-line py-2 font-mono text-[11px] text-lime">{hint}</p> : null}
+
+      {inputsEmpty ? (
+        <div className="pb-4">
           {featuredStatus === 'loading' ? <p className="py-3 font-mono text-xs text-muted">Cargando cartas…</p> : null}
           {featuredStatus === 'error' ? <p className="py-3 text-sm text-muted">No pude cargar las destacadas.</p> : null}
           {featuredStatus === 'ready' && exploreCards.length === 0 ? (
             <p className="py-3 text-sm text-muted">Ninguna carta coincide con estos filtros.</p>
           ) : null}
-          <ExploreGrid cards={exploreCards} deltas={deltas} money={money} onOpenCard={onOpenCard} />
+          <ExploreGrid
+            cards={exploreCards}
+            deltas={deltas}
+            money={money}
+            onOpenCard={(preview) => {
+              writeExploreScroll(window.scrollY)
+              onOpenCard(preview)
+            }}
+          />
         </div>
       ) : null}
-      {hint ? <p className="border-b border-line py-2 font-mono text-[11px] text-lime">{hint}</p> : null}
 
-      {status === 'loading' ? <p className="py-3 font-mono text-xs text-muted">Buscando…</p> : null}
       {status === 'error' ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
       {status === 'ready' && hits.length === 0 ? (
         <p className="py-3 text-sm text-muted">Sin resultados en español ni en inglés.</p>
@@ -466,22 +543,18 @@ export function SearchPanel({
         <p className="py-3 text-sm text-muted">Ninguna carta coincide con estos filtros.</p>
       ) : null}
 
-      {!inputsEmpty && status === 'ready' ? (
-        <ExploreGrid cards={exploreCards} deltas={deltas} money={money} onOpenCard={onOpenCard} />
+      {!inputsEmpty && (status === 'ready' || hits.length > 0) ? (
+        <ExploreGrid
+          cards={exploreCards}
+          deltas={deltas}
+          money={money}
+          onOpenCard={(preview) => {
+            writeExploreScroll(window.scrollY)
+            onOpenCard(preview)
+          }}
+        />
       ) : null}
     </section>
-  )
-}
-
-function SearchChip({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="rounded-full border border-line bg-subtle px-3 py-1 text-sm text-paper hover:bg-subtle-hover"
-    >
-      {label}
-    </button>
   )
 }
 
@@ -490,4 +563,3 @@ function boundToMxn(raw: string, currency: 'MXN' | 'USD', usdToMxn: number): num
   if (!raw.trim() || !Number.isFinite(parsed) || parsed < 0) return null
   return currency === 'USD' ? parsed * usdToMxn : parsed
 }
-

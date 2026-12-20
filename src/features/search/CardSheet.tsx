@@ -28,6 +28,7 @@ import { QuantityStepper } from '../binders/BinderBody'
 import { AddToBinderDialog } from '../binders'
 import { useMarketIntent } from '../market'
 import { useTrade } from '../trade'
+import { cardAssetUrl } from './cardAssets'
 import type { CardPreview } from './cardPreview'
 import {
   historyChange,
@@ -257,6 +258,8 @@ export function CardSheet({
   const caption = detail ? setCaption(language, detail) : null
   const previewImage = preview?.imageUrl || preview?.imageFallbackUrl || ''
   const sheetImage = detail ? cardImageForLanguage(detail, language) : { src: previewImage, fallback: preview?.imageFallbackUrl ?? null }
+  const lowImage = previewImage || cardAssetUrl(sheetImage.src, 'low') || sheetImage.src || ''
+  const highImage = cardAssetUrl(sheetImage.src, 'high') || sheetImage.src
   const setLabel = caption?.primary || preview?.setName || '—'
   const numberLabel = detail?.numberLabel || detail?.localId || preview?.numberLabel || '—'
   const rarityText = detail?.rarity || preview?.rarity || null
@@ -426,10 +429,11 @@ export function CardSheet({
         </header>
 
         <div className="order-2 lg:col-span-4">
-          {sheetImage.src ? (
+          {lowImage || highImage ? (
             <HoloCard
-              key={`${cardId}-${language}-${sheetImage.src}`}
-              src={sheetImage.src}
+              key={`${cardId}-${language}`}
+              src={highImage || lowImage}
+              lowSrc={lowImage || null}
               fallbackSrc={sheetImage.fallback}
               alt={title}
               variant={activeVariant}
@@ -437,7 +441,12 @@ export function CardSheet({
               className="mx-auto aspect-[2.5/3.5] w-full max-w-[360px] overflow-hidden rounded-2xl shadow-[0_12px_32px_rgba(0,0,0,0.16)]"
             />
           ) : (
-            <div className="mx-auto aspect-[2.5/3.5] w-full max-w-[360px] animate-pulse rounded-2xl bg-line" />
+            <div className="mx-auto grid aspect-[2.5/3.5] w-full max-w-[360px] place-items-center rounded-2xl bg-subtle px-4 text-center">
+              <div>
+                <p className="font-display text-sm tracking-wide uppercase">{title}</p>
+                <p className="mt-1 font-mono text-xs text-accent-text tabular-nums">{numberLabel}</p>
+              </div>
+            </div>
           )}
           <div className="mt-4 space-y-4">
             <Field label="Idioma">

@@ -98,7 +98,15 @@ function AppShell() {
   }, [])
 
   useEffect(() => {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
+  }, [])
+
+  useEffect(() => {
     function syncRoute() {
+      if (history.state?.kardexia !== 'card') {
+        setCardId(null)
+        setCardPreview(null)
+      }
       if (isExpansionPath()) {
         setTab('expansiones')
         setCardId(null)
@@ -128,6 +136,26 @@ function AppShell() {
     setCardLanguage(language)
     setCardId(id)
     setOpenToken((value) => value + 1)
+    if (history.state?.kardexia !== 'card') {
+      history.pushState({ kardexia: 'card' }, '', window.location.href)
+    }
+  }
+
+  function closeCard() {
+    if (history.state?.kardexia === 'card') {
+      history.back()
+      return
+    }
+    setCardId(null)
+    setCardPreview(null)
+  }
+
+  function leaveCard() {
+    if (history.state?.kardexia === 'card') {
+      history.replaceState({ kardexia: 'home' }, '', window.location.href)
+    }
+    setCardId(null)
+    setCardPreview(null)
   }
 
   function openPreview(preview: CardPreview) {
@@ -135,8 +163,7 @@ function AppShell() {
   }
 
   function goExplore() {
-    setCardId(null)
-    setCardPreview(null)
+    leaveCard()
     setTab('buscar')
     if (window.location.pathname !== '/') {
       history.pushState({ kardexia: 'home' }, '', '/')
@@ -145,8 +172,7 @@ function AppShell() {
   }
 
   function goExpansions() {
-    setCardId(null)
-    setCardPreview(null)
+    leaveCard()
     setTab('expansiones')
     if (window.location.pathname !== '/expansiones') {
       history.pushState({ kardexia: 'sets' }, '', '/expansiones')
@@ -170,8 +196,8 @@ function AppShell() {
     <MarketIntentProvider
       session={session}
       onSignIn={openAuth}
-      onBrowse={() => {
-        setCardId(null)
+        onBrowse={() => {
+        leaveCard()
         setTab('mercado')
       }}
     >
@@ -196,8 +222,7 @@ function AppShell() {
                     goExpansions()
                     return
                   }
-                  setCardId(null)
-                  setCardPreview(null)
+                  leaveCard()
                   setTab(item.id)
                 }}
                 className={`rounded-full px-3 py-1 text-sm ${active ? 'font-semibold text-accent-text' : 'text-muted hover:text-paper'}`}
@@ -213,8 +238,7 @@ function AppShell() {
             title="Escanear"
             onClick={() => {
               if (tab !== 'escanear') tabBeforeScan.current = tab
-              setCardId(null)
-              setCardPreview(null)
+              leaveCard()
               setTab('escanear')
             }}
             className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-sm md:inline-flex ${
@@ -276,63 +300,66 @@ function AppShell() {
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 sm:px-6 md:pb-10 lg:px-8">
         {shareSlug ? (
           <PublicBinder slug={shareSlug} />
-        ) : cardId && tab !== 'escanear' ? (
-          <CardSheet
-            key={`${cardId}:${openToken}`}
-            cardId={cardId}
-            preview={cardPreview}
-            initialLanguage={cardLanguage}
-            session={session}
-            onSignIn={openAuth}
-            onClose={() => {
-              setCardId(null)
-              setCardPreview(null)
-            }}
-          />
-        ) : tab === 'escanear' ? null : (
+        ) : (
           <>
-            {tab === 'buscar' || tab === 'expansiones' ? (
-              <div className="mt-3 flex md:hidden">
-                <div className="inline-flex rounded-full border border-line bg-subtle p-0.5" role="tablist" aria-label="Explorar o expansiones">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'buscar'}
-                    onClick={goExplore}
-                    className={`rounded-full px-3 py-1 text-sm ${tab === 'buscar' ? 'bg-lime font-semibold text-accent-fg' : 'text-paper'}`}
-                  >
-                    Explorar
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'expansiones'}
-                    onClick={goExpansions}
-                    className={`rounded-full px-3 py-1 text-sm ${tab === 'expansiones' ? 'bg-lime font-semibold text-accent-fg' : 'text-paper'}`}
-                  >
-                    Expansiones
-                  </button>
-                </div>
-              </div>
-            ) : (
-            <div className="border-b border-line py-3">
-              <h1 className="font-display text-3xl leading-none tracking-wide uppercase">{current.label}</h1>
-            </div>
-            )}
-            {tab === 'buscar' ? (
-              <SearchPanel
-                key={catalogQuery || 'buscar'}
-                hint={tradeHint}
-                initialQuery={catalogQuery}
-                onOpenCard={openPreview}
+            {cardId && tab !== 'escanear' ? (
+              <CardSheet
+                key={`${cardId}:${openToken}`}
+                cardId={cardId}
+                preview={cardPreview}
+                initialLanguage={cardLanguage}
+                session={session}
+                onSignIn={openAuth}
+                onClose={closeCard}
               />
             ) : null}
-            {tab === 'expansiones' ? <SetExplorer onOpenCard={openPreview} /> : null}
-            {tab === 'carpetas' ? (
-              <BindersPanel session={session} onSignIn={openAuth} onOpenCard={openPreview} />
-            ) : null}
-            {tab === 'cambios' ? <TradePanel session={session} onSignIn={openAuth} /> : null}
-            {tab === 'mercado' ? <MarketPanel session={session} onSignIn={openAuth} /> : null}
+            {tab === 'escanear' ? null : (
+              <div hidden={Boolean(cardId)}>
+                {tab === 'buscar' || tab === 'expansiones' ? (
+                  <div className="mt-3 flex md:hidden">
+                    <div className="inline-flex rounded-full border border-line bg-subtle p-0.5" role="tablist" aria-label="Explorar o expansiones">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === 'buscar'}
+                        onClick={goExplore}
+                        className={`rounded-full px-3 py-1 text-sm ${tab === 'buscar' ? 'bg-lime font-semibold text-accent-fg' : 'text-paper'}`}
+                      >
+                        Explorar
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === 'expansiones'}
+                        onClick={goExpansions}
+                        className={`rounded-full px-3 py-1 text-sm ${tab === 'expansiones' ? 'bg-lime font-semibold text-accent-fg' : 'text-paper'}`}
+                      >
+                        Expansiones
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                <div className="border-b border-line py-3">
+                  <h1 className="font-display text-3xl leading-none tracking-wide uppercase">{current.label}</h1>
+                </div>
+                )}
+                {tab === 'buscar' ? (
+                  <SearchPanel
+                    key={catalogQuery || 'buscar'}
+                    hint={tradeHint}
+                    initialQuery={catalogQuery}
+                    visible={!cardId}
+                    onOpenCard={openPreview}
+                  />
+                ) : null}
+                {tab === 'expansiones' ? <SetExplorer onOpenCard={openPreview} /> : null}
+                {tab === 'carpetas' ? (
+                  <BindersPanel session={session} onSignIn={openAuth} onOpenCard={openPreview} />
+                ) : null}
+                {tab === 'cambios' ? <TradePanel session={session} onSignIn={openAuth} /> : null}
+                {tab === 'mercado' ? <MarketPanel session={session} onSignIn={openAuth} /> : null}
+              </div>
+            )}
           </>
         )}
       </main>
@@ -373,10 +400,7 @@ function AppShell() {
             initialLanguage={cardLanguage}
             session={session}
             onSignIn={openAuth}
-            onClose={() => {
-              setCardId(null)
-              setCardPreview(null)
-            }}
+            onClose={closeCard}
           />
         </div>
       ) : null}
@@ -403,8 +427,7 @@ function AppShell() {
                         goExplore()
                         return
                       }
-                      setCardId(null)
-                      setCardPreview(null)
+                      leaveCard()
                       setTab(item.id)
                     }}
                     className={

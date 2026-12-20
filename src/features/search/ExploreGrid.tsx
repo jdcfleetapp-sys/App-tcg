@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   addDefaultCopy,
   changeCardQuantity,
@@ -7,6 +7,7 @@ import {
 } from '../../context/activeBinder'
 import { useAuthDialog } from '../../context/authDialog'
 import type { PriceDelta } from '../../services/priceHistory'
+import { cardImageFromTcgcsv, loadSetCardImages } from '../../services/sets'
 import { QuantityStepper } from '../binders/BinderBody'
 import { CardImage } from './CardImage'
 import type { CardPreview } from './cardPreview'
@@ -16,12 +17,17 @@ const PAGE_SIZE = 24
 export type ExploreCard = {
   id: string
   name: string
+  nameEn?: string
+  localId?: string
   numberLabel: string
+  setId?: string
   setName: string
+  setNameEn?: string | null
   imageUrl: string | null
   imageFallbackUrl: string | null
   rarity: string | null
   priceMxn: number | null
+  pricePending?: boolean
 }
 
 export function ExploreGrid({
@@ -36,14 +42,67 @@ export function ExploreGrid({
   onOpenCard: (preview: CardPreview) => void
 }) {
   const [visible, setVisible] = useState(PAGE_SIZE)
+  const [marketImages, setMarketImages] = useState<Map<string, string>>(new Map())
   const sentinel = useRef<HTMLDivElement>(null)
+  const cardsRef = useRef(cards)
+  cardsRef.current = cards
   const binder = useActiveBinder()
+  const listKey = useMemo(() => cards.map((card) => card.id).join(','), [cards])
   const shown = cards.slice(0, visible)
   const more = visible < cards.length
 
   useEffect(() => {
     setVisible(PAGE_SIZE)
-  }, [cards])
+  }, [listKey])
+
+  useEffect(() => {
+    const missing = cardsRef.current.filter((card) => !card.imageUrl && !card.imageFallbackUrl && card.setId)
+    if (missing.length === 0) return
+    let active = true
+    const bySet = new Map<string, ExploreCard[]>()
+    for (const card of missing) {
+      const setId = card.setId!
+      const list = bySet.get(setId) ?? []
+      list.push(card)
+      bySet.set(setId, list)
+    }
+    void Promise.all(
+      [...bySet.entries()].map(async ([setId, setCards]) => {
+        const maps = await loadSetCardImages(setId, setCards[0]?.setNameEn || setCards[0]?.setName || '')
+        const found = new Map<string, string>()
+        for (const card of setCards) {
+          const url = cardImageFromTcgcsv(
+            {
+              id: card.id,
+              localId: card.localId || card.numberLabel.split('/')[0] || card.id,
+              name: card.name,
+              nameEn: card.nameEn || card.name,
+              numberLabel: card.numberLabel,
+              imageEs: null,
+              imageEn: null,
+              imageMarket: null,
+              imageFromApi: false,
+            },
+            maps,
+          )
+          if (url) found.set(card.id, url)
+        }
+        return found
+      }),
+    ).then((groups) => {
+      if (!active) return
+      setMarketImages((current) => {
+        const next = new Map(current)
+        for (const group of groups) {
+          for (const [id, url] of group) next.set(id, url)
+        }
+        return next
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [listKey])
 
   useEffect(() => {
     const node = sentinel.current
@@ -67,6 +126,8 @@ export function ExploreGrid({
       <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {shown.map((card) => {
           const delta = deltas.get(card.id)
+          const imageUrl = card.imageUrl || marketImages.get(card.id) || null
+          const fallback = card.imageFallbackUrl
           return (
             <li
               key={card.id}
@@ -78,8 +139,8 @@ export function ExploreGrid({
                   onOpenCard({
                     id: card.id,
                     name: card.name,
-                    imageUrl: card.imageUrl,
-                    imageFallbackUrl: card.imageFallbackUrl,
+                    imageUrl,
+                    imageFallbackUrl: fallback,
                     setName: card.setName,
                     numberLabel: card.numberLabel,
                     rarity: card.rarity,
@@ -90,8 +151,8 @@ export function ExploreGrid({
               >
                 <span className="block overflow-hidden">
                   <CardImage
-                    src={card.imageUrl}
-                    fallbackSrc={card.imageFallbackUrl}
+                    src={imageUrl}
+                    fallbackSrc={fallback}
                     name={card.name}
                     number={card.numberLabel}
                     className="aspect-[2.5/3.5] w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"
@@ -99,9 +160,11 @@ export function ExploreGrid({
                 </span>
                 <div className="px-2 py-2 pr-3">
                   <p className="line-clamp-1 font-display text-sm leading-tight tracking-wide uppercase sm:text-base">{card.name}</p>
-                  <p className="mt-1 font-mono text-[12px] text-lime">{card.numberLabel || '—'}</p>
+                  <p className="mt-1 font-mono text-[12px] text-accent-text tabular-nums">{card.numberLabel || '—'}</p>
                   <p className="line-clamp-1 text-[12px] text-muted">{card.setName}</p>
-                  <p className="mt-1 text-base font-bold text-paper tabular-nums">{money(card.priceMxn)}</p>
+                  <p className="mt-1 text-base font-bold text-paper tabular-nums">
+                    {card.pricePending ? '…' : money(card.priceMxn)}
+                  </p>
                   {delta ? <PriceDeltaLine delta={delta} money={money} /> : null}
                 </div>
               </button>

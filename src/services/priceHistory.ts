@@ -1,6 +1,7 @@
-import type { CardLanguage } from '../engine/priceEngine'
+import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
 import { dedupe } from '../lib/inflight'
 import { supabase } from '../lib/supabase'
+import { getFxRates } from './fx'
 
 const deltaMemory = new Map<string, Map<string, PriceDelta>>()
 const quoteMemory = new Map<string, Map<string, CachedQuote>>()
@@ -266,10 +267,11 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
     if (hit) return new Map(hit)
     const quotes = new Map<string, CachedQuote>()
     let failed = false
+    const fx = await getFxRates().catch(() => null)
     for (const slice of chunks(cardIds, 60)) {
       const { data, error } = await supabase
         .from('card_prices_cache')
-        .select('card_id, rarity, base_en_mxn, latam_mxn')
+        .select('card_id, rarity, base_en_mxn, latam_mxn, tcg_usd, cm_eur')
         .in('card_id', slice)
         .abortSignal(AbortSignal.timeout(9000))
       if (error) {
@@ -280,10 +282,20 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
         if (typeof row.card_id !== 'string') continue
         const latam = asNumber(row.latam_mxn)
         const base = asNumber(row.base_en_mxn)
-        quotes.set(row.card_id, {
-          priceMxn: language === 'EN' ? (base ?? latam) : (latam ?? base),
-          rarity: typeof row.rarity === 'string' && row.rarity.trim() ? row.rarity.trim() : null,
-        })
+        const rarity = typeof row.rarity === 'string' && row.rarity.trim() ? row.rarity.trim() : null
+        let priceMxn = language === 'EN' ? (base ?? latam) : (latam ?? base)
+        if (priceMxn == null && fx) {
+          priceMxn = calculateCardPrices({
+            tcgUsd: asNumber(row.tcg_usd),
+            cmEur: asNumber(row.cm_eur),
+            usdToMxn: fx.usdToMxn,
+            eurToMxn: fx.eurToMxn,
+            rarity: rarity ?? '',
+            condition: 'NM',
+            language,
+          }).intercambio
+        }
+        quotes.set(row.card_id, { priceMxn, rarity })
       }
     }
     if (!failed && quotes.size > 0) quoteMemory.set(key, quotes)

@@ -6,8 +6,9 @@ import {
 import { parseStoredVariants, type CardVariantPrice } from '../../services/cardVariants'
 import { getFxRates, type FxRates } from '../../services/fx'
 import { loadPriceCache, type BinderCardRow, type CachePrice } from '../../services/binders'
+import { supabase } from '../../lib/supabase'
 import { getCardVariantPrices } from '../../services/tcgdex'
-import { getSetCards, listSetSeries, loadSetQuotes, quoteForCard, setIdFromCard } from '../../services/sets'
+import { getSetCards, listSetSeries, loadSetQuotes, quoteForCard, setIdFromCard, type SetCard } from '../../services/sets'
 import {
   hydrateBinderCatalog,
   identityFromCache,
@@ -223,34 +224,56 @@ export async function refreshMissingBinderPrices(
     const refreshedCache = new Map<string, CachePrice>()
 
     try {
-      const [{ cards: catalogCards }, quotes] = await Promise.all([
-        getSetCards(setId),
-        loadSetQuotes(setId, setNames.get(setId) || ''),
-      ])
-      const catalogById = new Map(catalogCards.map((card) => [card.id, card]))
+      const setNameEn = setNames.get(setId) || ''
+      const quotes = await loadSetQuotes(setId, setNameEn)
+      let catalogById = new Map<string, SetCard>()
+      try {
+        const { cards: catalogCards } = await getSetCards(setId)
+        catalogById = new Map(catalogCards.map((card) => [card.id, card]))
+      } catch {
+        catalogById = new Map()
+      }
+      const persisted: { cardId: string; tcgUsd: number; rarity: string }[] = []
       for (const cardId of setCardIds) {
         const catalog = catalogById.get(cardId)
-        const quote = catalog ? quoteForCard(catalog, quotes) : null
-        if (quote?.marketUsd == null) continue
         const row = current.cache.get(cardId)
+        const identity = current.identities.get(cardId)
+        const localId = catalog?.localId || identity?.localId || row?.local_id || localIdFromCardId(cardId)
+        const quote = quoteForCard(
+          catalog ?? {
+            id: cardId,
+            localId,
+            name: identity?.nameEs || row?.name_es || cardId,
+            nameEn: identity?.nameEn || row?.name_en || cardId,
+            numberLabel: localId,
+            imageEs: null,
+            imageEn: null,
+            imageMarket: null,
+            imageFromApi: false,
+          },
+          quotes,
+        )
+        if (quote?.marketUsd == null) continue
         refreshedCache.set(cardId, {
           card_id: cardId,
-          name_en: row?.name_en || catalog?.nameEn || cardId,
-          name_es: row?.name_es ?? catalog?.name ?? null,
-          set_name: row?.set_name ?? null,
-          local_id: row?.local_id ?? catalog?.localId ?? null,
+          name_en: row?.name_en || catalog?.nameEn || identity?.nameEn || cardId,
+          name_es: row?.name_es ?? catalog?.name ?? identity?.nameEs ?? null,
+          set_name: row?.set_name ?? identity?.setName ?? null,
+          local_id: row?.local_id ?? localId,
           rarity: quote.rarity || row?.rarity || null,
-          image_url: row?.image_url ?? null,
+          image_url: row?.image_url ?? identity?.imageUrl ?? null,
           tcg_usd: quote.marketUsd,
           cm_eur: row?.cm_eur ?? null,
           variants_pricing: row?.variants_pricing ?? null,
           updated_at: row?.updated_at ?? null,
         })
+        persisted.push({ cardId, tcgUsd: quote.marketUsd, rarity: quote.rarity || row?.rarity || '' })
         const existing = current.variants.get(cardId) ?? []
         if (!refreshedVariants.has(cardId) && existing.length === 0) {
           refreshedVariants.set(cardId, [{ id: 'normal', tcgUsd: quote.marketUsd, cmEur: null }])
         }
       }
+      void persistSetQuotePrices(persisted, current.fx)
     } catch {
       // Si el grupo de la expansión no responde, se intenta el precio por carta de ese set.
     }
@@ -273,4 +296,36 @@ export async function refreshMissingBinderPrices(
     onSet?.(current)
   }
   return current
+}
+
+async function persistSetQuotePrices(
+  rows: { cardId: string; tcgUsd: number; rarity: string }[],
+  fx: FxRates,
+) {
+  if (rows.length === 0) return
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) return
+  await mapPool(rows, 8, async (row) => {
+    const quote = calculateCardPrices({
+      tcgUsd: row.tcgUsd,
+      marketUsd: row.tcgUsd,
+      cmEur: null,
+      usdToMxn: fx.usdToMxn,
+      eurToMxn: fx.eurToMxn,
+      rarity: row.rarity,
+      condition: 'NM',
+      language: 'ES-LATAM',
+    })
+    const { error } = await supabase
+      .from('card_prices_cache')
+      .update({
+        tcg_usd: row.tcgUsd,
+        rarity: row.rarity || null,
+        base_en_mxn: quote.baseEnMxn,
+        latam_mxn: quote.latamMxn,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('card_id', row.cardId)
+    if (error && error.code !== '42501') return
+  })
 }
