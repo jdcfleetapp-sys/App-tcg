@@ -6,8 +6,10 @@ import {
   useActiveBinder,
 } from '../../context/activeBinder'
 import { useAuthDialog } from '../../context/authDialog'
+import { usePreferences } from '../../context/PreferencesContext'
 import type { PriceDelta } from '../../services/priceHistory'
 import { cardImageFromTcgcsv, loadSetCardImages } from '../../services/sets'
+import { resolveCardImageCandidates } from '../../lib/cardImages'
 import { QuantityStepper } from '../binders/BinderBody'
 import { CardImage } from './CardImage'
 import type { CardPreview } from './cardPreview'
@@ -25,6 +27,8 @@ export type ExploreCard = {
   setNameEn?: string | null
   imageUrl: string | null
   imageFallbackUrl: string | null
+  imageEs?: string | null
+  imageEn?: string | null
   rarity: string | null
   priceMxn: number | null
   pricePending?: boolean
@@ -47,6 +51,7 @@ export function ExploreGrid({
   const cardsRef = useRef(cards)
   cardsRef.current = cards
   const binder = useActiveBinder()
+  const { cardLang } = usePreferences()
   const listKey = useMemo(() => cards.map((card) => card.id).join(','), [cards])
   const shown = cards.slice(0, visible)
   const more = visible < cards.length
@@ -56,12 +61,13 @@ export function ExploreGrid({
   }, [listKey])
 
   useEffect(() => {
-    const missing = cardsRef.current.filter((card) => !card.imageUrl && !card.imageFallbackUrl && card.setId)
+    const missing = cardsRef.current.filter((card) => card.setId || card.id.includes('-'))
     if (missing.length === 0) return
     let active = true
     const bySet = new Map<string, ExploreCard[]>()
     for (const card of missing) {
-      const setId = card.setId!
+      const setId = card.setId || card.id.slice(0, card.id.lastIndexOf('-'))
+      if (!setId) continue
       const list = bySet.get(setId) ?? []
       list.push(card)
       bySet.set(setId, list)
@@ -126,8 +132,19 @@ export function ExploreGrid({
       <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {shown.map((card) => {
           const delta = deltas.get(card.id)
-          const imageUrl = card.imageUrl || marketImages.get(card.id) || null
-          const fallback = card.imageFallbackUrl
+          const marketUrl = marketImages.get(card.id) ?? null
+          const sources = resolveCardImageCandidates(
+            {
+              imageUrl: card.imageUrl,
+              imageFallbackUrl: card.imageFallbackUrl,
+              imageEs: card.imageEs,
+              imageEn: card.imageEn,
+              imageMarket: marketUrl,
+            },
+            cardLang,
+          )
+          const imageUrl = sources[0] ?? card.imageUrl ?? marketUrl
+          const fallback = sources[1] ?? card.imageFallbackUrl
           return (
             <li
               key={card.id}
@@ -151,8 +168,12 @@ export function ExploreGrid({
               >
                 <span className="block overflow-hidden">
                   <CardImage
+                    key={`${card.id}-${cardLang}`}
                     src={imageUrl}
                     fallbackSrc={fallback}
+                    sources={sources}
+                    lang={cardLang}
+                    imageMarket={marketUrl}
                     name={card.name}
                     number={card.numberLabel}
                     className="aspect-[2.5/3.5] w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"

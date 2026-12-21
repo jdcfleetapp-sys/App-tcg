@@ -227,7 +227,7 @@ export function SearchPanel({
 
       setStatus('loading')
       setError(null)
-      void searchCards(resolved.name, resolved.setId)
+      void searchCards(resolved.name, resolved.setId, cardLang)
         .then((rows) => {
           if (!active) return
           setHits(rows)
@@ -245,7 +245,7 @@ export function SearchPanel({
       active = false
       window.clearTimeout(handle)
     }
-  }, [query, sets])
+  }, [query, sets, cardLang])
 
   useEffect(() => {
     if (!recentOpen) return
@@ -264,7 +264,9 @@ export function SearchPanel({
       ? featured.map((card, index) => ({
           id: card.id,
           name: card.name,
+          localId: card.localId,
           numberLabel: card.numberLabel,
+          setId: card.id.slice(0, Math.max(0, card.id.lastIndexOf('-'))) || undefined,
           setName: card.setName,
           imageUrl: card.imageUrl,
           imageFallbackUrl: card.imageFallbackUrl,
@@ -285,6 +287,8 @@ export function SearchPanel({
             setNameEn: hit.setNameEn,
             imageUrl: hit.imageUrl,
             imageFallbackUrl: hit.imageFallbackUrl,
+            imageEs: hit.imageEs,
+            imageEn: hit.imageEn,
             rarity: quote?.rarity ?? null,
             priceMxn: quote?.priceMxn ?? null,
             pricePending: quotesPending && quote?.priceMxn == null,
@@ -307,7 +311,7 @@ export function SearchPanel({
     } else if (sort === 'nombre') sorted.sort((left, right) => left.name.localeCompare(right.name, 'es'))
     else sorted.sort((left, right) => left.rank - right.rank)
     return sorted
-  }, [currency, featured, hits, inputsEmpty, maxPrice, minPrice, quotes, quotesPending, rarity, sort, usdToMxn])
+  }, [cardLang, currency, featured, hits, inputsEmpty, maxPrice, minPrice, quotes, quotesPending, rarity, sort, usdToMxn])
   const rarities = useMemo(() => {
     const names = new Set<string>()
     for (const card of inputsEmpty ? featured : hits) {

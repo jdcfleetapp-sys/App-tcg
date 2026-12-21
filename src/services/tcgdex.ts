@@ -13,6 +13,7 @@ import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
 import { supabase } from '../lib/supabase'
+import { resolveCardImageCandidates } from '../lib/cardImages'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const SETS_TTL_MS = CATALOG_TTL_MS
@@ -23,6 +24,7 @@ export type CardHit = {
   id: string
   name: string
   nameEn: string
+  nameEs: string | null
   localId: string
   numberLabel: string
   setId: string
@@ -31,6 +33,8 @@ export type CardHit = {
   setNameEn: string | null
   imageUrl: string | null
   imageFallbackUrl: string | null
+  imageEs: string | null
+  imageEn: string | null
 }
 
 export type CardDetail = {
@@ -365,16 +369,21 @@ function searchRank(card: MergedCard, parsed: ParsedQuery): number {
   return 3
 }
 
-export async function searchCards(query: string, setId?: string | null): Promise<CardHit[]> {
+export async function searchCards(
+  query: string,
+  setId?: string | null,
+  language: CardLanguage = 'ES-LATAM',
+): Promise<CardHit[]> {
   const parsed = parseCardQuery(query)
   const expansion = setId?.trim() || null
   if (!expansion && !parsed.cardId && parsed.name.length < 2) return []
-  return dedupe(`search:${expansion ?? ''}:${parsed.cardId ?? ''}:${parsed.name}:${parsed.localId ?? ''}`, () =>
-    runSearch(parsed, expansion),
+  return dedupe(
+    `search:${language}:${expansion ?? ''}:${parsed.cardId ?? ''}:${parsed.name}:${parsed.localId ?? ''}`,
+    () => runSearch(parsed, expansion, language),
   )
 }
 
-async function runSearch(parsed: ParsedQuery, expansion: string | null): Promise<CardHit[]> {
+async function runSearch(parsed: ParsedQuery, expansion: string | null, language: CardLanguage): Promise<CardHit[]> {
 
   const [englishResult, spanishResult] = await Promise.allSettled([
     searchLanguage('en', parsed, expansion),
@@ -401,22 +410,33 @@ async function runSearch(parsed: ParsedQuery, expansion: string | null): Promise
     .map((card) => {
       const setKey = setIdOf(card.id, card.localId)
       const setInfo = setsById.get(setKey)
-      const images = assetPair(card.imageEs, card.imageEn, 'low')
-      const name = card.nameEs || card.nameEn
+      const name =
+        language === 'EN' ? card.nameEn || card.nameEs || card.id : card.nameEs || card.nameEn
+      const setName =
+        language === 'EN'
+          ? setInfo?.nameEn || setInfo?.nameEs || setKey.toUpperCase()
+          : setInfo?.nameEs || setInfo?.nameEn || setKey.toUpperCase()
+      const images = resolveCardImageCandidates(
+        { imageEs: card.imageEs, imageEn: card.imageEn },
+        language,
+      )
       return {
         id: card.id,
         name,
         nameEn: card.nameEn,
+        nameEs: card.nameEs,
         localId: card.localId,
         numberLabel: formatCollectorNumber(card.localId, setInfo?.cardCount ?? null),
         setId: setKey,
-        setName: setInfo?.nameEs || setInfo?.nameEn || setKey.toUpperCase(),
+        setName,
         setNameEs: setInfo?.nameEs ?? null,
         setNameEn: setInfo?.nameEn ?? null,
-        imageUrl: images.imageUrl ?? images.imageFallbackUrl,
-        imageFallbackUrl: images.imageUrl ? images.imageFallbackUrl : null,
+        imageUrl: images[0] ?? null,
+        imageFallbackUrl: images[1] ?? null,
+        imageEs: card.imageEs,
+        imageEn: card.imageEn,
         rank: searchRank(card, parsed),
-        hasImage: Boolean(images.imageUrl || images.imageFallbackUrl),
+        hasImage: images.length > 0,
       }
     })
     .sort((a, b) => {
@@ -427,7 +447,7 @@ async function runSearch(parsed: ParsedQuery, expansion: string | null): Promise
       }
       if (a.rank <= 1 && a.setId !== b.setId) return a.setId.localeCompare(b.setId)
       if (a.hasImage !== b.hasImage) return Number(b.hasImage) - Number(a.hasImage)
-      return a.name.localeCompare(b.name, 'es')
+      return a.name.localeCompare(b.name, language === 'EN' ? 'en' : 'es')
     })
     .map(({ rank: _rank, hasImage: _hasImage, ...hit }) => hit)
 }

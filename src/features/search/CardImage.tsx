@@ -1,5 +1,7 @@
 import { ImageOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import type { CardLanguage } from '../../engine/priceEngine'
+import { resolveCardImageCandidates } from '../../lib/cardImages'
 
 export function CardImage({
   src,
@@ -8,6 +10,8 @@ export function CardImage({
   name,
   number,
   className,
+  lang,
+  imageMarket,
   onExhausted,
 }: {
   src: string | null
@@ -16,17 +20,24 @@ export function CardImage({
   name: string
   number: string
   className: string
+  lang?: CardLanguage
+  imageMarket?: string | null
   onExhausted?: () => void
 }) {
-  const candidates = sources && sources.length > 0 ? sources : imageCandidates(src, fallbackSrc)
+  const candidates =
+    sources && sources.length > 0
+      ? sources
+      : lang
+        ? resolveCardImageCandidates({ imageUrl: src, imageFallbackUrl: fallbackSrc, imageMarket }, lang)
+        : imageCandidates(src, fallbackSrc)
   const [step, setStep] = useState(0)
-  const sourceKey = sources?.join('|') ?? ''
+  const sourceKey = `${lang ?? ''}|${candidates.join('|')}`
   const exhaustedFor = useRef('')
 
   useEffect(() => {
     setStep(0)
     exhaustedFor.current = ''
-  }, [src, fallbackSrc, sourceKey])
+  }, [src, fallbackSrc, sourceKey, lang])
 
   const current = candidates[step]
   useEffect(() => {
@@ -48,6 +59,7 @@ export function CardImage({
 
   return (
     <img
+      key={sourceKey}
       src={current}
       alt={name}
       className={`bg-subtle ${className}`}

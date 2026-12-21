@@ -1,0 +1,87 @@
+import type { CardLanguage } from '../engine/priceEngine'
+
+export type CardImageSource = {
+  imageUrl?: string | null
+  imageFallbackUrl?: string | null
+  imageEs?: string | null
+  imageEn?: string | null
+  imageMarket?: string | null
+}
+
+export function cardAssetUrl(url: string | null | undefined, size: 'low' | 'high'): string | null {
+  if (!url) return null
+  if (!/assets\.tcgdex\.net/i.test(url) && !/\/(?:low|high)\.(?:webp|png|jpe?g)(?:\?|$)/i.test(url)) {
+    return url
+  }
+  return url.replace(/\/(?:low|high)\.(webp|png|jpe?g)(\?.*)?$/i, `/${size}.$1$2`)
+}
+
+export function cardAssetPair(url: string | null | undefined): { low: string | null; high: string | null } {
+  return {
+    low: cardAssetUrl(url, 'low'),
+    high: cardAssetUrl(url, 'high'),
+  }
+}
+
+function isTcgdexAsset(url: string): boolean {
+  return /assets\.tcgdex\.net/i.test(url)
+}
+
+function assetBase(url: string): string {
+  return url.replace(/\/+$/, '').replace(/\/(?:low|high)\.(?:webp|png|jpe?g)(?:\?.*)?$/i, '')
+}
+
+function withAssetLang(url: string, lang: 'en' | 'es'): string {
+  return url.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es|en)\//, `://assets.tcgdex.net/${lang}/`)
+}
+
+function sizedLow(base: string, ext: 'webp' | 'png'): string {
+  return `${assetBase(base)}/low.${ext}`
+}
+
+function pushUrl(urls: string[], url: string | null | undefined) {
+  if (!url || urls.includes(url)) return
+  urls.push(url)
+}
+
+function collectBases(card: CardImageSource): { es: string | null; en: string | null; market: string | null } {
+  let es = card.imageEs ? assetBase(card.imageEs) : null
+  let en = card.imageEn ? assetBase(card.imageEn) : null
+  let market = card.imageMarket && !isTcgdexAsset(card.imageMarket) ? card.imageMarket : null
+
+  for (const url of [card.imageUrl, card.imageFallbackUrl, card.imageMarket]) {
+    if (!url) continue
+    if (!isTcgdexAsset(url)) {
+      market = market ?? url
+      continue
+    }
+    const base = assetBase(url)
+    if (/\/en\//i.test(url)) en = en ?? base
+    else es = es ?? base
+  }
+
+  if (!en && es) en = withAssetLang(es, 'en')
+  if (!es && en) es = withAssetLang(en, 'es')
+  return { es, en, market }
+}
+
+function pushLang(urls: string[], base: string | null) {
+  if (!base) return
+  pushUrl(urls, sizedLow(base, 'webp'))
+  pushUrl(urls, sizedLow(base, 'png'))
+}
+
+export function resolveCardImageCandidates(card: CardImageSource, activeLang: CardLanguage): string[] {
+  const { es, en, market } = collectBases(card)
+  const urls: string[] = []
+  if (activeLang === 'EN') {
+    pushLang(urls, en)
+    pushUrl(urls, market)
+    pushLang(urls, es)
+  } else {
+    pushLang(urls, es)
+    pushLang(urls, en)
+    pushUrl(urls, market)
+  }
+  return urls
+}
