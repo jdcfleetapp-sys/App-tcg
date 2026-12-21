@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Imágenes HD, nombres JP legibles y fotos TCGCSV
+
+- **Bloque:** Ficha, Explorar, Escáner, catálogo JP, TCGCSV, docs.
+- **Resumen:** Las URLs de TCGCSV pasan a `_400w.jpg` en grids y a `_in_1000x1000.jpg` en la ficha y el detalle del escáner, con respaldo a `_200w.jpg` si la versión grande no existe. La ficha carga `/high.webp` (o `/high.png`) sobre el placeholder de baja resolución. Las cartas y sets japoneses se muestran con nombre en inglés (`Pikachu EX`, `Pokemon Card 151`); el nombre japonés queda como subtítulo en la ficha. Si TCGdex no tiene arte `/ja/`, la grilla usa la `imageUrl` de TCGCSV categoría 85 para que una carta con precio no quede con el ícono roto.
+- **Archivos:** `src/lib/cardImages.ts`, `src/features/search/CardImage.tsx`, `src/features/search/CardSheet.tsx`, `src/features/search/cardAssets.ts`, `src/features/search/ExploreGrid.tsx`, `src/features/search/SearchPanel.tsx`, `src/features/search/searchQuotes.ts`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/matchScan.ts`, `src/components/HoloCard.tsx`, `src/data/pokemonNamesJa.ts`, `src/data/japaneseSetNames.ts`, `src/services/tcgdex.ts`, `src/services/sets.ts`, `src/services/priceHistory.ts`, `supabase/functions/tcgcsv-prices/match.ts`, `docs/CHANGELOG.md`. En promos JP, la foto de TCGCSV también se empata por nombre + número cuando el mapa por número viene vacío.
+
 ## 2026-12-21 — Búsqueda JP por nombre latino, escáner JP y cartas solo EN
 
 - **Bloque:** Explorar, Escáner, Ficha, docs.

@@ -317,6 +317,7 @@ export function marketImages(products: TcgcsvProduct[]): { images: Record<string
 export type SetQuote = {
   number: string
   name: string
+  label?: string
   marketUsd: number | null
   rarity: string
 }
@@ -355,6 +356,7 @@ export function setQuotes(catalog: GroupCatalog): SetQuote[] {
     quotes.push({
       number: normalizeCollector(raw),
       name: productNameKey(product.name),
+      label: product.name.trim(),
       marketUsd: marketForProduct(pricesByProduct.get(product.productId) ?? []),
       rarity: productRarity(product),
     })

@@ -3,14 +3,16 @@ import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/se
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
 import { CATALOG_TTL_MS } from '../lib/appCache'
 import { toJapaneseCardId } from '../lib/cardLanguage'
+import { readableJapaneseCardName } from '../data/pokemonNamesJa'
+import { readableJapaneseSerieName, readableJapaneseSetName } from '../data/japaneseSetNames'
 import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
 
 const TTL_MS = CATALOG_TTL_MS
 const STORAGE_KEY = 'app_tcg_sets_v8'
-const JP_STORAGE_KEY = 'app_tcg_sets_jp_v1'
-const QUOTE_KEY = 'app_tcg_set_quotes_v1'
+const JP_STORAGE_KEY = 'app_tcg_sets_jp_v2'
+const QUOTE_KEY = 'app_tcg_set_quotes_v2'
 const COVER_KEY = 'app_tcg_tcgcsv_covers_v1'
 const CARD_MEDIA_KEY = 'app_tcg_tcgcsv_cards_v2'
 const API = 'https://api.tcgdex.net/v2'
@@ -331,14 +333,14 @@ export async function getJapaneseSetCards(setId: string): Promise<{ cards: SetCa
     const detail = await fetchJson<SetDetail>(`${API}/ja/sets/${encodeURIComponent(setId)}`)
     if (!detail) throw new Error('No pude abrir las cartas de la expansión japonesa.')
     const total = positive(detail.cardCount?.total) ?? positive(detail.cardCount?.official)
-    const serieId = clean(detail.serie?.id) || 'misc'
     const cards: SetCard[] = []
     for (const row of detail.cards ?? []) {
       const rawId = row.id?.trim()
       if (!rawId) continue
       const localId = clean(row.localId) || (rawId.includes('-') ? rawId.slice(rawId.lastIndexOf('-') + 1) : rawId)
-      const name = clean(row.name) || rawId
-      const image = asset(row.image) || (serieId !== 'misc' ? `https://assets.tcgdex.net/ja/${serieId}/${setId}/${localId}` : null)
+      const printed = clean(row.name) || rawId
+      const name = readableJapaneseCardName(printed)
+      const image = asset(row.image)
       cards.push({
         id: toJapaneseCardId(rawId),
         localId,
@@ -348,13 +350,11 @@ export async function getJapaneseSetCards(setId: string): Promise<{ cards: SetCa
         imageEs: image,
         imageEn: image,
         imageMarket: null,
-        imageFromApi: Boolean(asset(row.image)),
+        imageFromApi: Boolean(image),
       })
     }
     cards.sort((a, b) => compareLocalId(a.localId, b.localId))
-    if (cards.some((card) => !card.imageFromApi)) {
-      await fillMissingCardImages(setId, clean(detail.name) || setId, cards, 'jp')
-    }
+    await fillMissingCardImages(setId, readableJapaneseSetName(setId, clean(detail.name) || setId), cards, 'jp')
     const checklist = { cards, releaseDate: clean(detail.releaseDate) || null }
     if (cards.length > 0) jpCardMemory.set(setId, checklist)
     return checklist
@@ -376,7 +376,7 @@ async function loadJapaneseCatalog(): Promise<SetSerie[]> {
       .map(async (id) => {
         try {
           const detail = await fetchJson<SeriesDetail>(`${API}/ja/series/${encodeURIComponent(id)}`)
-          const serieName = clean(detail?.name) || id
+          const serieName = readableJapaneseSerieName(id, clean(detail?.name) || id)
           ;(detail?.sets ?? []).forEach((set, index) => {
             const setId = set.id?.trim()
             if (!setId) return
@@ -397,13 +397,14 @@ async function loadJapaneseCatalog(): Promise<SetSerie[]> {
     if (home?.serieId === 'tcgp') return
     seen.add(id)
     const serieId = home?.serieId || 'misc'
-    const name = clean(row.name) || clean(home?.brief?.name) || id
+    const printed = clean(row.name) || clean(home?.brief?.name) || id
+    const name = readableJapaneseSetName(id, printed)
     const logo = asset(row.logo) || asset(home?.brief?.logo) || (serieId !== 'misc' ? `https://assets.tcgdex.net/ja/${serieId}/${id}/logo` : null)
     const catalog: CatalogSet = {
       id,
       serieId,
-      serieNameEn: home?.serieName || serieId,
-      serieNameLatam: home?.serieName || serieId,
+      serieNameEn: readableJapaneseSerieName(serieId, home?.serieName || serieId),
+      serieNameLatam: readableJapaneseSerieName(serieId, home?.serieName || serieId),
       nameLatam: name,
       nameEn: name,
       nameSpain: name,
@@ -798,7 +799,21 @@ export function cardImageFromTcgcsv(card: SetCard, maps: TcgcsvCardImages): stri
   if (typeof byNumber === 'string' && byNumber.startsWith('https://')) return byNumber
   const byName = maps.byName[marketNameKey(card.nameEn || card.name)]
   if (typeof byName === 'string' && byName.startsWith('https://')) return byName
-  return null
+  return imageByNameAndNumber(card, maps)
+}
+
+function imageByNameAndNumber(card: SetCard, maps: TcgcsvCardImages): string | null {
+  const wantedName = marketNameKey(card.nameEn || card.name)
+  const wantedNumber = normalizeCollector(card.localId)
+  if (!wantedName || !wantedNumber) return null
+  const local = card.localId.trim().toLowerCase()
+  const padded = /^\d+$/.test(card.localId.trim()) ? String(Number(card.localId)).padStart(3, '0') : local
+  const prefixes = [`${wantedName} ${wantedNumber}`, `${wantedName} ${local}`, `${wantedName} ${padded}`]
+  const hits = Object.entries(maps.byName).filter(([key, url]) => {
+    if (typeof url !== 'string' || !url.startsWith('https://')) return false
+    return prefixes.some((prefix) => key === prefix || key.startsWith(`${prefix} `))
+  })
+  return hits[0]?.[1] ?? null
 }
 
 async function fillMissingCardImages(setId: string, nameEn: string, cards: SetCard[], market: 'jp' | 'western' = 'western') {
@@ -806,10 +821,10 @@ async function fillMissingCardImages(setId: string, nameEn: string, cards: SetCa
     const maps = await loadSetCardImages(setId, nameEn, market)
     const pending: SetCard[] = []
     for (const card of cards) {
-      if (card.imageFromApi) continue
+      if (card.imageFromApi && market !== 'jp') continue
       const url = cardImageFromTcgcsv(card, maps)
       if (url) card.imageMarket = url
-      else pending.push(card)
+      else if (!card.imageFromApi) pending.push(card)
     }
     const groups = new Map<string, SetCard[]>()
     for (const card of pending) {
@@ -933,6 +948,7 @@ function sizedCard(base: string | null, ext: 'webp' | 'png'): string | null {
 export type SetQuote = {
   number: string
   name: string
+  label?: string
   marketUsd: number | null
   rarity: string
 }
@@ -968,12 +984,13 @@ export async function loadSetQuotes(
       if (!Array.isArray(rows)) return []
       const quotes = rows.flatMap((row) => {
         if (!row || typeof row !== 'object') return []
-        const item = row as { number?: unknown; name?: unknown; marketUsd?: unknown; rarity?: unknown }
+        const item = row as { number?: unknown; name?: unknown; label?: unknown; marketUsd?: unknown; rarity?: unknown }
         const number = typeof item.number === 'string' ? item.number : ''
         const name = typeof item.name === 'string' ? item.name : ''
         if (!number && !name) return []
         const marketUsd = typeof item.marketUsd === 'number' && Number.isFinite(item.marketUsd) && item.marketUsd > 0 ? item.marketUsd : null
-        return [{ number, name, marketUsd, rarity: typeof item.rarity === 'string' ? item.rarity : '' }]
+        const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : undefined
+        return [{ number, name, label, marketUsd, rarity: typeof item.rarity === 'string' ? item.rarity : '' }]
       })
       if (quotes.length > 0) {
         quoteMemory.set(key, quotes)

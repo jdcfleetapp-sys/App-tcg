@@ -1158,3 +1158,88 @@ export function translateLatinPokemonQuery(query: string): string {
   if (!ja) return trimmed
   return `${mega ? 'メガ' : ''}${ja}${suffix}`
 }
+
+const JA_SPECIES = Object.entries(POKEMON_NAMES_JA)
+  .map(([en, ja]) => ({ en, ja }))
+  .sort((left, right) => right.ja.length - left.ja.length)
+
+const JA_SUFFIXES = [/V-?UNION$/i, /VMAX$/i, /VSTAR$/i, /BREAK$/i, /GX$/i, /EX$/i, /ex$/, /V$/]
+
+function titleCasePokemon(key: string): string {
+  return key
+    .split(' ')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
+function latinSuffix(value: string): { rest: string; suffix: string } {
+  const trimmed = value.trim()
+  for (const pattern of JA_SUFFIXES) {
+    const match = pattern.exec(trimmed)
+    if (!match) continue
+    const raw = match[0]
+    const suffix = raw.toLowerCase() === 'ex' ? raw : raw.replace(/-/g, '').toUpperCase()
+    return { rest: trimmed.slice(0, -raw.length).trim(), suffix }
+  }
+  return { rest: trimmed, suffix: '' }
+}
+
+function lookupEnglishSpecies(japanese: string): string | null {
+  const needle = japanese.trim()
+  if (!needle) return null
+  const exact = JA_SPECIES.find((row) => row.ja === needle)
+  if (exact) return titleCasePokemon(exact.en)
+  const contained = JA_SPECIES.find((row) => needle.includes(row.ja))
+  return contained ? titleCasePokemon(contained.en) : null
+}
+
+function translateJapaneseChunk(value: string): string | null {
+  let rest = value.normalize('NFKC').trim()
+  if (!rest) return null
+  let mega = false
+  if (rest.startsWith('メガ')) {
+    const withoutMega = rest.slice(2).trim()
+    const probe = latinSuffix(withoutMega).rest.replace(/[XY]$/, '').trim()
+    if (lookupEnglishSpecies(probe)) {
+      mega = true
+      rest = withoutMega
+    }
+  }
+  const { rest: withoutSuffix, suffix } = latinSuffix(rest)
+  rest = withoutSuffix
+  const form = /[XY]$/.exec(rest)?.[0] ?? ''
+  if (form) rest = rest.slice(0, -1).trim()
+  const english = lookupEnglishSpecies(rest)
+  if (!english) return null
+  return `${mega ? 'Mega ' : ''}${english}${form ? ` ${form}` : ''}${suffix ? ` ${suffix}` : ''}`
+}
+
+export function translateJapaneseCardName(name: string): string | null {
+  const trimmed = name.trim()
+  if (!trimmed) return null
+  if (!hasJapaneseScript(trimmed)) return trimmed
+  const parts = trimmed.split(/\s*[&＆]\s*/)
+  if (parts.length > 1) {
+    const translated = parts.map((part) => translateJapaneseChunk(part))
+    if (translated.every((part) => part)) return translated.join(' & ')
+  }
+  return translateJapaneseChunk(trimmed)
+}
+
+export function readableJapaneseCardName(original: string, marketName?: string | null): string {
+  const market = marketName?.trim() || ''
+  if (market && !hasJapaneseScript(market)) return market
+  const translated = translateJapaneseCardName(original)
+  if (translated && !hasJapaneseScript(translated)) return translated
+  if (!hasJapaneseScript(original)) return original.trim() || 'Carta'
+  return translated || original.trim() || 'Carta'
+}
+
+export function cleanMarketCardName(value: string): string {
+  return value
+    .replace(/\s+[-–]\s+\d{1,3}[a-z]?(?:\s*\/\s*[A-Za-z0-9.-]+)?/gi, ' ')
+    .replace(/\s*\((?:JP|Japanese|Japonés)\)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}

@@ -205,6 +205,7 @@ export async function loadPortfolioMonthChange(lines: HistoryLine[]): Promise<Po
 export type CachedQuote = {
   priceMxn: number | null
   rarity: string | null
+  label?: string | null
 }
 
 export async function loadPriceDeltas(cardIds: string[], language: CardLanguage): Promise<Map<string, PriceDelta>> {

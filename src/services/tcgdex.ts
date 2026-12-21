@@ -16,7 +16,8 @@ import { cardImageFromTcgcsv, loadSetCardImages, loadSetQuotes, quoteForCard } f
 import { supabase } from '../lib/supabase'
 import { cardAssetUrl, resolveCardImageCandidates } from '../lib/cardImages'
 import { catalogCardId, isJapaneseCardId, toJapaneseCardId } from '../lib/cardLanguage'
-import { hasJapaneseScript, translateLatinPokemonQuery } from '../data/pokemonNamesJa'
+import { hasJapaneseScript, readableJapaneseCardName, translateLatinPokemonQuery } from '../data/pokemonNamesJa'
+import { readableJapaneseSetName } from '../data/japaneseSetNames'
 import { listJapaneseSetSeries } from './sets'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
@@ -40,6 +41,7 @@ export type CardHit = {
   imageEs: string | null
   imageEn: string | null
   imageMarket?: string | null
+  nameJa?: string | null
 }
 
 export type CardDetail = {
@@ -54,6 +56,7 @@ export type CardDetail = {
   rarity: string
   imageUrl: string | null
   imageFallbackUrl: string | null
+  nameJa?: string | null
   tcgUsd: number | null
   cmEur: number | null
   variants: CardVariantPrice[]
@@ -324,7 +327,7 @@ async function searchLanguage(lang: 'es' | 'en' | 'ja', parsed: ParsedQuery, set
 async function japaneseCatalogIndex(): Promise<{ id: string; name: string; cardCount: number | null }[]> {
   try {
     return (await listJapaneseSetSeries()).flatMap((serie) =>
-      serie.sets.map((set) => ({ id: set.id, name: set.nameLatam, cardCount: set.cardCountTotal ?? set.cardCountOfficial })),
+      serie.sets.map((set) => ({ id: set.id, name: readableJapaneseSetName(set.id, set.nameLatam), cardCount: set.cardCountTotal ?? set.cardCountOfficial })),
     )
   } catch {
     return []
@@ -407,19 +410,22 @@ async function runJapaneseSearch(parsed: ParsedQuery, expansion: string | null, 
     const localId = row.localId ?? ''
     const setKey = setIdOf(row.id, localId)
     const setInfo = setsById.get(setKey)
-    const name = row.name?.trim() || row.id
+    const printed = row.name?.trim() || row.id
+    const name = readableJapaneseCardName(printed)
     const image = row.image ?? null
+    const setName = readableJapaneseSetName(setKey, setInfo?.name)
     return {
       id: toJapaneseCardId(row.id),
       name,
       nameEn: name,
       nameEs: name,
+      nameJa: printed,
       localId,
       numberLabel: formatCollectorNumber(localId, setInfo?.cardCount ?? null),
       setId: setKey,
-      setName: setInfo?.name || setKey,
-      setNameEs: setInfo?.name ?? null,
-      setNameEn: setInfo?.name ?? null,
+      setName,
+      setNameEs: setName,
+      setNameEn: setName,
       imageUrl: image ? `${image.replace(/\/+$/, '')}/low.webp` : null,
       imageFallbackUrl: image ? `${image.replace(/\/+$/, '')}/low.png` : null,
       imageEs: image,
@@ -818,18 +824,24 @@ async function cacheToDetail(
 ): Promise<CardDetail> {
   const localId = row.local_id ?? ''
   const setId = setIdOf(row.card_id, localId)
+  const japanese = isJapaneseCardId(row.card_id)
   let setNameEs: string | null = row.set_name?.trim() || null
   let setNameEn: string | null = null
   let total: number | null = null
-  try {
-    const found = (await getBilingualSets()).find((set) => set.id === setId)
-    if (found) {
-      setNameEs = found.nameEs
-      setNameEn = found.nameEn
-      total = found.cardCount
+  if (japanese) {
+    setNameEs = readableJapaneseSetName(setId, row.set_name)
+    setNameEn = setNameEs
+  } else {
+    try {
+      const found = (await getBilingualSets()).find((set) => set.id === setId)
+      if (found) {
+        setNameEs = found.nameEs
+        setNameEn = found.nameEn
+        total = found.cardCount
+      }
+    } catch {
+      total = null
     }
-  } catch {
-    total = null
   }
   const stored = row.image_url
   const high = cardAssetUrl(stored, 'high')
@@ -837,15 +849,17 @@ async function cacheToDetail(
     high && high.includes('/assets.tcgdex.net/es/')
       ? { imageUrl: high, imageFallbackUrl: withAssetLang(high, 'en') }
       : { imageUrl: high, imageFallbackUrl: null }
+  const displayName = japanese ? readableJapaneseCardName(row.name_en) : row.name_en
   const marketImage =
-    setId === '30th-c' || !images.imageUrl
-      ? await marketImageForCard(row.card_id, localId, row.name_en, setId, setNameEn || row.set_name || setId)
+    japanese || setId === '30th-c' || !images.imageUrl
+      ? await marketImageForCard(row.card_id, localId, displayName, setId, setNameEn || row.set_name || setId)
       : null
   const preferMarket = Boolean(marketImage) && (setId === '30th-c' || !images.imageUrl)
   return {
     id: row.card_id,
-    nameEn: row.name_en,
-    nameEs: row.name_es,
+    nameEn: displayName,
+    nameEs: japanese ? displayName : row.name_es,
+    nameJa: japanese ? row.name_en : null,
     setName: setNameEs || setNameEn || setId.toUpperCase(),
     setNameEs,
     setNameEn,
@@ -1005,8 +1019,10 @@ async function loadJapaneseCardDetail(cardId: string): Promise<CardDetail> {
   const declared = declaredVariantIds(source, null)
   const localId = source.localId || ''
   const expansionId = setIdOf(cardId, localId)
-  const setName = source.set?.name?.trim() || expansionId
-  const name = source.name?.trim() || rawId
+  const printedSet = source.set?.name?.trim() || expansionId
+  const setName = readableJapaneseSetName(expansionId, printedSet)
+  const printedName = source.name?.trim() || rawId
+  const name = readableJapaneseCardName(printedName)
   let variants = tcgdexVariants
   let priceSource: PriceSource = 'tcgdex'
   const csv = await fetchTcgcsvPrices({
@@ -1032,11 +1048,12 @@ async function loadJapaneseCardDetail(cardId: string): Promise<CardDetail> {
   const total = positive(source.set?.cardCount?.total)
   const imageBase = source.image?.replace(/\/+$/, '') ?? null
   const imageUrl = imageBase ? `${imageBase}/high.webp` : null
-  const marketImage = !imageUrl ? await marketImageForCard(cardId, localId, name, expansionId, setName) : null
+  const marketImage = await marketImageForCard(cardId, localId, name, expansionId, setName)
   const detail: CardDetail = {
     id: cardId,
     nameEn: name,
     nameEs: name,
+    nameJa: printedName,
     setName,
     setNameEs: setName,
     setNameEn: setName,
@@ -1044,7 +1061,7 @@ async function loadJapaneseCardDetail(cardId: string): Promise<CardDetail> {
     numberLabel: formatCollectorNumber(localId, total),
     rarity: source.rarity || '',
     imageUrl: imageUrl || marketImage,
-    imageFallbackUrl: marketImage,
+    imageFallbackUrl: marketImage || (imageBase ? `${imageBase}/high.png` : null),
     tcgUsd: preferred?.tcgUsd ?? null,
     cmEur: preferred?.cmEur ?? null,
     variants,

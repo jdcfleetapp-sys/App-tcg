@@ -325,7 +325,7 @@ function matchNamesInSet(hits: CardHit[], name: string): CardHit[] {
 }
 
 function hitNames(hit: CardHit): string[] {
-  return [hit.name, hit.nameEn, hit.nameEs].filter((value): value is string => Boolean(value))
+  return [hit.name, hit.nameEn, hit.nameEs, hit.nameJa].filter((value): value is string => Boolean(value))
 }
 
 function hitFromSetCard(card: SetCard, setId: string): CardHit {
@@ -414,7 +414,9 @@ function japaneseScanQuery(scan: ScanRead): string {
 function preferJapaneseName(hits: CardHit[], scan: ScanRead): CardHit[] {
   const wanted = (scan.nameJa || scan.name).trim()
   if (!wanted) return hits
-  const exact = hits.filter((hit) => hit.name === wanted || hit.name.includes(wanted) || wanted.includes(hit.name))
+  const exact = hits.filter((hit) =>
+    [hit.name, hit.nameEn, hit.nameJa].some((value) => value && (value === wanted || value.includes(wanted) || wanted.includes(value))),
+  )
   return exact.length > 0 ? exact : hits
 }
 
@@ -428,6 +430,7 @@ function hitFromJapaneseSetCard(card: SetCard, setId: string): CardHit {
     name: card.name || card.nameEn,
     nameEn: card.nameEn || card.name,
     nameEs: card.name || card.nameEn,
+    nameJa: null,
     localId: card.localId,
     numberLabel: card.numberLabel,
     setId,

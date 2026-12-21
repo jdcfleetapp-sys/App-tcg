@@ -3,7 +3,8 @@ import { preferredVariant } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
 import { loadCachedQuotes, type CachedQuote } from '../../services/priceHistory'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
-import { loadSetQuotes, quoteForCard, type SetCard } from '../../services/sets'
+import { cleanMarketCardName, hasJapaneseScript, readableJapaneseCardName } from '../../data/pokemonNamesJa'
+import { cardImageFromTcgcsv, loadSetCardImages, loadSetQuotes, quoteForCard, type SetCard } from '../../services/sets'
 import { getCardVariantPrices, type CardHit } from '../../services/tcgdex'
 
 const API_BATCH = 6
@@ -81,13 +82,24 @@ export async function loadSearchQuotes(
     try {
       const japanese = language === 'JP' || setHits.some((hit) => isJapaneseCardId(hit.id))
       const setQuotes = await loadSetQuotes(setId, setNameEn, japanese ? 'jp' : 'western')
+      const images = japanese ? await loadSetCardImages(setId, setNameEn, 'jp').catch(() => ({ byNumber: {}, byName: {} })) : null
       for (const hit of setHits) {
         const match = quoteForCard(asSetCard(hit), setQuotes)
+        const marketName = match?.label ? cleanMarketCardName(match.label) : ''
+        const label =
+          japanese && marketName && !hasJapaneseScript(marketName)
+            ? marketName
+            : japanese
+              ? readableJapaneseCardName(hit.nameJa || hit.name, marketName)
+              : null
+        const marketImage = images ? cardImageFromTcgcsv(asSetCard(hit), images) : null
+        if (marketImage) hit.imageMarket = marketImage
         const priceMxn = quoteFromUsd(match?.marketUsd ?? null, null, match?.rarity ?? '', language, fx)
-        if (priceMxn == null) continue
+        if (priceMxn == null && !label) continue
         quotes.set(hit.id, {
-          priceMxn,
+          priceMxn: priceMxn ?? quotes.get(hit.id)?.priceMxn ?? null,
           rarity: match?.rarity?.trim() || quotes.get(hit.id)?.rarity || null,
+          label,
         })
       }
       onProgress(new Map(quotes))

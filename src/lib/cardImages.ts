@@ -8,8 +8,28 @@ export type CardImageSource = {
   imageMarket?: string | null
 }
 
+const TCGPLAYER_CDN = /tcgplayer-cdn\.tcgplayer\.com/i
+const TCGPLAYER_FILE = /_(\d+w|in_1000x1000)\.(jpe?g|png|webp)(\?.*)?$/i
+
+export function isTcgplayerImage(url: string | null | undefined): boolean {
+  return Boolean(url && TCGPLAYER_CDN.test(url))
+}
+
+export function upgradeTcgplayerImage(url: string, size: 'grid' | 'high'): string {
+  if (!url || !TCGPLAYER_CDN.test(url) || !TCGPLAYER_FILE.test(url)) return url
+  const target = size === 'high' ? '_in_1000x1000.jpg' : '_400w.jpg'
+  return url.replace(TCGPLAYER_FILE, `${target}$3`)
+}
+
+export function tcgplayerOriginalImage(url: string | null | undefined): string | null {
+  if (!url || !TCGPLAYER_CDN.test(url) || !TCGPLAYER_FILE.test(url)) return null
+  const original = url.replace(TCGPLAYER_FILE, '_200w.jpg$3')
+  return original === url ? null : original
+}
+
 export function cardAssetUrl(url: string | null | undefined, size: 'low' | 'high'): string | null {
   if (!url) return null
+  if (isTcgplayerImage(url)) return upgradeTcgplayerImage(url, size === 'high' ? 'high' : 'grid')
   if (!/assets\.tcgdex\.net/i.test(url) && !/\/(?:low|high)\.(?:webp|png|jpe?g)(?:\?|$)/i.test(url)) {
     return url
   }
@@ -80,17 +100,26 @@ export function resolveCardImageCandidates(card: CardImageSource, activeLang: Ca
   const urls: string[] = []
   if (activeLang === 'JP') {
     pushLang(urls, ja)
-    pushUrl(urls, market)
+    pushMarket(urls, market)
     return urls
   }
   if (activeLang === 'EN') {
     pushLang(urls, en)
-    pushUrl(urls, market)
+    pushMarket(urls, market)
     pushLang(urls, es)
   } else {
     pushLang(urls, es)
     pushLang(urls, en)
-    pushUrl(urls, market)
+    pushMarket(urls, market)
   }
   return urls
+}
+
+function pushMarket(urls: string[], market: string | null) {
+  if (!market) return
+  const upgraded = upgradeTcgplayerImage(market, 'grid')
+  pushUrl(urls, upgraded)
+  const original = tcgplayerOriginalImage(upgraded) ?? tcgplayerOriginalImage(market)
+  if (original) pushUrl(urls, original)
+  if (market !== upgraded) pushUrl(urls, market)
 }

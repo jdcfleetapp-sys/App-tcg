@@ -730,6 +730,7 @@ function ScanDetail({
               className="aspect-[2.5/3.5] w-full rounded-xl object-cover"
               lang={item.language}
               imageMarket={hit?.imageMarket}
+              size="high"
             />
             <figcaption className="mt-1 text-center font-mono text-[10px] tracking-wide text-muted uppercase">Coincidencia</figcaption>
           </figure>

@@ -22,6 +22,8 @@ import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
 import { loadCardPriceHistory, type PriceHistoryPoint } from '../../services/priceHistory'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
+import { readableJapaneseCardName } from '../../data/pokemonNamesJa'
+import { readableJapaneseSetName } from '../../data/japaneseSetNames'
 import { hasSpanishCard, setIdFromCard } from '../../services/sets'
 import { expansionSetPath } from '../sets/expansionRoute'
 import { getCardDetail, hasCardPlay, loadCardPlay, type CardDetail, type CardPlay } from '../../services/tcgdex'
@@ -74,7 +76,10 @@ function fold(value: string): string {
 function setCaption(language: CardLanguage, detail: CardDetail): { primary: string; secondary: string | null } {
   const es = detail.setNameEs?.trim() || ''
   const en = detail.setNameEn?.trim() || ''
-  if (language === 'JP') return { primary: detail.setName || en || es, secondary: null }
+  if (language === 'JP') {
+    const setId = setIdFromCard(detail.id)
+    return { primary: readableJapaneseSetName(setId, detail.setNameEn || detail.setName || en || es), secondary: null }
+  }
   const primary = language === 'ES-LATAM' ? es || en || detail.setName : en || es || detail.setName
   const other = language === 'ES-LATAM' ? en : es
   const secondary = other && fold(other) !== fold(primary) ? other : null
@@ -285,10 +290,16 @@ export function CardSheet({
       })
     : null
   const title = detail
-    ? language === 'ES-LATAM'
-      ? detail.nameEs || detail.nameEn || 'Carta'
-      : detail.nameEn || detail.nameEs || 'Carta'
+    ? language === 'JP'
+      ? readableJapaneseCardName(detail.nameJa || detail.nameEn || detail.nameEs || 'Carta', detail.nameEn)
+      : language === 'ES-LATAM'
+        ? detail.nameEs || detail.nameEn || 'Carta'
+        : detail.nameEn || detail.nameEs || 'Carta'
     : preview?.name || 'Carta'
+  const japaneseSubtitle =
+    language === 'JP'
+      ? (detail?.nameJa || (preview?.name && /[\u3040-\u30ff\u3400-\u9fff]/.test(preview.name) ? preview.name : null))
+      : null
   const enQuote =
     detail
       ? calculateCardPrices({
@@ -318,9 +329,13 @@ export function CardSheet({
   const caption = detail ? setCaption(language, detail) : null
   const previewImage = preview?.imageUrl || preview?.imageFallbackUrl || ''
   const sheetImage = detail ? cardImageForLanguage(detail, language) : { src: previewImage, fallback: preview?.imageFallbackUrl ?? null }
-  const lowImage = previewImage || cardAssetUrl(sheetImage.src, 'low') || sheetImage.src || ''
-  const highImage = cardAssetUrl(sheetImage.src, 'high') || sheetImage.src
-  const setLabel = caption?.primary || preview?.setName || '—'
+  const lowImage = cardAssetUrl(previewImage || sheetImage.src, 'low') || previewImage || sheetImage.src || ''
+  const highImage = cardAssetUrl(sheetImage.src || previewImage, 'high') || sheetImage.src || previewImage
+  const setLabel =
+    caption?.primary ||
+    (language === 'JP' && preview?.setName
+      ? readableJapaneseSetName(setIdFromCard(cardId), preview.setName)
+      : preview?.setName || '—')
   const numberLabel = detail?.numberLabel || detail?.localId || preview?.numberLabel || '—'
   const rarityText =
     language === 'EN' || language === 'JP' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
@@ -464,6 +479,9 @@ export function CardSheet({
                 </span>
               ) : null}
             </h2>
+            {japaneseSubtitle && japaneseSubtitle !== title ? (
+              <p className="mt-1 text-sm text-muted">{japaneseSubtitle}</p>
+            ) : null}
             <p className="mt-2 text-sm text-muted">
               <span className="font-mono tabular-nums">{numberLabel}</span>
               {rarityText ? ` · ${rarityText}` : pending ? ' · …' : ''}
@@ -503,7 +521,7 @@ export function CardSheet({
               key={`${cardId}-${language}`}
               src={highImage || lowImage}
               lowSrc={lowImage || null}
-              fallbackSrc={sheetImage.fallback}
+              fallbackSrc={cardAssetUrl(sheetImage.fallback, 'high') || sheetImage.fallback}
               alt={title}
               variant={activeVariant}
               rarity={rarityText ?? undefined}

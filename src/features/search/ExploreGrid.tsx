@@ -31,6 +31,7 @@ export type ExploreCard = {
   imageFallbackUrl: string | null
   imageEs?: string | null
   imageEn?: string | null
+  imageMarket?: string | null
   rarity: string | null
   priceMxn: number | null
   pricePending?: boolean
@@ -138,7 +139,7 @@ export function ExploreGrid({
       <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5 xl:grid-cols-6">
         {shown.map((card) => {
           const delta = deltas.get(card.id)
-          const marketUrl = marketImages.get(card.id) ?? null
+          const marketUrl = marketImages.get(card.id) ?? card.imageMarket ?? card.imageFallbackUrl ?? null
           const imageLang = card.language ?? (isJapaneseCardId(card.id) ? 'JP' : cardLang)
           const sources = resolveCardImageCandidates(
             {

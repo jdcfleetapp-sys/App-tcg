@@ -63,6 +63,18 @@ function reducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+function nextHoloSrc(current: string, fallbackSrc?: string | null): string | null {
+  if (/\/high\.webp(?:\?|$)/i.test(current)) return current.replace(/\/high\.webp/i, '/high.png')
+  if (/tcgplayer-cdn\.tcgplayer\.com/i.test(current) && /_in_1000x1000\.jpg/i.test(current)) {
+    return current.replace(/_in_1000x1000\.jpg/i, '_200w.jpg')
+  }
+  if (/tcgplayer-cdn\.tcgplayer\.com/i.test(current) && /_400w\.jpg/i.test(current)) {
+    return current.replace(/_400w\.jpg/i, '_200w.jpg')
+  }
+  if (fallbackSrc && current !== fallbackSrc) return fallbackSrc
+  return null
+}
+
 function paint(element: HTMLDivElement, clientX: number, clientY: number, active: boolean) {
   const rect = element.getBoundingClientRect()
   const width = rect.width || 1
@@ -173,8 +185,9 @@ export function HoloCard({
             draggable={false}
             decoding="async"
             onError={(event) => {
-              if (!fallbackSrc || event.currentTarget.src === fallbackSrc) return
-              event.currentTarget.src = fallbackSrc
+              const next = nextHoloSrc(event.currentTarget.src, fallbackSrc)
+              if (!next || event.currentTarget.src === next) return
+              event.currentTarget.src = next
             }}
           />
         ) : (
@@ -191,8 +204,9 @@ export function HoloCard({
             decoding="async"
             onLoad={() => setHighReady(true)}
             onError={(event) => {
-              if (fallbackSrc && event.currentTarget.src !== fallbackSrc) {
-                event.currentTarget.src = fallbackSrc
+              const next = nextHoloSrc(event.currentTarget.src, fallbackSrc)
+              if (next && event.currentTarget.src !== next) {
+                event.currentTarget.src = next
                 return
               }
               setHighFailed(true)

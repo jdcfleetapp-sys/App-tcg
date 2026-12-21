@@ -1,7 +1,11 @@
 import { ImageOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CardLanguage } from '../../engine/priceEngine'
-import { resolveCardImageCandidates } from '../../lib/cardImages'
+import {
+  resolveCardImageCandidates,
+  tcgplayerOriginalImage,
+  upgradeTcgplayerImage,
+} from '../../lib/cardImages'
 
 export function CardImage({
   src,
@@ -12,6 +16,7 @@ export function CardImage({
   className,
   lang,
   imageMarket,
+  size = 'grid',
   onExhausted,
 }: {
   src: string | null
@@ -22,6 +27,7 @@ export function CardImage({
   className: string
   lang?: CardLanguage
   imageMarket?: string | null
+  size?: 'grid' | 'high'
   onExhausted?: () => void
 }) {
   const base =
@@ -30,9 +36,10 @@ export function CardImage({
       : lang
         ? resolveCardImageCandidates({ imageUrl: src, imageFallbackUrl: fallbackSrc, imageMarket }, lang)
         : imageCandidates(src, fallbackSrc)
-  const candidates = imageMarket && !base.includes(imageMarket) ? [...base, imageMarket] : base
+  const withMarket = imageMarket && !base.includes(imageMarket) ? [...base, imageMarket] : base
+  const candidates = expandImageCandidates(withMarket, size)
   const [step, setStep] = useState(0)
-  const sourceKey = `${lang ?? ''}|${candidates.join('|')}`
+  const sourceKey = `${lang ?? ''}|${size}|${candidates.join('|')}`
   const exhaustedFor = useRef('')
 
   useEffect(() => {
@@ -68,6 +75,18 @@ export function CardImage({
       onError={() => setStep((value) => value + 1)}
     />
   )
+}
+
+function expandImageCandidates(urls: string[], size: 'grid' | 'high'): string[] {
+  const next: string[] = []
+  for (const url of urls) {
+    const upgraded = upgradeTcgplayerImage(url, size)
+    addImage(next, upgraded)
+    const original = tcgplayerOriginalImage(upgraded)
+    if (original) addImage(next, original)
+    if (url !== upgraded) addImage(next, url)
+  }
+  return next
 }
 
 function imageCandidates(src: string | null, fallbackSrc: string | null): string[] {
