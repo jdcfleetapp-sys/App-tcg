@@ -35,6 +35,7 @@ export type CardHit = {
   imageFallbackUrl: string | null
   imageEs: string | null
   imageEn: string | null
+  imageMarket?: string | null
 }
 
 export type CardDetail = {

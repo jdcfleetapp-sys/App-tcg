@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Escáner: fotos de Classic Collection desde TCGCSV
+
+- **Bloque:** Escáner.
+- **Resumen:** Las cartas de `30th-c` ya se identifican, pero TCGdex no trae su foto. El escáner pide el mapa de imágenes por set a `tcgcsv-prices`, el mismo respaldo del detalle de expansión, y empata la foto por número o por nombre, incluidas las dos mitades LEGEND. Esa URL queda en la coincidencia, en los alternativos y en la tarjeta del lote. Si la foto de TCGdex falla, `CardImage` pasa a la de TCGCSV.
+- **Archivos tocados:**
+  - `src/features/scanner/matchScan.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `src/features/search/CardImage.tsx`
+  - `src/services/tcgdex.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-21 — Escáner: nombres flexibles de Classic Collection
 
 - **Bloque:** Escáner.

@@ -1,6 +1,6 @@
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
-import { getSetCards, type SetCard } from '../../services/sets'
+import { cardImageFromTcgcsv, getSetCards, loadSetCardImages, type SetCard, type TcgcsvCardImages } from '../../services/sets'
 import { searchCards, type CardHit } from '../../services/tcgdex'
 
 export type ScanStamp = '30th' | '25th' | '1st_edition'
@@ -84,39 +84,123 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
       const expectedSet = scan.stamp === '30th' ? stamped.setId === '30th-c' : stamped.setId === 'cel25cc' || stamped.setId === 'cel25c' || stamped.setId === 'cel25'
       const ambiguousHalf = sameNameCount(stamped, anniversary) > 1 && !scan.number
       const match = finish(stamped, expectedSet && !ambiguousHalf ? 'high' : 'review', pool, anniversary, exact)
-      logMatch(scan, match)
-      return match
+      return remember(scan, match)
     }
     const fallback = exact[0] ?? pool[0] ?? null
     const match = finish(fallback, 'review', pool, anniversary, exact)
-    logMatch(scan, match)
-    return match
+    return remember(scan, match)
   }
 
   const classicExact = exact.find((hit) => !isAnniversarySet(hit.setId)) ?? null
   if (classicExact && anniversary.length > 0) {
     const match = finish(classicExact, 'review', pool, anniversary, exact)
-    logMatch(scan, match)
-    return match
+    return remember(scan, match)
   }
 
   if (anniversary.length > 0 && exact.length === 0) {
     const match = finish(anniversary[0] ?? null, 'review', pool, anniversary, exact)
-    logMatch(scan, match)
-    return match
+    return remember(scan, match)
   }
 
   if (exact.length === 1) {
     const hit = exact[0] ?? null
     const match = finish(hit, 'high', pool, anniversary, exact)
-    logMatch(scan, match)
-    return match
+    return remember(scan, match)
   }
 
   const ranked = await rankByHints(pool, scan)
   const match = finish(ranked[0] ?? null, 'review', ranked, anniversary, exact)
-  logMatch(scan, match)
-  return match
+  return remember(scan, match)
+}
+
+async function remember(scan: ScanRead, match: ScanMatch): Promise<ScanMatch> {
+  const hydrated = await hydrateMatch(match)
+  logMatch(scan, hydrated)
+  return hydrated
+}
+
+async function hydrateMatch(match: ScanMatch): Promise<ScanMatch> {
+  const hits = dedupeHits([...(match.selected ? [match.selected] : []), ...match.candidates])
+  const hydrated = await hydrateHits(hits)
+  const byId = new Map(hydrated.map((hit) => [hit.id, hit]))
+  return {
+    ...match,
+    selected: match.selected ? byId.get(match.selected.id) ?? match.selected : null,
+    candidates: match.candidates.map((hit) => byId.get(hit.id) ?? hit),
+  }
+}
+
+async function hydrateHits(hits: CardHit[]): Promise<CardHit[]> {
+  const needed = hits.filter((hit) => needsMarketImage(hit))
+  if (needed.length === 0) return hits
+  const bySet = new Map<string, CardHit[]>()
+  for (const hit of needed) {
+    const list = bySet.get(hit.setId) ?? []
+    list.push(hit)
+    bySet.set(hit.setId, list)
+  }
+  const mapsBySet = new Map<string, TcgcsvCardImages>()
+  await Promise.all(
+    [...bySet.entries()].map(async ([setId, setHits]) => {
+      const maps = await loadSetCardImages(setId, setHits[0]?.setNameEn || setHits[0]?.setName || '').catch(() => ({
+        byNumber: {},
+        byName: {},
+      }))
+      mapsBySet.set(setId, maps)
+    }),
+  )
+  return hits.map((hit) => {
+    const maps = mapsBySet.get(hit.setId)
+    if (!maps) return hit
+    const market = marketImageFor(hit, maps, hits)
+    if (!market) return hit
+    const preferMarket = hit.setId === '30th-c' || !hit.imageUrl
+    return {
+      ...hit,
+      imageMarket: market,
+      imageUrl: preferMarket ? market : hit.imageUrl,
+      imageFallbackUrl: preferMarket ? hit.imageUrl ?? hit.imageFallbackUrl : hit.imageFallbackUrl ?? market,
+    }
+  })
+}
+
+function needsMarketImage(hit: CardHit): boolean {
+  if (hit.imageMarket) return false
+  if (hit.setId === '30th-c' || !hit.imageUrl) return true
+  return /assets\.tcgdex\.net/i.test(hit.imageUrl)
+}
+
+function marketImageFor(hit: CardHit, maps: TcgcsvCardImages, siblings: CardHit[]): string | null {
+  const card: SetCard = {
+    id: hit.id,
+    localId: hit.localId,
+    name: hit.name,
+    nameEn: hit.nameEn || hit.name,
+    numberLabel: hit.numberLabel,
+    imageEs: hit.imageEs,
+    imageEn: hit.imageEn,
+    imageMarket: hit.imageMarket ?? null,
+    imageFromApi: Boolean(hit.imageUrl && !hit.imageMarket),
+  }
+  const direct = cardImageFromTcgcsv(card, maps)
+  const sameName = siblings.filter(
+    (item) => item.setId === hit.setId && normalizeCardName(item.nameEn || item.name) === normalizeCardName(hit.nameEn || hit.name),
+  )
+  if (sameName.length < 2) return direct
+  const key = hit.nameEn || hit.name
+  const folded = key
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+  const halves = [`${folded} top`, `${folded} bottom`]
+    .map((half) => maps.byName[half])
+    .filter((url): url is string => typeof url === 'string' && url.startsWith('https://'))
+  if (halves.length < sameName.length) return direct
+  const ordered = [...sameName].sort((left, right) => localOrder(left.localId) - localOrder(right.localId))
+  const index = ordered.findIndex((item) => item.id === hit.id)
+  return halves[index] ?? direct
 }
 
 async function pickStamped(scan: ScanRead, reprints30: CardHit[], reprints25: CardHit[]): Promise<CardHit | null> {
@@ -212,6 +296,7 @@ function hitFromSetCard(card: SetCard, setId: string): CardHit {
     { imageEs: card.imageEs, imageEn: card.imageEn, imageMarket: card.imageMarket },
     'ES-LATAM',
   )
+  const preferMarket = Boolean(card.imageMarket) && (!card.imageFromApi || setId === '30th-c')
   return {
     id: card.id,
     name: card.name || card.nameEn,
@@ -223,10 +308,11 @@ function hitFromSetCard(card: SetCard, setId: string): CardHit {
     setName: labels?.es ?? setId.toUpperCase(),
     setNameEs: labels?.es ?? null,
     setNameEn: labels?.en ?? null,
-    imageUrl: images[0] ?? null,
-    imageFallbackUrl: images[1] ?? null,
+    imageUrl: preferMarket ? card.imageMarket : images[0] ?? null,
+    imageFallbackUrl: preferMarket ? images[0] ?? null : images[1] ?? null,
     imageEs: card.imageEs,
     imageEn: card.imageEn,
+    imageMarket: card.imageMarket,
   }
 }
 

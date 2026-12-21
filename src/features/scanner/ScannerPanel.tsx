@@ -635,6 +635,8 @@ function TrayCard({
             name={name}
             number={number}
             className="h-16 w-11 rounded-md object-cover"
+            lang={item.language}
+            imageMarket={hit?.imageMarket}
           />
         )}
         <span className="min-w-0 flex-1">
@@ -694,6 +696,8 @@ function ScanDetail({
               name={hit?.name || item.read?.name || 'Carta'}
               number={printedNumber(item.read, hit)}
               className="aspect-[2.5/3.5] w-full rounded-xl object-cover"
+              lang={item.language}
+              imageMarket={hit?.imageMarket}
             />
             <figcaption className="mt-1 text-center font-mono text-[10px] tracking-wide text-muted uppercase">Coincidencia</figcaption>
           </figure>
@@ -718,6 +722,8 @@ function ScanDetail({
                 name={candidate.name}
                 number={candidate.numberLabel}
                 className="aspect-[2.5/3.5] w-full rounded-lg object-cover"
+                lang={item.language}
+                imageMarket={candidate.imageMarket}
               />
               <span className="mt-1 block truncate text-[11px]">{candidate.name}</span>
               <span className="block truncate font-mono text-[10px] text-muted">{candidate.setName}</span>
@@ -762,6 +768,8 @@ function ReviewRow({
           name={name}
           number={number}
           className="h-20 w-14 object-cover"
+          lang={item.language}
+          imageMarket={hit?.imageMarket}
         />
         <div className="min-w-0 flex-1">
           <p className="truncate font-display text-xl tracking-wide uppercase">{name}</p>

@@ -24,12 +24,13 @@ export function CardImage({
   imageMarket?: string | null
   onExhausted?: () => void
 }) {
-  const candidates =
+  const base =
     sources && sources.length > 0
       ? sources
       : lang
         ? resolveCardImageCandidates({ imageUrl: src, imageFallbackUrl: fallbackSrc, imageMarket }, lang)
         : imageCandidates(src, fallbackSrc)
+  const candidates = imageMarket && !base.includes(imageMarket) ? [...base, imageMarket] : base
   const [step, setStep] = useState(0)
   const sourceKey = `${lang ?? ''}|${candidates.join('|')}`
   const exhaustedFor = useRef('')
