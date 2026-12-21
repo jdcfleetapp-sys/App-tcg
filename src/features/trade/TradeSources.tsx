@@ -2,17 +2,18 @@ import type { Session } from '@supabase/supabase-js'
 import { useState } from 'react'
 import { useTrade, type TradeSide } from '../../context/TradeContext'
 import { usePreferences } from '../../context/PreferencesContext'
-import { calculateCardPrices } from '../../engine/priceEngine'
+import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
 import { pillStyle } from '../../lib/pillStyle'
 import { listBinderCards, listMyBinders, type BinderCardRow, type BinderRow } from '../../services/binders'
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
-import { getCardDetail, searchCards, type CardHit } from '../../services/tcgdex'
+import { getCardDetail, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
 import { useBinderQuotes, type PricedBinderLine } from '../binders/useBinderQuotes'
 
 export function TradeSources({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
   const { add } = useTrade()
   const { cardLang } = usePreferences()
+  const [sourceLang, setSourceLang] = useState<CardLanguage>(cardLang)
   const [side, setSide] = useState<TradeSide>('give')
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<CardHit[]>([])
@@ -32,7 +33,7 @@ export function TradeSources({ session, onSignIn }: { session: Session | null; o
     setSearching(true)
     setError(null)
     try {
-      const next = await searchCards(trimmed)
+      const next = sourceLang === 'JP' ? await searchJapaneseCards(trimmed) : await searchCards(trimmed, null, sourceLang)
       setHits(next.slice(0, 8))
       if (next.length === 0) setError('No encontré cartas con esa búsqueda.')
     } catch (reason: unknown) {
@@ -57,9 +58,9 @@ export function TradeSources({ session, onSignIn }: { session: Session | null; o
         eurToMxn: fx.eurToMxn,
         rarity: detail.rarity,
         condition: 'NM',
-        language: cardLang,
+        language: sourceLang,
       })
-      const name = cardLang === 'ES-LATAM' ? detail.nameEs || detail.nameEn : detail.nameEn
+      const name = sourceLang === 'JP' ? hit.name : sourceLang === 'EN' ? detail.nameEn : detail.nameEs || detail.nameEn
       add(side, {
         cardId: detail.id,
         name,
@@ -68,7 +69,7 @@ export function TradeSources({ session, onSignIn }: { session: Session | null; o
         localId: detail.localId,
         variantId: variant?.id ?? 'normal',
         variantLabel: variantLabel(variant?.id ?? 'normal'),
-        language: cardLang,
+        language: sourceLang,
         condition: 'NM',
         intercambio: quote.intercambio,
         imageUrl: detail.imageUrl ?? detail.imageFallbackUrl,
@@ -141,6 +142,30 @@ export function TradeSources({ session, onSignIn }: { session: Session | null; o
             </button>
           ))}
         </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Idioma de la carta">
+        {(
+          [
+            ['ES-LATAM', 'ES-LATAM'],
+            ['EN', 'EN'],
+            ['JP', 'JP'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={sourceLang === id}
+            onClick={() => {
+              setSourceLang(id)
+              setHits([])
+            }}
+            className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+              sourceLang === id ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       <form
         className="mt-2 flex gap-2"

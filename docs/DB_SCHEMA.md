@@ -473,6 +473,10 @@ Función `snapshot_cached_prices()` (`SECURITY INVOKER`, `search_path = ''`). In
 
 Función `enforce_free_binder_cap()` y trigger `binders_free_cap` (`BEFORE INSERT` en `binders`). Tope de 5 carpetas por `user_id` en la cuenta gratuita (`free_binder_limit = 5`), listo para subirse cuando exista Plan PRO. Mismo patrón que `enforce_free_listing_cap()`: `SECURITY INVOKER`, `search_path = ''`, bloqueo del perfil y error `23514`.
 
+### `012` — `012_trade_drafts.sql`
+
+Tabla `trade_drafts` (`id`, `user_id`, `name`, `payload jsonb`, `created_at`, `updated_at`). El `payload` guarda el borrador de la calculadora: lados `give` y `receive`, porcentajes y `cashDiffMxn`. Índice `trade_drafts_user_updated_idx` en `(user_id, updated_at desc)`. RLS de dueño para `SELECT`, `INSERT`, `UPDATE` y `DELETE`. `authenticated` tiene esas cuatro operaciones; `anon` no.
+
 ### `011` — `011_japanese_language_support.sql`
 
 Los checks de idioma en `binder_cards`, `trade_items` y `market_listings` aceptan `'JP'` además de `'ES-LATAM'` y `'EN'`. `card_prices_cache.card_id` y `card_price_history.card_id` siguen siendo la PK/clave de precio; las cartas japonesas se guardan con prefijo `ja:` para no colisionar con ids occidentales. `tcgcsv_groups_cache` puede guardar la categoría `85` (Pokémon Japón) aparte de la `3`.

@@ -49,6 +49,7 @@ type TradeApi = {
   setCondition: (side: TradeSide, key: string, condition: CardCondition) => void
   setPercent: (side: TradeSide, percent: number) => void
   setCashDiff: (mxn: number) => void
+  replace: (snapshot: StoredTrade) => void
   move: (side: TradeSide, key: string) => void
   remove: (side: TradeSide, key: string) => void
   clear: () => void
@@ -127,7 +128,7 @@ function asLine(value: unknown): TradeLine | null {
   }
 }
 
-type StoredTrade = {
+export type StoredTrade = {
   give: TradeLine[]
   receive: TradeLine[]
   givePercent: number
@@ -135,23 +136,32 @@ type StoredTrade = {
   cashDiffMxn: number
 }
 
+export function emptyStoredTrade(): StoredTrade {
+  return { give: [], receive: [], givePercent: 100, receivePercent: 100, cashDiffMxn: 0 }
+}
+
+export function parseStoredTrade(value: unknown): StoredTrade {
+  const empty = emptyStoredTrade()
+  if (!value || typeof value !== 'object') return empty
+  const parsed = value as Partial<StoredTrade>
+  return {
+    give: Array.isArray(parsed.give) ? parsed.give.map(asLine).filter((line): line is TradeLine => line != null) : [],
+    receive: Array.isArray(parsed.receive)
+      ? parsed.receive.map(asLine).filter((line): line is TradeLine => line != null)
+      : [],
+    givePercent: clampPercent(typeof parsed.givePercent === 'number' ? parsed.givePercent : 100),
+    receivePercent: clampPercent(typeof parsed.receivePercent === 'number' ? parsed.receivePercent : 100),
+    cashDiffMxn: clampCash(typeof parsed.cashDiffMxn === 'number' ? parsed.cashDiffMxn : 0),
+  }
+}
+
 function readStored(): StoredTrade {
-  const empty: StoredTrade = { give: [], receive: [], givePercent: 100, receivePercent: 100, cashDiffMxn: 0 }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return empty
-    const parsed = JSON.parse(raw) as Partial<StoredTrade>
-    return {
-      give: Array.isArray(parsed.give) ? parsed.give.map(asLine).filter((line): line is TradeLine => line != null) : [],
-      receive: Array.isArray(parsed.receive)
-        ? parsed.receive.map(asLine).filter((line): line is TradeLine => line != null)
-        : [],
-      givePercent: clampPercent(typeof parsed.givePercent === 'number' ? parsed.givePercent : 100),
-      receivePercent: clampPercent(typeof parsed.receivePercent === 'number' ? parsed.receivePercent : 100),
-      cashDiffMxn: clampCash(typeof parsed.cashDiffMxn === 'number' ? parsed.cashDiffMxn : 0),
-    }
+    if (!raw) return emptyStoredTrade()
+    return parseStoredTrade(JSON.parse(raw) as unknown)
   } catch {
-    return empty
+    return emptyStoredTrade()
   }
 }
 
@@ -245,6 +255,15 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     setCashDiffMxn(clampCash(mxn))
   }, [])
 
+  const replace = useCallback((snapshot: StoredTrade) => {
+    const next = parseStoredTrade(snapshot)
+    setSides({ give: next.give, receive: next.receive })
+    setGivePercent(next.givePercent)
+    setReceivePercent(next.receivePercent)
+    setCashDiffMxn(next.cashDiffMxn)
+    setPicking(false)
+  }, [])
+
   const move = useCallback((side: TradeSide, key: string) => {
     setSides((current) => {
       const line = current[side].find((item) => item.key === key)
@@ -292,6 +311,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       setCondition,
       setPercent,
       setCashDiff,
+      replace,
       move,
       remove,
       clear,
@@ -309,6 +329,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       setCondition,
       setPercent,
       setCashDiff,
+      replace,
       move,
       remove,
       clear,

@@ -222,6 +222,47 @@ function coverRank(name: string): number {
   return 0
 }
 
+function setCoverRank(name: string): number {
+  const folded = foldName(name)
+  if (/\bcode\b/.test(folded)) return 0
+  if (/\bbooster box\b/.test(folded)) return 5
+  if (/\bbooster pack\b/.test(folded)) return 4
+  if (/\belite trainer box\b/.test(folded) || /\betb\b/.test(folded)) return 2
+  return 0
+}
+
+/** Portada de un set: booster box, booster pack o la carta de número más alto. */
+export function pickSetCover(products: TcgcsvProduct[]): string | null {
+  let bestUrl: string | null = null
+  let bestRank = 0
+  for (const product of products) {
+    const image = httpsImage(product)
+    if (!image) continue
+    const rank = setCoverRank(product.name)
+    if (rank > bestRank) {
+      bestRank = rank
+      bestUrl = image
+    }
+  }
+  if (bestUrl) return bestUrl
+
+  let cardUrl: string | null = null
+  let bestNumber = -1
+  for (const product of products) {
+    if (isSealedProduct(product)) continue
+    const image = httpsImage(product)
+    if (!image) continue
+    const raw = productNumber(product)
+    const head = raw?.split('/')[0]?.trim() ?? ''
+    const numeric = /^\d+$/.test(head) ? Number(head) : 0
+    if (!cardUrl || numeric >= bestNumber) {
+      bestNumber = numeric
+      cardUrl = image
+    }
+  }
+  return cardUrl
+}
+
 export function mediaFromProducts(products: TcgcsvProduct[]): {
   coverImageUrl: string | null
   cardImages: { byNumber: Record<string, string>; byName: Record<string, string> }

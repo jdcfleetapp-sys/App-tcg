@@ -2,6 +2,36 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Calculadora de cambios v2
+
+- **Bloque:** Cambios, Supabase, docs.
+- **Resumen:** La calculadora muestra la barra Tú das / Recibes y marca `Trato justo` cuando la diferencia es de hasta 5% o $20 MXN. Si no, indica si el trato va a tu favor o en tu contra y `Igualar con efectivo` rellena el efectivo. Cada carta conserva su badge `EN`, `ES-LATAM` o `JP` y su precio. Los borradores con nombre viven en `trade_drafts` con sesión y en el navegador sin ella; al cerrar un trato, el borrador cargado se elimina.
+- **Archivos:** `src/features/trade/TradePanel.tsx`, `src/features/trade/TradeDrafts.tsx`, `src/features/trade/TradeSources.tsx`, `src/context/TradeContext.tsx`, `src/services/tradeDrafts.ts`, `supabase/migrations/012_trade_drafts.sql`, `docs/ROADMAP.md`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
+## 2026-12-21 — Escanear oculto en escritorio
+
+- **Bloque:** Navegación, docs.
+- **Resumen:** El botón Escanear del encabezado ya no se muestra en escritorio. En el móvil sigue en la barra inferior.
+- **Archivos:** `src/App.tsx`, `docs/CHANGELOG.md`.
+
+## 2026-12-21 — Logos JP recortados y rediseño uniforme de tarjetas en Expansiones
+
+- **Bloque:** Expansiones, scripts, docs.
+- **Resumen:** Se creó `scripts/fetch-jp-logos.mjs` usando `sharp` para descargar los logos oficiales japoneses (eras Mega Evolution, Scarlet & Violet y Sword & Shield), limpiar fondos blancos sólidos, recortar márgenes vacíos (`.trim()`) y guardarlos en `public/logos/jp/{setId}.webp` (64/66 sets cubiertos; faltantes `M-P` y `SV-P`). Se rediseñaron las tarjetas de expansión en `SetExplorer.tsx` y `SetLogo.tsx` siguiendo `docs/DESIGN.md` con contenedor superior uniforme (`h-28 sm:h-32`, `bg-[#181E1A]` en oscuro / `bg-neutral-100/90` en claro), fecha en esquina superior derecha, prioridad `local .webp -> TCGdex /ja/ -> TCGCSV cat. 85 -> insignia de código`, título `line-clamp-1` y progreso compacto con barra condicional.
+- **Archivos:** `package.json`, `scripts/fetch-jp-logos.mjs`, `public/logos/jp/*.webp`, `src/features/sets/SetExplorer.tsx`, `src/features/sets/SetLogo.tsx`, `docs/CHANGELOG.md`.
+
+## 2026-12-21 — Autocompletado en vivo del buscador
+
+- **Bloque:** Explorar, docs.
+- **Resumen:** Con el campo vacío, el buscador sigue mostrando las búsquedas recientes. A partir de 2 caracteres aparece un desplegable con hasta 10 cartas del idioma activo, con miniatura, nombre, expansión, rareza y número. Elegir una fila abre la ficha y guarda el término; Enter o el ícono de buscar cierra el desplegable y deja todos los resultados en la grilla. Las flechas, Enter y Escape recorren y cierran la lista.
+- **Archivos:** `src/features/search/SearchPanel.tsx`, `docs/CHANGELOG.md`.
+
+## 2026-12-21 — Historial del buscador y portadas JP
+
+- **Bloque:** Explorar, Expansiones JP, TCGCSV, docs.
+- **Resumen:** El buscador ya no guarda prefijos a medias ni deja que el autocompletado del navegador tape el historial. Una búsqueda entra al historial al pulsar Enter o al abrir una carta, y cada término se puede quitar o limpiar. En Expansiones > Japonés, un set sin logo de TCGdex usa un archivo local `public/logos/jp/{id}` si existe, y si no, la portada de Booster Box o Booster Pack de TCGCSV categoría 85. El grupo se busca por código y por el nombre en inglés; la imagen se pide en `_400w.jpg` y, si esa no existe, en `_200w.jpg`. El mapa queda en caché 7 días. Si tampoco hay portada, la tarjeta muestra el símbolo y el código del set.
+- **Archivos:** `src/features/search/SearchPanel.tsx`, `src/features/sets/SetLogo.tsx`, `src/services/sets.ts`, `src/data/localLogoFiles.ts`, `public/logos/jp/.gitkeep`, `supabase/functions/tcgcsv-prices/index.ts`, `supabase/functions/tcgcsv-prices/match.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Imágenes HD, nombres JP legibles y fotos TCGCSV
 
 - **Bloque:** Ficha, Explorar, Escáner, catálogo JP, TCGCSV, docs.

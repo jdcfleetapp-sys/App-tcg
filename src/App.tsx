@@ -221,20 +221,6 @@ function AppShell() {
           })}
         </nav>
         <div className="ml-auto flex shrink-0 items-center justify-end gap-1 sm:gap-2">
-          <button
-            type="button"
-            title="Escanear"
-            onClick={() => {
-              if (tab !== 'escanear') tabBeforeScan.current = tab
-              navigateTab('escanear', false)
-            }}
-            className={`hidden min-h-10 items-center gap-1.5 rounded-full border px-3 py-1 text-sm md:inline-flex ${
-              tab === 'escanear' ? 'border-accent-text text-accent-text' : 'border-line text-muted hover:text-paper'
-            }`}
-          >
-            <ScanLine size={16} aria-hidden="true" />
-            Escanear
-          </button>
           <PillToggle
             label="Idioma"
             value={cardLang}

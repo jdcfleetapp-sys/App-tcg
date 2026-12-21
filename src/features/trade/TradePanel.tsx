@@ -9,10 +9,31 @@ import { pillStyle } from '../../lib/pillStyle'
 import { listMyBinders, type BinderRow } from '../../services/binders'
 import { closeTrade, type CloseTradeResult } from '../../services/trades'
 import { getFxRates } from '../../services/fx'
+import { deleteTradeDraft, listTradeDrafts, saveTradeDraft } from '../../services/tradeDrafts'
+import { TradeDrafts } from './TradeDrafts'
 import { TradeHistory } from './TradeHistory'
 import { TradeSources } from './TradeSources'
 
 const PRESETS = [100, 85, 80, 70] as const
+
+function shareOf(give: number, receive: number): number {
+  const total = give + receive
+  if (total <= 0) return 50
+  return Math.max(0, Math.min(100, (give / total) * 100))
+}
+
+function isFairTrade(diff: number, give: number, receive: number): boolean {
+  const gap = Math.abs(diff)
+  const larger = Math.max(Math.abs(give), Math.abs(receive))
+  return gap <= 20 || (larger > 0 && gap <= larger * 0.05)
+}
+
+function suggestDraftName(give: TradeLine[], receive: TradeLine[]): string {
+  const lead = give[0]?.name || receive[0]?.name
+  const date = new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
+  const name = lead ? `${lead} · ${date}` : `Cambio ${date}`
+  return name.slice(0, 80)
+}
 
 function rawTotal(lines: TradeLine[]): number {
   return lines.reduce((sum, line) => sum + (line.intercambio ?? 0) * line.quantity, 0)
@@ -27,7 +48,12 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
   const trade = useTrade()
   const money = useFormatMoney()
   const { currency } = usePreferences()
-  const [tab, setTab] = useState<'calculadora' | 'historial'>('calculadora')
+  const [tab, setTab] = useState<'calculadora' | 'borradores' | 'historial'>('calculadora')
+  const [draftCount, setDraftCount] = useState(0)
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null)
+  const [draftOpen, setDraftOpen] = useState(false)
+  const [draftName, setDraftName] = useState('')
+  const [draftBusy, setDraftBusy] = useState(false)
   const [mobileSide, setMobileSide] = useState<TradeSide>('give')
   const [guideOpen, setGuideOpen] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
@@ -48,17 +74,39 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
   const receiveCards = adjusted(trade.receive, trade.receivePercent)
   const receiveValue = receiveCards + trade.cashDiffMxn
   const diff = receiveValue - giveValue
-  const scale = Math.max(Math.abs(giveValue), Math.abs(receiveValue), 1)
-  const even = Math.abs(diff) <= scale * 0.05
-  const badge = even ? 'Trato parejo' : diff > 0 ? 'Te deben diferencia' : 'Tú pones diferencia'
+  const fair = isFairTrade(diff, giveValue, receiveValue)
+  const gapLabel = money(Math.abs(diff))
+  const statusText = fair
+    ? 'La diferencia cabe en 5% o en $20 MXN.'
+    : diff < 0
+      ? `Faltan ${gapLabel} a tu favor para igualar`
+      : `Estás recibiendo ${gapLabel} de más`
+  const giveShare = shareOf(Math.max(giveValue, 0), Math.max(receiveValue, 0))
+  const givePercentLabel = Math.round(giveShare)
+  const receivePercentLabel = 100 - givePercentLabel
   const hasCards = trade.give.length + trade.receive.length > 0
+
+  useEffect(() => {
+    let live = true
+    void listTradeDrafts(session?.user.id ?? null)
+      .then((rows) => {
+        if (live) setDraftCount(rows.length)
+      })
+      .catch(() => {
+        if (live) setDraftCount(0)
+      })
+    return () => {
+      live = false
+    }
+  }, [session?.user.id, tab])
 
   return (
     <section aria-label="Intercambio" className="py-3">
-      <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Intercambio">
+      <div className="flex max-w-full flex-wrap gap-1 rounded-full border border-line p-0.5" role="tablist" aria-label="Intercambio">
         {(
           [
             ['calculadora', 'Calculadora'],
+            ['borradores', `Borradores (${draftCount})`],
             ['historial', 'Historial'],
           ] as const
         ).map(([id, label]) => (
@@ -68,7 +116,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`min-h-9 rounded-full px-4 py-1.5 text-sm ${
+            className={`min-h-9 rounded-full px-3 py-1.5 text-xs sm:px-4 sm:text-sm ${
               tab === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
             }`}
           >
@@ -84,31 +132,67 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
         ) : (
           <SignedOut onSignIn={onSignIn} />
         )
+      ) : tab === 'borradores' ? (
+        <TradeDrafts
+          session={session}
+          onSignIn={onSignIn}
+          onCount={setDraftCount}
+          onLoaded={(draftId) => {
+            setActiveDraftId(draftId)
+            setTab('calculadora')
+          }}
+        />
       ) : (
         <>
-          <div className="mt-4 border border-line px-3 py-3" aria-live="polite">
+          <div className="mt-4 rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4" aria-live="polite">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Balance</p>
-              <span className="rounded-full bg-lime px-2 py-0.5 font-display text-[12px] font-bold tracking-wide text-ink uppercase">
-                {badge}
+              <p className="font-display text-sm font-semibold tracking-wide text-paper">Balance del intercambio</p>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-display text-[12px] font-bold tracking-wide uppercase ${
+                  fair
+                    ? 'bg-lime text-accent-fg'
+                    : diff > 0
+                      ? 'border border-up text-up'
+                      : 'border border-down text-down'
+                }`}
+              >
+                {fair ? 'Trato justo' : diff > 0 ? 'A tu favor' : 'En tu contra'}
               </span>
             </div>
-            <p className="mt-1 font-display text-4xl leading-none tracking-wide">{money(diff)}</p>
-            <p className="mt-2 font-mono text-[11px] text-lime">
-              Yo doy {money(giveValue)} · Yo recibo {money(receiveCards)}
-              {trade.cashDiffMxn === 0
-                ? ''
-                : trade.cashDiffMxn > 0
-                  ? ` · recibes ${money(trade.cashDiffMxn)}`
-                  : ` · das ${money(Math.abs(trade.cashDiffMxn))}`}
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <p className="text-xs text-muted">
+                Tú das
+                <span className="mt-0.5 block font-display text-lg text-paper tabular-nums">{money(giveValue)}</span>
+              </p>
+              <p className="text-right text-xs text-muted">
+                Recibes
+                <span className="mt-0.5 block font-display text-lg text-paper tabular-nums">{money(receiveValue)}</span>
+              </p>
+            </div>
+            <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-subtle" aria-hidden="true">
+              <span className="h-full bg-lime" style={{ width: `${giveShare}%` }} />
+              <span className="h-full bg-line" style={{ width: `${100 - giveShare}%` }} />
+            </div>
+            <p className="mt-1 flex justify-between font-mono text-[11px] text-muted tabular-nums">
+              <span>{givePercentLabel}%</span>
+              <span>{receivePercentLabel}%</span>
             </p>
-            <p className="mt-1 text-[12px] text-muted">Parejo si la diferencia queda dentro de ±5%.</p>
+            <p className={`mt-2 text-sm tabular-nums ${fair ? 'text-up' : diff > 0 ? 'text-up' : 'text-down'}`}>{statusText}</p>
             <CashField
               cashDiffMxn={trade.cashDiffMxn}
               currency={currency}
               usdToMxn={usdToMxn}
               onChange={trade.setCashDiff}
             />
+            {fair ? null : (
+              <button
+                type="button"
+                onClick={() => trade.setCashDiff(giveValue - receiveCards)}
+                className="mt-3 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle"
+              >
+                Igualar con efectivo
+              </button>
+            )}
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-2">
@@ -171,6 +255,63 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             />
           </div>
 
+          {draftOpen ? (
+            <form
+              className="mt-4 flex flex-col gap-2 sm:flex-row"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void (async () => {
+                  setDraftBusy(true)
+                  setNotice(null)
+                  try {
+                    const saved = await saveTradeDraft(session?.user.id ?? null, draftName, {
+                      give: trade.give,
+                      receive: trade.receive,
+                      givePercent: trade.givePercent,
+                      receivePercent: trade.receivePercent,
+                      cashDiffMxn: trade.cashDiffMxn,
+                    })
+                    setActiveDraftId(saved.id)
+                    setDraftCount((count) => count + 1)
+                    setDraftOpen(false)
+                    setNotice(`Borrador “${saved.name}” guardado.`)
+                  } catch (reason) {
+                    setNotice(reason instanceof Error ? reason.message : 'No pude guardar el borrador.')
+                  } finally {
+                    setDraftBusy(false)
+                  }
+                })()
+              }}
+            >
+              <input
+                value={draftName}
+                onChange={(event) => setDraftName(event.target.value)}
+                maxLength={80}
+                aria-label="Nombre del borrador"
+                className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-sm text-paper outline-none"
+              />
+              <button
+                type="submit"
+                disabled={draftBusy}
+                className="h-10 rounded-full bg-lime px-4 text-sm font-semibold text-accent-fg disabled:opacity-40"
+              >
+                Guardar
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              disabled={!hasCards}
+              onClick={() => {
+                setDraftName(suggestDraftName(trade.give, trade.receive))
+                setDraftOpen(true)
+              }}
+              className="mt-4 rounded-full border border-line px-4 py-2 text-sm text-paper hover:bg-subtle disabled:opacity-40"
+            >
+              Guardar borrador
+            </button>
+          )}
+
           <button
             type="button"
             disabled={!hasCards}
@@ -181,7 +322,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               }
               setCloseOpen(true)
             }}
-            className="mt-4 w-full rounded-lg bg-lime! py-2.5 font-display text-base font-bold tracking-wide text-accent-fg uppercase disabled:opacity-40"
+            className="mt-3 w-full rounded-lg bg-lime! py-2.5 font-display text-base font-bold tracking-wide text-accent-fg uppercase disabled:opacity-40"
           >
             Guardar / Cerrar intercambio
           </button>
@@ -196,9 +337,17 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
           receiveTotal={receiveCards}
           onClose={() => setCloseOpen(false)}
           onSaved={(result, warning) => {
+            const draftId = activeDraftId
+            const userId = session?.user.id ?? null
             setCloseOpen(false)
+            setActiveDraftId(null)
             trade.clear()
             setTab('historial')
+            if (draftId && userId) {
+              void deleteTradeDraft(userId, draftId).then(() => setDraftCount((count) => Math.max(0, count - 1)))
+            } else if (draftId) {
+              void deleteTradeDraft(null, draftId).then(() => setDraftCount((count) => Math.max(0, count - 1)))
+            }
             setNotice(
               warning ??
                 (result.giveNotInBinder > 0
@@ -318,13 +467,18 @@ function TradeColumn({
       <ul className="divide-y divide-line">
         {lines.map((line) => (
           <li key={line.key} className="px-3 py-3">
-            <p className="truncate font-display text-xl leading-none tracking-wide uppercase">{line.name}</p>
+            <p className="flex items-center gap-1.5 truncate font-display text-xl leading-none tracking-wide uppercase">
+              <span className="truncate">{line.name}</span>
+              <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] tracking-normal text-muted normal-case">
+                {line.language}
+              </span>
+            </p>
             <p className="mt-1 font-mono text-[11px] text-muted">
-              {line.numberLabel || '—'} · {line.language} · {line.variantLabel}
+              {line.numberLabel || '—'} · {line.variantLabel}
               {line.binderCardId ? ' · carpeta' : ''}
               {line.photos.length > 0 ? ' · con fotos' : ''}
             </p>
-            <p className="mt-1 text-sm">
+            <p className="mt-1 text-sm tabular-nums">
               {line.intercambio == null ? 'Sin precio' : money(line.intercambio)} × {line.quantity}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">

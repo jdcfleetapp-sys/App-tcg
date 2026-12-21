@@ -5,6 +5,7 @@ import {
   matchImageGroup,
   matchMediaGroup,
   mediaFromProducts,
+  pickSetCover,
   setQuotes,
   variantsFromCatalogs,
   type GroupCatalog,
@@ -217,6 +218,8 @@ Deno.serve(async (req) => {
   let needCover = true
   let needCards = true
   let aliases: string[] = []
+  let setCodes: string[] = []
+  let setNames: string[] = []
   let japanese = false
   try {
     const body = await req.json()
@@ -232,13 +235,38 @@ Deno.serve(async (req) => {
     aliases = Array.isArray(body?.aliases)
       ? body.aliases.map((value: unknown) => clip(value, 80)).filter((value: string) => value.length > 0).slice(0, 8)
       : []
+    setCodes = Array.isArray(body?.setCodes)
+      ? body.setCodes.map((value: unknown) => clip(value, 40)).filter((value: string) => value.length > 0).slice(0, 4)
+      : []
+    setNames = Array.isArray(body?.setNames)
+      ? body.setNames.map((value: unknown) => clip(value, 160)).slice(0, 4)
+      : []
   } catch {
     return empty(400)
   }
 
   const categoryId = categoryFor(japanese)
 
-  const mediaRequest = mode === 'media' || (Boolean(setCode) && !localId && !cardNameEn && mode !== 'images' && mode !== 'quotes')
+  if (mode === 'set-covers') {
+    if (setCodes.length === 0) return json({ covers: {}, source: 'tcgcsv' }, 200, true)
+    try {
+      const groups = await loadGroups(categoryId)
+      const covers: Record<string, string> = {}
+      for (const [index, code] of setCodes.entries()) {
+        const group = matchMediaGroup(code, setNames[index] ?? '', groups)
+        if (!group) continue
+        const products = await loadProducts(categoryId, group)
+        const cover = pickSetCover(products)
+        if (cover) covers[code] = cover
+      }
+      return json({ covers, source: 'tcgcsv' }, 200, true)
+    } catch (error) {
+      console.error('tcgcsv-prices set-covers', error instanceof Error ? error.message : 'unknown')
+      return json({ covers: {}, source: 'tcgcsv' }, 502)
+    }
+  }
+
+  const mediaRequest = mode === 'media' || (Boolean(setCode) && !localId && !cardNameEn && mode !== 'images' && mode !== 'quotes' && mode !== 'set-covers')
   if (mediaRequest) {
     const code = setCode || setId
     if (!code && !setNameEn) {

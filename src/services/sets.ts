@@ -1,4 +1,5 @@
-import { localLogoUrl } from '../data/localLogoFiles'
+import { japaneseLocalLogo, localLogoUrl } from '../data/localLogoFiles'
+import { upgradeTcgplayerImage } from '../lib/cardImages'
 import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
 import { CATALOG_TTL_MS } from '../lib/appCache'
@@ -625,12 +626,8 @@ export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): strin
       if (!cleanUrl || urls.includes(cleanUrl) || isCardBackUrl(cleanUrl)) return
       urls.push(cleanUrl)
     }
+    push(japaneseLocalLogo(set.id))
     for (const url of set.logoUrls ?? []) push(url)
-    if (set.serieId && set.serieId !== 'misc') {
-      push(`https://assets.tcgdex.net/ja/${set.serieId}/${set.id}/logo.webp`)
-      push(`https://assets.tcgdex.net/ja/${set.serieId}/${set.id}/logo.png`)
-    }
-    push(set.symbolUrl)
     return urls
   }
   const local = LOCAL_SET_LOGOS[set.id]
@@ -732,6 +729,116 @@ const coverMemory = new Map<string, string | null>()
 const cardMediaMemory = new Map<string, TcgcsvCardImages>()
 const coverInflight = new Map<string, Promise<string | null>>()
 const cardMediaInflight = new Map<string, Promise<TcgcsvCardImages>>()
+
+const JP_COVER_KEY = 'app_tcg_jp_covers_v2'
+const JP_COVER_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const jpCoverMemory = new Map<string, { url: string | null; savedAt: number }>()
+const jpCoverWaiters = new Map<string, { name: string; resolvers: Array<(url: string | null) => void> }>()
+const jpCoverInflight = new Set<string>()
+let jpCoverTimer = 0
+let jpCoverActive = 0
+
+function readJapaneseCoverCache(): Record<string, { url: string | null; savedAt: number }> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(JP_COVER_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, { url?: unknown; savedAt?: unknown }>
+    const covers: Record<string, { url: string | null; savedAt: number }> = {}
+    for (const [id, row] of Object.entries(parsed)) {
+      if (!row || typeof row.savedAt !== 'number' || Date.now() - row.savedAt >= JP_COVER_TTL_MS) continue
+      const url = typeof row.url === 'string' && row.url.startsWith('https://') ? upgradeTcgplayerImage(row.url, 'grid') : null
+      covers[id.toLowerCase()] = { url, savedAt: row.savedAt }
+    }
+    return covers
+  } catch {
+    return {}
+  }
+}
+
+function writeJapaneseCoverCache(id: string, url: string | null) {
+  const key = id.toLowerCase()
+  const row = { url, savedAt: Date.now() }
+  jpCoverMemory.set(key, row)
+  if (typeof localStorage === 'undefined') return
+  try {
+    const current = readJapaneseCoverCache()
+    current[key] = row
+    localStorage.setItem(JP_COVER_KEY, JSON.stringify(current))
+  } catch {
+    // La portada se vuelve a pedir si el navegador bloquea el almacenamiento.
+  }
+}
+
+async function fetchJapaneseCoverBatch(ids: string[]) {
+  try {
+    const { data, error } = await invokeFunction<{ covers?: unknown }>(
+      'tcgcsv-prices',
+      {
+        mode: 'set-covers',
+        market: 'jp',
+        lang: 'ja',
+        setCodes: ids,
+        setNames: ids.map((id) => jpCoverWaiters.get(id)?.name ?? ''),
+      },
+      20000,
+    )
+    if (error || !data) throw new Error('covers')
+    const covers = typeof data.covers === 'object' && data.covers ? (data.covers as Record<string, unknown>) : {}
+    for (const id of ids) {
+      const raw = covers[id] ?? covers[id.toLowerCase()] ?? covers[id.toUpperCase()]
+      const url = typeof raw === 'string' && raw.startsWith('https://') ? upgradeTcgplayerImage(raw, 'grid') : null
+      writeJapaneseCoverCache(id, url)
+      const waiters = jpCoverWaiters.get(id)?.resolvers ?? []
+      jpCoverWaiters.delete(id)
+      for (const resolve of waiters) resolve(url)
+    }
+  } catch {
+    for (const id of ids) {
+      const waiters = jpCoverWaiters.get(id)?.resolvers ?? []
+      jpCoverWaiters.delete(id)
+      for (const resolve of waiters) resolve(null)
+    }
+  } finally {
+    for (const id of ids) jpCoverInflight.delete(id)
+  }
+}
+
+function flushJapaneseCovers() {
+  while (jpCoverActive < 2) {
+    const ids = [...jpCoverWaiters.keys()].filter((id) => !jpCoverInflight.has(id)).slice(0, 4)
+    if (ids.length === 0) return
+    for (const id of ids) jpCoverInflight.add(id)
+    jpCoverActive += 1
+    void fetchJapaneseCoverBatch(ids).finally(() => {
+      jpCoverActive -= 1
+      flushJapaneseCovers()
+    })
+  }
+}
+
+export function requestJapaneseCover(setId: string, setName = ''): Promise<string | null> {
+  const key = setId.trim().toLowerCase()
+  if (!key) return Promise.resolve(null)
+  const memory = jpCoverMemory.get(key)
+  if (memory && Date.now() - memory.savedAt < JP_COVER_TTL_MS) return Promise.resolve(memory.url)
+  const stored = readJapaneseCoverCache()[key]
+  if (stored) {
+    jpCoverMemory.set(key, stored)
+    return Promise.resolve(stored.url)
+  }
+  return new Promise((resolve) => {
+    const current = jpCoverWaiters.get(key)
+    if (current) {
+      if (!current.name && setName.trim()) current.name = setName.trim()
+      current.resolvers.push(resolve)
+    } else {
+      jpCoverWaiters.set(key, { name: setName.trim(), resolvers: [resolve] })
+    }
+    window.clearTimeout(jpCoverTimer)
+    jpCoverTimer = window.setTimeout(flushJapaneseCovers, 40)
+  })
+}
 
 export async function resolveSetCover(setCode: string, setNameEn: string, market: 'jp' | 'western' = 'western'): Promise<string | null> {
   const key = mediaKey(setCode, market)

@@ -197,25 +197,31 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
                   <button
                     type="button"
                     onClick={() => choose(set.id)}
-                    className="group relative flex h-full w-full flex-col items-center overflow-hidden rounded-xl border border-line bg-ink p-3 pb-4 text-center transition hover:border-lime"
+                    className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-line bg-surface p-2.5 text-left transition hover:border-lime"
                   >
-                    {set.releaseDate ? (
-                      <span className="absolute top-2 right-2 text-[10px] text-muted">{formatRelease(set.releaseDate, viewLang)}</span>
-                    ) : null}
-                    <span className="mt-4 flex h-28 w-full items-center justify-center overflow-hidden">
-                      <span className="flex w-full items-center justify-center transition-transform duration-300 ease-out group-hover:scale-105">
+                    <span className="relative flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-line/70 bg-[#181E1A] p-4 [[data-theme=light]_&]:bg-neutral-100/90 sm:h-32">
+                      {set.releaseDate ? (
+                        <span className="absolute top-2 right-2.5 text-[10px] font-medium text-[var(--color-muted)] tabular-nums">
+                          {formatRelease(set.releaseDate, viewLang)}
+                        </span>
+                      ) : null}
+                      <span className="flex h-full w-full items-center justify-center transition-transform duration-300 ease-out group-hover:scale-105">
                         <SetLogo set={set} lang={viewLang} name={title} />
                       </span>
                     </span>
-                    <p className="mt-2 line-clamp-2 min-h-8 text-xs font-semibold text-paper">{title}</p>
-                    <p className="mt-1 text-[10px] text-muted">{target ? `${target} cartas` : 'Cartas'}</p>
-                    {owned.unique > 0 ? (
-                      <p className="mt-0.5 text-[10px] text-muted">
-                        {owned.unique}/{target ?? '—'} · {value}
-                      </p>
-                    ) : null}
-                    <span className="absolute inset-x-0 bottom-0 h-1 bg-line">
-                      <span className="block h-full bg-lime" style={{ width: `${percent}%` }} />
+                    <span className="mt-2.5 flex w-full flex-col gap-1 px-1 pb-0.5">
+                      <span className="line-clamp-1 text-sm font-semibold text-paper" title={title}>
+                        {title}
+                      </span>
+                      <span className="flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+                        <span>{target ? `${owned.unique}/${target} cartas` : `${owned.unique} cartas`}</span>
+                        {owned.unique > 0 ? <span className="font-medium text-paper">{value}</span> : null}
+                      </span>
+                      {owned.unique > 0 ? (
+                        <span className="mt-0.5 block h-1 w-full overflow-hidden rounded-full bg-line">
+                          <span className="block h-full rounded-full bg-lime transition-all" style={{ width: `${percent}%` }} />
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                 </li>
