@@ -1,6 +1,8 @@
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
 import { searchCards, type CardHit } from '../../services/tcgdex'
 
+export type ScanStamp = '30th' | '25th' | '1st_edition'
+
 export type ScanRead = {
   game: 'pokemon' | 'other'
   name: string
@@ -10,6 +12,7 @@ export type ScanRead = {
   hp: number | null
   firstAttack: string | null
   visualRarity: string | null
+  stamp: ScanStamp | null
   language: string
   remaining: number | null
   unlimited: boolean
@@ -23,23 +26,91 @@ export type ScanMatch = {
 
 type CardHints = { hp: number | null; rarity: string; attack: string }
 
+const CLASSIC_30TH_SETS = ['30th-c']
+const CLASSIC_25TH_SETS = ['cel25cc']
+
 export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
   if (!scan.name && !scan.number) return { selected: null, confidence: 'review', candidates: [] }
 
-  const [numbered, byName] = await Promise.all([
+  const anniversarySets = scan.stamp === '30th' ? CLASSIC_30TH_SETS : scan.stamp === '25th' ? CLASSIC_25TH_SETS : [...CLASSIC_30TH_SETS, ...CLASSIC_25TH_SETS]
+  const [numbered, byName, anniversary] = await Promise.all([
     scan.number ? searchCards(scan.name ? `${scan.name} ${scan.number}` : scan.number).catch(() => []) : Promise.resolve([]),
     scan.name ? searchCards(scan.name).catch(() => []) : Promise.resolve([]),
+    scan.name ? loadAnniversaryHits(scan.name, anniversarySets) : Promise.resolve([]),
   ])
   const exact = scan.number ? dedupeHits(numbered.filter((hit) => sameCollectorNumber(hit.localId, scan.number ?? ''))) : []
-  const pool = dedupeHits([...exact, ...byName, ...numbered]).slice(0, 10)
+  const reprints = await matchingReprints(anniversary, scan, exact[0] ?? null)
+  const pool = dedupeHits([...reprints, ...exact, ...byName, ...numbered]).slice(0, 12)
 
-  if (exact.length === 1) {
+  if (scan.stamp === '30th' || scan.stamp === '25th') {
+    const stamped = preferStamped(pool, scan, reprints)
+    if (stamped) {
+      const unique = reprints.filter((hit) => sameName(hit, scan.name)).length === 1
+      return { selected: stamped, confidence: unique ? 'high' : 'review', candidates: placeFirst(stamped, pool) }
+    }
+    const fallback = exact[0] ?? pool[0] ?? null
+    return { selected: fallback, confidence: 'review', candidates: placeFirst(fallback, pool) }
+  }
+
+  const ambiguous = reprints.length > 0 && exact.some((hit) => !isAnniversarySet(hit.setId))
+  if (exact.length === 1 && !ambiguous) {
     const hit = exact[0] ?? null
     return { selected: hit, confidence: 'high', candidates: placeFirst(hit, pool) }
   }
 
   const ranked = await rankByHints(pool, scan)
-  return { selected: ranked[0] ?? null, confidence: 'review', candidates: ranked }
+  const selected = ranked[0] ?? null
+  return { selected, confidence: 'review', candidates: ranked }
+}
+
+function preferStamped(pool: CardHit[], scan: ScanRead, reprints: CardHit[]): CardHit | null {
+  const numberedAnniversary = pool.find(
+    (hit) => stampSet(hit, scan.stamp) && scan.number != null && sameCollectorNumber(hit.localId, scan.number),
+  )
+  if (numberedAnniversary) return numberedAnniversary
+  const named = reprints.filter((hit) => stampSet(hit, scan.stamp) && sameName(hit, scan.name))
+  return named[0] ?? null
+}
+
+function stampSet(hit: CardHit, stamp: ScanRead['stamp']): boolean {
+  if (stamp === '30th') return hit.setId === '30th-c' || hit.setId === '30th' || /30th|30\.|aniversario/i.test(`${hit.setId} ${hit.setName} ${hit.setNameEn ?? ''}`)
+  if (stamp === '25th') return hit.setId === 'cel25cc' || hit.setId === 'cel25' || /celebrations|classic collection/i.test(`${hit.setName} ${hit.setNameEn ?? ''}`)
+  return false
+}
+
+function isAnniversarySet(setId: string): boolean {
+  return setId === '30th-c' || setId === 'cel25cc' || setId === '30th' || setId === 'cel25'
+}
+
+async function loadAnniversaryHits(name: string, setIds: string[]): Promise<CardHit[]> {
+  const groups = await Promise.all(setIds.map((setId) => searchCards(name, setId).catch(() => [])))
+  return dedupeHits(groups.flat()).filter((hit) => sameName(hit, name))
+}
+
+async function matchingReprints(hits: CardHit[], scan: ScanRead, original: CardHit | null): Promise<CardHit[]> {
+  if (hits.length === 0) return []
+  if (scan.stamp === '30th' || scan.stamp === '25th') return hits.filter((hit) => stampSet(hit, scan.stamp))
+  const kept: CardHit[] = []
+  for (const hit of hits) {
+    if (await looksLikeReprint(hit, scan, original)) kept.push(hit)
+  }
+  return kept
+}
+
+async function looksLikeReprint(hit: CardHit, scan: ScanRead, original: CardHit | null): Promise<boolean> {
+  if (!sameName(hit, scan.name)) return false
+  const hints = await cardHints(hit.id)
+  if (scan.hp != null && hints.hp != null) return hints.hp === scan.hp
+  if (!original || isAnniversarySet(original.setId)) return false
+  const base = await cardHints(original.id)
+  if (base.hp != null && hints.hp != null) return base.hp === hints.hp
+  return sameName(original, scan.name)
+}
+
+function sameName(hit: CardHit, name: string): boolean {
+  const wanted = fold(name)
+  if (!wanted) return false
+  return fold(hit.name) === wanted || fold(hit.nameEn) === wanted || (hit.nameEs != null && fold(hit.nameEs) === wanted)
 }
 
 function numberBoost(hit: CardHit, scan: ScanRead): number {

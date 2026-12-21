@@ -12,7 +12,7 @@ import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { applyContinuousFocus, applyTorch, readCameraCaps, refocusTrack } from './camera'
 import { captureFile, captureGuide, guideLuma, lumaVariance, meanAbsDiff } from './crop'
-import { matchScan, printedNumber, sameCollectorNumber, type ScanRead } from './matchScan'
+import { matchScan, printedNumber, type ScanRead, type ScanStamp } from './matchScan'
 
 const STABLE_DIFF = 28
 const SCENE_CHANGE_DIFF = 40
@@ -380,7 +380,7 @@ export function ScannerPanel({
   }
 
   async function chooseCandidate(item: ScanItem, hit: CardHit) {
-    const confidence = item.read?.number && sameCollectorNumber(hit.localId, item.read.number) ? 'high' : 'review'
+    const confidence = 'high'
     patchItem(item.id, { selectedId: hit.id, confidence, status: 'ready', message: '', priceMxn: null })
     try {
       const quote = await loadQuote(hit.id, item.language, fx)
@@ -644,6 +644,7 @@ function TrayCard({
           ) : (
             <>
               <span className="line-clamp-2 text-sm leading-tight">{number ? `${name} • ${number}` : name}</span>
+              {hit?.setName ? <span className="mt-0.5 block truncate text-[10px] text-white/70">{hit.setName}</span> : null}
               <span className="mt-1 block font-mono text-[11px] text-lime">{formatDisplayAmount(item.priceMxn, currency, usdToMxn)}</span>
             </>
           )}
@@ -714,6 +715,7 @@ function ScanDetail({
                 className="aspect-[2.5/3.5] w-full rounded-lg object-cover"
               />
               <span className="mt-1 block truncate text-[11px]">{candidate.name}</span>
+              <span className="block truncate font-mono text-[10px] text-muted">{candidate.setName}</span>
               <span className="block truncate font-mono text-[10px] text-muted">{candidate.numberLabel}</span>
             </button>
           ))}
@@ -758,7 +760,7 @@ function ReviewRow({
         />
         <div className="min-w-0 flex-1">
           <p className="truncate font-display text-xl tracking-wide uppercase">{name}</p>
-          <p className="font-mono text-xs text-muted">{number || item.message || 'Sin coincidencia'}</p>
+          <p className="font-mono text-xs text-muted">{[number, hit?.setName].filter(Boolean).join(' · ') || item.message || 'Sin coincidencia'}</p>
           {item.confidence === 'review' && item.status === 'ready' ? (
             <button type="button" onClick={onChangeCard} className="mt-1 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">
               Revisar
@@ -911,6 +913,8 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     hp?: number | null
     firstAttack?: string | null
     visualRarity?: string | null
+    stamp?: string | null
+    specialStamp?: string | null
     language?: string
     remaining?: number | null
     unlimited?: boolean
@@ -926,6 +930,7 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     hp: positiveInt(body?.hp),
     firstAttack: cleanLabel(body?.firstAttack),
     visualRarity: cleanLabel(body?.visualRarity),
+    stamp: cleanStamp(body?.stamp ?? body?.specialStamp),
     language: typeof body?.language === 'string' ? body.language : 'other',
     unlimited: body?.unlimited === true,
     remaining: body?.unlimited === true || typeof body?.remaining !== 'number' ? null : body.remaining,
@@ -946,6 +951,20 @@ function cleanSetCode(value: unknown): string | null {
   const code = value.trim().toUpperCase()
   if (!/^[A-Z0-9]{2,10}$/.test(code)) return null
   return code
+}
+
+function cleanStamp(value: unknown): ScanStamp | null {
+  if (typeof value !== 'string') return null
+  const text = value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+  if (!text || text === 'null' || text === 'none') return null
+  if (text.includes('30')) return '30th'
+  if (text.includes('25')) return '25th'
+  if (text.includes('1st') || text.includes('firstedition') || text === 'edition1') return '1st_edition'
+  return null
 }
 
 function cleanLabel(value: unknown): string | null {

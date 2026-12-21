@@ -2,6 +2,29 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Escáner y reimpresiones de aniversario
+
+- **Bloque:** Escáner.
+- **Resumen:** Gemini devuelve el sello `30th`, `25th` o `1st_edition` y los dígitos del sello. El prompt pide no fiarse del número original ni del copyright de 1995–98 cuando hay sello de aniversario. Con sello `30th`, el escáner elige la Colección Clásica del 30.º (`30th-c`) aunque TCGdex numere esa carta distinto del `58/102` impreso. Con sello `25th`, prioriza Celebrations Classic Collection (`cel25cc`). Si el sello no se lee y existe la misma carta en Base Set y en la colección clásica, el lote queda en `Revisar` y se puede cambiar de versión con un toque. El lote muestra el nombre de la expansión.
+- **Archivos tocados:**
+  - `supabase/functions/scan-card/index.ts`
+  - `src/features/scanner/matchScan.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-19 — Idioma e imágenes de Explorar
+
+- **Bloque:** Fase 2, Explorar, búsqueda e idioma.
+- **Resumen:** Destacadas y resultados respetan `EN` o `ES-LATAM` en arte, nombre y expansión. La búsqueda unificada toma como datos principales los del idioma activo y arma las URLs de TCGdex en ese idioma. Si falta el escaneo, `CardImage` prueba `webp`, `png`, el otro idioma y TCGCSV, y al cambiar el navbar reinicia esa cadena para no dejar cartas en blanco.
+- **Archivos tocados:**
+  - `src/lib/cardImages.ts`
+  - `src/services/tcgdex.ts`
+  - `src/features/search/cardAssets.ts`
+  - `src/features/search/CardImage.tsx`
+  - `src/features/search/ExploreGrid.tsx`
+  - `src/features/search/SearchPanel.tsx`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-19 — Explorar compacto, ficha instantánea y precios en lote
 
 - **Bloque:** Fase 2, Explorar, ficha, carpetas y velocidad.

@@ -29,6 +29,14 @@ const PROMPT = [
   'hp: puntos de vida impresos, entero, o null.',
   'firstAttack: nombre del primer ataque, o cadena vacía.',
   'visualRarity: rareza que se ve (Full Art, Special Illustration Rare, Hyper Rare, Illustration Rare, Ultra Rare, Rare, Common) o cadena vacía.',
+  'stamp: mira la carta completa y también la segunda imagen. El sello puede estar abajo a la izquierda o abajo a la derecha del arte, y a veces solo se ve entero en la carta completa.',
+  'stampDigits: copia solo los dígitos escritos dentro del sello, "30" o "25". Si no hay sello o no se leen los dígitos, null. No uses el copyright ni el número de la carta.',
+  'stamp "30th" si ves el sello del 30.º aniversario: cabeza de Pikachu con el número 30 en ojos o mejillas, o el borde holográfico de confeti y estrellas de 30th Celebration Classic Collection.',
+  'stamp "25th" si ves el sello del 25.º aniversario: cabeza de Pikachu con el número 25 en las mejillas, de Celebrations.',
+  'Lee el número dibujado dentro del sello. Si dice 30, stamp es "30th". Si dice 25, stamp es "25th". No intercambies 25 y 30, y no respondas 25th solo porque la carta parece una reimpresión clásica.',
+  'stamp "1st_edition" si ves el sello Edition 1 a la izquierda del arte.',
+  'stamp null si no hay ningún sello especial o no estás seguro.',
+  'No te dejes engañar por el número original (por ejemplo 58/102) ni por el copyright 1995, 1996 o 1998. Si hay sello 30th o 25th, es una reimpresión moderna aunque el número y el copyright sean los de la carta clásica.',
   'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
   'language: "es", "en" u "other".',
   'Responde solo JSON.',
@@ -45,6 +53,8 @@ const RESPONSE_SCHEMA = {
     hp: { type: 'INTEGER', nullable: true },
     firstAttack: { type: 'STRING' },
     visualRarity: { type: 'STRING' },
+    stamp: { type: 'STRING', nullable: true },
+    stampDigits: { type: 'STRING', nullable: true },
     language: { type: 'STRING' },
   },
   required: ['game', 'name', 'language'],
@@ -232,6 +242,13 @@ async function askGemini(key: string, cardImage: string, cornerImage: string): P
     lastStatus = first.status
     if (first.status === 400) console.error(first.text)
     if (first.status === 404) continue
+    if (first.status === 503) {
+      const retry = await callGemini(key, model, cardImage, cornerImage, true)
+      console.error('scan-card gemini', JSON.stringify({ model, status: retry.status, retry: true }))
+      if (retry.ok) return readGeminiPayload(retry.text)
+      lastStatus = retry.status
+      break
+    }
     if (first.status !== 400) break
     const second = await callGemini(key, model, cardImage, cornerImage, false)
     console.error('scan-card gemini', JSON.stringify({ model, status: second.status, schema: false }))
@@ -260,7 +277,7 @@ async function callGemini(
   withSchema: boolean,
 ): Promise<{ ok: boolean; status: number; text: string }> {
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 280,
+    maxOutputTokens: 360,
     responseMimeType: 'application/json',
   }
   if (withSchema) generationConfig.responseSchema = RESPONSE_SCHEMA
@@ -298,6 +315,8 @@ function parseScan(text: string): {
   hp: number | null
   firstAttack: string | null
   visualRarity: string | null
+  stamp: '30th' | '25th' | '1st_edition' | null
+  stampDigits: string | null
   game: 'pokemon' | 'other'
   language: string
 } | null {
@@ -311,9 +330,25 @@ function parseScan(text: string): {
   const hp = cleanInt(value.hp)
   const firstAttack = cleanText(value.firstAttack)
   const visualRarity = cleanText(value.visualRarity)
+  const stampDigits = cleanText(value.stampDigits)
+  const stamp = cleanStamp(value.stampDigits) ?? cleanStamp(value.stamp ?? value.specialStamp)
   const language = normalizeLanguage(typeof value.language === 'string' ? value.language : '')
   if (game === 'pokemon' && !name && !number) return null
-  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, game, language }
+  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, game, language }
+}
+
+function cleanStamp(value: unknown): '30th' | '25th' | '1st_edition' | null {
+  if (typeof value !== 'string') return null
+  const text = value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+  if (!text || text === 'null' || text === 'none') return null
+  if (text.includes('30')) return '30th'
+  if (text.includes('25')) return '25th'
+  if (text.includes('1st') || text.includes('firstedition') || text === 'edition1') return '1st_edition'
+  return null
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
