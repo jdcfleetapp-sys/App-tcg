@@ -12,7 +12,7 @@ import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { applyContinuousFocus, applyTorch, readCameraCaps, refocusTrack } from './camera'
 import { captureFile, captureGuide, guideLuma, lumaVariance, meanAbsDiff } from './crop'
-import { matchScan, printedNumber, type ScanRead, type ScanStamp } from './matchScan'
+import { matchScan, normalizeScanLanguage, printedNumber, scanLanguageFor, type ScanRead, type ScanStamp } from './matchScan'
 
 const STABLE_DIFF = 28
 const SCENE_CHANGE_DIFF = 40
@@ -282,7 +282,7 @@ export function ScannerPanel({
     setItems((current) => [...current, blankItem(id, previewUrl, langRef.current)])
     try {
       const read = await scanCard(cardImageBase64, cornerImageBase64)
-      console.info('[scan-card]', { stamp: read.stamp, name: read.name, number: read.number, totalInSet: read.totalInSet })
+      console.info('[scan-card]', { stamp: read.stamp, name: read.name, number: read.number, totalInSet: read.totalInSet, language: read.language })
       if (read.unlimited) setRemaining(null)
       else if (typeof read.remaining === 'number') setRemaining(read.remaining)
       if (read.game !== 'pokemon') {
@@ -295,7 +295,7 @@ export function ScannerPanel({
         showBrief('Ya está en el lote')
         return
       }
-      const language = languageFor(read, langRef.current)
+      const language = scanLanguageFor(read.language, langRef.current)
       const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
       patchItem(id, {
         status: 'ready',
@@ -380,6 +380,17 @@ export function ScannerPanel({
     if (detailId === id) setDetailId(null)
   }
 
+  async function changeReviewItem(item: ScanItem, patch: Partial<ScanItem>) {
+    patchItem(item.id, patch)
+    if (!patch.language || patch.language === item.language || !item.selectedId) return
+    try {
+      const quote = await loadQuote(item.selectedId, patch.language, fx)
+      patchItem(item.id, { priceMxn: quote.priceMxn, variants: quote.variants, variant: quote.variant })
+    } catch {
+      patchItem(item.id, { message: 'No pude cargar el precio de esa carta.' })
+    }
+  }
+
   async function chooseCandidate(item: ScanItem, hit: CardHit) {
     const confidence = 'high'
     patchItem(item.id, { selectedId: hit.id, confidence, status: 'ready', message: '', priceMxn: null })
@@ -446,7 +457,7 @@ export function ScannerPanel({
                 <ReviewRow
                   key={item.id}
                   item={item}
-                  onChange={(patch) => patchItem(item.id, patch)}
+                  onChange={(patch) => void changeReviewItem(item, patch)}
                   onOpen={() => {
                     if (item.selectedId) {
                       const hit = selectedHit(item)
@@ -655,6 +666,7 @@ function TrayCard({
               <span className="mt-1 block font-mono text-[11px] text-lime">{formatDisplayAmount(item.priceMxn, currency, usdToMxn)}</span>
             </>
           )}
+          {item.status === 'ready' ? <LanguageBadge language={item.language} tone="tray" /> : null}
           {item.status === 'ready' && item.confidence === 'review' ? (
             <span className="mt-1 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">Revisar</span>
           ) : null}
@@ -707,9 +719,12 @@ function ScanDetail({
           </figure>
         </div>
         {item.message ? <p className="mt-3 font-mono text-xs text-muted">{item.message}</p> : null}
-        <p className="mt-3 font-mono text-[10px] text-muted">
-          Sello leído: {item.read?.stamp ?? 'null'}
-          {hit?.setId ? ` · ${hit.setId}` : ''}
+        <p className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted">
+          <span>
+            Sello leído: {item.read?.stamp ?? 'null'}
+            {hit?.setId ? ` · ${hit.setId}` : ''}
+          </span>
+          <LanguageBadge language={item.language} />
         </p>
         <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Resultados alternativos</p>
         <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
@@ -778,6 +793,7 @@ function ReviewRow({
         <div className="min-w-0 flex-1">
           <p className="truncate font-display text-xl tracking-wide uppercase">{name}</p>
           <p className="font-mono text-xs text-muted">{[number, hit?.setName].filter(Boolean).join(' · ') || item.message || 'Sin coincidencia'}</p>
+          <LanguageBadge language={item.language} />
           {item.confidence === 'review' && item.status === 'ready' ? (
             <button type="button" onClick={onChangeCard} className="mt-1 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">
               Revisar
@@ -883,10 +899,18 @@ function blankItem(id: string, previewUrl: string, language: CardLanguage): Scan
   }
 }
 
-function languageFor(read: ScanRead, fallback: CardLanguage): CardLanguage {
-  if (read.language === 'en') return 'EN'
-  if (read.language === 'es') return 'ES-LATAM'
-  return fallback
+function LanguageBadge({ language, tone = 'sheet' }: { language: CardLanguage; tone?: 'tray' | 'sheet' }) {
+  return (
+    <span
+      className={
+        tone === 'tray'
+          ? 'mt-1 inline-block rounded-full border border-white/25 px-1.5 py-0.5 font-mono text-[10px] tracking-wide text-white/80'
+          : 'mt-1 inline-block rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] tracking-wide text-muted'
+      }
+    >
+      {language}
+    </span>
+  )
 }
 
 async function loadQuote(cardId: string, language: CardLanguage, fx: FxRates): Promise<Quote> {
@@ -942,7 +966,7 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     stampDigits?: string | null
     stampConfidence?: string | null
     specialStamp?: string | null
-    language?: string
+    language?: string | null
     remaining?: number | null
     unlimited?: boolean
   }
@@ -958,7 +982,7 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     firstAttack: cleanLabel(body?.firstAttack),
     visualRarity: cleanLabel(body?.visualRarity),
     stamp: readStamp(body?.stampDigits, body?.stamp ?? body?.specialStamp, body?.stampConfidence),
-    language: typeof body?.language === 'string' ? body.language : 'other',
+    language: normalizeScanLanguage(body?.language),
     unlimited: body?.unlimited === true,
     remaining: body?.unlimited === true || typeof body?.remaining !== 'number' ? null : body.remaining,
   }

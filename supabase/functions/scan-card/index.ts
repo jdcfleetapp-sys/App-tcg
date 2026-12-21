@@ -42,7 +42,7 @@ const PROMPT = [
   'No te dejes engañar por el número original (por ejemplo 58/102) ni por el copyright 1995, 1996 o 1998. Si hay sello 30th o 25th, es una reimpresión moderna aunque el número y el copyright sean los de la carta clásica.',
   'stamp y stampDigits son obligatorios. Si no hay sello, ambos son null.',
   'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
-  'language: "es", "en" u "other".',
+  'language: determina el idioma leyendo el texto impreso en la carta. "ES-LATAM" si ves términos en español (PS, PI, Pokémon Básico, Fase 1, Fase 2, Debilidad, Resistencia, Coste de retirada, Costo de retirada, Entrenador, Partidario). "EN" si ves términos en inglés (HP, Basic, Stage 1, Stage 2, Weakness, Resistance, Retreat cost, Trainer, Supporter). null si no se distingue con claridad.',
   'Responde solo JSON.',
 ].join('\n')
 
@@ -60,7 +60,7 @@ const RESPONSE_SCHEMA = {
     stamp: { type: 'STRING', nullable: true },
     stampDigits: { type: 'STRING', nullable: true },
     stampConfidence: { type: 'STRING', nullable: true },
-    language: { type: 'STRING' },
+    language: { type: 'STRING', nullable: true },
   },
   required: ['game', 'name', 'language', 'stamp', 'stampDigits'],
 }
@@ -324,7 +324,7 @@ function parseScan(text: string): {
   stampDigits: string | null
   stampConfidence: 'high' | 'low' | null
   game: 'pokemon' | 'other'
-  language: string
+  language: 'ES-LATAM' | 'EN' | null
 } | null {
   const value = parseJsonObject(text)
   if (!value) return null
@@ -339,7 +339,7 @@ function parseScan(text: string): {
   const stampDigits = cleanText(value.stampDigits)
   const stamp = cleanStamp(value.stampDigits) ?? cleanStamp(value.stamp ?? value.specialStamp)
   const stampConfidence = cleanConfidence(value.stampConfidence, stamp, stampDigits)
-  const language = normalizeLanguage(typeof value.language === 'string' ? value.language : '')
+  const language = normalizeLanguage(value.language)
   if (game === 'pokemon' && !name && !number) return null
   return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language }
 }
@@ -395,13 +395,19 @@ function normalizeGame(value: string): 'pokemon' | 'other' {
   return 'other'
 }
 
-function normalizeLanguage(value: string): string {
-  const text = value.toLowerCase()
-  if (text.startsWith('es') || text.includes('spanish') || text.includes('español') || text.includes('espanol')) {
-    return 'es'
+function normalizeLanguage(value: unknown): 'ES-LATAM' | 'EN' | null {
+  if (typeof value !== 'string') return null
+  const text = value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim()
+    .toLowerCase()
+  if (!text || text === 'null' || text === 'other' || text === 'unknown') return null
+  if (text === 'es-latam' || text.startsWith('es') || text.includes('spanish') || text.includes('espanol')) {
+    return 'ES-LATAM'
   }
-  if (text.startsWith('en') || text.includes('english') || text.includes('ingl')) return 'en'
-  return 'other'
+  if (text === 'en' || text.startsWith('en') || text.includes('english') || text.includes('ingles')) return 'EN'
+  return null
 }
 
 function cleanInt(value: unknown): number | null {

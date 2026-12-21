@@ -1,3 +1,4 @@
+import type { CardLanguage } from '../../engine/priceEngine'
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
 import { cardImageFromTcgcsv, getSetCards, loadSetCardImages, type SetCard, type TcgcsvCardImages } from '../../services/sets'
@@ -15,9 +16,26 @@ export type ScanRead = {
   firstAttack: string | null
   visualRarity: string | null
   stamp: ScanStamp | null
-  language: string
+  language: CardLanguage | null
   remaining: number | null
   unlimited: boolean
+}
+
+export function normalizeScanLanguage(value: unknown): CardLanguage | null {
+  if (typeof value !== 'string') return null
+  const text = value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim()
+    .toLowerCase()
+  if (!text || text === 'null' || text === 'other' || text === 'unknown') return null
+  if (text === 'es-latam' || text.startsWith('es') || text.includes('spanish') || text.includes('espanol')) return 'ES-LATAM'
+  if (text === 'en' || text.startsWith('en') || text.includes('english') || text.includes('ingles')) return 'EN'
+  return null
+}
+
+export function scanLanguageFor(language: CardLanguage | null | undefined, fallback: CardLanguage): CardLanguage {
+  return language === 'EN' || language === 'ES-LATAM' ? language : fallback
 }
 
 export type ScanMatch = {

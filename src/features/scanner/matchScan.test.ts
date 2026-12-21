@@ -45,7 +45,7 @@ function read(card: (typeof CLASSIC_30TH)[number], stamp: ScanRead['stamp']): Sc
     firstAttack: null,
     visualRarity: null,
     stamp,
-    language: 'en',
+    language: 'EN',
     remaining: null,
     unlimited: true,
   }

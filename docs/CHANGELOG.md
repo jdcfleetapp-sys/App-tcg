@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Escáner: idioma detectado en la carta
+
+- **Bloque:** Escáner.
+- **Resumen:** `scan-card` pide a Gemini el idioma impreso de la carta: `ES-LATAM`, `EN` o `null` si no se distingue. El lote preselecciona ese idioma, muestra un badge discreto en la tarjeta y en el detalle, y calcula el precio estimado con ese idioma. Si la lectura viene vacía, usa el idioma del navbar. En Revisar se puede cambiar a mano y el precio se recalcula.
+- **Archivos tocados:**
+  - `supabase/functions/scan-card/index.ts`
+  - `src/features/scanner/matchScan.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `src/features/scanner/matchScan.test.ts`
+  - `src/features/scanner/scanLanguage.test.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-21 — Navegación, idioma, ficha y pulido visual
 
 - **Bloque:** App, Explorar, Expansiones, Ficha, Escáner, Cambios.
