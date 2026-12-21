@@ -30,13 +30,17 @@ const PROMPT = [
   'firstAttack: nombre del primer ataque, o cadena vacía.',
   'visualRarity: rareza que se ve (Full Art, Special Illustration Rare, Hyper Rare, Illustration Rare, Ultra Rare, Rare, Common) o cadena vacía.',
   'stamp: mira la carta completa y también la segunda imagen. El sello puede estar abajo a la izquierda o abajo a la derecha del arte, y a veces solo se ve entero en la carta completa.',
-  'stampDigits: copia solo los dígitos escritos dentro del sello, "30" o "25". Si no hay sello o no se leen los dígitos, null. No uses el copyright ni el número de la carta.',
-  'stamp "30th" si ves el sello del 30.º aniversario: cabeza de Pikachu con el número 30 en ojos o mejillas, o el borde holográfico de confeti y estrellas de 30th Celebration Classic Collection.',
-  'stamp "25th" si ves el sello del 25.º aniversario: cabeza de Pikachu con el número 25 en las mejillas, de Celebrations.',
-  'Lee el número dibujado dentro del sello. Si dice 30, stamp es "30th". Si dice 25, stamp es "25th". No intercambies 25 y 30, y no respondas 25th solo porque la carta parece una reimpresión clásica.',
+  'stampDigits: copia solo los dígitos escritos DENTRO de la silueta de Pikachu, "30" o "25". Si no hay sello o no se leen los dígitos, null. No uses el copyright ni el número de la carta.',
+  'Verifica los dígitos exactos dentro de la silueta. 30 = stamp "30th". 25 = stamp "25th". El primer dígito 3 es 30th; el primer dígito 2 es 25th. No intercambies 25 y 30.',
+  'stamp "30th" si los dígitos son 30, o si el sello de aniversario se ve y el borde es el holográfico dorado de confeti y estrellas de 30th Celebration Classic Collection.',
+  'stamp "25th" si los dígitos son 25, o si el sello de aniversario se ve y el borde es el de Celebrations.',
+  'stampConfidence: "high" si leíste los dígitos con claridad. "low" si ves el sello de aniversario pero los dígitos no se distinguen y elegiste 30th o 25th por el borde. null si no hay sello.',
+  'Si el dígito no se distingue con claridad y el borde tampoco, stamp es null y stampConfidence es "low". No adivines 25th.',
+  'No respondas 25th solo porque la carta parece una reimpresión clásica o porque el código parece CEL.',
   'stamp "1st_edition" si ves el sello Edition 1 a la izquierda del arte.',
-  'stamp null si no hay ningún sello especial o no estás seguro.',
+  'stamp null si no hay ningún sello especial.',
   'No te dejes engañar por el número original (por ejemplo 58/102) ni por el copyright 1995, 1996 o 1998. Si hay sello 30th o 25th, es una reimpresión moderna aunque el número y el copyright sean los de la carta clásica.',
+  'stamp y stampDigits son obligatorios. Si no hay sello, ambos son null.',
   'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
   'language: "es", "en" u "other".',
   'Responde solo JSON.',
@@ -55,9 +59,10 @@ const RESPONSE_SCHEMA = {
     visualRarity: { type: 'STRING' },
     stamp: { type: 'STRING', nullable: true },
     stampDigits: { type: 'STRING', nullable: true },
+    stampConfidence: { type: 'STRING', nullable: true },
     language: { type: 'STRING' },
   },
-  required: ['game', 'name', 'language'],
+  required: ['game', 'name', 'language', 'stamp', 'stampDigits'],
 }
 
 Deno.serve(async (req) => {
@@ -317,6 +322,7 @@ function parseScan(text: string): {
   visualRarity: string | null
   stamp: '30th' | '25th' | '1st_edition' | null
   stampDigits: string | null
+  stampConfidence: 'high' | 'low' | null
   game: 'pokemon' | 'other'
   language: string
 } | null {
@@ -332,9 +338,18 @@ function parseScan(text: string): {
   const visualRarity = cleanText(value.visualRarity)
   const stampDigits = cleanText(value.stampDigits)
   const stamp = cleanStamp(value.stampDigits) ?? cleanStamp(value.stamp ?? value.specialStamp)
+  const stampConfidence = cleanConfidence(value.stampConfidence, stamp, stampDigits)
   const language = normalizeLanguage(typeof value.language === 'string' ? value.language : '')
   if (game === 'pokemon' && !name && !number) return null
-  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, game, language }
+  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language }
+}
+
+function cleanConfidence(value: unknown, stamp: string | null, stampDigits: string | null): 'high' | 'low' | null {
+  if (typeof value === 'string' && value.trim().toLowerCase() === 'low') return 'low'
+  if (typeof value === 'string' && value.trim().toLowerCase() === 'high') return 'high'
+  if (stamp && stampDigits) return 'high'
+  if (stamp) return 'low'
+  return null
 }
 
 function cleanStamp(value: unknown): '30th' | '25th' | '1st_edition' | null {

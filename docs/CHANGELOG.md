@@ -2,6 +2,31 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Escáner: nombres flexibles de Classic Collection
+
+- **Bloque:** Escáner.
+- **Resumen:** El matcher normaliza el nombre impreso (`Rayquaza-EX`, `Gengar Prime`, `Metagross δ`, `M Gardevoir-EX`) para empatarlo con el catálogo de `30th-c` y Celebrations. Las dos mitades de Darkrai & Cresselia LEGEND se separan por el número impreso, y la otra mitad queda primera en alternativos. Si la carta existe en los dos aniversarios, la otra versión y la impresión original aparecen al inicio de alternativos. Si el sello no se lee, las 30 cartas de `30th-c` siguen saliendo en alternativos. El prompt pide verificar los dígitos dentro del sello y marcar confianza baja si solo se ve el borde.
+- **Archivos tocados:**
+  - `src/features/scanner/matchScan.ts`
+  - `src/features/scanner/matchScan.test.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `supabase/functions/scan-card/index.ts`
+  - `vitest.config.ts`
+  - `vitest.setup.ts`
+  - `package.json`
+  - `package-lock.json`
+  - `docs/CHANGELOG.md`
+
+## 2026-12-21 — Escáner: catálogo directo de Classic Collection
+
+- **Bloque:** Escáner.
+- **Resumen:** El Pikachu 58/102 del 30.º se estaba leyendo con sello `25th` y el matcher solo buscaba Celebrations, así que devolvía `base1-58` y no mostraba `30th-c`. Ahora el escáner abre el catálogo de `30th-c` y de Celebrations Classic Collection y elige por nombre, sin depender del `localId` impreso. Si el sello dice `25th` y esa carta no está en Celebrations, usa la versión del 30.º. Si el sello no se lee, la reimpresión queda en los primeros resultados alternativos. El detalle muestra el sello leído.
+- **Archivos tocados:**
+  - `src/features/scanner/matchScan.ts`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `supabase/functions/scan-card/index.ts`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-21 — Escáner y reimpresiones de aniversario
 
 - **Bloque:** Escáner.

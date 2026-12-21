@@ -282,6 +282,7 @@ export function ScannerPanel({
     setItems((current) => [...current, blankItem(id, previewUrl, langRef.current)])
     try {
       const read = await scanCard(cardImageBase64, cornerImageBase64)
+      console.info('[scan-card]', { stamp: read.stamp, name: read.name, number: read.number, totalInSet: read.totalInSet })
       if (read.unlimited) setRemaining(null)
       else if (typeof read.remaining === 'number') setRemaining(read.remaining)
       if (read.game !== 'pokemon') {
@@ -698,6 +699,10 @@ function ScanDetail({
           </figure>
         </div>
         {item.message ? <p className="mt-3 font-mono text-xs text-muted">{item.message}</p> : null}
+        <p className="mt-3 font-mono text-[10px] text-muted">
+          Sello leído: {item.read?.stamp ?? 'null'}
+          {hit?.setId ? ` · ${hit.setId}` : ''}
+        </p>
         <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Resultados alternativos</p>
         <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
           {item.candidates.map((candidate) => (
@@ -914,6 +919,8 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     firstAttack?: string | null
     visualRarity?: string | null
     stamp?: string | null
+    stampDigits?: string | null
+    stampConfidence?: string | null
     specialStamp?: string | null
     language?: string
     remaining?: number | null
@@ -930,7 +937,7 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     hp: positiveInt(body?.hp),
     firstAttack: cleanLabel(body?.firstAttack),
     visualRarity: cleanLabel(body?.visualRarity),
-    stamp: cleanStamp(body?.stamp ?? body?.specialStamp),
+    stamp: readStamp(body?.stampDigits, body?.stamp ?? body?.specialStamp, body?.stampConfidence),
     language: typeof body?.language === 'string' ? body.language : 'other',
     unlimited: body?.unlimited === true,
     remaining: body?.unlimited === true || typeof body?.remaining !== 'number' ? null : body.remaining,
@@ -951,6 +958,13 @@ function cleanSetCode(value: unknown): string | null {
   const code = value.trim().toUpperCase()
   if (!/^[A-Z0-9]{2,10}$/.test(code)) return null
   return code
+}
+
+function readStamp(digits: unknown, stamp: unknown, confidence: unknown): ScanStamp | null {
+  const fromDigits = cleanStamp(digits)
+  if (fromDigits) return fromDigits
+  if (typeof confidence === 'string' && confidence.trim().toLowerCase() === 'low') return null
+  return cleanStamp(stamp)
 }
 
 function cleanStamp(value: unknown): ScanStamp | null {
