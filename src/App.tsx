@@ -176,10 +176,11 @@ function AppShell() {
 
   const current = tabs.find((item) => item.id === tab) ?? tabs[0]
   const metadata = session?.user.user_metadata as
-    | { avatar_url?: string; picture?: string }
+    | { avatar_url?: string; picture?: string; full_name?: string; name?: string }
     | undefined
   const avatar = metadata?.avatar_url ?? metadata?.picture
-  const initial = (session?.user.email ?? '?').slice(0, 1).toUpperCase()
+  const displayName = metadata?.full_name || metadata?.name || session?.user.email || 'Cuenta'
+  const initial = (displayName || session?.user.email || '?').slice(0, 1).toUpperCase()
   const tradeHint = picking
     ? pendingSide === 'give'
       ? 'Elige una carta para Yo doy.'
@@ -194,11 +195,14 @@ function AppShell() {
         navigateTab('mercado')
       }}
     >
-    <div className="min-h-dvh bg-ink text-paper">
-      <header className={`sticky top-0 z-50 border-b border-line bg-ink ${tab === 'escanear' ? 'hidden' : ''}`}>
-        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
-        <button type="button" onClick={goExplore} className="min-w-0 text-left" aria-label="Ir a Explorar">
-          <KardexiaLogo variant="full" className="min-w-0" />
+    <div className="min-h-dvh overflow-x-clip bg-ink text-paper">
+      <header
+        className={`sticky top-0 z-50 border-b border-line bg-ink ${tab === 'escanear' ? 'hidden' : ''}`}
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <div className="mx-auto flex w-full max-w-[1440px] flex-nowrap items-center gap-1.5 px-2 py-2 sm:gap-3 sm:px-6 lg:px-8">
+        <button type="button" onClick={goExplore} className="shrink-0 text-left" aria-label="Ir a Explorar">
+          <KardexiaLogo variant="full" />
         </button>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Secciones">
           {desktopTabs.map((item) => {
@@ -209,14 +213,14 @@ function AppShell() {
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => navigateTab(item.id)}
-                className={`rounded-full px-3 py-1 text-sm ${active ? 'font-semibold text-accent-text' : 'text-muted hover:text-paper'}`}
+                className={`min-h-10 touch-manipulation rounded-full px-3 py-1 text-sm ${active ? 'font-semibold text-accent-text' : 'text-muted hover:text-paper'}`}
               >
                 {item.label}
               </button>
             )
           })}
         </nav>
-        <div className="ml-auto flex items-center justify-end gap-2">
+        <div className="ml-auto flex shrink-0 items-center justify-end gap-1 sm:gap-2">
           <button
             type="button"
             title="Escanear"
@@ -224,7 +228,7 @@ function AppShell() {
               if (tab !== 'escanear') tabBeforeScan.current = tab
               navigateTab('escanear', false)
             }}
-            className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-sm md:inline-flex ${
+            className={`hidden min-h-10 items-center gap-1.5 rounded-full border px-3 py-1 text-sm md:inline-flex ${
               tab === 'escanear' ? 'border-accent-text text-accent-text' : 'border-line text-muted hover:text-paper'
             }`}
           >
@@ -235,39 +239,36 @@ function AppShell() {
             label="Idioma"
             value={cardLang}
             options={['ES-LATAM', 'EN']}
+            compactLabels={{ 'ES-LATAM': 'ES', EN: 'EN' }}
             onChange={setCardLang}
           />
           <CurrencySelect value={currency} onChange={setCurrency} />
           <ThemeToggle />
           {shareSlug ? (
-            <a href="/" className="border border-line px-2 py-1 font-display text-sm tracking-wide uppercase">
+            <a href="/" className="hidden min-h-10 items-center border border-line px-2 py-1 font-display text-sm tracking-wide uppercase sm:inline-flex">
               Inicio
             </a>
           ) : null}
           {session ? (
-            <>
-              {avatar ? (
-                <img src={avatar} alt="" className="h-8 w-8 border border-line object-cover" />
-              ) : (
-                <span className="grid h-8 w-8 place-items-center border border-lime font-mono text-xs text-lime">
-                  {initial}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="border border-line px-2 py-1 font-display text-sm tracking-wide uppercase"
-              >
-                Cerrar sesión
-              </button>
-            </>
+            <UserMenu
+              avatar={avatar}
+              initial={initial}
+              name={displayName}
+              email={session.user.email ?? ''}
+              onRefresh={() => {
+                clearCatalogCaches()
+                window.location.reload()
+              }}
+              onSignOut={() => void signOut()}
+            />
           ) : (
             <button
               type="button"
               onClick={openAuth}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-lime px-3 py-1 font-display text-[13px] font-bold tracking-tight whitespace-nowrap text-accent-fg"
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-lime px-2.5 py-1 font-display text-[12px] font-bold tracking-tight whitespace-nowrap text-accent-fg touch-manipulation sm:px-3 sm:text-[13px]"
             >
-              Iniciar sesión
+              <span className="sm:hidden">Entrar</span>
+              <span className="hidden sm:inline">Iniciar sesión</span>
             </button>
           )}
         </div>
@@ -347,7 +348,7 @@ function AppShell() {
         )}
       </main>
 
-      {shareSlug ? null : (
+      {shareSlug || session ? null : (
         <p className="mx-auto w-full max-w-[1440px] px-4 pb-24 text-center sm:px-6 md:pb-6 lg:px-8">
           <button
             type="button"
@@ -355,7 +356,7 @@ function AppShell() {
               clearCatalogCaches()
               window.location.reload()
             }}
-            className="text-xs text-muted hover:text-paper"
+            className="min-h-10 text-xs text-muted hover:text-paper"
           >
             Actualizar datos
           </button>
@@ -408,8 +409,8 @@ function AppShell() {
                     }}
                     className={
                       center
-                        ? 'flex w-full flex-col items-center gap-1 px-1 pb-2'
-                        : 'flex w-full flex-col items-center gap-1 px-1 py-2'
+                        ? 'flex min-h-11 w-full touch-manipulation flex-col items-center gap-1 px-1 pb-2'
+                        : 'flex min-h-11 w-full touch-manipulation flex-col items-center gap-1 px-1 py-2'
                     }
                   >
                     <span
@@ -484,7 +485,7 @@ function CurrencySelect({
         aria-expanded={open}
         aria-label={`Moneda ${value}`}
         onClick={() => setOpen((current) => !current)}
-        className="flex items-center gap-1 rounded-lg border border-line bg-subtle px-2.5 py-1 font-display text-[12px] tracking-wide text-paper uppercase hover:bg-subtle-hover"
+        className="flex min-h-10 shrink-0 touch-manipulation items-center gap-1 rounded-lg border border-line bg-subtle px-2 py-1 font-display text-[12px] tracking-wide text-paper uppercase hover:bg-subtle-hover sm:px-2.5"
       >
         {value}
         <span aria-hidden="true">▾</span>
@@ -544,7 +545,7 @@ function ThemeToggle() {
       type="button"
       onClick={toggle}
       aria-label={light ? 'Usar modo oscuro' : 'Usar modo claro'}
-      className="grid h-8 w-8 place-items-center rounded-lg border border-line bg-subtle text-paper hover:bg-subtle-hover"
+      className="grid h-10 w-10 shrink-0 touch-manipulation place-items-center rounded-lg border border-line bg-subtle text-paper hover:bg-subtle-hover"
     >
       {light ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
     </button>
@@ -555,15 +556,17 @@ function PillToggle<T extends string>({
   label,
   value,
   options,
+  compactLabels,
   onChange,
 }: {
   label: string
   value: T
   options: readonly T[]
+  compactLabels?: Partial<Record<T, string>>
   onChange: (value: T) => void
 }) {
   return (
-    <div role="group" aria-label={label} className="flex overflow-hidden rounded-lg border border-line">
+    <div role="group" aria-label={label} className="flex shrink-0 overflow-hidden rounded-lg border border-line">
       {options.map((option) => {
         const active = option === value
         return (
@@ -572,14 +575,103 @@ function PillToggle<T extends string>({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option)}
-            className={`px-2.5 py-1 font-display text-[12px] tracking-wide uppercase ${
+            className={`min-h-10 touch-manipulation px-1.5 py-1 font-display text-[12px] tracking-wide uppercase sm:px-2.5 ${
               active ? 'bg-lime font-bold text-accent-fg' : 'bg-subtle font-medium text-paper hover:bg-subtle-hover'
             }`}
           >
-            {option}
+            <span className="sm:hidden">{compactLabels?.[option] ?? option}</span>
+            <span className="hidden sm:inline">{option}</span>
           </button>
         )
       })}
+    </div>
+  )
+}
+
+function UserMenu({
+  avatar,
+  initial,
+  name,
+  email,
+  onRefresh,
+  onSignOut,
+}: {
+  avatar?: string
+  initial: string
+  name: string
+  email: string
+  onRefresh: () => void
+  onSignOut: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function onPointer(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Cuenta"
+        onClick={() => setOpen((current) => !current)}
+        className="grid h-10 w-10 touch-manipulation place-items-center overflow-hidden rounded-full border border-line bg-subtle"
+      >
+        {avatar ? (
+          <img src={avatar} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <span className="font-mono text-xs text-accent-text">{initial}</span>
+        )}
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label="Cuenta"
+          className="absolute right-0 z-50 mt-2 w-56 rounded-xl border border-line bg-surface p-2 shadow-lg"
+        >
+          <div className="border-b border-line px-2 py-2">
+            <p className="truncate text-sm font-semibold text-paper">{name}</p>
+            {email ? <p className="truncate text-xs text-muted">{email}</p> : null}
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              onRefresh()
+            }}
+            className="mt-1 flex min-h-10 w-full touch-manipulation items-center rounded-lg px-2 text-left text-sm text-paper hover:bg-subtle"
+          >
+            Actualizar datos
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              onSignOut()
+            }}
+            className="flex min-h-10 w-full touch-manipulation items-center rounded-lg px-2 text-left text-sm text-paper hover:bg-subtle"
+          >
+            Cerrar sesión
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

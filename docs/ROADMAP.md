@@ -35,30 +35,33 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
   - [x] `vercel.json` con rewrite SPA y manifest PWA instalable (`Tracker TCG LATAM`, iconos 192 y 512, `theme-color` `#101410`).
   - [x] Deploy en **Vercel** (HTTPS) para probar el escáner desde el celular.
 
-## Fase 2: Analíticas, Producto Cerrado y Pulido Visual ⏳ PRÓXIMA
+## Fase 2: Pulido, Analíticas y Lanzamiento Web/PWA ⏳ PRÓXIMA
 - [x] **Gráficas de precio histórico:** la ficha ya dibuja `1M | 3M | 6M | 1A` desde `card_price_history`. El snapshot diario (`snapshot-prices`) copia precios reales del caché; la serie crece un punto por día y la gráfica aparece cuando hay al menos dos fechas.
 - [x] **Cron de precios TCGCSV:** GitHub Actions corre `npm run snapshot:prices` a las 3:00 AM hora del centro de México (`0 9 * * *` UTC) y también a mano con `workflow_dispatch`. El script lee las cartas activas, baja precios de TCGCSV y hace upsert en `card_price_history` por `(card_id, variant, recorded_at)`. Secrets del repo: `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`.
-- [ ] **Escáner vinculado por QR (PC ↔ Celular):** generar un QR temporal en escritorio y recibir en vivo las cartas escaneadas desde la cámara del celular mediante Supabase Realtime (Broadcast).
 - [x] **Checklist visual descargable en PDF por expansión (100% en navegador, costo $0):**
   - Dos plantillas en formato **Carta (Letter)**: **Checklist compacto (4×5 / 5×5)** con miniatura, número, nombre y casillas (`☐ Normal` / `☐ Reverse`) y **Plantilla de Binder (3×3)** a escala para ubicar cartas faltantes.
   - Modo **en blanco** o **sincronizado con tu carpeta** (cartas que ya tienes marcadas/a color y faltantes en blanco y negro).
   - Encabezado con logo oficial del set (imágenes `low` de TCGdex para PDF ligero) y pie de página discreto con QR de la app.
-- [ ] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres.
 - [x] **Efectos CSS en cartas (`<HoloCard/>`):** inclinación 2.5D y reflejos holo según `rarity` (solo en Ficha y apertura de sobres).
+- [x] **Rediseño de Carpetas (tope de 5 gratis + precarga desde Base Set / Master Set).**
+- [x] **Pulido de estética móvil y preparación para empaquetado nativo (safe-areas, navbar de 1 fila, fallback de logos e imágenes `30th-c` en carpetas).**
+- [ ] **Calculadora de Cambios v2:** barra visual de balance en vivo ("Trato justo" / diferencia en efectivo) y guardado de múltiples borradores de intercambio con nombre.
+- [ ] **Páginas legales y cumplimiento (requerido para web y tiendas móviles):** Términos y Condiciones (`/terminos`), Política de Privacidad (`/privacidad`), Disclaimer de propiedad intelectual de Pokémon TCG en footer y aceptación en onboarding/perfil.
+- [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones, Showcase LATAM y CTA directo a la app.
+- [ ] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres.
 - [ ] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**
 - [ ] **Soporte para Cartas Gradeadas (Slabs):** registro de certificadora (`PSA`, `BGS`, `CGC`, `TAG`, `ACE`) y grado.
-- [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones (portafolio MXN, escáner, calculadora de cambios, carpetas), bloque de **Creadores / Showcase LATAM** y CTA directo a la PWA.
-- [x] **Rediseño de Carpetas (tope de 5 gratis + precarga desde Base Set / Master Set).**
-- [ ] **Calculadora de Cambios v2:** barra visual de balance en vivo ("Trato justo" / diferencia en efectivo) y guardado de múltiples borradores de intercambio con nombre.
-- [ ] **Disclaimer legal de propiedad intelectual:** nota en footer y términos indicando que Pokémon y sus marcas pertenecen a The Pokémon Company / Nintendo y que Kardexia es una herramienta independiente de coleccionismo.
-- [ ] **Detalle de límites Plan Free vs PRO:** 5 carpetas gratis (ilimitadas en PRO), manteniendo cartas por carpeta sin límites restrictivos.
-- [ ] **Plan PRO (Freemium):** escaneos ilimitados, exportación de inventario y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
+- [ ] **Escáner vinculado por QR (PC ↔ Celular):** generar un QR temporal en escritorio y recibir en vivo las cartas escaneadas desde la cámara del celular mediante Supabase Realtime (Broadcast).
+- [ ] **Plan PRO (Freemium):** 5 carpetas gratis / ilimitadas en PRO, escaneos ilimitados, exportación de inventario y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
 
-## Fase 3: Escaparate MX, Comunidad y Pre-Grading 🔮 FUTURO
+## Fase 3: App Nativa, Comunidad y Mercado Avanzado 🔮 FUTURO
+- [ ] **App Móvil Nativa (Android & iOS):** empaquetado nativo (Capacitor) con cámara nativa optimizada, publicación en Google Play Store y Apple App Store (apoyado en las páginas de Términos y Privacidad de Fase 2).
+- [ ] **Perfil público (`@handle`) y Módulo de Avisos oficiales:** onboarding ligero con `@handle` único, carpetas compartibles y banner/sección de novedades administrable.
+- [x] **Mercado P2P (MVP):** `market_listings` separado del Tracker, fotos WebP, puente desde la ficha y contacto por WhatsApp. Tope de 15 activas en la cuenta gratuita.
+- [ ] **Mercado P2P v2:** links externos a Facebook Marketplace/Instagram + botón directo a WhatsApp y mejoras de filtros.
 - [ ] **Escaparate de Tiendas MX (Intermediario sin pasarela de pagos):**
   - Tablas `stores` y `store_listings` (enfocado a producto cerrado y *hits*).
   - Bloque *"Disponible en tiendas MX"* en la Ficha con link directo a **WhatsApp** o web de la tienda, contador de clics salientes y confirmación de stock cada 15–30 días.
-- [x] **Mercado P2P (MVP):** `market_listings` separado del Tracker, fotos WebP, puente desde la ficha y contacto por WhatsApp. Tope de 15 activas en la cuenta gratuita.
 - [ ] **Vitrina Comunitaria P2P:** switch en carpetas (`Disponible para venta/cambio`) filtrable por ciudad/estado con contacto directo por WhatsApp.
 - [ ] **Pre-Grading Virtual:** evaluación asistida con cámara/IA de centrado, esquinas y bordes.
 

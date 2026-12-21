@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
+import { persistResolvedCardImage } from '../binders/binderCatalog'
 import { usePreferences } from '../../context/PreferencesContext'
 import { calculateCardPrices, formatDisplayAmount, type CardCondition, type CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
@@ -417,6 +418,7 @@ export function ScannerPanel({
     setNotice('')
     try {
       for (const item of batch) {
+        const hit = selectedHit(item)
         await addToActiveBinder({
           cardId: item.selectedId!,
           language: item.language,
@@ -424,6 +426,16 @@ export function ScannerPanel({
           variant: item.variant,
           quantity: item.quantity,
         })
+        if (hit?.imageUrl) {
+          await persistResolvedCardImage({
+            cardId: hit.id,
+            nameEn: hit.nameEn || hit.name,
+            nameEs: hit.nameEs,
+            setName: hit.setName,
+            localId: hit.localId,
+            imageUrl: hit.imageUrl,
+          }).catch(() => undefined)
+        }
       }
       batch.forEach((item) => URL.revokeObjectURL(item.previewUrl))
       const saved = new Set(batch.map((item) => item.id))

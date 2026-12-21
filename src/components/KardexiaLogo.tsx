@@ -19,7 +19,7 @@ export function KardexiaLogo({ variant = 'full', className }: KardexiaLogoProps)
   return (
     <span className={`inline-flex min-w-0 items-center gap-2 ${className ?? ''}`}>
       <Mark alt="" className="aspect-square h-8 w-8" />
-      <span className="truncate font-display text-xl leading-none font-bold tracking-tight text-current">
+      <span className="truncate font-display text-lg leading-none font-bold tracking-tight text-current sm:text-xl">
         Kardexia
       </span>
     </span>

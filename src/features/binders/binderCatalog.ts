@@ -1,5 +1,13 @@
 import { supabase } from '../../lib/supabase'
-import { cardImageSources, getSetCards, listSetSeries, setIdFromCard, type SetCard } from '../../services/sets'
+import {
+  cardImageFromTcgcsv,
+  cardImageSources,
+  getSetCards,
+  listSetSeries,
+  loadSetCardImages,
+  setIdFromCard,
+  type SetCard,
+} from '../../services/sets'
 import { loadPriceCache, type CachePrice } from '../../services/binders'
 
 export type CatalogIdentity = {
@@ -24,10 +32,16 @@ export function localIdFromCardId(cardId: string): string {
   return dash >= 0 ? cardId.slice(dash + 1) : cardId
 }
 
+function isTcgdexImage(url: string | null | undefined): boolean {
+  return Boolean(url && /assets\.tcgdex\.net/i.test(url))
+}
+
 function catalogImage(card: SetCard): string | null {
+  const setId = setIdFromCard(card.id)
+  if (card.imageMarket && (!card.imageFromApi || setId === '30th-c')) return card.imageMarket
   const base = card.imageEs || card.imageEn
-  if (base) return `${base.replace(/\/+$/, '')}/high.webp`
-  return cardImageSources(card, 'ES-LATAM')[0] ?? null
+  if (base && card.imageFromApi) return `${base.replace(/\/+$/, '')}/high.webp`
+  return card.imageMarket || cardImageSources(card, 'ES-LATAM')[0] || null
 }
 
 function identityFromSetCard(card: SetCard, setName: string): CatalogIdentity {
@@ -45,6 +59,7 @@ function identityFromSetCard(card: SetCard, setName: string): CatalogIdentity {
 function needsIdentity(cardId: string, row: CachePrice | undefined): boolean {
   if (!row) return true
   const named = !isRawCardLabel(row.name_es, cardId) || !isRawCardLabel(row.name_en, cardId)
+  if (setIdFromCard(cardId) === '30th-c' && (!row.image_url || isTcgdexImage(row.image_url))) return true
   return !named || !row.image_url || !row.local_id
 }
 
@@ -80,12 +95,96 @@ async function persistCatalogRows(rows: { cardId: string; identity: CatalogIdent
           if (isRawCardLabel(row.existing?.name_es, row.cardId) && row.identity.nameEs) patch.name_es = row.identity.nameEs
           if (!row.existing?.set_name && row.identity.setName) patch.set_name = row.identity.setName
           if (!row.existing?.local_id && row.identity.localId) patch.local_id = row.identity.localId
-          if (!row.existing?.image_url && row.identity.imageUrl) patch.image_url = row.identity.imageUrl
+          if (
+            row.identity.imageUrl &&
+            (!row.existing?.image_url ||
+              (isTcgdexImage(row.existing.image_url) && !isTcgdexImage(row.identity.imageUrl)))
+          ) {
+            patch.image_url = row.identity.imageUrl
+          }
           if (Object.keys(patch).length === 0) return
           const { error } = await supabase.from('card_prices_cache').update(patch).eq('card_id', row.cardId)
           if (error && error.code !== '42501') throw new Error(error.message)
         }),
     )
+  }
+}
+
+export async function fillMarketImages(
+  cardIds: string[],
+  identities: Map<string, CatalogIdentity>,
+  cache: Map<string, CachePrice>,
+): Promise<void> {
+  const pending = cardIds.filter((cardId) => {
+    const identity = identities.get(cardId)
+    const url = identity?.imageUrl || cache.get(cardId)?.image_url || null
+    return setIdFromCard(cardId) === '30th-c' || !url
+  })
+  if (pending.length === 0) return
+
+  const bySet = new Map<string, string[]>()
+  for (const cardId of pending) {
+    const setId = setIdFromCard(cardId)
+    const list = bySet.get(setId) ?? []
+    list.push(cardId)
+    bySet.set(setId, list)
+  }
+
+  let setNames = new Map<string, string>()
+  try {
+    const series = await listSetSeries()
+    setNames = new Map(series.flatMap((serie) => serie.sets.map((set) => [set.id, set.nameEn || set.nameLatam])))
+  } catch {
+    setNames = new Map()
+  }
+
+  for (const [setId, ids] of bySet) {
+    try {
+      const maps = await loadSetCardImages(setId, setNames.get(setId) || setId)
+      for (const cardId of ids) {
+        const row = cache.get(cardId)
+        const identity = identities.get(cardId)
+        const localId = identity?.localId || row?.local_id || localIdFromCardId(cardId)
+        const market = cardImageFromTcgcsv(
+          {
+            id: cardId,
+            localId,
+            name: identity?.nameEs || row?.name_es || cardId,
+            nameEn: identity?.nameEn || row?.name_en || cardId,
+            numberLabel: localId,
+            imageEs: null,
+            imageEn: null,
+            imageMarket: null,
+            imageFromApi: false,
+          },
+          maps,
+        )
+        if (!market) continue
+        const current = identity ?? identityFromCache(cardId, row)
+        if (current) {
+          identities.set(cardId, { ...current, imageUrl: market })
+        } else {
+          identities.set(cardId, {
+            nameEn: row?.name_en || cardId,
+            nameEs: row?.name_es ?? null,
+            setName: row?.set_name ?? null,
+            localId,
+            imageUrl: market,
+          })
+        }
+        if (row) cache.set(cardId, { ...row, image_url: market })
+        void persistResolvedCardImage({
+          cardId,
+          nameEn: identity?.nameEn || row?.name_en || cardId,
+          nameEs: identity?.nameEs ?? row?.name_es ?? null,
+          setName: identity?.setName ?? row?.set_name ?? null,
+          localId,
+          imageUrl: market,
+        }).catch(() => undefined)
+      }
+    } catch {
+      // La carpeta sigue con la URL guardada si el mapa de TCGCSV no responde.
+    }
   }
 }
 
@@ -144,6 +243,41 @@ export async function hydrateBinderCatalog(cardIds: string[]): Promise<Map<strin
     }
   }
   return identities
+}
+
+export async function persistResolvedCardImage(input: {
+  cardId: string
+  nameEn: string
+  nameEs: string | null
+  setName: string | null
+  localId: string | null
+  imageUrl: string | null
+}): Promise<void> {
+  const imageUrl = input.imageUrl?.trim() ?? ''
+  if (!input.cardId || !imageUrl.startsWith('https://')) return
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) return
+  const existing = await loadPriceCache([input.cardId])
+  const row = existing.get(input.cardId)
+  if (!row) {
+    const { error } = await supabase.from('card_prices_cache').upsert(
+      {
+        card_id: input.cardId,
+        name_en: input.nameEn || input.cardId,
+        name_es: input.nameEs,
+        set_name: input.setName,
+        local_id: input.localId,
+        image_url: imageUrl,
+      },
+      { onConflict: 'card_id' },
+    )
+    if (error && error.code !== '42501') throw new Error(error.message)
+    return
+  }
+  if (row.image_url === imageUrl) return
+  if (row.image_url && !isTcgdexImage(row.image_url) && isTcgdexImage(imageUrl)) return
+  const { error } = await supabase.from('card_prices_cache').update({ image_url: imageUrl }).eq('card_id', input.cardId)
+  if (error && error.code !== '42501') throw new Error(error.message)
 }
 
 export function identityFromCache(cardId: string, row: CachePrice | undefined): CatalogIdentity | null {

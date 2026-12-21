@@ -10,6 +10,7 @@ import { supabase } from '../../lib/supabase'
 import { getCardVariantPrices } from '../../services/tcgdex'
 import { getSetCards, listSetSeries, loadSetQuotes, quoteForCard, setIdFromCard, type SetCard } from '../../services/sets'
 import {
+  fillMarketImages,
   hydrateBinderCatalog,
   identityFromCache,
   isRawCardLabel,
@@ -188,6 +189,7 @@ export async function loadBinderQuoteState(cardIds: string[]): Promise<BinderQuo
     const stored = variantsFromCache(row)
     if (stored.length > 0) variants.set(cardId, stored)
   }
+  await fillMarketImages(unique, identities, cache)
   return { cache, identities, variants, fx }
 }
 

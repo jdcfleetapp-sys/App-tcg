@@ -2,6 +2,27 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Pulido móvil, logos, miniaturas 30th-c y roadmap
+
+- **Bloque:** App, Expansiones, Carpetas, Mercado, docs.
+- **Resumen:** Los logos de expansión siguen una cadena simétrica: archivo local real, API del idioma activo y respaldo del otro idioma. Ya no se piden PNG locales inexistentes, que el SPA devolvía como HTML y dejaban el logo en blanco al pasar a `EN`. Un logo solo se recuerda en memoria si cargó bien. Las cartas de `30th-c` guardan y rehidratan la foto de TCGCSV en `card_prices_cache`, así Carpetas muestra la miniatura real. Mercado usa pills compactos. El navbar móvil queda en una fila con menú de avatar (`Actualizar datos` y `Cerrar sesión`), safe-areas y tarjetas de carpeta más limpias. En la carpeta pública, `Inicio` se oculta bajo `sm` para que `ES/EN` y `MXN` no se tapen; el logo vuelve a Explorar. El roadmap pone ese pulido como hecho y reordena Fase 2 y Fase 3.
+- **Archivos tocados:**
+  - `src/data/localLogoFiles.ts`
+  - `src/services/sets.ts`
+  - `src/features/sets/SetLogo.tsx`
+  - `src/features/binders/binderCatalog.ts`
+  - `src/features/binders/binderPricing.ts`
+  - `src/features/binders/BinderBody.tsx`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `src/services/tcgdex.ts`
+  - `src/features/market/MarketPanel.tsx`
+  - `src/App.tsx`
+  - `src/components/KardexiaLogo.tsx`
+  - `src/index.css`
+  - `vercel.json`
+  - `docs/ROADMAP.md`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-21 — Escáner: idioma detectado en la carta
 
 - **Bloque:** Escáner.

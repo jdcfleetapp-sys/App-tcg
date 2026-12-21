@@ -1,3 +1,4 @@
+import { localLogoUrl } from '../data/localLogoFiles'
 import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
 import { CATALOG_TTL_MS } from '../lib/appCache'
@@ -344,10 +345,16 @@ export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): strin
   const local = LOCAL_SET_LOGOS[set.id]
   const override = SET_LOGO_OVERRIDES[set.id]
   const urls: string[] = []
+  const active: 'es' | 'en' = lang === 'EN' ? 'en' : 'es'
+  const other: 'es' | 'en' = active === 'en' ? 'es' : 'en'
   const push = (url: string | null | undefined) => {
     const cleanUrl = url?.trim() ?? ''
     if (!cleanUrl || urls.includes(cleanUrl) || isCardBackUrl(cleanUrl)) return
     urls.push(cleanUrl)
+  }
+  const pushLocal = (dexLang: 'es' | 'en') => {
+    push(dexLang === 'en' ? local?.en : local?.es)
+    push(localLogoUrl(`${set.id}-${dexLang}.png`))
   }
   const pushDex = (dexLang: 'es' | 'en') => {
     if (!set.serieId || set.serieId === 'misc') return
@@ -361,28 +368,17 @@ export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): strin
       if (targetLang === 'es' ? isEsUrl : !isEsUrl) push(url)
     }
   }
-  if (lang === 'EN') {
-    push(local?.en)
-    push(`/logos/${set.id}-en.png`)
-    push(`/logos/${set.id}.png`)
-    push(override?.en)
-    pushCatalogLogos('en')
-    pushDex('en')
-    push(officialPtcgLogo(set.logoPtcg))
-    return urls
+  const pushApi = (dexLang: 'es' | 'en') => {
+    push(dexLang === 'en' ? override?.en : override?.es)
+    pushCatalogLogos(dexLang)
+    pushDex(dexLang)
   }
-  // ES-LATAM / ES-SPAIN: 1. -es.png -> 2. {id}.png -> 3. -en.png -> 4. API ES -> 5. API EN
-  push(local?.es)
-  push(`/logos/${set.id}-es.png`)
-  push(`/logos/${set.id}.png`)
-  push(local?.en)
-  push(`/logos/${set.id}-en.png`)
-  push(override?.es)
-  pushCatalogLogos('es')
-  pushDex('es')
-  push(override?.en)
-  pushCatalogLogos('en')
-  pushDex('en')
+  // 1. Local del idioma activo y genérico. 2. API activa. 3. El otro idioma. 4. Logo oficial.
+  pushLocal(active)
+  push(localLogoUrl(`${set.id}.png`))
+  pushApi(active)
+  pushLocal(other)
+  pushApi(other)
   push(officialPtcgLogo(set.logoPtcg))
   return urls
 }

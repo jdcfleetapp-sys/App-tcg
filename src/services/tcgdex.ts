@@ -12,9 +12,9 @@ import { CATALOG_TTL_MS } from '../lib/appCache'
 import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
-import { loadSetQuotes, quoteForCard } from './sets'
+import { cardImageFromTcgcsv, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
 import { supabase } from '../lib/supabase'
-import { resolveCardImageCandidates } from '../lib/cardImages'
+import { cardAssetUrl, resolveCardImageCandidates } from '../lib/cardImages'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const SETS_TTL_MS = CATALOG_TTL_MS
@@ -715,11 +715,16 @@ async function cacheToDetail(
     total = null
   }
   const stored = row.image_url
-  const high = sizedAsset(stored, 'high')
+  const high = cardAssetUrl(stored, 'high')
   const images =
     high && high.includes('/assets.tcgdex.net/es/')
       ? { imageUrl: high, imageFallbackUrl: withAssetLang(high, 'en') }
       : { imageUrl: high, imageFallbackUrl: null }
+  const marketImage =
+    setId === '30th-c' || !images.imageUrl
+      ? await marketImageForCard(row.card_id, localId, row.name_en, setId, setNameEn || row.set_name || setId)
+      : null
+  const preferMarket = Boolean(marketImage) && (setId === '30th-c' || !images.imageUrl)
   return {
     id: row.card_id,
     nameEn: row.name_en,
@@ -730,8 +735,8 @@ async function cacheToDetail(
     localId,
     numberLabel: formatCollectorNumber(localId, total),
     rarity: row.rarity ?? '',
-    imageUrl: images.imageUrl,
-    imageFallbackUrl: images.imageFallbackUrl,
+    imageUrl: preferMarket ? marketImage : images.imageUrl,
+    imageFallbackUrl: preferMarket ? images.imageUrl ?? images.imageFallbackUrl : images.imageFallbackUrl ?? marketImage,
     tcgUsd: preferredVariant(variants)?.tcgUsd ?? positive(row.tcg_usd),
     cmEur: preferredVariant(variants)?.cmEur ?? positive(row.cm_eur),
     variants,
@@ -782,6 +787,44 @@ function variantPricingPayload(
   return { source, declared, variants: priced }
 }
 
+function persistedImageUrl(detail: CardDetail): string | null {
+  const url = detail.imageUrl ?? detail.imageFallbackUrl
+  if (!url) return null
+  if (setIdOf(detail.id, detail.localId) === '30th-c' && /assets\.tcgdex\.net/i.test(url) && detail.imageFallbackUrl && !/assets\.tcgdex\.net/i.test(detail.imageFallbackUrl)) {
+    return detail.imageFallbackUrl
+  }
+  if (setIdOf(detail.id, detail.localId) === '30th-c' && /assets\.tcgdex\.net/i.test(url)) return null
+  return url
+}
+
+async function marketImageForCard(
+  cardId: string,
+  localId: string,
+  nameEn: string,
+  setId: string,
+  setNameEn: string,
+): Promise<string | null> {
+  try {
+    const maps = await loadSetCardImages(setId, setNameEn)
+    return cardImageFromTcgcsv(
+      {
+        id: cardId,
+        localId,
+        name: nameEn,
+        nameEn,
+        numberLabel: localId,
+        imageEs: null,
+        imageEn: null,
+        imageMarket: null,
+        imageFromApi: false,
+      },
+      maps,
+    )
+  } catch {
+    return null
+  }
+}
+
 async function persistCache(
   detail: CardDetail,
   confidence: PriceConfidence | null,
@@ -794,6 +837,7 @@ async function persistCache(
 
   if (detail.tcgUsd == null && detail.cmEur == null && detail.variants.length === 0) return
 
+  const imageUrl = persistedImageUrl(detail)
   const { error } = await supabase.from('card_prices_cache').upsert(
     {
       card_id: detail.id,
@@ -802,7 +846,7 @@ async function persistCache(
       set_name: detail.setName,
       local_id: detail.localId,
       rarity: detail.rarity || null,
-      image_url: detail.imageUrl ?? detail.imageFallbackUrl,
+      ...(imageUrl ? { image_url: imageUrl } : {}),
       tcg_usd: detail.tcgUsd,
       cm_eur: detail.cmEur,
       base_en_mxn: baseEnMxn,
@@ -1031,6 +1075,10 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
   const setName = setNameEs || setNameEn || expansionId.toUpperCase()
   const total = positive(spanish?.set?.cardCount?.total) ?? positive(english?.set?.cardCount?.total)
   const images = assetPair(spanish?.image, english?.image, 'high')
+  const marketImage =
+    !images.imageUrl || expansionId === '30th-c'
+      ? await marketImageForCard(cardId, localId, nameEn, expansionId, setNameEn || setName)
+      : null
   const detail: CardDetail = {
     id: cardId,
     nameEn,
@@ -1041,8 +1089,9 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
     localId,
     numberLabel: formatCollectorNumber(localId, total),
     rarity: english?.rarity || spanish?.rarity || '',
-    imageUrl: images.imageUrl,
-    imageFallbackUrl: images.imageFallbackUrl,
+    imageUrl: expansionId === '30th-c' ? marketImage || images.imageUrl : images.imageUrl || marketImage,
+    imageFallbackUrl:
+      expansionId === '30th-c' ? images.imageUrl || images.imageFallbackUrl : images.imageFallbackUrl || marketImage,
     tcgUsd: preferred?.tcgUsd ?? null,
     cmEur: preferred?.cmEur ?? null,
     variants,

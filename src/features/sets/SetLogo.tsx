@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { getSetLogoCandidates, type CatalogSet } from '../../services/sets'
 
+const logoMemory = new Map<string, string>()
+
+function logoKey(setId: string, lang: CardLanguage): string {
+  return `${setId}:${lang}`
+}
+
 export function SetLogo({
   set,
   lang,
@@ -14,12 +20,14 @@ export function SetLogo({
   size?: 'grid' | 'hero'
 }) {
   const chain = getSetLogoCandidates(set, lang)
+  const remembered = logoMemory.get(logoKey(set.id, lang))
+  const ordered = remembered && chain.includes(remembered) ? [remembered, ...chain.filter((url) => url !== remembered)] : chain
   const [step, setStep] = useState(0)
-  const current = chain[step]
+  const current = ordered[step]
 
   useEffect(() => {
     setStep(0)
-  }, [set.id, lang, chain.join('|')])
+  }, [set.id, lang, ordered.join('|')])
 
   if (!current) return <SetNameBadge name={name} code={set.id} />
 
@@ -36,7 +44,11 @@ export function SetLogo({
       onError={() => setStep((value) => value + 1)}
       onLoad={(event) => {
         const image = event.currentTarget
-        if (image.naturalHeight > image.naturalWidth) setStep((value) => value + 1)
+        if (image.naturalWidth < 8 || image.naturalHeight < 8 || image.naturalHeight > image.naturalWidth) {
+          setStep((value) => value + 1)
+          return
+        }
+        logoMemory.set(logoKey(set.id, lang), current)
       }}
     />
   )

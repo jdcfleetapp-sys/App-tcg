@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS, CONDITION_TONE } from '../../lib/conditions'
-import { pillStyle } from '../../lib/pillStyle'
 import { listMarketListings, type ListingType, type MarketListing } from '../../services/market'
 import { variantLabel } from '../../services/cardVariants'
 import { ListingDetailModal } from './ListingDetailModal'
@@ -59,14 +58,15 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
       <p className="text-sm text-muted">
         Anuncios de coleccionistas. El precio oficial de Kardexia no se mezcla con estos precios.
       </p>
-      <div className="mt-3 flex border border-line" role="tablist" aria-label="Vista del mercado">
+      <div className="mt-3 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista del mercado">
         <button
           type="button"
           role="tab"
           aria-selected={!mine}
           onClick={() => setMine(false)}
-          className="flex-1 py-2 font-display text-sm tracking-wide uppercase"
-          style={pillStyle(!mine)}
+          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+            !mine ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+          }`}
         >
           Explorar
         </button>
@@ -75,8 +75,9 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
           role="tab"
           aria-selected={mine}
           onClick={() => setMine(true)}
-          className="flex-1 py-2 font-display text-sm tracking-wide uppercase"
-          style={pillStyle(mine)}
+          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+            mine ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+          }`}
         >
           Mis publicaciones
         </button>

@@ -25,6 +25,11 @@ body,
   min-height: 100%;
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   background: var(--color-ink);
@@ -35,12 +40,15 @@ body {
 }
 
 @layer base {
-  button {
+  button,
+  a,
+  [role='tab'] {
     font: inherit;
     color: inherit;
     background: transparent;
     border: 0;
     cursor: pointer;
+    touch-action: manipulation;
   }
 }
 

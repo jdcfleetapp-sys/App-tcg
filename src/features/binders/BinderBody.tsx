@@ -1,5 +1,5 @@
 import { LayoutGrid, List, MoreVertical, SlidersHorizontal } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { useTrade } from '../trade'
@@ -8,6 +8,7 @@ import { variantLabel } from '../../services/cardVariants'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { PriceHistoryCard, type HistoryRange } from '../search/PriceHistoryCard'
+import { loadPriceDeltas, type PriceDelta } from '../../services/priceHistory'
 import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
@@ -344,6 +345,28 @@ function BinderCardsTab({
   const [sort, setSort] = useState<SortKey>('price-desc')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [view, setView] = useState<CardsView>('grid')
+  const { cardLang } = usePreferences()
+  const [deltas, setDeltas] = useState<Map<string, PriceDelta>>(new Map())
+  const deltaKey = lines.map((line) => line.cardId).join('|')
+
+  useEffect(() => {
+    let active = true
+    const ids = [...new Set(lines.map((line) => line.cardId))]
+    if (ids.length === 0) {
+      setDeltas(new Map())
+      return
+    }
+    void loadPriceDeltas(ids, cardLang)
+      .then((next) => {
+        if (active) setDeltas(next)
+      })
+      .catch(() => {
+        if (active) setDeltas(new Map())
+      })
+    return () => {
+      active = false
+    }
+  }, [deltaKey, cardLang, lines])
 
   const shown = useMemo(() => {
     const needle = fold(query.trim())
@@ -498,6 +521,7 @@ function BinderCardsTab({
           lines={shown}
           editable={editable}
           view={view}
+          deltas={deltas}
           onOpenCard={onOpenCard}
           onQuantity={onQuantity}
           onSave={onSave}
@@ -511,6 +535,7 @@ export function BinderCardList({
   lines,
   editable,
   view = 'lista',
+  deltas,
   onRemove,
   onOpenCard,
   onQuantity,
@@ -519,6 +544,7 @@ export function BinderCardList({
   lines: PricedBinderLine[]
   editable: boolean
   view?: CardsView
+  deltas?: Map<string, PriceDelta>
   onRemove?: (id: string) => void
   onOpenCard?: (preview: CardPreview) => void
   onQuantity?: (id: string, quantity: number) => Promise<void>
@@ -599,34 +625,47 @@ export function BinderCardList({
   if (view === 'grid') {
     return (
       <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-        {lines.map((line) => (
+        {lines.map((line) => {
+          const delta = deltas?.get(line.cardId)
+          return (
           <li
             key={line.id}
             className={`relative overflow-visible rounded-xl border border-line bg-surface ${editing === line.id ? 'col-span-full' : ''}`}
           >
-            <button type="button" onClick={() => openLine(line)} className="block w-full text-left">
-              <CardImage
-                src={line.imageUrl}
-                fallbackSrc={null}
-                name={line.name}
-                number={line.numberLabel}
-                className="aspect-[2.5/3.5] w-full object-contain"
-              />
-              <div className="px-2 py-2">
-                <p className="line-clamp-1 font-display text-sm leading-tight tracking-wide uppercase">{line.name}</p>
-                <p className="mt-1 font-mono text-[11px] text-lime">{line.numberLabel || '—'}</p>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  <span className="rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">{line.language}</span>
-                  <span className="rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">{line.condition}</span>
-                  <span className="rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">{variantLabel(line.variant)}</span>
-                </div>
+            <button type="button" onClick={() => openLine(line)} className="block w-full touch-manipulation text-left">
+              <span className="grid place-items-center bg-surface px-2 pt-2">
+                <CardImage
+                  src={line.imageUrl}
+                  fallbackSrc={null}
+                  name={line.name}
+                  number={line.numberLabel}
+                  className="aspect-[2.5/3.5] w-full object-contain"
+                />
+              </span>
+              <div className="px-2.5 pt-2">
+                <p className="line-clamp-1 font-semibold text-paper">{line.name}</p>
+                <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
+                  <span className="min-w-0 truncate">
+                    {[line.setName, line.numberLabel].filter(Boolean).join(' · ') || '—'}
+                  </span>
+                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px]">
+                    {line.language === 'EN' ? 'EN' : 'ES'}
+                  </span>
+                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px]">{line.condition}</span>
+                </p>
                 <p className="mt-1 text-sm font-bold text-paper tabular-nums">{money(line.intercambio)}</p>
+                {delta ? (
+                  <p className={`text-[11px] tabular-nums ${delta.deltaMxn > 0 ? 'text-up' : delta.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
+                    {delta.deltaMxn > 0 ? '+' : ''}
+                    {money(delta.deltaMxn)}
+                  </p>
+                ) : null}
               </div>
             </button>
-            <div className="flex items-center justify-between gap-1 px-2 pb-2">
+            <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-2">
               {editable && onQuantity ? (
                 <QuantityStepper
-                  className="inline-flex min-h-9 items-center rounded-full border border-line"
+                  className="inline-flex min-h-10 items-center rounded-full border border-line"
                   quantity={line.quantity}
                   onChange={(quantity) => void onQuantity(line.id, quantity)}
                 />
@@ -639,7 +678,7 @@ export function BinderCardList({
                   aria-label="Acciones de la carta"
                   aria-expanded={menuId === line.id}
                   onClick={() => setMenuId((current) => (current === line.id ? null : line.id))}
-                  className="grid min-h-9 min-w-9 place-items-center rounded-full border border-line"
+                  className="grid min-h-10 min-w-10 touch-manipulation place-items-center rounded-full text-muted"
                 >
                   <MoreVertical size={16} />
                 </button>
@@ -685,7 +724,8 @@ export function BinderCardList({
               </div>
             ) : null}
           </li>
-        ))}
+          )
+        })}
       </ul>
     )
   }
@@ -800,7 +840,7 @@ export function QuantityStepper({
         disabled={pending}
         aria-label="Quitar una copia"
         onClick={() => onChange(quantity - 1)}
-        className="grid min-h-9 min-w-9 place-items-center font-display text-lg leading-none"
+        className="grid min-h-10 min-w-10 touch-manipulation place-items-center font-display text-lg leading-none"
       >
         -
       </button>
@@ -810,7 +850,7 @@ export function QuantityStepper({
         disabled={pending}
         aria-label="Sumar una copia"
         onClick={() => onChange(quantity + 1)}
-        className="grid min-h-9 min-w-9 place-items-center font-display text-lg leading-none"
+        className="grid min-h-10 min-w-10 touch-manipulation place-items-center font-display text-lg leading-none"
       >
         +
       </button>
