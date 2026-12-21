@@ -80,6 +80,12 @@ export function SetLogo({
         src={coverSrc}
         alt=""
         className={imageClass}
+        onLoad={(event) => {
+          const image = event.currentTarget
+          if (image.naturalWidth < 8 || image.naturalHeight < 8 || image.naturalHeight > image.naturalWidth) {
+            setCoverSrc(null)
+          }
+        }}
         onError={() => {
           const fallback = tcgplayerOriginalImage(coverSrc)
           setCoverSrc(fallback && fallback !== coverSrc ? fallback : null)
