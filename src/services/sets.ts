@@ -11,8 +11,6 @@ import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
 
 const TTL_MS = CATALOG_TTL_MS
-const STORAGE_KEY = 'app_tcg_sets_v8'
-const JP_STORAGE_KEY = 'app_tcg_sets_jp_v2'
 const QUOTE_KEY = 'app_tcg_set_quotes_v2'
 const COVER_KEY = 'app_tcg_tcgcsv_covers_v1'
 const CARD_MEDIA_KEY = 'app_tcg_tcgcsv_cards_v2'
@@ -190,22 +188,11 @@ export async function listSetSeries(): Promise<SetSerie[]> {
   return refreshCatalog()
 }
 
-const SPANISH_SETS_KEY = 'app_tcg_sets_es_v1'
 let spanishSetMemory: { savedAt: number; ids: string[] } | null = null
 const spanishCardMemory = new Map<string, boolean>()
 
 function readSpanishSetIds(): string[] | null {
-  if (typeof localStorage === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(SPANISH_SETS_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as { savedAt?: number; ids?: unknown }
-    if (!Array.isArray(parsed.ids) || parsed.ids.some((id) => typeof id !== 'string')) return null
-    spanishSetMemory = { savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0, ids: parsed.ids }
-    return parsed.ids
-  } catch {
-    return null
-  }
+  return spanishSetMemory?.ids.length ? spanishSetMemory.ids : null
 }
 
 async function refreshSpanishSetIds(): Promise<string[]> {
@@ -214,11 +201,6 @@ async function refreshSpanishSetIds(): Promise<string[]> {
     const ids = (rows ?? []).map((row) => row.id?.trim() ?? '').filter(Boolean)
     if (ids.length === 0) throw new Error('No pude consultar las expansiones en español.')
     spanishSetMemory = { savedAt: Date.now(), ids }
-    try {
-      localStorage.setItem(SPANISH_SETS_KEY, JSON.stringify(spanishSetMemory))
-    } catch {
-      // El catálogo español sigue en memoria si el navegador bloquea el almacenamiento.
-    }
     return ids
   })
 }
@@ -434,25 +416,12 @@ async function loadJapaneseCatalog(): Promise<SetSerie[]> {
 }
 
 function readJapaneseStored(): StoredCatalog | null {
-  if (typeof localStorage === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(JP_STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as StoredCatalog
-    if (!Array.isArray(parsed.series) || parsed.series.length === 0 || !Number.isFinite(parsed.savedAt)) return null
-    return parsed
-  } catch {
-    return null
-  }
+  return jpMemory?.series.length ? jpMemory : null
 }
 
 function writeJapaneseStored(value: StoredCatalog) {
-  if (typeof localStorage === 'undefined' || value.series.length === 0) return
-  try {
-    localStorage.setItem(JP_STORAGE_KEY, JSON.stringify(value))
-  } catch {
-    // El explorador japonés sigue en memoria si el navegador bloquea el almacenamiento.
-  }
+  if (value.series.length === 0) return
+  jpMemory = value
 }
 
 export async function getSetCards(
@@ -730,7 +699,6 @@ const cardMediaMemory = new Map<string, TcgcsvCardImages>()
 const coverInflight = new Map<string, Promise<string | null>>()
 const cardMediaInflight = new Map<string, Promise<TcgcsvCardImages>>()
 
-const JP_COVER_KEY = 'app_tcg_jp_covers_v2'
 const JP_COVER_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const jpCoverMemory = new Map<string, { url: string | null; savedAt: number }>()
 const jpCoverWaiters = new Map<string, { name: string; resolvers: Array<(url: string | null) => void> }>()
@@ -739,35 +707,16 @@ let jpCoverTimer = 0
 let jpCoverActive = 0
 
 function readJapaneseCoverCache(): Record<string, { url: string | null; savedAt: number }> {
-  if (typeof localStorage === 'undefined') return {}
-  try {
-    const raw = localStorage.getItem(JP_COVER_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as Record<string, { url?: unknown; savedAt?: unknown }>
-    const covers: Record<string, { url: string | null; savedAt: number }> = {}
-    for (const [id, row] of Object.entries(parsed)) {
-      if (!row || typeof row.savedAt !== 'number' || Date.now() - row.savedAt >= JP_COVER_TTL_MS) continue
-      const url = typeof row.url === 'string' && row.url.startsWith('https://') ? upgradeTcgplayerImage(row.url, 'grid') : null
-      covers[id.toLowerCase()] = { url, savedAt: row.savedAt }
-    }
-    return covers
-  } catch {
-    return {}
+  const covers: Record<string, { url: string | null; savedAt: number }> = {}
+  for (const [id, row] of jpCoverMemory) {
+    if (Date.now() - row.savedAt >= JP_COVER_TTL_MS) continue
+    covers[id] = row
   }
+  return covers
 }
 
 function writeJapaneseCoverCache(id: string, url: string | null) {
-  const key = id.toLowerCase()
-  const row = { url, savedAt: Date.now() }
-  jpCoverMemory.set(key, row)
-  if (typeof localStorage === 'undefined') return
-  try {
-    const current = readJapaneseCoverCache()
-    current[key] = row
-    localStorage.setItem(JP_COVER_KEY, JSON.stringify(current))
-  } catch {
-    // La portada se vuelve a pedir si el navegador bloquea el almacenamiento.
-  }
+  jpCoverMemory.set(id.toLowerCase(), { url, savedAt: Date.now() })
 }
 
 async function fetchJapaneseCoverBatch(ids: string[]) {
@@ -1002,30 +951,18 @@ function stringMap(value: unknown): Record<string, string> {
   return out
 }
 
+const mediaMemory = new Map<string, Map<string, MediaCache<unknown>>>()
+
 function readMedia<T>(storageKey: string, setCode: string): T | undefined {
-  if (typeof localStorage === 'undefined') return undefined
-  try {
-    const raw = localStorage.getItem(storageKey)
-    if (!raw) return undefined
-    const parsed = JSON.parse(raw) as Record<string, MediaCache<T>>
-    const row = parsed[setCode]
-    if (!row || !Number.isFinite(row.savedAt) || Date.now() - row.savedAt >= TTL_MS) return undefined
-    return row.value
-  } catch {
-    return undefined
-  }
+  const row = mediaMemory.get(storageKey)?.get(setCode) as MediaCache<T> | undefined
+  if (!row || !Number.isFinite(row.savedAt) || Date.now() - row.savedAt >= TTL_MS) return undefined
+  return row.value
 }
 
 function writeMedia<T>(storageKey: string, setCode: string, value: T) {
-  if (typeof localStorage === 'undefined') return
-  try {
-    const raw = localStorage.getItem(storageKey)
-    const parsed = raw ? (JSON.parse(raw) as Record<string, MediaCache<T>>) : {}
-    parsed[setCode] = { savedAt: Date.now(), value }
-    localStorage.setItem(storageKey, JSON.stringify(parsed))
-  } catch {
-    // La portada o la foto se vuelven a pedir si el navegador bloquea el almacenamiento.
-  }
+  const bucket = mediaMemory.get(storageKey) ?? new Map<string, MediaCache<unknown>>()
+  bucket.set(setCode, { savedAt: Date.now(), value })
+  mediaMemory.set(storageKey, bucket)
 }
 
 function marketNameKey(value: string): string {
@@ -1429,23 +1366,10 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 }
 
 function readStored(): StoredCatalog | null {
-  if (typeof localStorage === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as StoredCatalog
-    if (!Array.isArray(parsed.series) || parsed.series.length === 0 || !Number.isFinite(parsed.savedAt)) return null
-    return parsed
-  } catch {
-    return null
-  }
+  return memory?.series.length ? memory : null
 }
 
 function writeStored(value: StoredCatalog) {
-  if (typeof localStorage === 'undefined' || value.series.length === 0) return
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
-  } catch {
-    // El explorador sigue en memoria si el navegador bloquea el almacenamiento.
-  }
+  if (value.series.length === 0) return
+  memory = value
 }

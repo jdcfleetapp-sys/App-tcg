@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
 import { useTrade, type TradeLine, type TradeSide } from '../../context/TradeContext'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
@@ -70,10 +70,23 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
     }
   }, [])
 
-  const giveValue = adjusted(trade.give, trade.givePercent)
+  const giveCards = adjusted(trade.give, trade.givePercent)
   const receiveCards = adjusted(trade.receive, trade.receivePercent)
-  const receiveValue = receiveCards + trade.cashDiffMxn
+  const giveValue = giveCards + trade.giveCashMxn
+  const receiveValue = receiveCards + trade.receiveCashMxn
   const diff = receiveValue - giveValue
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [addSide, setAddSide] = useState<TradeSide>('give')
+
+  function pointSearchAt(side: TradeSide) {
+    setAddSide(side)
+    setMobileSide(side)
+    trade.beginPick(side)
+    window.requestAnimationFrame(() => {
+      searchRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      searchRef.current?.focus()
+    })
+  }
   const fair = isFairTrade(diff, giveValue, receiveValue)
   const gapLabel = money(Math.abs(diff))
   const statusText = fair
@@ -178,16 +191,13 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               <span>{receivePercentLabel}%</span>
             </p>
             <p className={`mt-2 text-sm tabular-nums ${fair ? 'text-up' : diff > 0 ? 'text-up' : 'text-down'}`}>{statusText}</p>
-            <CashField
-              cashDiffMxn={trade.cashDiffMxn}
-              currency={currency}
-              usdToMxn={usdToMxn}
-              onChange={trade.setCashDiff}
-            />
             {fair ? null : (
               <button
                 type="button"
-                onClick={() => trade.setCashDiff(giveValue - receiveCards)}
+                onClick={() => {
+                  if (giveValue > receiveValue) trade.setCash('receive', trade.receiveCashMxn + (giveValue - receiveValue))
+                  else trade.setCash('give', trade.giveCashMxn + (receiveValue - giveValue))
+                }}
                 className="mt-3 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle"
               >
                 Igualar con efectivo
@@ -203,7 +213,13 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             </span>
           </div>
 
-          <TradeSources session={session} onSignIn={onSignIn} />
+          <TradeSources
+            session={session}
+            onSignIn={onSignIn}
+            side={addSide}
+            onSide={setAddSide}
+            searchRef={searchRef}
+          />
 
           <div className="mt-4 flex border border-line md:hidden" role="tablist" aria-label="Lado del intercambio">
             {(
@@ -218,7 +234,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
                 role="tab"
                 aria-selected={mobileSide === id}
                 onClick={() => setMobileSide(id)}
-                className="flex-1 py-2 font-display text-sm tracking-wide uppercase"
+                className="flex-1 py-2 text-sm font-semibold"
                 style={pillStyle(mobileSide === id)}
               >
                 {label}
@@ -230,10 +246,16 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             <TradeColumn
               title="Yo doy"
               side="give"
+              active={addSide === 'give'}
               hiddenOnMobile={mobileSide !== 'give'}
               lines={trade.give}
               percent={trade.givePercent}
+              cashMxn={trade.giveCashMxn}
               total={giveValue}
+              currency={currency}
+              usdToMxn={usdToMxn}
+              onCash={(value) => trade.setCash('give', value)}
+              onAdd={() => pointSearchAt('give')}
               onPercent={(value) => trade.setPercent('give', value)}
               onQuantity={(key, quantity) => trade.setQuantity('give', key, quantity)}
               onCondition={(key, condition) => trade.setCondition('give', key, condition)}
@@ -243,10 +265,16 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             <TradeColumn
               title="Yo recibo"
               side="receive"
+              active={addSide === 'receive'}
               hiddenOnMobile={mobileSide !== 'receive'}
               lines={trade.receive}
               percent={trade.receivePercent}
-              total={receiveValue - trade.cashDiffMxn}
+              cashMxn={trade.receiveCashMxn}
+              total={receiveValue}
+              currency={currency}
+              usdToMxn={usdToMxn}
+              onCash={(value) => trade.setCash('receive', value)}
+              onAdd={() => pointSearchAt('receive')}
               onPercent={(value) => trade.setPercent('receive', value)}
               onQuantity={(key, quantity) => trade.setQuantity('receive', key, quantity)}
               onCondition={(key, condition) => trade.setCondition('receive', key, condition)}
@@ -270,6 +298,8 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
                       givePercent: trade.givePercent,
                       receivePercent: trade.receivePercent,
                       cashDiffMxn: trade.cashDiffMxn,
+                      giveCashMxn: trade.giveCashMxn,
+                      receiveCashMxn: trade.receiveCashMxn,
                     })
                     setActiveDraftId(saved.id)
                     setDraftCount((count) => count + 1)
@@ -333,7 +363,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
       {closeOpen ? (
         <CloseTradeDialog
           session={session}
-          giveTotal={giveValue}
+          giveTotal={giveCards}
           receiveTotal={receiveCards}
           onClose={() => setCloseOpen(false)}
           onSaved={(result, warning) => {
@@ -376,13 +406,13 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
   )
 }
 
-function CashField({
-  cashDiffMxn,
+function SideCashField({
+  cashMxn,
   currency,
   usdToMxn,
   onChange,
 }: {
-  cashDiffMxn: number
+  cashMxn: number
   currency: 'MXN' | 'USD'
   usdToMxn: number
   onChange: (mxn: number) => void
@@ -392,39 +422,39 @@ function CashField({
 
   useEffect(() => {
     if (focused) return
-    if (cashDiffMxn === 0) {
+    if (cashMxn === 0) {
       setText('')
       return
     }
-    const shown = amountInCurrency(cashDiffMxn, currency, usdToMxn) ?? 0
+    const shown = amountInCurrency(cashMxn, currency, usdToMxn) ?? 0
     setText(String(shown))
-  }, [cashDiffMxn, currency, usdToMxn, focused])
+  }, [cashMxn, currency, usdToMxn, focused])
 
   return (
-    <label className="mt-3 block">
-      <span className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">
-        Efectivo de diferencia ({currency === 'USD' ? '-$ / +$ USD' : '-$ / +$ MXN'})
-      </span>
+    <label className="block px-3 py-2">
+      <span className="text-xs text-muted">+ Efectivo ({currency})</span>
       <input
         inputMode="decimal"
+        min={0}
         value={text}
-        placeholder={currency === 'USD' ? '+$ USD recibes, -$ das' : '+$ MXN recibes, -$ das'}
+        placeholder="0"
+        aria-label={`Efectivo en ${currency}`}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onChange={(event) => {
           const next = event.target.value
+          if (next.trim().startsWith('-')) return
           setText(next)
           const trimmed = next.trim().replace(',', '.')
-          if (!trimmed || trimmed === '+' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
+          if (!trimmed || trimmed === '.' || trimmed === '+') {
             onChange(0)
             return
           }
           const numeric = Number(trimmed)
-          if (!Number.isFinite(numeric)) return
-          const mxn = currency === 'USD' ? numeric * usdToMxn : numeric
-          onChange(mxn)
+          if (!Number.isFinite(numeric) || numeric < 0) return
+          onChange(currency === 'USD' ? numeric * usdToMxn : numeric)
         }}
-        className="mt-1 w-full border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
+        className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-3 text-sm text-paper tabular-nums outline-none"
       />
     </label>
   )
@@ -433,10 +463,16 @@ function CashField({
 function TradeColumn({
   title,
   side,
+  active,
   hiddenOnMobile,
   lines,
   percent,
+  cashMxn,
   total,
+  currency,
+  usdToMxn,
+  onCash,
+  onAdd,
   onPercent,
   onQuantity,
   onCondition,
@@ -445,10 +481,16 @@ function TradeColumn({
 }: {
   title: string
   side: TradeSide
+  active: boolean
   hiddenOnMobile: boolean
   lines: TradeLine[]
   percent: number
+  cashMxn: number
   total: number
+  currency: 'MXN' | 'USD'
+  usdToMxn: number
+  onCash: (mxn: number) => void
+  onAdd: () => void
   onPercent: (value: number) => void
   onQuantity: (key: string, quantity: number) => void
   onCondition: (key: string, condition: CardCondition) => void
@@ -457,17 +499,30 @@ function TradeColumn({
 }) {
   const money = useFormatMoney()
   return (
-    <div className={`border border-line ${hiddenOnMobile ? 'hidden md:block' : ''}`}>
-      <div className="flex items-end justify-between gap-2 border-b border-line px-3 py-2">
-        <h2 className="font-display text-2xl tracking-wide uppercase">{title}</h2>
-        <p className="font-mono text-sm text-lime">{money(total)}</p>
+    <div
+      className={`rounded-2xl border bg-surface ${active ? 'border-lime' : 'border-line'} ${hiddenOnMobile ? 'hidden md:block' : ''}`}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-3">
+        <h2 className="text-base font-semibold text-paper">{title}</h2>
+        <p className="text-sm font-semibold text-paper tabular-nums">{money(total)}</p>
       </div>
+      <div className="flex items-center justify-between gap-2 px-3 pt-2">
+        <button
+          type="button"
+          onClick={onAdd}
+          className="rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-paper hover:bg-subtle"
+        >
+          + Agregar carta
+        </button>
+        {active ? <span className="text-[11px] text-accent-text">Recibe cartas</span> : null}
+      </div>
+      <SideCashField cashMxn={cashMxn} currency={currency} usdToMxn={usdToMxn} onChange={onCash} />
       <PercentPicker value={percent} onChange={onPercent} />
       {lines.length === 0 ? <p className="px-3 py-4 text-sm text-muted">Sin cartas.</p> : null}
       <ul className="divide-y divide-line">
         {lines.map((line) => (
           <li key={line.key} className="px-3 py-3">
-            <p className="flex items-center gap-1.5 truncate font-display text-xl leading-none tracking-wide uppercase">
+            <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-paper">
               <span className="truncate">{line.name}</span>
               <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] tracking-normal text-muted normal-case">
                 {line.language}
@@ -515,14 +570,14 @@ function TradeColumn({
               <button
                 type="button"
                 onClick={() => onMove(line.key)}
-                className="border border-line px-2 py-1 font-display text-sm uppercase"
+                className="rounded-full border border-line px-2 py-1 text-xs text-paper"
               >
                 {side === 'give' ? 'A yo recibo' : 'A yo doy'}
               </button>
               <button
                 type="button"
                 onClick={() => onRemove(line.key)}
-                className="border border-line px-2 py-1 font-display text-sm uppercase"
+                className="rounded-full border border-line px-2 py-1 text-xs text-paper"
               >
                 Quitar
               </button>
@@ -692,7 +747,7 @@ function CloseTradeDialog({
           Cerrar intercambio
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Yo doy {money(giveTotal)} · Yo recibo {money(receiveTotal)} · Efectivo {money(trade.cashDiffMxn)}
+          Yo doy {money(giveTotal + trade.giveCashMxn)} · Yo recibo {money(receiveTotal + trade.receiveCashMxn)}
         </p>
         <label className="mt-4 block text-[11px] tracking-wider text-zinc-400 uppercase">
           ¿Con quién fue el trato?
@@ -704,7 +759,7 @@ function CloseTradeDialog({
           />
         </label>
         <p className="mt-3 font-mono text-[11px] text-muted">
-          Efectivo de diferencia: {money(trade.cashDiffMxn)} ({currency}). Positivo: tú recibes. Negativo: tú das.
+          Efectivo: tú das {money(trade.giveCashMxn)} · la otra persona da {money(trade.receiveCashMxn)}.
         </p>
         <label className="mt-3 block text-[11px] tracking-wider text-zinc-400 uppercase">
           Nota opcional

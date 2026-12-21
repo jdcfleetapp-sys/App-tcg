@@ -66,6 +66,8 @@ export function TradeDrafts({
         givePercent: trade.givePercent,
         receivePercent: trade.receivePercent,
         cashDiffMxn: trade.cashDiffMxn,
+        giveCashMxn: trade.giveCashMxn,
+        receiveCashMxn: trade.receiveCashMxn,
       })
       setName('')
       await refresh()

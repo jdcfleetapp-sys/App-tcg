@@ -475,7 +475,7 @@ Función `enforce_free_binder_cap()` y trigger `binders_free_cap` (`BEFORE INSER
 
 ### `012` — `012_trade_drafts.sql`
 
-Tabla `trade_drafts` (`id`, `user_id`, `name`, `payload jsonb`, `created_at`, `updated_at`). El `payload` guarda el borrador de la calculadora: lados `give` y `receive`, porcentajes y `cashDiffMxn`. Índice `trade_drafts_user_updated_idx` en `(user_id, updated_at desc)`. RLS de dueño para `SELECT`, `INSERT`, `UPDATE` y `DELETE`. `authenticated` tiene esas cuatro operaciones; `anon` no.
+Tabla `trade_drafts` (`id`, `user_id`, `name`, `payload jsonb`, `created_at`, `updated_at`). El `payload` guarda el borrador de la calculadora: lados `give` y `receive`, porcentajes, `giveCashMxn`, `receiveCashMxn` y `cashDiffMxn` (recibes menos das). Los borradores viejos que solo traen `cashDiffMxn` se leen igual. Índice `trade_drafts_user_updated_idx` en `(user_id, updated_at desc)`. RLS de dueño para `SELECT`, `INSERT`, `UPDATE` y `DELETE`. `authenticated` tiene esas cuatro operaciones; `anon` no.
 
 ### `011` — `011_japanese_language_support.sql`
 

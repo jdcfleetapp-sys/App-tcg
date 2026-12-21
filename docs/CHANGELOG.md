@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Carpetas sin cuota llena y Cambios con efectivo por lado
+
+- **Bloque:** Carpetas, Cambios, almacenamiento, docs.
+- **Resumen:** `safeSetItem` y `safeGetItem` absorben `QuotaExceededError`: si el disco se llena, se borran las cachés pesadas de catálogo y se reintenta una vez, sin tocar la sesión, la carpeta activa, el tema, el idioma ni la moneda. Los listados de sets, búsquedas, portadas y precios quedan en memoria de la sesión. Al arrancar, si `localStorage` pasa de unos 2 MB, se limpia. Un fallo al guardar `activeBinderId` ya no impide mostrar las carpetas de Supabase. En Cambios, cada lado tiene `+ Efectivo` en positivo, el balance suma cartas y efectivo, e `Igualar con efectivo` rellena el lado que falta. `+ Agregar carta` apunta el buscador a ese lado. Las pestañas ya visitadas se quedan montadas para cambiar más rápido.
+- **Archivos:** `src/lib/storage.ts`, `src/lib/appCache.ts`, `src/context/activeBinder.tsx`, `src/context/TradeContext.tsx`, `src/context/PreferencesContext.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/trade/TradePanel.tsx`, `src/features/trade/TradeSources.tsx`, `src/features/trade/TradeDrafts.tsx`, `src/features/search/SearchPanel.tsx`, `src/services/sets.ts`, `src/services/tcgdex.ts`, `src/services/fx.ts`, `src/services/tradeDrafts.ts`, `src/App.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Calculadora de cambios v2
 
 - **Bloque:** Cambios, Supabase, docs.

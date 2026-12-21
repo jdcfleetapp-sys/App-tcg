@@ -13,6 +13,7 @@ import {
   type BinderCardRow,
   type BinderRow,
 } from '../services/binders'
+import { safeGetItem, safeRemoveItem, safeSetItem } from '../lib/storage'
 import { supabase } from '../lib/supabase'
 
 const STORAGE_KEY = 'app-tcg.activeBinderId'
@@ -55,16 +56,12 @@ function commit(partial: Partial<Snapshot>) {
 }
 
 function remember(id: string | null) {
-  if (id) localStorage.setItem(STORAGE_KEY, id)
-  else localStorage.removeItem(STORAGE_KEY)
+  if (id) safeSetItem(STORAGE_KEY, id)
+  else safeRemoveItem(STORAGE_KEY)
 }
 
 function storedId(): string | null {
-  try {
-    return localStorage.getItem(STORAGE_KEY)
-  } catch {
-    return null
-  }
+  return safeGetItem(STORAGE_KEY)
 }
 
 function message(reason: unknown, fallback: string): string {
@@ -108,8 +105,8 @@ async function loadForSession(session: Session | null) {
       binders.find((binder) => binder.name === DEFAULT_NAME)?.id ??
       binders[0]?.id ??
       null
-    remember(activeId)
     commit({ binders, bindersReady: true, activeId, cards: [], cardsReady: !activeId })
+    remember(activeId)
     if (activeId) await loadCards(activeId, token)
   } catch (reason: unknown) {
     if (token !== loadToken) return

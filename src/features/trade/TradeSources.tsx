@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import { useTrade, type TradeSide } from '../../context/TradeContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
@@ -10,11 +10,22 @@ import { getFxRates } from '../../services/fx'
 import { getCardDetail, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
 import { useBinderQuotes, type PricedBinderLine } from '../binders/useBinderQuotes'
 
-export function TradeSources({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
+export function TradeSources({
+  session,
+  onSignIn,
+  side,
+  onSide,
+  searchRef,
+}: {
+  session: Session | null
+  onSignIn: () => void
+  side: TradeSide
+  onSide: (side: TradeSide) => void
+  searchRef: RefObject<HTMLInputElement | null>
+}) {
   const { add } = useTrade()
   const { cardLang } = usePreferences()
   const [sourceLang, setSourceLang] = useState<CardLanguage>(cardLang)
-  const [side, setSide] = useState<TradeSide>('give')
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<CardHit[]>([])
   const [searching, setSearching] = useState(false)
@@ -120,10 +131,10 @@ export function TradeSources({ session, onSignIn }: { session: Session | null; o
   }
 
   return (
-    <div className="mt-4 border border-line px-3 py-3">
+    <div className="mt-4 rounded-2xl border border-lime bg-surface px-3 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">Agregar carta</p>
-        <div className="flex border border-line" role="group" aria-label="Lado">
+        <p className="text-sm font-semibold text-paper">Agregar carta a {side === 'give' ? 'Yo doy' : 'Yo recibo'}</p>
+        <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="Lado">
           {(
             [
               ['give', 'Yo doy'],
@@ -134,8 +145,8 @@ export function TradeSources({ session, onSignIn }: { session: Session | null; o
               key={id}
               type="button"
               aria-pressed={side === id}
-              onClick={() => setSide(id)}
-              className="px-2 py-1 font-display text-[12px] tracking-wide uppercase"
+              onClick={() => onSide(id)}
+              className="rounded-full px-2.5 py-1 text-xs font-semibold"
               style={pillStyle(side === id)}
             >
               {label}
@@ -175,17 +186,18 @@ export function TradeSources({ session, onSignIn }: { session: Session | null; o
         }}
       >
         <input
+          ref={searchRef}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Buscar en el catálogo"
           aria-label="Buscar en el catálogo"
-          className="min-w-0 flex-1 border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
+          className="min-w-0 flex-1 rounded-lg border border-line bg-subtle px-3 py-2 text-base text-paper outline-none"
         />
-        <button type="submit" className="border border-lime px-3 font-display text-sm text-lime uppercase">
+        <button type="submit" className="rounded-full border border-line px-3 text-sm font-semibold text-paper">
           {searching ? '…' : 'Buscar'}
         </button>
       </form>
-      <button type="button" onClick={() => void openBinder()} className="mt-2 font-display text-sm tracking-wide text-lime uppercase">
+      <button type="button" onClick={() => void openBinder()} className="mt-2 text-sm font-semibold text-accent-text">
         Agregar desde Mi Carpeta
       </button>
       {notice ? <p className="mt-2 font-mono text-xs text-lime">{notice}</p> : null}

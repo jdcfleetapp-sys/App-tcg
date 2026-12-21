@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import {
   changeCardQuantity,
+  reloadActiveBinder,
   removeActiveBinder,
   renameActiveBinder,
   saveBinderCard,
@@ -53,6 +54,12 @@ export function BindersPanel({
   const [previews, setPreviews] = useState<Map<string, FolderPreview>>(() => readFolderPreviews(binderKey) ?? new Map())
   const opened = store.binders.find((binder) => binder.id === openedId) ?? null
   const atCap = store.binders.length >= FREE_BINDER_LIMIT
+  const quotaError = /QuotaExceededError|exceeded the quota/i.test(store.error ?? '')
+
+  useEffect(() => {
+    if (!session || !quotaError) return
+    void reloadActiveBinder()
+  }, [session, quotaError])
 
   useEffect(() => {
     if (openedId || store.binders.length === 0) return
@@ -105,7 +112,9 @@ export function BindersPanel({
 
   return (
     <section aria-label="Carpetas">
-      {error || store.error ? <p className="py-3 font-mono text-xs text-alert">{error || store.error}</p> : null}
+      {error || (store.error && !quotaError) ? (
+        <p className="py-3 font-mono text-xs text-alert">{error || store.error}</p>
+      ) : null}
       {opened ? (
         <OpenedBinder
           binder={opened}

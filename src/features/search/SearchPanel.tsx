@@ -12,6 +12,7 @@ import { CardGridSkeleton } from './CardGridSkeleton'
 import { CardImage } from './CardImage'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
 import type { CardPreview } from './cardPreview'
+import { safeGetItem, safeSetItem } from '../../lib/storage'
 import { loadSearchQuotes } from './searchQuotes'
 
 const RECENT_KEY = 'app-tcg.recentSearches.v1'
@@ -61,7 +62,7 @@ function writeExploreScroll(value: number) {
 
 function readRecent(): string[] {
   try {
-    const raw = localStorage.getItem(RECENT_KEY)
+    const raw = safeGetItem(RECENT_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return []
@@ -76,7 +77,7 @@ function readRecent(): string[] {
 function writeRecent(items: string[]): string[] {
   const saved = items.slice(0, 5)
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(saved))
+    safeSetItem(RECENT_KEY, JSON.stringify(saved))
   } catch {
     // El navegador puede bloquear localStorage.
   }

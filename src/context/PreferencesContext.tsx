@@ -5,6 +5,7 @@ import {
   type DisplayCurrency,
   type WesternLanguage,
 } from '../engine/priceEngine'
+import { safeGetItem, safeSetItem } from '../lib/storage'
 import { getFxRates } from '../services/fx'
 
 const STORAGE_KEY = 'app-tcg.preferences'
@@ -25,7 +26,7 @@ const PreferencesContext = createContext<PreferencesValue | null>(null)
 
 function readPreferences(): Preferences {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = safeGetItem(STORAGE_KEY)
     if (!raw) return DEFAULTS
     const parsed = JSON.parse(raw) as Partial<Preferences>
     return {
@@ -41,7 +42,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<Preferences>(readPreferences)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs))
+    safeSetItem(STORAGE_KEY, JSON.stringify(prefs))
   }, [prefs])
 
   const value = useMemo<PreferencesValue>(

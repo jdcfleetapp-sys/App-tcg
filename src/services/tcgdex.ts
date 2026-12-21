@@ -22,7 +22,6 @@ import { listJapaneseSetSeries } from './sets'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const SETS_TTL_MS = CATALOG_TTL_MS
-const SETS_STORAGE_KEY = 'app-tcg.sets.v1'
 export type { CardVariantPrice } from './cardVariants'
 
 export type CardHit = {
@@ -234,25 +233,12 @@ function isPocketSet(set: { id: string; logo?: string | null; symbol?: string | 
 }
 
 function readStoredSets(): { savedAt: number; sets: BilingualSet[] } | null {
-  if (typeof localStorage === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(SETS_STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as { savedAt?: number; sets?: BilingualSet[] }
-    if (!Array.isArray(parsed.sets) || parsed.sets.length === 0 || !Number.isFinite(parsed.savedAt)) return null
-    return { savedAt: parsed.savedAt ?? 0, sets: parsed.sets }
-  } catch {
-    return null
-  }
+  return setsMemory?.sets.length ? setsMemory : null
 }
 
 function writeStoredSets(value: { savedAt: number; sets: BilingualSet[] }) {
-  if (typeof localStorage === 'undefined' || value.sets.length === 0) return
-  try {
-    localStorage.setItem(SETS_STORAGE_KEY, JSON.stringify(value))
-  } catch {
-    // El catálogo sigue en memoria si el navegador bloquea el almacenamiento.
-  }
+  if (value.sets.length === 0) return
+  setsMemory = value
 }
 
 function mergeSet(english: RawSet | undefined, spanish: RawSet | undefined): BilingualSet {
@@ -574,64 +560,20 @@ async function runSearch(parsed: ParsedQuery, expansion: string | null, language
 }
 
 const VARIANT_TTL_MS = 24 * 60 * 60 * 1000
-const VARIANTS_STORAGE_KEY = 'app-tcg.variants.v1'
-
 type RememberedVariants = { savedAt: number; variants: CardVariantPrice[] }
 
 const variantMemory = new Map<string, RememberedVariants>()
 
-function variantList(value: unknown): CardVariantPrice[] | null {
-  if (!Array.isArray(value)) return null
-  const variants: CardVariantPrice[] = []
-  for (const row of value) {
-    if (!row || typeof row !== 'object') return null
-    const item = row as { id?: unknown; tcgUsd?: unknown; cmEur?: unknown }
-    if (typeof item.id !== 'string' || !item.id.trim()) return null
-    const tcgUsd = item.tcgUsd == null ? null : positive(item.tcgUsd)
-    const cmEur = item.cmEur == null ? null : positive(item.cmEur)
-    if (item.tcgUsd != null && tcgUsd == null) return null
-    if (item.cmEur != null && cmEur == null) return null
-    variants.push({ id: item.id, tcgUsd, cmEur })
-  }
-  return variants
-}
-
 function readVariantMemory(cardId: string): CardVariantPrice[] | null {
   const cached = variantMemory.get(cardId)
   if (cached && Date.now() - cached.savedAt < VARIANT_TTL_MS) return cached.variants
-  if (typeof localStorage === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(VARIANTS_STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Record<string, RememberedVariants>
-    const row = parsed[cardId]
-    if (!row || Date.now() - row.savedAt >= VARIANT_TTL_MS) return null
-    const variants = variantList(row.variants)
-    if (!variants) return null
-    variantMemory.set(cardId, { savedAt: row.savedAt, variants })
-    return variants
-  } catch {
-    return null
-  }
+  return null
 }
 
 function writeVariantMemory(cardId: string, variants: CardVariantPrice[]) {
   if (variants.length === 0) return
   const savedAt = Date.now()
   variantMemory.set(cardId, { savedAt, variants })
-  if (typeof localStorage === 'undefined') return
-  try {
-    const raw = localStorage.getItem(VARIANTS_STORAGE_KEY)
-    const parsed = raw ? (JSON.parse(raw) as Record<string, RememberedVariants>) : {}
-    parsed[cardId] = { savedAt, variants }
-    const fresh = Object.entries(parsed)
-      .filter(([, row]) => row && Date.now() - row.savedAt < VARIANT_TTL_MS && variantList(row.variants))
-      .sort((a, b) => b[1].savedAt - a[1].savedAt)
-      .slice(0, 250)
-    localStorage.setItem(VARIANTS_STORAGE_KEY, JSON.stringify(Object.fromEntries(fresh)))
-  } catch {
-    // La sesión conserva las variantes si el navegador bloquea el almacenamiento.
-  }
 }
 
 type PriceSource = 'tcgcsv' | 'tcgdex'

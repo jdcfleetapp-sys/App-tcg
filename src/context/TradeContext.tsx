@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
+import { safeGetItem, safeSetItem } from '../lib/storage'
 import type { ListingPhotoAsset } from '../services/mediaStorage'
 
 const STORAGE_KEY = 'app-tcg.trade.v1'
@@ -40,6 +41,8 @@ type TradeApi = {
   givePercent: number
   receivePercent: number
   cashDiffMxn: number
+  giveCashMxn: number
+  receiveCashMxn: number
   cardCount: number
   pendingSide: TradeSide
   picking: boolean
@@ -49,6 +52,7 @@ type TradeApi = {
   setCondition: (side: TradeSide, key: string, condition: CardCondition) => void
   setPercent: (side: TradeSide, percent: number) => void
   setCashDiff: (mxn: number) => void
+  setCash: (side: TradeSide, mxn: number) => void
   replace: (snapshot: StoredTrade) => void
   move: (side: TradeSide, key: string) => void
   remove: (side: TradeSide, key: string) => void
@@ -67,6 +71,10 @@ function clampPercent(value: number): number {
 function clampCash(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.round(value * 100) / 100
+}
+
+function clampPositiveCash(value: number): number {
+  return Math.max(0, clampCash(value))
 }
 
 function sameLine(line: TradeLine, draft: Pick<TradeLine, 'cardId' | 'variantId' | 'language' | 'condition'>): boolean {
@@ -134,16 +142,42 @@ export type StoredTrade = {
   givePercent: number
   receivePercent: number
   cashDiffMxn: number
+  giveCashMxn: number
+  receiveCashMxn: number
 }
 
 export function emptyStoredTrade(): StoredTrade {
-  return { give: [], receive: [], givePercent: 100, receivePercent: 100, cashDiffMxn: 0 }
+  return {
+    give: [],
+    receive: [],
+    givePercent: 100,
+    receivePercent: 100,
+    cashDiffMxn: 0,
+    giveCashMxn: 0,
+    receiveCashMxn: 0,
+  }
+}
+
+function cashSides(parsed: Partial<StoredTrade>): { giveCashMxn: number; receiveCashMxn: number } {
+  const hasSides = typeof parsed.giveCashMxn === 'number' || typeof parsed.receiveCashMxn === 'number'
+  if (hasSides) {
+    return {
+      giveCashMxn: clampPositiveCash(typeof parsed.giveCashMxn === 'number' ? parsed.giveCashMxn : 0),
+      receiveCashMxn: clampPositiveCash(typeof parsed.receiveCashMxn === 'number' ? parsed.receiveCashMxn : 0),
+    }
+  }
+  const diff = clampCash(typeof parsed.cashDiffMxn === 'number' ? parsed.cashDiffMxn : 0)
+  return {
+    giveCashMxn: diff < 0 ? -diff : 0,
+    receiveCashMxn: diff > 0 ? diff : 0,
+  }
 }
 
 export function parseStoredTrade(value: unknown): StoredTrade {
   const empty = emptyStoredTrade()
   if (!value || typeof value !== 'object') return empty
   const parsed = value as Partial<StoredTrade>
+  const cash = cashSides(parsed)
   return {
     give: Array.isArray(parsed.give) ? parsed.give.map(asLine).filter((line): line is TradeLine => line != null) : [],
     receive: Array.isArray(parsed.receive)
@@ -151,13 +185,15 @@ export function parseStoredTrade(value: unknown): StoredTrade {
       : [],
     givePercent: clampPercent(typeof parsed.givePercent === 'number' ? parsed.givePercent : 100),
     receivePercent: clampPercent(typeof parsed.receivePercent === 'number' ? parsed.receivePercent : 100),
-    cashDiffMxn: clampCash(typeof parsed.cashDiffMxn === 'number' ? parsed.cashDiffMxn : 0),
+    giveCashMxn: cash.giveCashMxn,
+    receiveCashMxn: cash.receiveCashMxn,
+    cashDiffMxn: clampCash(cash.receiveCashMxn - cash.giveCashMxn),
   }
 }
 
 function readStored(): StoredTrade {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = safeGetItem(STORAGE_KEY)
     if (!raw) return emptyStoredTrade()
     return parseStoredTrade(JSON.parse(raw) as unknown)
   } catch {
@@ -177,18 +213,24 @@ export function TradeProvider({ children }: { children: ReactNode }) {
   })
   const [givePercent, setGivePercent] = useState(stored.givePercent)
   const [receivePercent, setReceivePercent] = useState(stored.receivePercent)
-  const [cashDiffMxn, setCashDiffMxn] = useState(stored.cashDiffMxn)
+  const [giveCashMxn, setGiveCashMxn] = useState(stored.giveCashMxn)
+  const [receiveCashMxn, setReceiveCashMxn] = useState(stored.receiveCashMxn)
+  const cashDiffMxn = clampCash(receiveCashMxn - giveCashMxn)
   const [pendingSide, setPendingSide] = useState<TradeSide>('give')
   const [picking, setPicking] = useState(false)
 
   useEffect(() => {
-    const payload: StoredTrade = { give: sides.give, receive: sides.receive, givePercent, receivePercent, cashDiffMxn }
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
-    } catch {
-      // El intercambio sigue en memoria si el navegador bloquea el almacenamiento.
+    const payload: StoredTrade = {
+      give: sides.give,
+      receive: sides.receive,
+      givePercent,
+      receivePercent,
+      giveCashMxn,
+      receiveCashMxn,
+      cashDiffMxn,
     }
-  }, [sides, givePercent, receivePercent, cashDiffMxn])
+    safeSetItem(STORAGE_KEY, JSON.stringify(payload))
+  }, [sides, givePercent, receivePercent, giveCashMxn, receiveCashMxn, cashDiffMxn])
 
   const beginPick = useCallback((side: TradeSide) => {
     setPendingSide(side)
@@ -251,8 +293,16 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     else setReceivePercent(next)
   }, [])
 
+  const setCash = useCallback((side: TradeSide, mxn: number) => {
+    const next = clampPositiveCash(mxn)
+    if (side === 'give') setGiveCashMxn(next)
+    else setReceiveCashMxn(next)
+  }, [])
+
   const setCashDiff = useCallback((mxn: number) => {
-    setCashDiffMxn(clampCash(mxn))
+    const next = clampCash(mxn)
+    setGiveCashMxn(next < 0 ? -next : 0)
+    setReceiveCashMxn(next > 0 ? next : 0)
   }, [])
 
   const replace = useCallback((snapshot: StoredTrade) => {
@@ -260,7 +310,8 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     setSides({ give: next.give, receive: next.receive })
     setGivePercent(next.givePercent)
     setReceivePercent(next.receivePercent)
-    setCashDiffMxn(next.cashDiffMxn)
+    setGiveCashMxn(next.giveCashMxn)
+    setReceiveCashMxn(next.receiveCashMxn)
     setPicking(false)
   }, [])
 
@@ -291,7 +342,8 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     setSides({ give: [], receive: [] })
     setGivePercent(100)
     setReceivePercent(100)
-    setCashDiffMxn(0)
+    setGiveCashMxn(0)
+    setReceiveCashMxn(0)
     setPicking(false)
   }, [])
 
@@ -302,6 +354,8 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       givePercent,
       receivePercent,
       cashDiffMxn,
+      giveCashMxn,
+      receiveCashMxn,
       cardCount: countCards(sides.give) + countCards(sides.receive),
       pendingSide,
       picking,
@@ -311,6 +365,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       setCondition,
       setPercent,
       setCashDiff,
+      setCash,
       replace,
       move,
       remove,
@@ -321,6 +376,8 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       givePercent,
       receivePercent,
       cashDiffMxn,
+      giveCashMxn,
+      receiveCashMxn,
       pendingSide,
       picking,
       beginPick,
@@ -329,6 +386,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       setCondition,
       setPercent,
       setCashDiff,
+      setCash,
       replace,
       move,
       remove,

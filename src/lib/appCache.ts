@@ -1,3 +1,5 @@
+import { purgeHeavyCaches, safeRemoveItem, safeSetItem, trimStorageIfNeeded } from './storage'
+
 export const CATALOG_TTL_MS = 12 * 60 * 60 * 1000
 
 const CACHE_VERSION_KEY = 'kardexia.cache.version'
@@ -35,24 +37,25 @@ export function purgeObsoleteCaches() {
   const local = storage()
   if (!local) return
   try {
-    for (const key of OBSOLETE_KEYS) local.removeItem(key)
+    for (const key of OBSOLETE_KEYS) safeRemoveItem(key)
     const stale: string[] = []
     for (let index = 0; index < local.length; index += 1) {
       const key = local.key(index)
       if (key && /^app_tcg_sets_v[1-7]$/.test(key)) stale.push(key)
     }
-    for (const key of stale) local.removeItem(key)
-    local.setItem(CACHE_VERSION_KEY, CACHE_VERSION)
+    for (const key of stale) safeRemoveItem(key)
+    purgeHeavyCaches()
+    trimStorageIfNeeded()
+    safeSetItem(CACHE_VERSION_KEY, CACHE_VERSION)
   } catch {
     // El arranque sigue aunque el navegador bloquee el almacenamiento.
   }
 }
 
 export function clearCatalogCaches() {
-  const local = storage()
-  if (!local) return
   try {
-    for (const key of CATALOG_CACHE_KEYS) local.removeItem(key)
+    for (const key of CATALOG_CACHE_KEYS) safeRemoveItem(key)
+    purgeHeavyCaches()
     purgeObsoleteCaches()
   } catch {
     // La recarga pide los datos de nuevo aunque no se haya podido borrar el disco.

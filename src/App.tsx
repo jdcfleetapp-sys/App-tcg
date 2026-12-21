@@ -23,6 +23,7 @@ import { SetExplorer } from './features/sets'
 import { TradePanel, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
 import { clearCatalogCaches } from './lib/appCache'
+import { safeSetItem } from './lib/storage'
 import { supabase } from './lib/supabase'
 
 type TabId = AppTabId
@@ -67,6 +68,7 @@ export default function App() {
 
 function AppShell() {
   const [tab, setTab] = useState<TabId>(() => tabFromPath() ?? 'buscar')
+  const [keptTabs, setKeptTabs] = useState<ReadonlySet<TabId>>(() => new Set([tabFromPath() ?? 'buscar']))
   const tabBeforeScan = useRef<TabId>('buscar')
   const [session, setSession] = useState<Session | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -100,6 +102,16 @@ function AppShell() {
   useEffect(() => {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
   }, [])
+
+  useEffect(() => {
+    if (tab === 'escanear') return
+    setKeptTabs((current) => {
+      if (current.has(tab)) return current
+      const next = new Set(current)
+      next.add(tab)
+      return next
+    })
+  }, [tab])
 
   useEffect(() => {
     function syncRoute() {
@@ -313,21 +325,37 @@ function AppShell() {
                   <h1 className="font-display text-3xl leading-none tracking-wide uppercase">{current.label}</h1>
                 </div>
                 )}
-                {tab === 'buscar' ? (
-                  <SearchPanel
-                    key={catalogQuery || 'buscar'}
-                    hint={tradeHint}
-                    initialQuery={catalogQuery}
-                    visible={!cardId}
-                    onOpenCard={openPreview}
-                  />
+                {keptTabs.has('buscar') ? (
+                  <div hidden={tab !== 'buscar'}>
+                    <SearchPanel
+                      key={catalogQuery || 'buscar'}
+                      hint={tradeHint}
+                      initialQuery={catalogQuery}
+                      visible={!cardId && tab === 'buscar'}
+                      onOpenCard={openPreview}
+                    />
+                  </div>
                 ) : null}
-                {tab === 'expansiones' ? <SetExplorer onOpenCard={openPreview} /> : null}
-                {tab === 'carpetas' ? (
-                  <BindersPanel session={session} onSignIn={openAuth} onOpenCard={openPreview} />
+                {keptTabs.has('expansiones') ? (
+                  <div hidden={tab !== 'expansiones'}>
+                    <SetExplorer onOpenCard={openPreview} />
+                  </div>
                 ) : null}
-                {tab === 'cambios' ? <TradePanel session={session} onSignIn={openAuth} /> : null}
-                {tab === 'mercado' ? <MarketPanel session={session} onSignIn={openAuth} /> : null}
+                {keptTabs.has('carpetas') ? (
+                  <div hidden={tab !== 'carpetas'}>
+                    <BindersPanel session={session} onSignIn={openAuth} onOpenCard={openPreview} />
+                  </div>
+                ) : null}
+                {keptTabs.has('cambios') ? (
+                  <div hidden={tab !== 'cambios'}>
+                    <TradePanel session={session} onSignIn={openAuth} />
+                  </div>
+                ) : null}
+                {keptTabs.has('mercado') ? (
+                  <div hidden={tab !== 'mercado'}>
+                    <MarketPanel session={session} onSignIn={openAuth} />
+                  </div>
+                ) : null}
               </div>
             )}
           </>
@@ -518,7 +546,7 @@ function ThemeToggle() {
     const next = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset.theme = next
     try {
-      localStorage.setItem('app-tcg.theme', next)
+      safeSetItem('app-tcg.theme', next)
     } catch {
       // El navegador puede bloquear localStorage.
     }

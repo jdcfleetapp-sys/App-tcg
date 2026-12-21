@@ -1,4 +1,5 @@
 import { parseStoredTrade, type StoredTrade } from '../context/TradeContext'
+import { safeGetItem, safeSetItem } from '../lib/storage'
 import { supabase } from '../lib/supabase'
 
 const LOCAL_KEY = 'app-tcg.trade-drafts.v1'
@@ -25,7 +26,7 @@ function cleanName(name: string): string {
 
 function readLocal(): NamedTradeDraft[] {
   try {
-    const raw = localStorage.getItem(LOCAL_KEY)
+    const raw = safeGetItem(LOCAL_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return []
@@ -49,7 +50,9 @@ function readLocal(): NamedTradeDraft[] {
 }
 
 function writeLocal(drafts: NamedTradeDraft[]) {
-  localStorage.setItem(LOCAL_KEY, JSON.stringify(drafts))
+  if (!safeSetItem(LOCAL_KEY, JSON.stringify(drafts))) {
+    throw new Error('No pude guardar el borrador en este navegador.')
+  }
 }
 
 function fromRow(row: DraftRow): NamedTradeDraft {

@@ -1,4 +1,5 @@
 import { CATALOG_TTL_MS } from '../lib/appCache'
+import { safeGetItem, safeSetItem } from '../lib/storage'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
 
@@ -34,9 +35,8 @@ function positive(value: unknown): number | null {
 }
 
 function readStorage(): StoredFx | null {
-  if (typeof localStorage === 'undefined') return null
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = safeGetItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredFx
     if (positive(parsed.usdToMxn) == null || positive(parsed.eurToMxn) == null) return null
@@ -48,12 +48,7 @@ function readStorage(): StoredFx | null {
 }
 
 function writeStorage(value: StoredFx) {
-  if (typeof localStorage === 'undefined') return
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
-  } catch {
-    // El tipo de cambio sigue en memoria si el navegador bloquea el almacenamiento.
-  }
+  safeSetItem(STORAGE_KEY, JSON.stringify(value))
 }
 
 function fresh(value: StoredFx | null): value is StoredFx {
