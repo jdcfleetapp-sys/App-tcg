@@ -105,6 +105,15 @@ async function refreshFx(): Promise<FxRates> {
   })
 }
 
+export function peekFxRates(): FxRates {
+  const stored = memory ?? readStorage()
+  if (stored) {
+    memory = stored
+    return asRates(stored, 'cache')
+  }
+  return { ...FX_FALLBACK, source: 'fallback' }
+}
+
 export async function getFxRates(): Promise<FxRates> {
   if (fresh(memory)) return asRates(memory, 'cache')
 

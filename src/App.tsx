@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { AuthDialogProvider, useAuthDialog } from './context/authDialog'
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext'
-import { isExpansionPath } from './features/sets/expansionRoute'
+import { tabFromPath, writeTabPath, type AppTabId } from './features/sets/expansionRoute'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersPanel, PublicBinder } from './features/binders'
 import { MarketIntentProvider, MarketPanel } from './features/market'
@@ -25,7 +25,7 @@ import { KardexiaLogo } from './components/KardexiaLogo'
 import { clearCatalogCaches } from './lib/appCache'
 import { supabase } from './lib/supabase'
 
-type TabId = 'buscar' | 'expansiones' | 'carpetas' | 'escanear' | 'cambios' | 'mercado'
+type TabId = AppTabId
 
 const tabs: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'buscar', label: 'Explorar', icon: Search },
@@ -66,7 +66,7 @@ export default function App() {
 }
 
 function AppShell() {
-  const [tab, setTab] = useState<TabId>(() => (isExpansionPath() ? 'expansiones' : 'buscar'))
+  const [tab, setTab] = useState<TabId>(() => tabFromPath() ?? 'buscar')
   const tabBeforeScan = useRef<TabId>('buscar')
   const [session, setSession] = useState<Session | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -107,14 +107,10 @@ function AppShell() {
         setCardId(null)
         setCardPreview(null)
       }
-      if (isExpansionPath()) {
-        setTab('expansiones')
-        setCardId(null)
-        setCardPreview(null)
-        return
-      }
-      if (window.location.pathname === '/') {
-        setTab((current) => (current === 'expansiones' ? 'buscar' : current))
+      const next = tabFromPath()
+      if (!next) return
+      setTab(next)
+      if (next !== 'escanear') {
         setCardId(null)
         setCardPreview(null)
       }
@@ -162,22 +158,20 @@ function AppShell() {
     openCard(preview.id, null, preview)
   }
 
-  function goExplore() {
+  function navigateTab(next: TabId, scroll = true) {
     leaveCard()
-    setTab('buscar')
-    if (window.location.pathname !== '/') {
-      history.pushState({ kardexia: 'home' }, '', '/')
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }
+    setTab(next)
+    writeTabPath(next)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    if (scroll) window.scrollTo(0, 0)
+  }
+
+  function goExplore() {
+    navigateTab('buscar')
   }
 
   function goExpansions() {
-    leaveCard()
-    setTab('expansiones')
-    if (window.location.pathname !== '/expansiones') {
-      history.pushState({ kardexia: 'sets' }, '', '/expansiones')
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }
+    navigateTab('expansiones')
   }
 
   const current = tabs.find((item) => item.id === tab) ?? tabs[0]
@@ -197,14 +191,15 @@ function AppShell() {
       session={session}
       onSignIn={openAuth}
         onBrowse={() => {
-        leaveCard()
-        setTab('mercado')
+        navigateTab('mercado')
       }}
     >
     <div className="min-h-dvh bg-ink text-paper">
-      <header className="sticky top-0 z-50 border-b border-line bg-ink">
+      <header className={`sticky top-0 z-50 border-b border-line bg-ink ${tab === 'escanear' ? 'hidden' : ''}`}>
         <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
-        <KardexiaLogo variant="full" className="min-w-0" />
+        <button type="button" onClick={goExplore} className="min-w-0 text-left" aria-label="Ir a Explorar">
+          <KardexiaLogo variant="full" className="min-w-0" />
+        </button>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Secciones">
           {desktopTabs.map((item) => {
             const active = item.id === tab
@@ -213,18 +208,7 @@ function AppShell() {
                 key={item.id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
-                onClick={() => {
-                  if (item.id === 'buscar') {
-                    goExplore()
-                    return
-                  }
-                  if (item.id === 'expansiones') {
-                    goExpansions()
-                    return
-                  }
-                  leaveCard()
-                  setTab(item.id)
-                }}
+                onClick={() => navigateTab(item.id)}
                 className={`rounded-full px-3 py-1 text-sm ${active ? 'font-semibold text-accent-text' : 'text-muted hover:text-paper'}`}
               >
                 {item.label}
@@ -238,8 +222,7 @@ function AppShell() {
             title="Escanear"
             onClick={() => {
               if (tab !== 'escanear') tabBeforeScan.current = tab
-              leaveCard()
-              setTab('escanear')
+              navigateTab('escanear', false)
             }}
             className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-sm md:inline-flex ${
               tab === 'escanear' ? 'border-accent-text text-accent-text' : 'border-line text-muted hover:text-paper'
@@ -381,13 +364,11 @@ function AppShell() {
 
       {!shareSlug && tab === 'escanear' ? (
         <ScannerPanel
-          onClose={() => setTab(tabBeforeScan.current)}
+          onClose={() => navigateTab(tabBeforeScan.current, false)}
           onOpenCard={(id, language, preview) => openCard(id, language, preview)}
             onSearchCatalog={(query) => {
             setCatalogQuery(query)
-            setCardId(null)
-            setCardPreview(null)
-            setTab('buscar')
+            navigateTab('buscar')
           }}
         />
       ) : null}
@@ -408,7 +389,7 @@ function AppShell() {
       {shareSlug ? null : (
         <nav
           aria-label="Secciones"
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink md:hidden"
+          className={`fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink md:hidden ${tab === 'escanear' ? 'hidden' : ''}`}
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
           <ul className="mx-auto grid max-w-md grid-cols-5 items-end">
@@ -423,12 +404,7 @@ function AppShell() {
                     aria-current={active ? 'page' : undefined}
                     onClick={() => {
                       if (item.id === 'escanear' && tab !== 'escanear') tabBeforeScan.current = tab
-                      if (item.id === 'buscar') {
-                        goExplore()
-                        return
-                      }
-                      leaveCard()
-                      setTab(item.id)
+                      navigateTab(item.id, item.id !== 'escanear')
                     }}
                     className={
                       center

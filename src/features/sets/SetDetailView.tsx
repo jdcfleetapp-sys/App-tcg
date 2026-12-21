@@ -8,7 +8,7 @@ import {
 import { useAuthDialog } from '../../context/authDialog'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
-import { getFxRates, type FxRates } from '../../services/fx'
+import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import type { BinderCardRow } from '../../services/binders'
 import {
   cardImageFromTcgcsv,
@@ -25,6 +25,7 @@ import {
 } from '../../services/sets'
 import { QuantityStepper } from '../binders/BinderBody'
 import { useBinderQuotes } from '../binders/useBinderQuotes'
+import { CardGridSkeleton } from '../search/CardGridSkeleton'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { SetChecklistModal } from './SetChecklistModal'
@@ -32,8 +33,6 @@ import { SetLogo } from './SetLogo'
 
 type OwnFilter = 'todas' | 'tengo' | 'faltan'
 type SortKey = 'numero' | 'precio-desc' | 'precio-asc'
-
-const FALLBACK_FX: FxRates = { usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' }
 
 export function SetDetailView({
   set,
@@ -56,7 +55,7 @@ export function SetDetailView({
   const [sort, setSort] = useState<SortKey>('numero')
   const [query, setQuery] = useState('')
   const [quotesBySet, setQuotesBySet] = useState<SetQuote[]>([])
-  const [fx, setFx] = useState<FxRates>(FALLBACK_FX)
+  const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [checklistOpen, setChecklistOpen] = useState(false)
   const ownedIds = useMemo(() => ownedSet(binder.cards, set.id, cardLang), [binder.cards, cardLang, set.id])
   const title = cardLang === 'EN' ? set.nameEn : set.nameLatam
@@ -93,11 +92,12 @@ export function SetDetailView({
   const needle = fold(query)
   const shown = cards
     .filter((card) => {
+      if (cardLang === 'EN' && !card.nameEn) return false
       const has = ownedIds.has(card.id)
       if (own === 'tengo' && !has) return false
       if (own === 'faltan' && has) return false
       if (!needle) return true
-      const name = cardLang === 'EN' ? card.nameEn || card.name : card.name
+      const name = cardLang === 'EN' ? card.nameEn : card.name
       return fold(name).includes(needle) || fold(card.nameEn).includes(needle) || fold(card.localId).includes(needle) || fold(card.numberLabel).includes(needle)
     })
     .sort((left, right) => {
@@ -188,19 +188,19 @@ export function SetDetailView({
           />
         </div>
       </div>
-      {status === 'loading' ? <CardSkeleton /> : null}
+      {status === 'loading' ? <CardGridSkeleton /> : null}
       {status === 'error' ? <p className="py-4 font-mono text-xs text-alert">{error}</p> : null}
       {status === 'ready' && shown.length === 0 ? <p className="py-4 text-sm text-muted">No hay cartas en este filtro.</p> : null}
-      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5 xl:grid-cols-6">
         {shown.map((card) => {
           const stack = stackFor(binder.cards, card.id, cardLang)
-          const displayName = cardLang === 'EN' ? card.nameEn || card.name : card.name
+          const displayName = cardLang === 'EN' ? card.nameEn : card.name
           const sources = cardImageSources(card, cardLang)
           const quote = quoteForCard(card, quotesBySet)
           const price = priceMxn(card, quotesBySet, cardLang, fx)
           const quantity = stack?.quantity ?? 0
           return (
-            <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-subtle ${quantity > 0 ? 'border-accent-text' : 'border-line'}`}>
+            <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-surface ${quantity > 0 ? 'border-accent-text' : 'border-line'}`}>
               <button
                 type="button"
                 onClick={() =>
@@ -236,7 +236,7 @@ export function SetDetailView({
                   }}
                 />
               </button>
-              <div className="flex flex-col gap-1.5 px-2 py-2">
+              <div className="flex flex-col gap-1.5 p-3">
                 <button
                   type="button"
                   onClick={() =>
@@ -253,14 +253,14 @@ export function SetDetailView({
                   }
                   className="min-w-0 text-left"
                 >
-                  <p className="truncate text-xs font-semibold text-paper">{displayName}</p>
+                  <p className="truncate text-sm font-semibold text-paper">{displayName}</p>
                   <p className="mt-0.5 truncate text-[11px] text-muted">
                     {numberLine(card, target)}
                     {quote?.rarity ? ` · ${rarityLabel(quote.rarity, cardLang)}` : ''}
                   </p>
                 </button>
                 <div className="flex items-center justify-between gap-2">
-                  <p className={`text-xs font-bold ${price == null ? 'text-muted' : 'text-paper'}`}>{money(price)}</p>
+                  <p className={`text-sm font-bold tabular-nums ${price == null ? 'text-muted' : 'text-paper'}`}>{money(price)}</p>
                   <CopyStepper
                     cardId={card.id}
                     signedIn={Boolean(binder.session)}
@@ -275,16 +275,6 @@ export function SetDetailView({
         })}
       </ul>
     </section>
-  )
-}
-
-function CardSkeleton() {
-  return (
-    <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" aria-hidden>
-      {Array.from({ length: 10 }, (_, index) => (
-        <li key={index} className="aspect-[2.5/3.5] animate-pulse rounded-xl border border-line bg-subtle" />
-      ))}
-    </ul>
   )
 }
 

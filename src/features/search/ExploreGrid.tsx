@@ -129,7 +129,7 @@ export function ExploreGrid({
 
   return (
     <>
-      <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5 xl:grid-cols-6">
         {shown.map((card) => {
           const delta = deltas.get(card.id)
           const marketUrl = marketImages.get(card.id) ?? null
@@ -179,11 +179,11 @@ export function ExploreGrid({
                     className="aspect-[2.5/3.5] w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"
                   />
                 </span>
-                <div className="px-2 py-2 pr-3">
-                  <p className="line-clamp-1 font-display text-sm leading-tight tracking-wide uppercase sm:text-base">{card.name}</p>
-                  <p className="mt-1 font-mono text-[12px] text-accent-text tabular-nums">{card.numberLabel || '—'}</p>
-                  <p className="line-clamp-1 text-[12px] text-muted">{card.setName}</p>
-                  <p className="mt-1 text-base font-bold text-paper tabular-nums">
+                <div className="p-3">
+                  <p className="line-clamp-1 font-display text-[15px] leading-tight tracking-wide uppercase sm:text-base">{card.name}</p>
+                  <p className="mt-1.5 font-mono text-[12px] text-accent-text tabular-nums">{card.numberLabel || '—'}</p>
+                  <p className="line-clamp-1 text-[13px] text-muted">{card.setName}</p>
+                  <p className="mt-1.5 text-base font-bold text-paper tabular-nums sm:text-lg">
                     {card.pricePending ? '…' : money(card.priceMxn)}
                   </p>
                   {delta ? <PriceDeltaLine delta={delta} money={money} /> : null}

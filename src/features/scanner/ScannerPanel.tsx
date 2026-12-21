@@ -6,7 +6,7 @@ import { calculateCardPrices, formatDisplayAmount, type CardCondition, type Card
 import { CONDITIONS } from '../../lib/conditions'
 import { supabase } from '../../lib/supabase'
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
-import { getFxRates, type FxRates } from '../../services/fx'
+import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardDetail, type CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
@@ -79,7 +79,7 @@ export function ScannerPanel({
   const [notice, setNotice] = useState('')
   const [detailId, setDetailId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [fx, setFx] = useState<FxRates>({ usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' })
+  const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const fxRef = useRef(fx)
   const langRef = useRef(cardLang)
   fxRef.current = fx
@@ -263,7 +263,7 @@ export function ScannerPanel({
       const shot = await captureGuide(video, frame)
       await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl, source)
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'No pude capturar la carta.')
+      setNotice(scanErrorMessage(error, 'No pude capturar la carta.'))
     }
   }
 
@@ -273,12 +273,12 @@ export function ScannerPanel({
       const shot = await captureFile(file)
       await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl, 'manual')
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'No pude leer esa foto.')
+      setNotice(scanErrorMessage(error, 'No pude leer esa foto.'))
     }
   }
 
   async function readShot(cardImageBase64: string, cornerImageBase64: string, previewUrl: string, source: 'auto' | 'manual') {
-    const id = crypto.randomUUID()
+    const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `scan-${Date.now()}-${Math.random().toString(16).slice(2)}`
     setItems((current) => [...current, blankItem(id, previewUrl, langRef.current)])
     try {
       const read = await scanCard(cardImageBase64, cornerImageBase64)
@@ -320,7 +320,7 @@ export function ScannerPanel({
       }
       patchItem(id, {
         status: 'error',
-        message: error instanceof Error ? error.message : 'No pude leer la carta.',
+        message: scanErrorMessage(error, 'No pude leer la carta.'),
       })
     }
   }
@@ -582,7 +582,11 @@ export function ScannerPanel({
           </div>
           <button
             type="button"
-            onClick={() => void captureFromCamera()}
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              void captureFromCamera()
+            }}
             disabled={!cameraReady}
             className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-white/85 disabled:opacity-40"
             aria-label="Capturar"
@@ -907,6 +911,14 @@ async function loadQuote(cardId: string, language: CardLanguage, fx: FxRates): P
 }
 
 class ScanQuotaError extends Error {}
+
+function scanErrorMessage(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message : ''
+  if (/memory|allocation|out of memory|quotaexceeded/i.test(message)) {
+    return 'El teléfono se quedó sin memoria al leer la foto. Intenta de nuevo.'
+  }
+  return message || fallback
+}
 
 async function scanCard(cardImageBase64: string, cornerImageBase64: string): Promise<ScanRead> {
   const { data, error } = await supabase.functions.invoke('scan-card', {

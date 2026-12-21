@@ -12,6 +12,7 @@ import { CATALOG_TTL_MS } from '../lib/appCache'
 import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
+import { loadSetQuotes, quoteForCard } from './sets'
 import { supabase } from '../lib/supabase'
 import { resolveCardImageCandidates } from '../lib/cardImages'
 
@@ -344,7 +345,7 @@ function mergeCardLists(english: TcgdexListItem[], spanish: TcgdexListItem[]): M
       byId.set(row.id, {
         id: row.id,
         localId: row.localId ?? '',
-        nameEn: nameEs || row.id,
+        nameEn: '',
         nameEs,
         imageEs: row.image ?? null,
         imageEn: null,
@@ -408,17 +409,19 @@ async function runSearch(parsed: ParsedQuery, expansion: string | null, language
   const setsById = new Map(catalog.map((set) => [set.id, set]))
 
   return merged
+    .filter((card) => (language === 'EN' ? Boolean(card.nameEn) : Boolean(card.nameEs || card.nameEn)))
     .map((card) => {
       const setKey = setIdOf(card.id, card.localId)
       const setInfo = setsById.get(setKey)
-      const name =
-        language === 'EN' ? card.nameEn || card.nameEs || card.id : card.nameEs || card.nameEn
+      const name = language === 'EN' ? card.nameEn : card.nameEs || card.nameEn
       const setName =
         language === 'EN'
-          ? setInfo?.nameEn || setInfo?.nameEs || setKey.toUpperCase()
+          ? setInfo?.nameEn || setKey.toUpperCase()
           : setInfo?.nameEs || setInfo?.nameEn || setKey.toUpperCase()
       const images = resolveCardImageCandidates(
-        { imageEs: card.imageEs, imageEn: card.imageEn },
+        language === 'EN'
+          ? { imageEs: null, imageEn: card.imageEn }
+          : { imageEs: card.imageEs, imageEn: card.imageEn },
         language,
       )
       return {
@@ -578,6 +581,38 @@ function applyTcgcsv(rows: TcgcsvVariant[], fallback: CardVariantPrice[]): CardV
       cmEur: cmEurForVariant(row.key, fallback),
     })),
   )
+}
+
+async function quoteFromSetMarket(
+  cardId: string,
+  localId: string,
+  nameEn: string,
+  setId: string,
+  setNameEn: string,
+  fallback: CardVariantPrice[],
+): Promise<CardVariantPrice[] | null> {
+  try {
+    const quotes = await loadSetQuotes(setId, setNameEn)
+    const match = quoteForCard(
+      {
+        id: cardId,
+        localId,
+        name: nameEn,
+        nameEn,
+        numberLabel: localId,
+        imageEs: null,
+        imageEn: null,
+        imageMarket: null,
+        imageFromApi: false,
+      },
+      quotes,
+    )
+    if (match?.marketUsd == null) return null
+    const preferred = preferredVariant(fallback)
+    return applyTcgcsv([{ key: preferred?.id ?? 'holo', label: preferred?.id ?? 'holo', marketUsd: match.marketUsd }], fallback)
+  } catch {
+    return null
+  }
 }
 
 async function fetchTcgcsvPrices(input: {
@@ -912,6 +947,13 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
         await saveDetailPrices(detail)
         return detail
       }
+      const quoted = await quoteFromSetMarket(cardId, identity.localId, identity.cardNameEn, identity.setId, identity.setNameEn, stored.variants)
+      if (quoted) {
+        writeVariantMemory(cardId, quoted)
+        const detail = await cacheToDetail(cachedUsable, quoted, stored.declared, 'tcgcsv')
+        await saveDetailPrices(detail)
+        return detail
+      }
     }
     return cacheToDetail(cachedUsable, stored.variants, stored.declared, 'tcgdex')
   }
@@ -976,6 +1018,12 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
     if (csv.status === 'hit') {
       variants = applyTcgcsv(csv.variants, tcgdexVariants)
       priceSource = 'tcgcsv'
+    } else {
+      const quoted = await quoteFromSetMarket(cardId, localId, nameEn, expansionId, setNameEn, tcgdexVariants)
+      if (quoted) {
+        variants = quoted
+        priceSource = 'tcgcsv'
+      }
     }
   }
   writeVariantMemory(cardId, variants)
@@ -992,7 +1040,7 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
     setNameEn,
     localId,
     numberLabel: formatCollectorNumber(localId, total),
-    rarity: spanish?.rarity || english?.rarity || '',
+    rarity: english?.rarity || spanish?.rarity || '',
     imageUrl: images.imageUrl,
     imageFallbackUrl: images.imageFallbackUrl,
     tcgUsd: preferred?.tcgUsd ?? null,

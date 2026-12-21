@@ -283,18 +283,23 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
         const latam = asNumber(row.latam_mxn)
         const base = asNumber(row.base_en_mxn)
         const rarity = typeof row.rarity === 'string' && row.rarity.trim() ? row.rarity.trim() : null
-        let priceMxn = language === 'EN' ? (base ?? latam) : (latam ?? base)
-        if (priceMxn == null && fx) {
-          priceMxn = calculateCardPrices({
-            tcgUsd: asNumber(row.tcg_usd),
-            cmEur: asNumber(row.cm_eur),
-            usdToMxn: fx.usdToMxn,
-            eurToMxn: fx.eurToMxn,
-            rarity: rarity ?? '',
-            condition: 'NM',
-            language,
-          }).intercambio
-        }
+        const tcgUsd = asNumber(row.tcg_usd)
+        const cmEur = asNumber(row.cm_eur)
+        let priceMxn =
+          fx && (tcgUsd != null || cmEur != null)
+            ? calculateCardPrices({
+                tcgUsd,
+                marketUsd: tcgUsd,
+                cmEur,
+                usdToMxn: fx.usdToMxn,
+                eurToMxn: fx.eurToMxn,
+                rarity: rarity ?? '',
+                condition: 'NM',
+                language,
+              }).intercambio
+            : language === 'EN'
+              ? (base ?? latam)
+              : (latam ?? base)
         quotes.set(row.card_id, { priceMxn, rarity })
       }
     }

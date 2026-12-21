@@ -767,6 +767,7 @@ async function loadFeaturedFromSet(
   ])
   const setName = language === 'EN' ? set.nameEn : set.nameLatam
   return cards
+    .filter((card) => (language === 'EN' ? Boolean(card.nameEn) : Boolean(card.name)))
     .map((card) => {
       const sources = cardImageSources(card, language)
       const quote = quoteForCard(card, quotes)
@@ -785,7 +786,7 @@ async function loadFeaturedFromSet(
           : null
       return {
         id: card.id,
-        name: language === 'EN' ? card.nameEn || card.name : card.name,
+        name: language === 'EN' ? card.nameEn : card.name,
         localId: card.localId,
         numberLabel: card.numberLabel,
         setName,
@@ -915,7 +916,7 @@ function addCard(
       id,
       localId,
       name,
-      nameEn: name,
+      nameEn: lang === 'en' ? name : '',
       numberLabel: total ? `${stripNumber(localId)}/${total}` : stripNumber(localId),
       imageEs: lang === 'es' ? image : null,
       imageEn: lang === 'en' ? image : null,

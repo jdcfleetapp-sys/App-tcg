@@ -75,12 +75,14 @@ export function PriceHistoryCard({
           ))}
         </div>
       </div>
+      {currentMxn != null ? (
+        <p className="mt-4 font-display text-3xl leading-none font-bold text-paper tabular-nums">{format(currentMxn)}</p>
+      ) : null}
       {status === 'loading' ? <div className="mt-4 h-44 animate-pulse rounded-xl bg-line" /> : null}
       {status === 'error' ? <p className="mt-4 text-sm text-muted">No pude leer el historial.</p> : null}
       {status === 'ready' && shown.length < 2 ? (
         <div className="mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center">
-          <p className="font-display text-3xl leading-none text-paper tabular-nums">{format(currentMxn)}</p>
-          <p className="mt-3 text-sm text-muted">{emptyNote}</p>
+          <p className="text-sm text-muted">{emptyNote}</p>
         </div>
       ) : null}
       {status === 'ready' && shown.length >= 2 ? (

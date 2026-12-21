@@ -17,7 +17,7 @@ import { SetDetailView } from './SetDetailView'
 import { SetLogo } from './SetLogo'
 
 export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview) => void }) {
-  const { cardLang, setCardLang } = usePreferences()
+  const { cardLang } = usePreferences()
   const money = useFormatMoney()
   const binder = useActiveBinder()
   const quotes = useBinderQuotes(binder.cards)
@@ -106,19 +106,6 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
       <header className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-2xl tracking-wide text-paper uppercase">Expansiones Pokémon</h1>
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-subtle p-1" role="group" aria-label="Idioma de las expansiones">
-            {(['ES-LATAM', 'EN'] as const).map((language) => (
-              <button
-                key={language}
-                type="button"
-                aria-pressed={cardLang === language}
-                onClick={() => setCardLang(language)}
-                className={`rounded-md px-3 py-1 text-xs font-semibold ${cardLang === language ? 'bg-lime text-accent-fg' : 'text-paper hover:bg-subtle-hover'}`}
-              >
-                {language}
-              </button>
-            ))}
-          </div>
         </div>
         <input
           id="set-query"

@@ -67,12 +67,9 @@ export async function loadSearchQuotes(
   )
   onProgress(new Map(quotes))
 
-  const missingAfterCache = hits.filter((hit) => quotes.get(hit.id)?.priceMxn == null)
-  if (missingAfterCache.length === 0) return quotes
-
   const fx = await getFxRates().catch(() => ({ usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' as const }))
   const bySet = new Map<string, CardHit[]>()
-  for (const hit of missingAfterCache) {
+  for (const hit of hits) {
     const list = bySet.get(hit.setId) ?? []
     list.push(hit)
     bySet.set(hit.setId, list)

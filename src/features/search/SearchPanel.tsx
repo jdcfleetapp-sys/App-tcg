@@ -1,11 +1,12 @@
 import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
-import { getFxRates } from '../../services/fx'
+import { getFxRates, peekFxRates } from '../../services/fx'
 import { loadPriceDeltas, type CachedQuote, type PriceDelta } from '../../services/priceHistory'
 import { loadFeaturedCards, type FeaturedCard } from '../../services/sets'
 import { getBilingualSets, searchCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
 import { CompactFolderSelect } from '../binders/ActiveBinderBar'
+import { CardGridSkeleton } from './CardGridSkeleton'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
 import type { CardPreview } from './cardPreview'
 import { loadSearchQuotes } from './searchQuotes'
@@ -133,7 +134,7 @@ export function SearchPanel({
   const [quotes, setQuotes] = useState<Map<string, CachedQuote>>(new Map())
   const [quotesPending, setQuotesPending] = useState(false)
   const [deltas, setDeltas] = useState<Map<string, PriceDelta>>(new Map())
-  const [usdToMxn, setUsdToMxn] = useState(20)
+  const [usdToMxn, setUsdToMxn] = useState(() => peekFxRates().usdToMxn)
   const [recentOpen, setRecentOpen] = useState(false)
   const instantRef = useRef(false)
   const searchBox = useRef<HTMLDivElement>(null)
@@ -522,7 +523,7 @@ export function SearchPanel({
 
       {inputsEmpty ? (
         <div className="pb-4">
-          {featuredStatus === 'loading' ? <p className="py-3 font-mono text-xs text-muted">Cargando cartas…</p> : null}
+          {featuredStatus === 'loading' ? <CardGridSkeleton /> : null}
           {featuredStatus === 'error' ? <p className="py-3 text-sm text-muted">No pude cargar las destacadas.</p> : null}
           {featuredStatus === 'ready' && exploreCards.length === 0 ? (
             <p className="py-3 text-sm text-muted">Ninguna carta coincide con estos filtros.</p>
@@ -539,9 +540,10 @@ export function SearchPanel({
         </div>
       ) : null}
 
+      {status === 'loading' && hits.length === 0 ? <CardGridSkeleton /> : null}
       {status === 'error' ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
       {status === 'ready' && hits.length === 0 ? (
-        <p className="py-3 text-sm text-muted">Sin resultados en español ni en inglés.</p>
+        <p className="py-3 text-sm text-muted">Sin resultados en {cardLang === 'EN' ? 'inglés' : 'español'}.</p>
       ) : null}
       {status === 'ready' && hits.length > 0 && exploreCards.length === 0 ? (
         <p className="py-3 text-sm text-muted">Ninguna carta coincide con estos filtros.</p>

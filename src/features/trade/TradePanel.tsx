@@ -55,7 +55,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
 
   return (
     <section aria-label="Intercambio" className="py-3">
-      <div className="flex border border-line" role="tablist" aria-label="Intercambio">
+      <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Intercambio">
         {(
           [
             ['calculadora', 'Calculadora'],
@@ -68,8 +68,9 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className="flex-1 py-2 font-display text-sm tracking-wide uppercase"
-            style={pillStyle(tab === id)}
+            className={`min-h-9 rounded-full px-4 py-1.5 text-sm ${
+              tab === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+            }`}
           >
             {label}
           </button>

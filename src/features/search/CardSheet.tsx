@@ -18,7 +18,7 @@ import {
   type PriceQuote,
 } from '../../engine/priceEngine'
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
-import { getFxRates, type FxRates } from '../../services/fx'
+import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
 import { loadCardPriceHistory, type PriceHistoryPoint } from '../../services/priceHistory'
 import { setIdFromCard } from '../../services/sets'
@@ -29,6 +29,7 @@ import { AddToBinderDialog } from '../binders'
 import { useMarketIntent } from '../market'
 import { useTrade } from '../trade'
 import { cardAssetUrl } from './cardAssets'
+import { formatCardEffectText } from './formatCardEffectText'
 import type { CardPreview } from './cardPreview'
 import {
   historyChange,
@@ -120,7 +121,7 @@ export function CardSheet({
   const [savingCopy, setSavingCopy] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
   const [market, setMarket] = useState<MarketSummary | null>(null)
-  const [fx, setFx] = useState<FxRates>({ usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' })
+  const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [historyPoints, setHistoryPoints] = useState<PriceHistoryPoint[] | null>(null)
   const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [range, setRange] = useState<HistoryRange>('3M')
@@ -241,7 +242,7 @@ export function CardSheet({
   const quote: PriceQuote | null = detail
     ? calculateCardPrices({
         tcgUsd: selectedUsd,
-        marketUsd: detail.priceSource === 'tcgcsv' ? selectedUsd : null,
+        marketUsd: selectedUsd,
         cmEur: selected?.cmEur ?? detail.cmEur,
         usdToMxn: fx.usdToMxn,
         eurToMxn: fx.eurToMxn,
@@ -262,9 +263,11 @@ export function CardSheet({
   const highImage = cardAssetUrl(sheetImage.src, 'high') || sheetImage.src
   const setLabel = caption?.primary || preview?.setName || '—'
   const numberLabel = detail?.numberLabel || detail?.localId || preview?.numberLabel || '—'
-  const rarityText = detail?.rarity || preview?.rarity || null
+  const rarityText =
+    language === 'EN' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
   const pending = !detail && !error
-  const headlineMxn = quote?.intercambio ?? preview?.priceMxn ?? null
+  const quoteReady = Boolean(detail) && fx.source !== 'fallback'
+  const headlineMxn = preview?.priceMxn != null && !quoteReady ? preview.priceMxn : (quote?.intercambio ?? preview?.priceMxn ?? null)
   const change = historyChange(filterHistory(historyPoints ?? [], range))
   const setId = setIdFromCard(detail?.id || preview?.id || cardId)
   const stack =
@@ -403,7 +406,7 @@ export function CardSheet({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <div>
-              <p className="font-display text-3xl leading-none text-paper tabular-nums">{money(headlineMxn)}</p>
+              <p className="font-display text-3xl leading-none text-paper tabular-nums transition-opacity duration-300">{money(headlineMxn)}</p>
               {change != null ? (
                 <p className={`mt-1 font-mono text-sm tabular-nums ${change >= 0 ? 'text-up' : 'text-down'}`}>
                   {change >= 0 ? '+' : ''}
@@ -574,7 +577,12 @@ export function CardSheet({
             )}
           </Panel>
 
-          <Panel title="Referencia de precios">
+          <Panel
+            title="Referencia de precios"
+            action={
+              <PriceHint />
+            }
+          >
             {pending ? (
               <div className="space-y-2">
                 <Bone className="h-5" />
@@ -583,9 +591,9 @@ export function CardSheet({
               </div>
             ) : (
               <dl>
-                <PriceLine label="Intercambio" value={money(quote?.intercambio)} />
-                <PriceLine label="Efectivo" value={money(quote?.efectivo)} />
-                <PriceLine label="Tienda" value={money(quote?.tienda)} />
+                <PriceLine label="Intercambio (100%)" value={money(quote?.intercambio)} />
+                <PriceLine label="Efectivo (85%)" value={money(quote?.efectivo)} />
+                <PriceLine label="Tienda (115%)" value={money(quote?.tienda)} />
               </dl>
             )}
             {quote?.intercambio == null && !pending ? (
@@ -687,12 +695,38 @@ export function CardSheet({
   )
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Panel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
     <section className="rounded-2xl border border-line bg-surface p-4">
-      <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
+        {action}
+      </div>
       <div className="mt-3">{children}</div>
     </section>
+  )
+}
+
+function PriceHint() {
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label="Cómo se calculan estos precios"
+        title="Se calculan automáticamente sobre el valor de mercado en tiempo real."
+        onClick={() => setOpen((value) => !value)}
+        className="grid h-5 w-5 place-items-center rounded-full border border-line text-[11px] text-muted hover:text-paper"
+      >
+        ?
+      </button>
+      {open ? (
+        <span className="absolute top-6 right-0 z-10 w-52 rounded-lg border border-line bg-subtle px-2 py-1.5 text-left text-[11px] leading-snug text-paper shadow-sm">
+          Se calculan automáticamente sobre el valor de mercado en tiempo real.
+        </span>
+      ) : null}
+    </span>
   )
 }
 
@@ -754,7 +788,7 @@ function CardPlaySection({ play }: { play: CardPlay }) {
           ))}
         </dl>
       ) : null}
-      {play.description ? <p className="mt-3 text-sm leading-relaxed text-paper">{play.description}</p> : null}
+      {play.description ? <p className="mt-3 text-sm leading-relaxed text-paper">{formatCardEffectText(play.description)}</p> : null}
       {play.abilities.length > 0 ? <MoveList title="Habilidades" moves={play.abilities} /> : null}
       {play.attacks.length > 0 ? <MoveList title="Ataques" moves={play.attacks} /> : null}
     </section>
@@ -770,7 +804,7 @@ function MoveList({ title, moves }: { title: string; moves: CardPlay['attacks'] 
           <li key={`${title}-${move.name}`} className="text-sm text-paper">
             <span className="font-medium">{move.name}</span>
             {move.damage ? <span className="ml-2 font-mono text-accent-text tabular-nums">{move.damage}</span> : null}
-            {move.effect ? <p className="mt-0.5 text-muted">{move.effect}</p> : null}
+            {move.effect ? <p className="mt-0.5 text-muted">{formatCardEffectText(move.effect)}</p> : null}
           </li>
         ))}
       </ul>

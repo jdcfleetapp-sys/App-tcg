@@ -2,6 +2,31 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Navegación, idioma, ficha y pulido visual
+
+- **Bloque:** App, Explorar, Expansiones, Ficha, Escáner, Cambios.
+- **Resumen:** El logo del navbar vuelve a Explorar, cierra la ficha o la expansión abierta y deja el scroll arriba. Cada pestaña escribe su ruta (`/explorar`, `/expansiones`, `/carpetas`, `/cambios`, `/mercado`, `/escanear`) para que la URL no se quede en `/expansiones/:setId`. Explorar en EN solo muestra cartas con nombre, arte y expansión en inglés. La ficha limpia el HTML y los tokens de energía de TCGdex, usa el mismo tipo de cambio cacheado que el grid y agranda el precio del historial. Expansiones ya no duplica el selector de idioma y Cambios usa pills compactos. Las cargas muestran skeletons de carta. El escáner oculta la barra inferior, deja los errores de lectura dentro de la vista y conserva `/escanear` si el teléfono recarga.
+- **Archivos tocados:**
+  - `src/App.tsx`
+  - `src/features/sets/expansionRoute.ts`
+  - `src/features/sets/SetExplorer.tsx`
+  - `src/features/sets/SetDetailView.tsx`
+  - `src/features/search/CardSheet.tsx`
+  - `src/features/search/SearchPanel.tsx`
+  - `src/features/search/ExploreGrid.tsx`
+  - `src/features/search/PriceHistoryCard.tsx`
+  - `src/features/search/formatCardEffectText.ts`
+  - `src/features/search/CardGridSkeleton.tsx`
+  - `src/features/trade/TradePanel.tsx`
+  - `src/features/scanner/ScannerPanel.tsx`
+  - `src/services/tcgdex.ts`
+  - `src/services/sets.ts`
+  - `src/services/fx.ts`
+  - `src/services/priceHistory.ts`
+  - `src/features/search/searchQuotes.ts`
+  - `src/index.css`
+  - `docs/CHANGELOG.md`
+
 ## 2026-12-21 — Escáner: fotos de Classic Collection desde TCGCSV
 
 - **Bloque:** Escáner.
