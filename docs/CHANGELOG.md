@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Miniaturas y cierre de resultados en Cambios
+
+- **Bloque:** Cambios, docs.
+- **Resumen:** El buscador de Cambios muestra la miniatura de cada carta, el nombre, número, expansión e idioma, y `+ Agregar`. La lista se cierra con `×`, con `Cerrar resultados` o con Escape, y no pasa de `max-h-72`. `Agregar desde Mi Carpeta` filtra por nombre, número o expansión, muestra la foto y dice `Agregando a Yo doy` o `Agregando a Yo recibo` según el lado activo. Cada carta ya agregada lleva su miniatura, el precio unitario, el stepper, `⇄` para moverla y `×` para quitarla. Los campos de efectivo solo aceptan números.
+- **Archivos:** `src/features/trade/TradeSources.tsx`, `src/features/trade/TradePanel.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Carpetas sin cuota llena y Cambios con efectivo por lado
 
 - **Bloque:** Carpetas, Cambios, almacenamiento, docs.

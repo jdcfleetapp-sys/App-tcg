@@ -12,6 +12,7 @@ import { getFxRates } from '../../services/fx'
 import { deleteTradeDraft, listTradeDrafts, saveTradeDraft } from '../../services/tradeDrafts'
 import { TradeDrafts } from './TradeDrafts'
 import { TradeHistory } from './TradeHistory'
+import { CardImage } from '../search/CardImage'
 import { TradeSources } from './TradeSources'
 
 const PRESETS = [100, 85, 80, 70] as const
@@ -245,7 +246,6 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <TradeColumn
               title="Yo doy"
-              side="give"
               active={addSide === 'give'}
               hiddenOnMobile={mobileSide !== 'give'}
               lines={trade.give}
@@ -264,7 +264,6 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             />
             <TradeColumn
               title="Yo recibo"
-              side="receive"
               active={addSide === 'receive'}
               hiddenOnMobile={mobileSide !== 'receive'}
               lines={trade.receive}
@@ -442,15 +441,15 @@ function SideCashField({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onChange={(event) => {
-          const next = event.target.value
-          if (next.trim().startsWith('-')) return
+          const cleaned = event.target.value.replace(',', '.').replace(/[^\d.]/g, '')
+          const [whole, ...rest] = cleaned.split('.')
+          const next = rest.length > 0 ? `${whole}.${rest.join('')}` : whole
           setText(next)
-          const trimmed = next.trim().replace(',', '.')
-          if (!trimmed || trimmed === '.' || trimmed === '+') {
+          if (!next || next === '.') {
             onChange(0)
             return
           }
-          const numeric = Number(trimmed)
+          const numeric = Number(next)
           if (!Number.isFinite(numeric) || numeric < 0) return
           onChange(currency === 'USD' ? numeric * usdToMxn : numeric)
         }}
@@ -462,7 +461,6 @@ function SideCashField({
 
 function TradeColumn({
   title,
-  side,
   active,
   hiddenOnMobile,
   lines,
@@ -480,7 +478,6 @@ function TradeColumn({
   onRemove,
 }: {
   title: string
-  side: TradeSide
   active: boolean
   hiddenOnMobile: boolean
   lines: TradeLine[]
@@ -521,66 +518,78 @@ function TradeColumn({
       {lines.length === 0 ? <p className="px-3 py-4 text-sm text-muted">Sin cartas.</p> : null}
       <ul className="divide-y divide-line">
         {lines.map((line) => (
-          <li key={line.key} className="px-3 py-3">
-            <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-paper">
-              <span className="truncate">{line.name}</span>
-              <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] tracking-normal text-muted normal-case">
-                {line.language}
-              </span>
-            </p>
-            <p className="mt-1 font-mono text-[11px] text-muted">
-              {line.numberLabel || '—'} · {line.variantLabel}
-              {line.binderCardId ? ' · carpeta' : ''}
-              {line.photos.length > 0 ? ' · con fotos' : ''}
-            </p>
-            <p className="mt-1 text-sm tabular-nums">
-              {line.intercambio == null ? 'Sin precio' : money(line.intercambio)} × {line.quantity}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-label={`Bajar cantidad de ${line.name}`}
-                disabled={line.quantity <= 1}
-                onClick={() => onQuantity(line.key, line.quantity - 1)}
-                className="h-9 w-9 border border-line font-display text-lg disabled:opacity-40"
-              >
-                −
-              </button>
-              <span className="min-w-6 text-center font-mono text-sm">{line.quantity}</span>
-              <button
-                type="button"
-                aria-label={`Subir cantidad de ${line.name}`}
-                onClick={() => onQuantity(line.key, line.quantity + 1)}
-                className="h-9 w-9 border border-line font-display text-lg"
-              >
-                +
-              </button>
-              <select
-                aria-label={`Condición de ${line.name}`}
-                value={line.condition}
-                onChange={(event) => onCondition(line.key, event.target.value as CardCondition)}
-                className="border border-line bg-ink px-2 py-1 font-mono text-[12px] text-paper"
-              >
-                {CONDITIONS.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => onMove(line.key)}
-                className="rounded-full border border-line px-2 py-1 text-xs text-paper"
-              >
-                {side === 'give' ? 'A yo recibo' : 'A yo doy'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onRemove(line.key)}
-                className="rounded-full border border-line px-2 py-1 text-xs text-paper"
-              >
-                Quitar
-              </button>
+          <li key={line.key} className="flex gap-3 px-3 py-3">
+            <CardImage
+              src={line.imageUrl}
+              fallbackSrc={null}
+              lang={line.language}
+              name={line.name}
+              number={line.numberLabel}
+              className="h-14 w-10 shrink-0 rounded-md object-cover"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-paper">
+                <span className="truncate">{line.name}</span>
+                <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                  {line.language}
+                </span>
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-muted">
+                {line.numberLabel || '—'} · {line.variantLabel}
+                {line.binderCardId ? ' · carpeta' : ''}
+                {line.photos.length > 0 ? ' · con fotos' : ''}
+              </p>
+              <p className="mt-1 text-sm tabular-nums">
+                {line.intercambio == null ? 'Sin precio' : money(line.intercambio)}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-label={`Bajar cantidad de ${line.name}`}
+                  disabled={line.quantity <= 1}
+                  onClick={() => onQuantity(line.key, line.quantity - 1)}
+                  className="grid h-8 w-8 place-items-center rounded-full border border-line text-base disabled:opacity-40"
+                >
+                  −
+                </button>
+                <span className="min-w-5 text-center font-mono text-sm tabular-nums">{line.quantity}</span>
+                <button
+                  type="button"
+                  aria-label={`Subir cantidad de ${line.name}`}
+                  onClick={() => onQuantity(line.key, line.quantity + 1)}
+                  className="grid h-8 w-8 place-items-center rounded-full border border-line text-base"
+                >
+                  +
+                </button>
+                <select
+                  aria-label={`Condición de ${line.name}`}
+                  value={line.condition}
+                  onChange={(event) => onCondition(line.key, event.target.value as CardCondition)}
+                  className="rounded-lg border border-line bg-subtle px-2 py-1 font-mono text-[12px] text-paper"
+                >
+                  {CONDITIONS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  aria-label={`Mover ${line.name} al otro lado`}
+                  onClick={() => onMove(line.key)}
+                  className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-paper"
+                >
+                  ⇄
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Quitar ${line.name}`}
+                  onClick={() => onRemove(line.key)}
+                  className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-paper"
+                >
+                  ×
+                </button>
+              </div>
             </div>
           </li>
         ))}

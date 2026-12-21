@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { useState, type RefObject } from 'react'
+import { useMemo, useState, type RefObject } from 'react'
 import { useTrade, type TradeSide } from '../../context/TradeContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
@@ -9,6 +9,7 @@ import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
 import { getCardDetail, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
 import { useBinderQuotes, type PricedBinderLine } from '../binders/useBinderQuotes'
+import { CardImage } from '../search/CardImage'
 
 export function TradeSources({
   session,
@@ -28,6 +29,8 @@ export function TradeSources({
   const [sourceLang, setSourceLang] = useState<CardLanguage>(cardLang)
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<CardHit[]>([])
+  const [resultsOpen, setResultsOpen] = useState(false)
+  const [binderFilter, setBinderFilter] = useState('')
   const [searching, setSearching] = useState(false)
   const [pricingId, setPricingId] = useState<string | null>(null)
   const [binderOpen, setBinderOpen] = useState(false)
@@ -37,6 +40,25 @@ export function TradeSources({
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { lines } = useBinderQuotes(cards)
+  const sideLabel = side === 'give' ? 'Yo doy' : 'Yo recibo'
+  const filteredLines = useMemo(() => {
+    const needle = binderFilter.trim().toLowerCase()
+    if (!needle) return lines
+    return lines.filter((line) =>
+      [line.name, line.numberLabel, line.setName].some((part) => part.toLowerCase().includes(needle)),
+    )
+  }, [binderFilter, lines])
+
+  function closeResults() {
+    setResultsOpen(false)
+  }
+
+  function clearSearch() {
+    setQuery('')
+    setHits([])
+    setResultsOpen(false)
+    setError(null)
+  }
 
   async function search() {
     const trimmed = query.trim()
@@ -46,9 +68,11 @@ export function TradeSources({
     try {
       const next = sourceLang === 'JP' ? await searchJapaneseCards(trimmed) : await searchCards(trimmed, null, sourceLang)
       setHits(next.slice(0, 8))
+      setResultsOpen(true)
       if (next.length === 0) setError('No encontré cartas con esa búsqueda.')
     } catch (reason: unknown) {
       setHits([])
+      setResultsOpen(false)
       setError(reason instanceof Error ? reason.message : 'No pude buscar en el catálogo.')
     } finally {
       setSearching(false)
@@ -85,7 +109,7 @@ export function TradeSources({
         intercambio: quote.intercambio,
         imageUrl: detail.imageUrl ?? detail.imageFallbackUrl,
       })
-      setNotice(`Agregada a ${side === 'give' ? 'Yo doy' : 'Yo recibo'}.`)
+      setNotice(`Agregada a ${sideLabel}.`)
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : 'No pude agregar la carta.')
     } finally {
@@ -109,7 +133,7 @@ export function TradeSources({
       binderCardId: line.id,
       quantity: 1,
     })
-    setNotice(`Agregada a ${side === 'give' ? 'Yo doy' : 'Yo recibo'}.`)
+    setNotice(`Agregada a ${sideLabel}.`)
   }
 
   async function openBinder() {
@@ -133,7 +157,7 @@ export function TradeSources({
   return (
     <div className="mt-4 rounded-2xl border border-lime bg-surface px-3 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-paper">Agregar carta a {side === 'give' ? 'Yo doy' : 'Yo recibo'}</p>
+        <p className="text-sm font-semibold text-paper">Agregando a {sideLabel}</p>
         <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="Lado">
           {(
             [
@@ -169,6 +193,7 @@ export function TradeSources({
             onClick={() => {
               setSourceLang(id)
               setHits([])
+              setResultsOpen(false)
             }}
             className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
               sourceLang === id ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
@@ -185,14 +210,32 @@ export function TradeSources({
           void search()
         }}
       >
-        <input
-          ref={searchRef}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar en el catálogo"
-          aria-label="Buscar en el catálogo"
-          className="min-w-0 flex-1 rounded-lg border border-line bg-subtle px-3 py-2 text-base text-paper outline-none"
-        />
+        <div className="relative min-w-0 flex-1">
+          <input
+            ref={searchRef}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                closeResults()
+              }
+            }}
+            placeholder="Buscar en el catálogo"
+            aria-label="Buscar en el catálogo"
+            className="h-10 w-full rounded-lg border border-line bg-subtle py-2 pr-9 pl-3 text-base text-paper outline-none"
+          />
+          {query || resultsOpen ? (
+            <button
+              type="button"
+              aria-label="Cerrar resultados"
+              onClick={clearSearch}
+              className="absolute top-1/2 right-1.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-paper"
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
         <button type="submit" className="rounded-full border border-line px-3 text-sm font-semibold text-paper">
           {searching ? '…' : 'Buscar'}
         </button>
@@ -202,27 +245,44 @@ export function TradeSources({
       </button>
       {notice ? <p className="mt-2 font-mono text-xs text-lime">{notice}</p> : null}
       {error ? <p className="mt-2 font-mono text-xs text-alert">{error}</p> : null}
-      {hits.length > 0 ? (
-        <ul className="mt-2 divide-y divide-line border-t border-line">
-          {hits.map((hit) => (
-            <li key={hit.id} className="flex items-center justify-between gap-2 py-2">
-              <p className="min-w-0 truncate text-sm">
-                {hit.name}
-                <span className="mt-0.5 block font-mono text-[11px] text-muted">
-                  {hit.numberLabel || hit.localId} · {hit.setName}
-                </span>
-              </p>
-              <button
-                type="button"
-                disabled={pricingId === hit.id}
-                onClick={() => void addHit(hit)}
-                className="shrink-0 border border-line px-2 py-1 font-display text-sm uppercase disabled:opacity-50"
-              >
-                {pricingId === hit.id ? '…' : 'Agregar'}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {resultsOpen && hits.length > 0 ? (
+        <div className="mt-2 overflow-hidden rounded-xl border border-line">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
+            <p className="text-xs text-muted tabular-nums">{hits.length} resultados</p>
+            <button type="button" onClick={closeResults} className="text-xs font-semibold text-paper">
+              Cerrar resultados
+            </button>
+          </div>
+          <ul className="max-h-72 overflow-y-auto">
+            {hits.map((hit) => (
+              <li key={hit.id} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
+                <CardImage
+                  src={hit.imageUrl}
+                  fallbackSrc={hit.imageMarket || hit.imageFallbackUrl}
+                  imageMarket={hit.imageMarket}
+                  lang={sourceLang}
+                  name={hit.name}
+                  number={hit.numberLabel || hit.localId}
+                  className="h-12 w-9 shrink-0 rounded object-cover"
+                />
+                <p className="min-w-0 flex-1">
+                  <span className="line-clamp-1 text-sm font-semibold text-paper">{hit.name}</span>
+                  <span className="mt-0.5 block line-clamp-1 text-xs text-muted">
+                    {[hit.numberLabel || hit.localId, hit.setName, sourceLang].filter(Boolean).join(' • ')}
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  disabled={pricingId === hit.id}
+                  onClick={() => void addHit(hit)}
+                  className="shrink-0 rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-paper disabled:opacity-50"
+                >
+                  {pricingId === hit.id ? '…' : '+ Agregar'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {binderOpen ? (
         <div className="mt-3 border border-line p-2">
@@ -233,6 +293,7 @@ export function TradeSources({
               onChange={(event) => {
                 const next = event.target.value
                 setBinderId(next)
+                setBinderFilter('')
                 void listBinderCards(next)
                   .then(setCards)
                   .catch((reason: unknown) => {
@@ -248,22 +309,42 @@ export function TradeSources({
               ))}
             </select>
           </label>
+          <p className="mt-2 text-xs font-semibold text-accent-text">Agregando a {sideLabel}</p>
+          <input
+            value={binderFilter}
+            onChange={(event) => setBinderFilter(event.target.value)}
+            placeholder="Filtrar cartas en esta carpeta..."
+            aria-label="Filtrar cartas en esta carpeta"
+            className="mt-2 h-9 w-full rounded-lg border border-line bg-subtle px-3 text-sm text-paper outline-none"
+          />
           {lines.length === 0 ? <p className="py-2 text-sm text-muted">Esta carpeta no tiene cartas.</p> : null}
-          <ul className="max-h-56 divide-y divide-line overflow-y-auto">
-            {lines.map((line) => (
-              <li key={line.id} className="flex items-center justify-between gap-2 py-2">
-                <p className="min-w-0 truncate text-sm">
-                  {line.name}
-                  <span className="mt-0.5 block font-mono text-[11px] text-muted">
-                    {line.condition} · {line.language} · ×{line.quantity}
+          {lines.length > 0 && filteredLines.length === 0 ? (
+            <p className="py-2 text-sm text-muted">Ninguna carta coincide con ese filtro.</p>
+          ) : null}
+          <ul className="mt-1 max-h-72 divide-y divide-line overflow-y-auto">
+            {filteredLines.map((line) => (
+              <li key={line.id} className="flex items-center gap-3 py-2">
+                <CardImage
+                  src={line.imageUrl}
+                  fallbackSrc={null}
+                  lang={line.language}
+                  name={line.name}
+                  number={line.numberLabel}
+                  className="h-12 w-9 shrink-0 rounded object-cover"
+                />
+                <p className="min-w-0 flex-1">
+                  <span className="line-clamp-1 text-sm font-semibold text-paper">{line.name}</span>
+                  <span className="mt-0.5 block line-clamp-1 text-xs text-muted">
+                    {line.language} · x{line.quantity}
+                    {line.setName ? ` · ${line.setName}` : ''}
                   </span>
                 </p>
                 <button
                   type="button"
                   onClick={() => addBinderLine(line)}
-                  className="shrink-0 border border-line px-2 py-1 font-display text-sm uppercase"
+                  className="shrink-0 rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-paper"
                 >
-                  Agregar
+                  + Agregar
                 </button>
               </li>
             ))}
