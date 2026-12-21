@@ -31,8 +31,8 @@ function assetBase(url: string): string {
   return url.replace(/\/+$/, '').replace(/\/(?:low|high)\.(?:webp|png|jpe?g)(?:\?.*)?$/i, '')
 }
 
-function withAssetLang(url: string, lang: 'en' | 'es'): string {
-  return url.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es|en)\//, `://assets.tcgdex.net/${lang}/`)
+function withAssetLang(url: string, lang: 'en' | 'es' | 'ja'): string {
+  return url.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es|en|ja)\//, `://assets.tcgdex.net/${lang}/`)
 }
 
 function sizedLow(base: string, ext: 'webp' | 'png'): string {
@@ -44,25 +44,29 @@ function pushUrl(urls: string[], url: string | null | undefined) {
   urls.push(url)
 }
 
-function collectBases(card: CardImageSource): { es: string | null; en: string | null; market: string | null } {
-  let es = card.imageEs ? assetBase(card.imageEs) : null
-  let en = card.imageEn ? assetBase(card.imageEn) : null
+function collectBases(card: CardImageSource): { es: string | null; en: string | null; ja: string | null; market: string | null } {
+  let es = card.imageEs && !/\/ja\//i.test(card.imageEs) ? assetBase(card.imageEs) : null
+  let en = card.imageEn && !/\/ja\//i.test(card.imageEn) ? assetBase(card.imageEn) : null
+  let ja =
+    (card.imageEs && /\/ja\//i.test(card.imageEs) ? assetBase(card.imageEs) : null) ??
+    (card.imageEn && /\/ja\//i.test(card.imageEn) ? assetBase(card.imageEn) : null)
   let market = card.imageMarket && !isTcgdexAsset(card.imageMarket) ? card.imageMarket : null
 
-  for (const url of [card.imageUrl, card.imageFallbackUrl, card.imageMarket]) {
+  for (const url of [card.imageUrl, card.imageFallbackUrl, card.imageMarket, card.imageEs, card.imageEn]) {
     if (!url) continue
     if (!isTcgdexAsset(url)) {
       market = market ?? url
       continue
     }
     const base = assetBase(url)
-    if (/\/en\//i.test(url)) en = en ?? base
+    if (/\/ja\//i.test(url)) ja = ja ?? base
+    else if (/\/en\//i.test(url)) en = en ?? base
     else es = es ?? base
   }
 
   if (!en && es) en = withAssetLang(es, 'en')
   if (!es && en) es = withAssetLang(en, 'es')
-  return { es, en, market }
+  return { es, en, ja, market }
 }
 
 function pushLang(urls: string[], base: string | null) {
@@ -72,8 +76,13 @@ function pushLang(urls: string[], base: string | null) {
 }
 
 export function resolveCardImageCandidates(card: CardImageSource, activeLang: CardLanguage): string[] {
-  const { es, en, market } = collectBases(card)
+  const { es, en, ja, market } = collectBases(card)
   const urls: string[] = []
+  if (activeLang === 'JP') {
+    pushLang(urls, ja)
+    pushUrl(urls, market)
+    return urls
+  }
   if (activeLang === 'EN') {
     pushLang(urls, en)
     pushUrl(urls, market)

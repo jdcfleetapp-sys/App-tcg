@@ -1,13 +1,30 @@
 export type AppTabId = 'buscar' | 'expansiones' | 'carpetas' | 'escanear' | 'cambios' | 'mercado'
 
+export type ExpansionCatalog = 'western' | 'jp'
+
+export function expansionCatalog(path = window.location.pathname): ExpansionCatalog {
+  return /^\/expansiones\/jp(?:\/|$)/.test(path) ? 'jp' : 'western'
+}
+
 export function expansionSetId(path = window.location.pathname): string | null {
-  const match = /^\/expansiones\/([^/]+)\/?$/.exec(path)
+  const jp = /^\/expansiones\/jp\/([^/]+)\/?$/.exec(path)
+  const western = /^\/expansiones\/([^/]+)\/?$/.exec(path)
+  const match = jp ?? (western && western[1] !== 'jp' ? western : null)
   if (!match?.[1]) return null
   try {
     return decodeURIComponent(match[1])
   } catch {
     return match[1]
   }
+}
+
+export function expansionSetPath(setId: string, catalog: ExpansionCatalog = 'western'): string {
+  const encoded = encodeURIComponent(setId)
+  return catalog === 'jp' ? `/expansiones/jp/${encoded}` : `/expansiones/${encoded}`
+}
+
+export function expansionListPath(catalog: ExpansionCatalog = 'western'): string {
+  return catalog === 'jp' ? '/expansiones/jp' : '/expansiones'
 }
 
 export function isExpansionPath(path = window.location.pathname): boolean {

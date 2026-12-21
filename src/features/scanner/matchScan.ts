@@ -1,8 +1,18 @@
 import type { CardLanguage } from '../../engine/priceEngine'
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
-import { cardImageFromTcgcsv, getSetCards, loadSetCardImages, type SetCard, type TcgcsvCardImages } from '../../services/sets'
-import { searchCards, type CardHit } from '../../services/tcgdex'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
+import { hasJapaneseScript, translateLatinPokemonQuery } from '../../data/pokemonNamesJa'
+import {
+  cardImageFromTcgcsv,
+  getJapaneseSetCards,
+  getSetCards,
+  listJapaneseSetSeries,
+  loadSetCardImages,
+  type SetCard,
+  type TcgcsvCardImages,
+} from '../../services/sets'
+import { searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
 
 export type ScanStamp = '30th' | '25th' | '1st_edition'
 
@@ -17,6 +27,7 @@ export type ScanRead = {
   visualRarity: string | null
   stamp: ScanStamp | null
   language: CardLanguage | null
+  nameJa: string | null
   remaining: number | null
   unlimited: boolean
 }
@@ -29,13 +40,14 @@ export function normalizeScanLanguage(value: unknown): CardLanguage | null {
     .trim()
     .toLowerCase()
   if (!text || text === 'null' || text === 'other' || text === 'unknown') return null
+  if (text === 'jp' || text === 'ja' || text.includes('japan') || text.includes('japones')) return 'JP'
   if (text === 'es-latam' || text.startsWith('es') || text.includes('spanish') || text.includes('espanol')) return 'ES-LATAM'
   if (text === 'en' || text.startsWith('en') || text.includes('english') || text.includes('ingles')) return 'EN'
   return null
 }
 
 export function scanLanguageFor(language: CardLanguage | null | undefined, fallback: CardLanguage): CardLanguage {
-  return language === 'EN' || language === 'ES-LATAM' ? language : fallback
+  return language === 'EN' || language === 'ES-LATAM' || language === 'JP' ? language : fallback
 }
 
 export type ScanMatch = {
@@ -82,6 +94,7 @@ export function baseCardName(value: string): string {
 }
 
 export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
+  if (scan.language === 'JP' || scan.nameJa) return remember(scan, await matchJapaneseScan(scan))
   if (!scan.name && !scan.number) return { selected: null, confidence: 'review', candidates: [] }
 
   const [numbered, byName, thirtieth, twentyFifth] = await Promise.all([
@@ -153,22 +166,29 @@ async function hydrateHits(hits: CardHit[]): Promise<CardHit[]> {
   if (needed.length === 0) return hits
   const bySet = new Map<string, CardHit[]>()
   for (const hit of needed) {
-    const list = bySet.get(hit.setId) ?? []
+    const key = `${isJapaneseCardId(hit.id) ? 'jp' : 'western'}:${hit.setId}`
+    const list = bySet.get(key) ?? []
     list.push(hit)
-    bySet.set(hit.setId, list)
+    bySet.set(key, list)
   }
   const mapsBySet = new Map<string, TcgcsvCardImages>()
   await Promise.all(
-    [...bySet.entries()].map(async ([setId, setHits]) => {
-      const maps = await loadSetCardImages(setId, setHits[0]?.setNameEn || setHits[0]?.setName || '').catch(() => ({
+    [...bySet.entries()].map(async ([key, setHits]) => {
+      const japanese = key.startsWith('jp:')
+      const setId = setHits[0]?.setId ?? ''
+      const maps = await loadSetCardImages(
+        setId,
+        setHits[0]?.setNameEn || setHits[0]?.setName || '',
+        japanese ? 'jp' : 'western',
+      ).catch(() => ({
         byNumber: {},
         byName: {},
       }))
-      mapsBySet.set(setId, maps)
+      mapsBySet.set(key, maps)
     }),
   )
   return hits.map((hit) => {
-    const maps = mapsBySet.get(hit.setId)
+    const maps = mapsBySet.get(`${isJapaneseCardId(hit.id) ? 'jp' : 'western'}:${hit.setId}`)
     if (!maps) return hit
     const market = marketImageFor(hit, maps, hits)
     if (!market) return hit
@@ -328,6 +348,94 @@ function hitFromSetCard(card: SetCard, setId: string): CardHit {
     setNameEn: labels?.en ?? null,
     imageUrl: preferMarket ? card.imageMarket : images[0] ?? null,
     imageFallbackUrl: preferMarket ? images[0] ?? null : images[1] ?? null,
+    imageEs: card.imageEs,
+    imageEn: card.imageEn,
+    imageMarket: card.imageMarket,
+  }
+}
+
+async function matchJapaneseScan(scan: ScanRead): Promise<ScanMatch> {
+  const number = scan.number
+  if (scan.setCode && number) {
+    const setId = await resolveJapaneseSetId(scan.setCode)
+    if (setId) {
+      try {
+        const { cards } = await getJapaneseSetCards(setId)
+        const hits = cards.map((card) => hitFromJapaneseSetCard(card, setId))
+        const exact = hits.filter((hit) => sameCollectorNumber(hit.localId, number))
+        if (exact.length > 0) {
+          const named = preferJapaneseName(exact, scan)
+          return finish(named[0] ?? exact[0] ?? null, exact.length === 1 ? 'high' : 'review', named.length ? named : exact, [], exact)
+        }
+      } catch {
+        // Si el set no abre, se busca por nombre japonés.
+      }
+    }
+  }
+
+  const query = japaneseScanQuery(scan)
+  if (!query && !number) return { selected: null, confidence: 'review', candidates: [] }
+  const searched = query
+    ? await searchJapaneseCards(number ? `${query} ${number}` : query).catch(() => [])
+    : number
+      ? await searchJapaneseCards(number).catch(() => [])
+      : []
+  const byName = query && number ? await searchJapaneseCards(query).catch(() => []) : searched
+  const pool = dedupeHits([...searched, ...byName])
+  const exact = number ? pool.filter((hit) => sameCollectorNumber(hit.localId, number)) : []
+  if (exact.length === 1) return finish(exact[0] ?? null, 'high', pool, [], exact)
+  if (exact.length > 1) {
+    const named = preferJapaneseName(exact, scan)
+    return finish(named[0] ?? exact[0] ?? null, 'review', pool, [], exact)
+  }
+  return finish(pool[0] ?? null, 'review', pool, [], exact)
+}
+
+async function resolveJapaneseSetId(code: string): Promise<string | null> {
+  const wanted = code.trim().toLowerCase()
+  if (!wanted) return null
+  try {
+    const sets = (await listJapaneseSetSeries()).flatMap((serie) => serie.sets)
+    return sets.find((set) => set.id.toLowerCase() === wanted)?.id ?? null
+  } catch {
+    return null
+  }
+}
+
+function japaneseScanQuery(scan: ScanRead): string {
+  const printed = scan.nameJa?.trim() || ''
+  if (printed) return printed
+  const name = scan.name.trim()
+  if (!name) return ''
+  if (hasJapaneseScript(name)) return name
+  return translateLatinPokemonQuery(name)
+}
+
+function preferJapaneseName(hits: CardHit[], scan: ScanRead): CardHit[] {
+  const wanted = (scan.nameJa || scan.name).trim()
+  if (!wanted) return hits
+  const exact = hits.filter((hit) => hit.name === wanted || hit.name.includes(wanted) || wanted.includes(hit.name))
+  return exact.length > 0 ? exact : hits
+}
+
+function hitFromJapaneseSetCard(card: SetCard, setId: string): CardHit {
+  const images = resolveCardImageCandidates(
+    { imageEs: card.imageEs, imageEn: card.imageEn, imageMarket: card.imageMarket },
+    'JP',
+  )
+  return {
+    id: card.id,
+    name: card.name || card.nameEn,
+    nameEn: card.nameEn || card.name,
+    nameEs: card.name || card.nameEn,
+    localId: card.localId,
+    numberLabel: card.numberLabel,
+    setId,
+    setName: setId,
+    setNameEs: setId,
+    setNameEn: setId,
+    imageUrl: images[0] ?? card.imageMarket,
+    imageFallbackUrl: images[1] ?? null,
     imageEs: card.imageEs,
     imageEn: card.imageEn,
     imageMarket: card.imageMarket,

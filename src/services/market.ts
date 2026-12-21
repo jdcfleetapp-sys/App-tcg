@@ -91,7 +91,8 @@ function asNumber(value: unknown): number | null {
 }
 
 function asLanguage(value: unknown): CardLanguage {
-  return value === 'EN' ? 'EN' : 'ES-LATAM'
+  if (value === 'EN' || value === 'JP') return value
+  return 'ES-LATAM'
 }
 
 function asCondition(value: unknown): CardCondition {

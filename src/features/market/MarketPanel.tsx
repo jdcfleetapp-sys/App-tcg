@@ -138,6 +138,7 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
             ['all', 'Todos'],
             ['ES-LATAM', 'ES-LATAM'],
             ['EN', 'EN'],
+            ['JP', 'JP'],
           ]}
         />
       </div>

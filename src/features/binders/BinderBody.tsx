@@ -1,6 +1,7 @@
 import { LayoutGrid, List, MoreVertical, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
+import { languageBadge } from '../../lib/cardLanguage'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { useTrade } from '../trade'
 import { useMarketIntent } from '../market'
@@ -463,6 +464,7 @@ function BinderCardsTab({
                   ['all', 'Todos'],
                   ['ES-LATAM', 'ES-LATAM'],
                   ['EN', 'EN'],
+                  ['JP', 'JP'],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -649,7 +651,7 @@ export function BinderCardList({
                     {[line.setName, line.numberLabel].filter(Boolean).join(' · ') || '—'}
                   </span>
                   <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px]">
-                    {line.language === 'EN' ? 'EN' : 'ES'}
+                    {languageBadge(line.language)}
                   </span>
                   <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px]">{line.condition}</span>
                 </p>
@@ -918,7 +920,7 @@ function CardEditor({
       }}
     >
       <div className="grid grid-cols-2 gap-px bg-line">
-        {(['ES-LATAM', 'EN'] as const).map((item) => (
+        {(line.language === 'JP' ? (['JP'] as const) : (['ES-LATAM', 'EN'] as const)).map((item) => (
           <button
             key={item}
             type="button"

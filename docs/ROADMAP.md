@@ -4,10 +4,10 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 ## Stack y Reglas Base
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS (PWA listo para móvil).
 - **Backend / DB:** Supabase (Auth Google, PostgreSQL, RLS, Edge Functions).
-- **Catálogo e Imágenes:** `TCGdex` (búsqueda unificada `EN + ES`, filtro estricto anti-TCG Pocket).
+- **Catálogo e Imágenes:** `TCGdex` (búsqueda unificada `EN + ES` y catálogo japonés `JA`, filtro estricto anti-TCG Pocket).
 - **Precios y Variantes:** `TCGCSV` (espejo diario gratuito de TCGplayer) + fallback `TCGdex` + caché 24h.
 - **Escáner IA:** Gemini 3.5 Flash-Lite en `scan-card` (carta recortada + zoom de esquina, cuota diaria). Sin `thinkingBudget`.
-- **Motor de Precios (`priceEngine.ts`):** Moneda **MXN**, idiomas **`EN`** / **`ES-LATAM`**, condiciones (`NM` a `DMG`) y 3 niveles (**Intercambio 100%**, **Efectivo 85%**, **Tienda 115%**).
+- **Motor de Precios (`priceEngine.ts`):** Moneda **MXN**, idiomas **`EN`** / **`ES-LATAM`** / **`JP`**, condiciones (`NM` a `DMG`) y 3 niveles (**Intercambio 100%**, **Efectivo 85%**, **Tienda 115%**).
 
 ## Fase 0: Setup e Infraestructura ✅ COMPLETADA
 - [x] Repo inicializado en `D:\app-tcg`, Supabase conectado, RLS y Google OAuth activos.
@@ -45,6 +45,9 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [x] **Efectos CSS en cartas (`<HoloCard/>`):** inclinación 2.5D y reflejos holo según `rarity` (solo en Ficha y apertura de sobres).
 - [x] **Rediseño de Carpetas (tope de 5 gratis + precarga desde Base Set / Master Set).**
 - [x] **Pulido de estética móvil y preparación para empaquetado nativo (safe-areas, navbar de 1 fila, fallback de logos e imágenes `30th-c` en carpetas).**
+- [x] **Soporte oficial para Pokémon Japonés (`JP`):** pestaña propia en Expansiones, filtro gratuito de idioma en Explorar, ficha dedicada con precios `TCGCSV` (`categoryId: 85`) y soporte híbrido (`EN`, `ES-LATAM`, `JP`) dentro de una misma carpeta.
+- [x] **Comparador de doble precio (`EN` vs `ES-LATAM`) en la Ficha de Carta Occidental.** Si la carta no tiene versión oficial en español, la ficha muestra solo el precio `EN` y guarda `language: 'EN'`.
+- [x] **Búsqueda JP por nombre latino y escáner de cartas japonesas:** `pikachu` / `charizard` / `umbreon` encuentran el catálogo `JA`; `scan-card` detecta `JP` y empata por código de set + número.
 - [ ] **Calculadora de Cambios v2:** barra visual de balance en vivo ("Trato justo" / diferencia en efectivo) y guardado de múltiples borradores de intercambio con nombre.
 - [ ] **Páginas legales y cumplimiento (requerido para web y tiendas móviles):** Términos y Condiciones (`/terminos`), Política de Privacidad (`/privacidad`), Disclaimer de propiedad intelectual de Pokémon TCG en footer y aceptación en onboarding/perfil.
 - [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones, Showcase LATAM y CTA directo a la app.
@@ -64,6 +67,8 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
   - Bloque *"Disponible en tiendas MX"* en la Ficha con link directo a **WhatsApp** o web de la tienda, contador de clics salientes y confirmación de stock cada 15–30 días.
 - [ ] **Vitrina Comunitaria P2P:** switch en carpetas (`Disponible para venta/cambio`) filtrable por ciudad/estado con contacto directo por WhatsApp.
 - [ ] **Pre-Grading Virtual:** evaluación asistida con cámara/IA de centrado, esquinas y bordes.
+- [ ] **Soporte para Chino Simplificado (`CN`):** cuando exista fuente de precios confiable o mediante registro con precio manual.
+- [ ] **Upgrade visual de Gráfica de Portafolio + Performance gratuito.**
 
 ## Fase 4: Expansión Multi-TCG 🔮 FUTURO
 - [ ] **Hub Multi-TCG:** soporte gradual para otros juegos populares en LATAM (One Piece, Yu-Gi-Oh!, Magic, Lorcana, Digimon, Dragon Ball) bajo la misma arquitectura de portafolio, escáner y precios en MXN.

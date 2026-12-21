@@ -7,8 +7,10 @@ import {
 } from '../../context/activeBinder'
 import { useAuthDialog } from '../../context/authDialog'
 import { usePreferences } from '../../context/PreferencesContext'
+import type { CardLanguage } from '../../engine/priceEngine'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
 import type { PriceDelta } from '../../services/priceHistory'
-import { cardImageFromTcgcsv, loadSetCardImages } from '../../services/sets'
+import { cardImageFromTcgcsv, loadSetCardImages, setIdFromCard } from '../../services/sets'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
 import { QuantityStepper } from '../binders/BinderBody'
 import { CardImage } from './CardImage'
@@ -32,6 +34,7 @@ export type ExploreCard = {
   rarity: string | null
   priceMxn: number | null
   pricePending?: boolean
+  language?: CardLanguage
 }
 
 export function ExploreGrid({
@@ -66,15 +69,18 @@ export function ExploreGrid({
     let active = true
     const bySet = new Map<string, ExploreCard[]>()
     for (const card of missing) {
-      const setId = card.setId || card.id.slice(0, card.id.lastIndexOf('-'))
+      const setId = card.setId || setIdFromCard(card.id)
       if (!setId) continue
-      const list = bySet.get(setId) ?? []
+      const key = `${isJapaneseCardId(card.id) ? 'jp' : 'western'}:${setId}`
+      const list = bySet.get(key) ?? []
       list.push(card)
-      bySet.set(setId, list)
+      bySet.set(key, list)
     }
     void Promise.all(
-      [...bySet.entries()].map(async ([setId, setCards]) => {
-        const maps = await loadSetCardImages(setId, setCards[0]?.setNameEn || setCards[0]?.setName || '')
+      [...bySet.entries()].map(async ([key, setCards]) => {
+        const japanese = key.startsWith('jp:')
+        const setId = key.slice(key.indexOf(':') + 1)
+        const maps = await loadSetCardImages(setId, setCards[0]?.setNameEn || setCards[0]?.setName || '', japanese ? 'jp' : 'western')
         const found = new Map<string, string>()
         for (const card of setCards) {
           const url = cardImageFromTcgcsv(
@@ -133,6 +139,7 @@ export function ExploreGrid({
         {shown.map((card) => {
           const delta = deltas.get(card.id)
           const marketUrl = marketImages.get(card.id) ?? null
+          const imageLang = card.language ?? (isJapaneseCardId(card.id) ? 'JP' : cardLang)
           const sources = resolveCardImageCandidates(
             {
               imageUrl: card.imageUrl,
@@ -141,7 +148,7 @@ export function ExploreGrid({
               imageEn: card.imageEn,
               imageMarket: marketUrl,
             },
-            cardLang,
+            imageLang,
           )
           const imageUrl = sources[0] ?? card.imageUrl ?? marketUrl
           const fallback = sources[1] ?? card.imageFallbackUrl
@@ -168,11 +175,11 @@ export function ExploreGrid({
               >
                 <span className="block overflow-hidden">
                   <CardImage
-                    key={`${card.id}-${cardLang}`}
+                    key={`${card.id}-${imageLang}`}
                     src={imageUrl}
                     fallbackSrc={fallback}
                     sources={sources}
-                    lang={cardLang}
+                    lang={imageLang}
                     imageMarket={marketUrl}
                     name={card.name}
                     number={card.numberLabel}
@@ -182,7 +189,12 @@ export function ExploreGrid({
                 <div className="p-3">
                   <p className="line-clamp-1 font-display text-[15px] leading-tight tracking-wide uppercase sm:text-base">{card.name}</p>
                   <p className="mt-1.5 font-mono text-[12px] text-accent-text tabular-nums">{card.numberLabel || '—'}</p>
-                  <p className="line-clamp-1 text-[13px] text-muted">{card.setName}</p>
+                  <p className="line-clamp-1 text-[13px] text-muted">
+                    {card.setName}
+                    {imageLang === 'JP' ? (
+                      <span className="ml-1.5 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">JP</span>
+                    ) : null}
+                  </p>
                   <p className="mt-1.5 text-base font-bold text-paper tabular-nums sm:text-lg">
                     {card.pricePending ? '…' : money(card.priceMxn)}
                   </p>
@@ -191,6 +203,7 @@ export function ExploreGrid({
               </button>
               <QuickCopy
                 cardId={card.id}
+                language={imageLang}
                 signedIn={Boolean(binder.session)}
                 stack={stackForCard(binder.cards, card.id)}
               />
@@ -234,10 +247,12 @@ function PriceDeltaLine({
 
 function QuickCopy({
   cardId,
+  language,
   signedIn,
   stack,
 }: {
   cardId: string
+  language: CardLanguage
   signedIn: boolean
   stack: { id: string; quantity: number } | null
 }) {
@@ -276,7 +291,7 @@ function QuickCopy({
               openAuth()
               return
             }
-            void run(() => addDefaultCopy(cardId))
+            void run(() => addDefaultCopy(cardId, language))
           }}
           className="grid h-9 w-9 place-items-center bg-lime font-display text-xl leading-none text-accent-fg"
         >

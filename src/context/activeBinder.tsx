@@ -296,10 +296,10 @@ export async function addToActiveBinder(input: {
   return binder
 }
 
-export async function addDefaultCopy(cardId: string) {
+export async function addDefaultCopy(cardId: string, language: CardLanguage = 'ES-LATAM') {
   return addToActiveBinder({
     cardId,
-    language: 'ES-LATAM',
+    language,
     condition: 'NM',
     variant: 'normal',
   })

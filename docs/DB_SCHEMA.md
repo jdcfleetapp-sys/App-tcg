@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `010_binder_free_cap.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `011_japanese_language_support.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 La cuenta de Supabase conectada al MCP no tiene permiso sobre el proyecto de la app (`ouvqxykjvgbqqvdwcvcq` en `.env`). `list_migrations` respondió *permission denied*, así que este documento no confirma qué versión está aplicada en el servidor remoto. La única organización visible en esa cuenta es otro proyecto, inactivo y distinto.
 
@@ -77,14 +77,14 @@ Carpetas del usuario. El slug público alimenta `/c/:share_slug`.
 
 ## `binder_cards`
 
-Cartas dentro de una carpeta. `card_id` es el id de TCGdex (texto); no hay FK al caché de precios.
+Cartas dentro de una carpeta. `card_id` es el id de TCGdex (texto); las cartas japonesas usan el prefijo `ja:`. No hay FK al caché de precios.
 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
 | `id` | `uuid` | `gen_random_uuid()` | **PK** |
 | `binder_id` | `uuid` | — | `NOT NULL`. FK → `binders(id)` `ON DELETE CASCADE` |
 | `card_id` | `text` | — | `NOT NULL` |
-| `language` | `text` | — | Check `binder_cards_language_check`: `'ES-LATAM'` o `'EN'` |
+| `language` | `text` | — | Check `binder_cards_language_check`: `'ES-LATAM'`, `'EN'` o `'JP'` (`011`) |
 | `condition` | `text` | — | Check `binder_cards_condition_check`: `'NM'`, `'LP'`, `'MP'`, `'HP'`, `'DMG'` |
 | `quantity` | `integer` | `1` | `NOT NULL`. Check `binder_cards_quantity_check`: `quantity > 0` |
 | `price_paid_mxn` | `numeric` | — | Precio pagado, opcional |
@@ -114,7 +114,7 @@ Una fila por carta. El comentario de `003` fija que este caché guarda el precio
 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
-| `card_id` | `text` | — | **PK** |
+| `card_id` | `text` | — | **PK**. Las cartas japonesas usan el prefijo `ja:` (`011`) |
 | `name_en` | `text` | — | `NOT NULL` |
 | `name_es` | `text` | — | |
 | `set_name` | `text` | — | |
@@ -158,7 +158,7 @@ Snapshot diario del caché. Comentario de tabla: una fila por carta, variante y 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
 | `id` | `uuid` | `gen_random_uuid()` | **PK** |
-| `card_id` | `text` | — | `NOT NULL` |
+| `card_id` | `text` | — | `NOT NULL`. Mismo id que el caché, incluido el prefijo `ja:` en cartas japonesas |
 | `variant` | `text` | `'normal'` | `NOT NULL`. Check `card_price_history_variant_check`: `char_length(btrim(variant)) > 0` |
 | `base_en_mxn` | `numeric` | — | |
 | `latam_mxn` | `numeric` | — | |
@@ -299,11 +299,11 @@ Cartas de cada lado del intercambio. `photos` es un arreglo JSON (`fullPath`, `t
 | `id` | `uuid` | `gen_random_uuid()` | **PK** |
 | `trade_id` | `uuid` | — | `NOT NULL`. FK → `trades(id)` `ON DELETE CASCADE` |
 | `side` | `text` | — | `NOT NULL`. Check: `'give'` o `'receive'` |
-| `card_id` | `text` | — | `NOT NULL`. Id de TCGdex |
+| `card_id` | `text` | — | `NOT NULL`. Id de TCGdex; prefijo `ja:` en cartas japonesas |
 | `card_name` | `text` | — | `NOT NULL` |
 | `set_name` | `text` | — | |
 | `image_url` | `text` | — | Imagen oficial |
-| `language` | `text` | — | `NOT NULL`. `'ES-LATAM'` o `'EN'` |
+| `language` | `text` | — | `NOT NULL`. `'ES-LATAM'`, `'EN'` o `'JP'` (`011`) |
 | `condition` | `text` | — | `NOT NULL`. `'NM'`, `'LP'`, `'MP'`, `'HP'`, `'DMG'` |
 | `variant` | `text` | `'normal'` | `NOT NULL`. Check: trim no vacío |
 | `quantity` | `integer` | `1` | `NOT NULL`. Check: `> 0` |
@@ -329,13 +329,13 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 | --- | --- | --- | --- |
 | `id` | `uuid` | `gen_random_uuid()` | **PK** |
 | `user_id` | `uuid` | — | `NOT NULL`. FK → `profiles(id)` `ON DELETE CASCADE` |
-| `card_id` | `text` | — | `NOT NULL`. Id de TCGdex |
+| `card_id` | `text` | — | `NOT NULL`. Id de TCGdex; prefijo `ja:` en cartas japonesas |
 | `card_name` | `text` | — | `NOT NULL` |
 | `set_name` | `text` | — | |
 | `local_id` | `text` | — | |
 | `official_image_url` | `text` | — | Respaldo visual |
 | `binder_card_id` | `uuid` | — | FK → `binder_cards(id)` `ON DELETE SET NULL` |
-| `language` | `text` | — | `NOT NULL`. `'ES-LATAM'` o `'EN'` |
+| `language` | `text` | — | `NOT NULL`. `'ES-LATAM'`, `'EN'` o `'JP'` (`011`) |
 | `condition` | `text` | — | `NOT NULL`. `'NM'` … `'DMG'` |
 | `variant` | `text` | `'normal'` | `NOT NULL`. Check: trim no vacío |
 | `listing_type` | `text` | — | `NOT NULL`. `'sale'`, `'trade'`, `'both'` |
@@ -472,3 +472,7 @@ Función `snapshot_cached_prices()` (`SECURITY INVOKER`, `search_path = ''`). In
 ### `010` — `010_binder_free_cap.sql`
 
 Función `enforce_free_binder_cap()` y trigger `binders_free_cap` (`BEFORE INSERT` en `binders`). Tope de 5 carpetas por `user_id` en la cuenta gratuita (`free_binder_limit = 5`), listo para subirse cuando exista Plan PRO. Mismo patrón que `enforce_free_listing_cap()`: `SECURITY INVOKER`, `search_path = ''`, bloqueo del perfil y error `23514`.
+
+### `011` — `011_japanese_language_support.sql`
+
+Los checks de idioma en `binder_cards`, `trade_items` y `market_listings` aceptan `'JP'` además de `'ES-LATAM'` y `'EN'`. `card_prices_cache.card_id` y `card_price_history.card_id` siguen siendo la PK/clave de precio; las cartas japonesas se guardan con prefijo `ja:` para no colisionar con ids occidentales. `tcgcsv_groups_cache` puede guardar la categoría `85` (Pokémon Japón) aparte de la `3`.

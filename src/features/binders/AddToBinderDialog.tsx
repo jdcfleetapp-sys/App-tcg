@@ -205,7 +205,7 @@ export function AddToBinderDialog({
 
             <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Idioma</p>
             <div className="mt-2 grid grid-cols-2 gap-px bg-line">
-              {(['ES-LATAM', 'EN'] as const).map((item) => (
+              {(initialLanguage === 'JP' ? (['JP'] as const) : (['ES-LATAM', 'EN'] as const)).map((item) => (
                 <button
                   key={item}
                   type="button"

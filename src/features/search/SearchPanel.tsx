@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { getFxRates, peekFxRates } from '../../services/fx'
 import { loadPriceDeltas, type CachedQuote, type PriceDelta } from '../../services/priceHistory'
-import { loadFeaturedCards, type FeaturedCard } from '../../services/sets'
-import { getBilingualSets, searchCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
+import type { CardLanguage } from '../../engine/priceEngine'
+import { getJapaneseSetCards, listJapaneseSetSeries, loadFeaturedCards, loadSetQuotes, quoteForCard, type FeaturedCard } from '../../services/sets'
+import { getBilingualSets, searchCards, searchJapaneseCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
+import { calculateCardPrices } from '../../engine/priceEngine'
 import { CompactFolderSelect } from '../binders/ActiveBinderBar'
 import { CardGridSkeleton } from './CardGridSkeleton'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
@@ -15,6 +17,7 @@ const RECENT_KEY = 'app-tcg.recentSearches.v1'
 const EXPLORE_SEED_KEY = 'app-tcg.exploreSeed.v1'
 const EXPLORE_SCROLL_KEY = 'app-tcg.exploreScroll.v1'
 type SortKey = 'destacadas' | 'precio-desc' | 'precio-asc' | 'nombre'
+type ExploreLanguage = 'western' | 'jp'
 
 function readExploreSeed(): string {
   try {
@@ -131,6 +134,7 @@ export function SearchPanel({
   const [rarity, setRarity] = useState('todas')
   const [minPrice, setMinPrice] = useState('')
   const [maxPrice, setMaxPrice] = useState('')
+  const [exploreLang, setExploreLang] = useState<ExploreLanguage>('western')
   const [quotes, setQuotes] = useState<Map<string, CachedQuote>>(new Map())
   const [quotesPending, setQuotesPending] = useState(false)
   const [deltas, setDeltas] = useState<Map<string, PriceDelta>>(new Map())
@@ -140,6 +144,7 @@ export function SearchPanel({
   const searchBox = useRef<HTMLDivElement>(null)
   const { cardLang, currency } = usePreferences()
   const money = useFormatMoney()
+  const quoteLang: CardLanguage = exploreLang === 'jp' ? 'JP' : cardLang
 
   useEffect(() => {
     let active = true
@@ -158,7 +163,11 @@ export function SearchPanel({
   useEffect(() => {
     let active = true
     setFeaturedStatus('loading')
-    void loadFeaturedCards(cardLang, exploreSeed)
+    const load =
+      exploreLang === 'jp'
+        ? loadJapaneseFeatured()
+        : loadFeaturedCards(cardLang, exploreSeed)
+    void load
       .then((rows) => {
         if (!active) return
         setFeatured(rows)
@@ -172,7 +181,7 @@ export function SearchPanel({
     return () => {
       active = false
     }
-  }, [cardLang, exploreSeed])
+  }, [cardLang, exploreLang, exploreSeed])
 
   const wasVisible = useRef(false)
   useEffect(() => {
@@ -228,7 +237,8 @@ export function SearchPanel({
 
       setStatus('loading')
       setError(null)
-      void searchCards(resolved.name, resolved.setId, cardLang)
+      const request = exploreLang === 'jp' ? searchJapaneseCards(resolved.name || query.trim(), resolved.setId) : searchCards(resolved.name, resolved.setId, cardLang)
+      void request
         .then((rows) => {
           if (!active) return
           setHits(rows)
@@ -246,7 +256,7 @@ export function SearchPanel({
       active = false
       window.clearTimeout(handle)
     }
-  }, [query, sets, cardLang])
+  }, [query, sets, cardLang, exploreLang])
 
   useEffect(() => {
     if (!recentOpen) return
@@ -259,7 +269,11 @@ export function SearchPanel({
 
   const inputsEmpty = query.trim() === ''
   const filterCount =
-    Number(sort !== 'destacadas') + Number(rarity !== 'todas') + Number(minPrice.trim() !== '') + Number(maxPrice.trim() !== '')
+    Number(sort !== 'destacadas') +
+    Number(rarity !== 'todas') +
+    Number(minPrice.trim() !== '') +
+    Number(maxPrice.trim() !== '') +
+    Number(exploreLang !== 'western')
   const exploreCards = useMemo(() => {
     const source: (ExploreCard & { rank: number })[] = inputsEmpty
       ? featured.map((card, index) => ({
@@ -267,12 +281,15 @@ export function SearchPanel({
           name: card.name,
           localId: card.localId,
           numberLabel: card.numberLabel,
-          setId: card.id.slice(0, Math.max(0, card.id.lastIndexOf('-'))) || undefined,
+          setId: card.id.startsWith('ja:')
+            ? card.id.slice(3, Math.max(3, card.id.lastIndexOf('-'))) || undefined
+            : card.id.slice(0, Math.max(0, card.id.lastIndexOf('-'))) || undefined,
           setName: card.setName,
           imageUrl: card.imageUrl,
           imageFallbackUrl: card.imageFallbackUrl,
           rarity: card.rarity,
           priceMxn: card.priceMxn,
+          language: exploreLang === 'jp' ? 'JP' : cardLang,
           rank: index,
         }))
       : hits.map((hit, index) => {
@@ -293,6 +310,7 @@ export function SearchPanel({
             rarity: quote?.rarity ?? null,
             priceMxn: quote?.priceMxn ?? null,
             pricePending: quotesPending && quote?.priceMxn == null,
+            language: exploreLang === 'jp' ? 'JP' : cardLang,
             rank: index,
           }
         })
@@ -312,7 +330,7 @@ export function SearchPanel({
     } else if (sort === 'nombre') sorted.sort((left, right) => left.name.localeCompare(right.name, 'es'))
     else sorted.sort((left, right) => left.rank - right.rank)
     return sorted
-  }, [cardLang, currency, featured, hits, inputsEmpty, maxPrice, minPrice, quotes, quotesPending, rarity, sort, usdToMxn])
+  }, [cardLang, currency, exploreLang, featured, hits, inputsEmpty, maxPrice, minPrice, quotes, quotesPending, rarity, sort, usdToMxn])
   const rarities = useMemo(() => {
     const names = new Set<string>()
     for (const card of inputsEmpty ? featured : hits) {
@@ -326,17 +344,17 @@ export function SearchPanel({
     const ids = (inputsEmpty ? featured : hits).map((card) => card.id)
     if (ids.length === 0) return
     let active = true
-    void loadPriceDeltas(ids, cardLang).then((next) => {
+    void loadPriceDeltas(ids, quoteLang).then((next) => {
       if (active) setDeltas(next)
     })
     return () => {
       active = false
     }
-  }, [cardLang, featured, hits, inputsEmpty])
+  }, [quoteLang, featured, hits, inputsEmpty])
 
   useEffect(() => {
     setRarity('todas')
-  }, [query, cardLang])
+  }, [query, cardLang, exploreLang])
 
   useEffect(() => {
     if (hits.length === 0) {
@@ -346,7 +364,7 @@ export function SearchPanel({
     }
     let active = true
     setQuotesPending(true)
-    void loadSearchQuotes(hits, cardLang, (next) => {
+    void loadSearchQuotes(hits, quoteLang, (next) => {
       if (active) setQuotes(next)
     })
       .then((next) => {
@@ -360,7 +378,7 @@ export function SearchPanel({
     return () => {
       active = false
     }
-  }, [cardLang, hits])
+  }, [quoteLang, hits])
 
   function runSearch(term: string) {
     instantRef.current = true
@@ -440,6 +458,17 @@ export function SearchPanel({
       </div>
       {filtersOpen ? (
         <div className="mt-2 grid gap-2 rounded-xl border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="text-xs text-muted">
+            Idioma
+            <select
+              value={exploreLang}
+              onChange={(event) => setExploreLang(event.target.value as ExploreLanguage)}
+              className="mt-1 w-full rounded-lg border border-line bg-subtle px-2 py-2 text-sm text-paper"
+            >
+              <option value="western">Occidental (EN / ES-LATAM)</option>
+              <option value="jp">Japonés (JP)</option>
+            </select>
+          </label>
           <label className="text-xs text-muted">
             Ordenar
             <select
@@ -543,7 +572,9 @@ export function SearchPanel({
       {status === 'loading' && hits.length === 0 ? <CardGridSkeleton /> : null}
       {status === 'error' ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
       {status === 'ready' && hits.length === 0 ? (
-        <p className="py-3 text-sm text-muted">Sin resultados en {cardLang === 'EN' ? 'inglés' : 'español'}.</p>
+        <p className="py-3 text-sm text-muted">
+          Sin resultados en {exploreLang === 'jp' ? 'japonés' : cardLang === 'EN' ? 'inglés' : 'español'}.
+        </p>
       ) : null}
       {status === 'ready' && hits.length > 0 && exploreCards.length === 0 ? (
         <p className="py-3 text-sm text-muted">Ninguna carta coincide con estos filtros.</p>
@@ -568,4 +599,42 @@ function boundToMxn(raw: string, currency: 'MXN' | 'USD', usdToMxn: number): num
   const parsed = Number(raw.replace(',', '.'))
   if (!raw.trim() || !Number.isFinite(parsed) || parsed < 0) return null
   return currency === 'USD' ? parsed * usdToMxn : parsed
+}
+
+async function loadJapaneseFeatured(): Promise<FeaturedCard[]> {
+  const series = await listJapaneseSetSeries()
+  const set = series[0]?.sets[0]
+  if (!set) return []
+  const [{ cards }, quotes, fx] = await Promise.all([
+    getJapaneseSetCards(set.id),
+    loadSetQuotes(set.id, set.nameEn, 'jp'),
+    getFxRates().catch(() => ({ usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' as const })),
+  ])
+  return cards.slice(0, 24).map((card) => {
+    const quote = quoteForCard(card, quotes)
+    const priceMxn =
+      quote?.marketUsd != null
+        ? calculateCardPrices({
+            tcgUsd: quote.marketUsd,
+            marketUsd: quote.marketUsd,
+            cmEur: null,
+            usdToMxn: fx.usdToMxn,
+            eurToMxn: fx.eurToMxn,
+            rarity: quote.rarity,
+            condition: 'NM',
+            language: 'JP',
+          }).intercambio
+        : null
+    return {
+      id: card.id,
+      name: card.name,
+      localId: card.localId,
+      numberLabel: card.numberLabel,
+      setName: set.nameLatam,
+      imageUrl: card.imageEn || card.imageEs,
+      imageFallbackUrl: card.imageMarket,
+      priceMxn,
+      rarity: quote?.rarity ?? null,
+    }
+  })
 }

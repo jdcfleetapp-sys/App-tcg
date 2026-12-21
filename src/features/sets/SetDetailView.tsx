@@ -10,10 +10,12 @@ import { useFormatMoney, usePreferences } from '../../context/PreferencesContext
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import type { BinderCardRow } from '../../services/binders'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
 import {
   cardImageFromTcgcsv,
   cardImageSources,
   collectionTarget,
+  getJapaneseSetCards,
   getSetCards,
   loadSetCardImages,
   loadSetQuotes,
@@ -23,6 +25,7 @@ import {
   type SetCard,
   type SetQuote,
 } from '../../services/sets'
+import type { ExpansionCatalog } from './expansionRoute'
 import { QuantityStepper } from '../binders/BinderBody'
 import { useBinderQuotes } from '../binders/useBinderQuotes'
 import { CardGridSkeleton } from '../search/CardGridSkeleton'
@@ -36,14 +39,18 @@ type SortKey = 'numero' | 'precio-desc' | 'precio-asc'
 
 export function SetDetailView({
   set,
+  catalog = 'western',
   onBack,
   onOpenCard,
 }: {
   set: CatalogSet
+  catalog?: ExpansionCatalog
   onBack: () => void
   onOpenCard: (preview: CardPreview) => void
 }) {
   const { cardLang } = usePreferences()
+  const viewLang: CardLanguage = catalog === 'jp' ? 'JP' : cardLang
+  const market = catalog === 'jp' ? 'jp' : 'western'
   const money = useFormatMoney()
   const binder = useActiveBinder()
   const quotes = useBinderQuotes(binder.cards)
@@ -57,18 +64,21 @@ export function SetDetailView({
   const [quotesBySet, setQuotesBySet] = useState<SetQuote[]>([])
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [checklistOpen, setChecklistOpen] = useState(false)
-  const ownedIds = useMemo(() => ownedSet(binder.cards, set.id, cardLang), [binder.cards, cardLang, set.id])
-  const title = cardLang === 'EN' ? set.nameEn : set.nameLatam
+  const ownedIds = useMemo(() => ownedSet(binder.cards, set.id, viewLang, catalog), [binder.cards, catalog, set.id, viewLang])
+  const title = catalog === 'jp' ? set.nameLatam : cardLang === 'EN' ? set.nameEn : set.nameLatam
   const target = collectionTarget(set)
-  const owned = useMemo(() => ownedValue(binder.cards, quotes.lines, set.id, cardLang), [binder.cards, cardLang, quotes.lines, set.id])
+  const owned = useMemo(
+    () => ownedValue(binder.cards, quotes.lines, set.id, viewLang, catalog),
+    [binder.cards, catalog, quotes.lines, set.id, viewLang],
+  )
   const value = quotes.loading && owned.unique > 0 ? '…' : money(owned.valueMxn)
 
   useEffect(() => {
     let active = true
     setStatus('loading')
     void Promise.all([
-      getSetCards(set.id, { nameEn: set.nameEn, searchTerms: set.searchTerms }),
-      loadSetQuotes(set.id, set.nameEn),
+      catalog === 'jp' ? getJapaneseSetCards(set.id) : getSetCards(set.id, { nameEn: set.nameEn, searchTerms: set.searchTerms }),
+      loadSetQuotes(set.id, set.nameEn, market),
       getFxRates(),
     ])
       .then(([checklist, quotes, rates]) => {
@@ -87,23 +97,23 @@ export function SetDetailView({
     return () => {
       active = false
     }
-  }, [set.id])
+  }, [catalog, market, set.id, set.nameEn, set.searchTerms])
 
   const needle = fold(query)
   const shown = cards
     .filter((card) => {
-      if (cardLang === 'EN' && !card.nameEn) return false
+      if (viewLang === 'EN' && !card.nameEn) return false
       const has = ownedIds.has(card.id)
       if (own === 'tengo' && !has) return false
       if (own === 'faltan' && has) return false
       if (!needle) return true
-      const name = cardLang === 'EN' ? card.nameEn : card.name
+      const name = viewLang === 'EN' ? card.nameEn : card.name
       return fold(name).includes(needle) || fold(card.nameEn).includes(needle) || fold(card.localId).includes(needle) || fold(card.numberLabel).includes(needle)
     })
     .sort((left, right) => {
       if (sort === 'numero') return 0
-      const leftPrice = priceMxn(left, quotesBySet, cardLang, fx)
-      const rightPrice = priceMxn(right, quotesBySet, cardLang, fx)
+      const leftPrice = priceMxn(left, quotesBySet, viewLang, fx)
+      const rightPrice = priceMxn(right, quotesBySet, viewLang, fx)
       if (leftPrice == null && rightPrice == null) return 0
       if (leftPrice == null) return 1
       if (rightPrice == null) return -1
@@ -121,12 +131,12 @@ export function SetDetailView({
       </button>
       <header className="mt-3 flex items-center gap-4">
         <span className="grid shrink-0 place-items-center">
-          <SetLogo set={set} lang={cardLang} name={title} size="hero" />
+          <SetLogo set={set} lang={viewLang} name={title} size="hero" />
         </span>
         <div className="min-w-0">
           <h2 className="font-display text-2xl leading-none tracking-wide text-paper uppercase">{title}</h2>
           <p className="mt-1 text-[11px] text-muted">
-            {[releaseDate ? formatRelease(releaseDate, cardLang) : null, set.id.toUpperCase()].filter(Boolean).join(' · ')}
+            {[releaseDate ? formatRelease(releaseDate, viewLang) : null, set.id.toUpperCase(), catalog === 'jp' ? 'JP' : null].filter(Boolean).join(' · ')}
           </p>
           <p className="mt-1 text-xs text-paper">
             {owned.unique} / {target ?? '—'}
@@ -150,7 +160,7 @@ export function SetDetailView({
         cards={cards}
         quotes={quotesBySet}
         ownedIds={ownedIds}
-        language={cardLang}
+        language={viewLang}
         canSync={Boolean(binder.session && binder.active)}
         onClose={() => setChecklistOpen(false)}
       />
@@ -193,11 +203,11 @@ export function SetDetailView({
       {status === 'ready' && shown.length === 0 ? <p className="py-4 text-sm text-muted">No hay cartas en este filtro.</p> : null}
       <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5 xl:grid-cols-6">
         {shown.map((card) => {
-          const stack = stackFor(binder.cards, card.id, cardLang)
-          const displayName = cardLang === 'EN' ? card.nameEn : card.name
-          const sources = cardImageSources(card, cardLang)
+          const stack = stackFor(binder.cards, card.id, viewLang)
+          const displayName = viewLang === 'EN' ? card.nameEn : card.name
+          const sources = cardImageSources(card, viewLang)
           const quote = quoteForCard(card, quotesBySet)
-          const price = priceMxn(card, quotesBySet, cardLang, fx)
+          const price = priceMxn(card, quotesBySet, viewLang, fx)
           const quantity = stack?.quantity ?? 0
           return (
             <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-surface ${quantity > 0 ? 'border-accent-text' : 'border-line'}`}>
@@ -226,7 +236,7 @@ export function SetDetailView({
                   className="aspect-[2.5/3.5] w-full object-contain"
                   onExhausted={() => {
                     if (card.imageMarket) return
-                    void loadSetCardImages(set.id, set.nameEn).then((maps) => {
+                    void loadSetCardImages(set.id, set.nameEn, market).then((maps) => {
                       const url = cardImageFromTcgcsv(card, maps)
                       if (!url) return
                       setCards((current) =>
@@ -256,7 +266,7 @@ export function SetDetailView({
                   <p className="truncate text-sm font-semibold text-paper">{displayName}</p>
                   <p className="mt-0.5 truncate text-[11px] text-muted">
                     {numberLine(card, target)}
-                    {quote?.rarity ? ` · ${rarityLabel(quote.rarity, cardLang)}` : ''}
+                    {quote?.rarity ? ` · ${rarityLabel(quote.rarity, viewLang)}` : ''}
                   </p>
                 </button>
                 <div className="flex items-center justify-between gap-2">
@@ -264,7 +274,7 @@ export function SetDetailView({
                   <CopyStepper
                     cardId={card.id}
                     signedIn={Boolean(binder.session)}
-                    language={cardLang}
+                    language={viewLang}
                     quantity={quantity}
                     rowId={stack?.id ?? null}
                   />
@@ -365,7 +375,7 @@ function numberLine(card: SetCard, total: number | null): string {
 }
 
 function rarityLabel(rarity: string, language: CardLanguage): string {
-  if (language === 'EN') return rarity
+  if (language === 'EN' || language === 'JP') return rarity
   const key = rarity.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   return RARITY_ES[key] ?? rarity
 }
@@ -388,10 +398,11 @@ const RARITY_ES: Record<string, string> = {
   promo: 'Promo',
 }
 
-function ownedSet(cards: BinderCardRow[], setId: string, language: CardLanguage): Set<string> {
+function ownedSet(cards: BinderCardRow[], setId: string, language: CardLanguage, catalog: ExpansionCatalog): Set<string> {
   const ids = new Set<string>()
   for (const card of cards) {
     if (setIdFromCard(card.card_id) !== setId) continue
+    if (catalog === 'jp' ? !isJapaneseCardId(card.card_id) : isJapaneseCardId(card.card_id)) continue
     if (card.language !== language) continue
     ids.add(card.card_id)
   }
@@ -403,11 +414,13 @@ function ownedValue(
   lines: { cardId: string; language: CardLanguage; intercambio: number | null; quantity: number }[],
   setId: string,
   language: CardLanguage,
+  catalog: ExpansionCatalog,
 ) {
-  const unique = ownedSet(cards, setId, language).size
+  const unique = ownedSet(cards, setId, language, catalog).size
   let valueMxn = 0
   for (const line of lines) {
     if (setIdFromCard(line.cardId) !== setId) continue
+    if (catalog === 'jp' ? !isJapaneseCardId(line.cardId) : isJapaneseCardId(line.cardId)) continue
     if (line.language !== language) continue
     valueMxn += (line.intercambio ?? 0) * line.quantity
   }
@@ -425,5 +438,5 @@ function stackFor(cards: BinderCardRow[], cardId: string, language: CardLanguage
 function formatRelease(value: string, language: CardLanguage): string {
   const date = new Date(`${value}T00:00:00`)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(language === 'EN' ? 'en-US' : 'es-MX', { month: 'short', year: 'numeric' }).format(date)
+  return new Intl.DateTimeFormat(language === 'EN' || language === 'JP' ? 'en-US' : 'es-MX', { month: 'short', year: 'numeric' }).format(date)
 }

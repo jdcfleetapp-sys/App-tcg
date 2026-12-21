@@ -1,6 +1,8 @@
 export type CardCondition = 'NM' | 'LP' | 'MP' | 'HP' | 'DMG'
 
-export type CardLanguage = 'ES-LATAM' | 'EN'
+export type WesternLanguage = 'ES-LATAM' | 'EN'
+
+export type CardLanguage = WesternLanguage | 'JP'
 
 export type DisplayCurrency = 'MXN' | 'USD'
 

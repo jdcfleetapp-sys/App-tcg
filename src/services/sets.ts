@@ -2,12 +2,14 @@ import { localLogoUrl } from '../data/localLogoFiles'
 import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
 import { CATALOG_TTL_MS } from '../lib/appCache'
+import { toJapaneseCardId } from '../lib/cardLanguage'
 import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
 
 const TTL_MS = CATALOG_TTL_MS
 const STORAGE_KEY = 'app_tcg_sets_v8'
+const JP_STORAGE_KEY = 'app_tcg_sets_jp_v1'
 const QUOTE_KEY = 'app_tcg_set_quotes_v1'
 const COVER_KEY = 'app_tcg_tcgcsv_covers_v1'
 const CARD_MEDIA_KEY = 'app_tcg_tcgcsv_cards_v2'
@@ -185,6 +187,272 @@ export async function listSetSeries(): Promise<SetSerie[]> {
   return refreshCatalog()
 }
 
+const SPANISH_SETS_KEY = 'app_tcg_sets_es_v1'
+let spanishSetMemory: { savedAt: number; ids: string[] } | null = null
+const spanishCardMemory = new Map<string, boolean>()
+
+function readSpanishSetIds(): string[] | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(SPANISH_SETS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { savedAt?: number; ids?: unknown }
+    if (!Array.isArray(parsed.ids) || parsed.ids.some((id) => typeof id !== 'string')) return null
+    spanishSetMemory = { savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0, ids: parsed.ids }
+    return parsed.ids
+  } catch {
+    return null
+  }
+}
+
+async function refreshSpanishSetIds(): Promise<string[]> {
+  return dedupe('sets-es', async () => {
+    const rows = await fetchOptional<RawBrief[]>(`${API}/es/sets`)
+    const ids = (rows ?? []).map((row) => row.id?.trim() ?? '').filter(Boolean)
+    if (ids.length === 0) throw new Error('No pude consultar las expansiones en español.')
+    spanishSetMemory = { savedAt: Date.now(), ids }
+    try {
+      localStorage.setItem(SPANISH_SETS_KEY, JSON.stringify(spanishSetMemory))
+    } catch {
+      // El catálogo español sigue en memoria si el navegador bloquea el almacenamiento.
+    }
+    return ids
+  })
+}
+
+export async function listSpanishSetIds(): Promise<Set<string>> {
+  if (spanishSetMemory?.ids.length) {
+    if (Date.now() - spanishSetMemory.savedAt >= TTL_MS) void refreshSpanishSetIds().catch(() => undefined)
+    return new Set(spanishSetMemory.ids)
+  }
+  const stored = readSpanishSetIds()
+  if (stored?.length) {
+    if (Date.now() - (spanishSetMemory?.savedAt ?? 0) >= TTL_MS) void refreshSpanishSetIds().catch(() => undefined)
+    return new Set(stored)
+  }
+  return new Set(await refreshSpanishSetIds())
+}
+
+export async function hasSpanishSet(setId: string): Promise<boolean> {
+  const id = setId.trim()
+  if (!id) return false
+  try {
+    const ids = await listSpanishSetIds()
+    if (ids.has(id)) return true
+    const lower = id.toLowerCase()
+    for (const item of ids) {
+      if (item.toLowerCase() === lower) return true
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
+export async function hasSpanishCard(cardId: string): Promise<boolean> {
+  const id = cardId.trim()
+  if (!id || id.startsWith('ja:')) return false
+  const remembered = spanishCardMemory.get(id)
+  if (remembered != null) return remembered
+  const setId = setIdFromCard(id)
+  if (!(await hasSpanishSet(setId))) {
+    spanishCardMemory.set(id, false)
+    return false
+  }
+  try {
+    const card = await fetchJson<{ id?: string }>(`${API}/es/cards/${encodeURIComponent(id)}`)
+    const ok = Boolean(card?.id)
+    spanishCardMemory.set(id, ok)
+    return ok
+  } catch {
+    return true
+  }
+}
+
+const JP_SERIE_RANK: Record<string, number> = {
+  M: 0,
+  SV: 1,
+  S: 2,
+  SM: 3,
+  XY: 4,
+  XYb: 5,
+  BW: 6,
+  L: 7,
+  PCG: 8,
+  ADV: 9,
+  e: 10,
+  web: 11,
+  VS: 12,
+  neo: 13,
+  PMCG: 14,
+}
+
+let jpMemory: StoredCatalog | null = null
+const jpCardMemory = new Map<string, { cards: SetCard[]; releaseDate: string | null }>()
+
+function isChineseSetId(id: string): boolean {
+  return /^CS/i.test(id)
+}
+
+function isJapanesePocket(id: string, logo?: string | null, symbol?: string | null): boolean {
+  return isPocket(id, logo, symbol) || /\/tcgp\//i.test(`${logo ?? ''} ${symbol ?? ''}`)
+}
+
+async function refreshJapaneseCatalog(): Promise<SetSerie[]> {
+  return dedupe('catalog-jp', async () => {
+    const series = await loadJapaneseCatalog()
+    if (series.length === 0) throw new Error('No pude consultar las expansiones japonesas.')
+    jpMemory = { savedAt: Date.now(), series }
+    writeJapaneseStored(jpMemory)
+    return series
+  })
+}
+
+export async function listJapaneseSetSeries(): Promise<SetSerie[]> {
+  if (jpMemory?.series.length) {
+    if (Date.now() - jpMemory.savedAt >= TTL_MS) void refreshJapaneseCatalog().catch(() => undefined)
+    return jpMemory.series
+  }
+  const stored = readJapaneseStored()
+  if (stored?.series.length) {
+    jpMemory = stored
+    if (Date.now() - stored.savedAt >= TTL_MS) void refreshJapaneseCatalog().catch(() => undefined)
+    return stored.series
+  }
+  return refreshJapaneseCatalog()
+}
+
+export async function getJapaneseSetCards(setId: string): Promise<{ cards: SetCard[]; releaseDate: string | null }> {
+  const cached = jpCardMemory.get(setId)
+  if (cached) return cached
+  return dedupe(`set-cards-jp:${setId}`, async () => {
+    const hit = jpCardMemory.get(setId)
+    if (hit) return hit
+    const detail = await fetchJson<SetDetail>(`${API}/ja/sets/${encodeURIComponent(setId)}`)
+    if (!detail) throw new Error('No pude abrir las cartas de la expansión japonesa.')
+    const total = positive(detail.cardCount?.total) ?? positive(detail.cardCount?.official)
+    const serieId = clean(detail.serie?.id) || 'misc'
+    const cards: SetCard[] = []
+    for (const row of detail.cards ?? []) {
+      const rawId = row.id?.trim()
+      if (!rawId) continue
+      const localId = clean(row.localId) || (rawId.includes('-') ? rawId.slice(rawId.lastIndexOf('-') + 1) : rawId)
+      const name = clean(row.name) || rawId
+      const image = asset(row.image) || (serieId !== 'misc' ? `https://assets.tcgdex.net/ja/${serieId}/${setId}/${localId}` : null)
+      cards.push({
+        id: toJapaneseCardId(rawId),
+        localId,
+        name,
+        nameEn: name,
+        numberLabel: total ? `${stripNumber(localId)}/${total}` : stripNumber(localId),
+        imageEs: image,
+        imageEn: image,
+        imageMarket: null,
+        imageFromApi: Boolean(asset(row.image)),
+      })
+    }
+    cards.sort((a, b) => compareLocalId(a.localId, b.localId))
+    if (cards.some((card) => !card.imageFromApi)) {
+      await fillMissingCardImages(setId, clean(detail.name) || setId, cards, 'jp')
+    }
+    const checklist = { cards, releaseDate: clean(detail.releaseDate) || null }
+    if (cards.length > 0) jpCardMemory.set(setId, checklist)
+    return checklist
+  })
+}
+
+async function loadJapaneseCatalog(): Promise<SetSerie[]> {
+  const [sets, series] = await Promise.all([
+    fetchJson<RawBrief[]>(`${API}/ja/sets`),
+    fetchJson<RawBrief[]>(`${API}/ja/series`),
+  ])
+  if (!sets) throw new Error('No pude consultar las expansiones japonesas.')
+
+  const membership = new Map<string, { serieId: string; serieName: string; order: number; brief: RawBrief | null }>()
+  await Promise.all(
+    (series ?? [])
+      .map((serie) => serie.id?.trim() ?? '')
+      .filter((id) => id && id !== 'tcgp')
+      .map(async (id) => {
+        try {
+          const detail = await fetchJson<SeriesDetail>(`${API}/ja/series/${encodeURIComponent(id)}`)
+          const serieName = clean(detail?.name) || id
+          ;(detail?.sets ?? []).forEach((set, index) => {
+            const setId = set.id?.trim()
+            if (!setId) return
+            membership.set(setId, { serieId: id, serieName, order: index, brief: set })
+          })
+        } catch {
+          // Una serie caída no vacía el explorador japonés.
+        }
+      }),
+  )
+
+  const grouped = new Map<string, CatalogSet[]>()
+  const seen = new Set<string>()
+  sets.forEach((row, index) => {
+    const id = row.id?.trim() ?? ''
+    if (!id || seen.has(id) || isChineseSetId(id) || isJapanesePocket(id, row.logo, row.symbol)) return
+    const home = membership.get(id)
+    if (home?.serieId === 'tcgp') return
+    seen.add(id)
+    const serieId = home?.serieId || 'misc'
+    const name = clean(row.name) || clean(home?.brief?.name) || id
+    const logo = asset(row.logo) || asset(home?.brief?.logo) || (serieId !== 'misc' ? `https://assets.tcgdex.net/ja/${serieId}/${id}/logo` : null)
+    const catalog: CatalogSet = {
+      id,
+      serieId,
+      serieNameEn: home?.serieName || serieId,
+      serieNameLatam: home?.serieName || serieId,
+      nameLatam: name,
+      nameEn: name,
+      nameSpain: name,
+      searchTerms: unique([name, id]),
+      logoUrls: logoChain(logo, logo),
+      logoPtcg: null,
+      symbolUrl: asset(row.symbol) || asset(home?.brief?.symbol),
+      releaseDate: clean(row.releaseDate) || clean(home?.brief?.releaseDate) || null,
+      cardCountOfficial: positive(row.cardCount?.official) ?? positive(home?.brief?.cardCount?.official),
+      cardCountTotal: positive(row.cardCount?.total) ?? positive(home?.brief?.cardCount?.total),
+    }
+    const bucket = grouped.get(serieId) ?? []
+    bucket.push(catalog)
+    grouped.set(serieId, bucket)
+    void index
+  })
+
+  return [...grouped.entries()]
+    .map(([id, serieSets]) => ({
+      id,
+      nameLatam: serieSets[0]?.serieNameLatam || id,
+      nameEn: serieSets[0]?.serieNameEn || id,
+      sets: [...serieSets].reverse(),
+    }))
+    .sort((left, right) => (JP_SERIE_RANK[left.id] ?? 40) - (JP_SERIE_RANK[right.id] ?? 40))
+}
+
+function readJapaneseStored(): StoredCatalog | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(JP_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as StoredCatalog
+    if (!Array.isArray(parsed.series) || parsed.series.length === 0 || !Number.isFinite(parsed.savedAt)) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function writeJapaneseStored(value: StoredCatalog) {
+  if (typeof localStorage === 'undefined' || value.series.length === 0) return
+  try {
+    localStorage.setItem(JP_STORAGE_KEY, JSON.stringify(value))
+  } catch {
+    // El explorador japonés sigue en memoria si el navegador bloquea el almacenamiento.
+  }
+}
+
 export async function getSetCards(
   setId: string,
   hint?: { nameEn?: string; searchTerms?: string[] },
@@ -221,8 +489,9 @@ export async function getSetCards(
 }
 
 export function setIdFromCard(cardId: string): string {
-  const dash = cardId.lastIndexOf('-')
-  return dash > 0 ? cardId.slice(0, dash) : cardId
+  const raw = cardId.startsWith('ja:') ? cardId.slice(3) : cardId
+  const dash = raw.lastIndexOf('-')
+  return dash > 0 ? raw.slice(0, dash) : raw
 }
 
 export function collectionTarget(set: CatalogSet): number | null {
@@ -230,13 +499,19 @@ export function collectionTarget(set: CatalogSet): number | null {
 }
 
 export function cardImageSources(card: SetCard, language: CardLanguage): string[] {
-  const active = language === 'EN' ? card.imageEn : card.imageEs
-  const english = language === 'EN' ? null : card.imageEn
   const urls: string[] = []
   const push = (base: string | null, ext: 'webp' | 'png') => {
     const url = sizedCard(base, ext)
     if (url && !urls.includes(url)) urls.push(url)
   }
+  if (language === 'JP') {
+    push(card.imageEn || card.imageEs, 'webp')
+    push(card.imageEn || card.imageEs, 'png')
+    if (card.imageMarket && !urls.includes(card.imageMarket)) urls.push(card.imageMarket)
+    return urls
+  }
+  const active = language === 'EN' ? card.imageEn : card.imageEs
+  const english = language === 'EN' ? null : card.imageEn
   push(active, 'webp')
   push(english, 'webp')
   push(active, 'png')
@@ -342,6 +617,21 @@ export const LOCAL_SET_LOGOS: Record<string, { es?: string; en?: string }> = {
 }
 
 export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): string[] {
+  if (lang === 'JP') {
+    const urls: string[] = []
+    const push = (url: string | null | undefined) => {
+      const cleanUrl = url?.trim() ?? ''
+      if (!cleanUrl || urls.includes(cleanUrl) || isCardBackUrl(cleanUrl)) return
+      urls.push(cleanUrl)
+    }
+    for (const url of set.logoUrls ?? []) push(url)
+    if (set.serieId && set.serieId !== 'misc') {
+      push(`https://assets.tcgdex.net/ja/${set.serieId}/${set.id}/logo.webp`)
+      push(`https://assets.tcgdex.net/ja/${set.serieId}/${set.id}/logo.png`)
+    }
+    push(set.symbolUrl)
+    return urls
+  }
   const local = LOCAL_SET_LOGOS[set.id]
   const override = SET_LOGO_OVERRIDES[set.id]
   const urls: string[] = []
@@ -442,8 +732,8 @@ const cardMediaMemory = new Map<string, TcgcsvCardImages>()
 const coverInflight = new Map<string, Promise<string | null>>()
 const cardMediaInflight = new Map<string, Promise<TcgcsvCardImages>>()
 
-export async function resolveSetCover(setCode: string, setNameEn: string): Promise<string | null> {
-  const key = setCode.trim().toLowerCase()
+export async function resolveSetCover(setCode: string, setNameEn: string, market: 'jp' | 'western' = 'western'): Promise<string | null> {
+  const key = mediaKey(setCode, market)
   if (!key) return null
   if (coverMemory.has(key)) return coverMemory.get(key) ?? null
   const stored = readMedia<string | null>(COVER_KEY, key)
@@ -453,7 +743,7 @@ export async function resolveSetCover(setCode: string, setNameEn: string): Promi
   }
   const pending = coverInflight.get(key)
   if (pending) return pending
-  const request = fetchMedia(key, setNameEn, true, false)
+  const request = fetchMedia(setCode.trim(), setNameEn, true, false, market)
     .then((media) => {
       const url = media.coverImageUrl
       if (url) {
@@ -469,8 +759,12 @@ export async function resolveSetCover(setCode: string, setNameEn: string): Promi
   return request
 }
 
-export async function loadSetCardImages(setCode: string, setNameEn: string): Promise<TcgcsvCardImages> {
-  const key = setCode.trim().toLowerCase()
+export async function loadSetCardImages(
+  setCode: string,
+  setNameEn: string,
+  market: 'jp' | 'western' = 'western',
+): Promise<TcgcsvCardImages> {
+  const key = mediaKey(setCode, market)
   const empty = { byNumber: {}, byName: {} }
   if (!key) return empty
   const cached = cardMediaMemory.get(key)
@@ -482,7 +776,7 @@ export async function loadSetCardImages(setCode: string, setNameEn: string): Pro
   }
   const pending = cardMediaInflight.get(key)
   if (pending) return pending
-  const request = fetchMedia(key, setNameEn, false, true)
+  const request = fetchMedia(setCode.trim(), setNameEn, false, true, market)
     .then((media) => {
       const hasImages =
         Object.keys(media.cardImages.byNumber).length > 0 || Object.keys(media.cardImages.byName).length > 0
@@ -507,9 +801,9 @@ export function cardImageFromTcgcsv(card: SetCard, maps: TcgcsvCardImages): stri
   return null
 }
 
-async function fillMissingCardImages(setId: string, nameEn: string, cards: SetCard[]) {
+async function fillMissingCardImages(setId: string, nameEn: string, cards: SetCard[], market: 'jp' | 'western' = 'western') {
   try {
-    const maps = await loadSetCardImages(setId, nameEn)
+    const maps = await loadSetCardImages(setId, nameEn, market)
     const pending: SetCard[] = []
     for (const card of cards) {
       if (card.imageFromApi) continue
@@ -537,18 +831,31 @@ async function fillMissingCardImages(setId: string, nameEn: string, cards: SetCa
   }
 }
 
+function mediaKey(setCode: string, market: 'jp' | 'western'): string {
+  const key = setCode.trim().toLowerCase()
+  return market === 'jp' ? `jp:${key}` : key
+}
+
 async function fetchMedia(
   setCode: string,
   setNameEn: string,
   needCover: boolean,
   needCards: boolean,
+  market: 'jp' | 'western' = 'western',
 ): Promise<{ coverImageUrl: string | null; cardImages: TcgcsvCardImages }> {
   const empty = { coverImageUrl: null, cardImages: { byNumber: {}, byName: {} } }
   try {
     const { data, error } = await invokeFunction<{
       coverImageUrl?: unknown
       cardImages?: { byNumber?: unknown; byName?: unknown }
-    }>('tcgcsv-prices', { mode: 'media', setCode, setNameEn, needCover, needCards })
+    }>('tcgcsv-prices', {
+      mode: 'media',
+      setCode,
+      setNameEn,
+      needCover,
+      needCards,
+      ...(market === 'jp' ? { market: 'jp', lang: 'ja' } : {}),
+    })
     if (error || !data || typeof data !== 'object') return empty
     const payload = data
     const cover = typeof payload.coverImageUrl === 'string' && payload.coverImageUrl.startsWith('https://') ? payload.coverImageUrl : null
@@ -632,9 +939,13 @@ export type SetQuote = {
 
 const quoteMemory = new Map<string, SetQuote[]>()
 
-export async function loadSetQuotes(setId: string, setNameEn: string): Promise<SetQuote[]> {
-  const key = setId.trim().toLowerCase()
-  if (!key) return []
+export async function loadSetQuotes(
+  setId: string,
+  setNameEn: string,
+  market: 'jp' | 'western' = 'western',
+): Promise<SetQuote[]> {
+  const key = mediaKey(setId, market)
+  if (!key || key === 'jp:') return []
   const cached = quoteMemory.get(key)
   if (cached) return cached
   const stored = readMedia<SetQuote[]>(QUOTE_KEY, key)
@@ -648,8 +959,9 @@ export async function loadSetQuotes(setId: string, setNameEn: string): Promise<S
     try {
       const { data, error } = await invokeFunction<{ quotes?: unknown }>('tcgcsv-prices', {
         mode: 'quotes',
-        setId: key,
+        setId: setId.trim(),
         setNameEn,
+        ...(market === 'jp' ? { market: 'jp', lang: 'ja' } : {}),
       })
       if (error || !data || typeof data !== 'object') return []
       const rows = data.quotes

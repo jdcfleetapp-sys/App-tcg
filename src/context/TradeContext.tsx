@@ -117,7 +117,7 @@ function asLine(value: unknown): TradeLine | null {
     localId: typeof row.localId === 'string' ? row.localId : '',
     variantId: typeof row.variantId === 'string' && row.variantId.trim() ? row.variantId : 'normal',
     variantLabel: typeof row.variantLabel === 'string' ? row.variantLabel : 'Normal',
-    language: row.language === 'EN' ? 'EN' : 'ES-LATAM',
+    language: row.language === 'EN' || row.language === 'JP' ? row.language : 'ES-LATAM',
     condition: asCondition(row.condition),
     quantity,
     intercambio,

@@ -3,15 +3,17 @@ import { useActiveBinder } from '../../context/activeBinder'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { useBinderQuotes } from '../binders/useBinderQuotes'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
 import {
   ERA_FILTERS,
   collectionTarget,
+  listJapaneseSetSeries,
   listSetSeries,
   setIdFromCard,
   subscribeSetCatalog,
   type SetSerie,
 } from '../../services/sets'
-import { expansionSetId } from './expansionRoute'
+import { expansionCatalog, expansionListPath, expansionSetId, expansionSetPath, type ExpansionCatalog } from './expansionRoute'
 import type { CardPreview } from '../search/cardPreview'
 import { SetDetailView } from './SetDetailView'
 import { SetLogo } from './SetLogo'
@@ -26,20 +28,24 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [era, setEra] = useState('todas')
+  const [catalog, setCatalog] = useState<ExpansionCatalog>(() => expansionCatalog())
   const [setId, setSetId] = useState<string | null>(() => expansionSetId())
+  const viewLang: CardLanguage = catalog === 'jp' ? 'JP' : cardLang
 
   useEffect(() => {
     const id = expansionSetId()
     setSetId(id)
+    setCatalog(expansionCatalog())
     if (!id || history.state?.kardexia === 'set') return
     const url = `${window.location.pathname}${window.location.search}`
-    history.replaceState({ kardexia: 'sets' }, '', '/expansiones')
+    history.replaceState({ kardexia: 'sets' }, '', expansionListPath(expansionCatalog()))
     history.pushState({ kardexia: 'set', setId: id }, '', url)
   }, [])
 
   useEffect(() => {
     function onPop() {
       setSetId(expansionSetId())
+      setCatalog(expansionCatalog())
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -47,7 +53,9 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
 
   useEffect(() => {
     let active = true
-    void listSetSeries()
+    setStatus('loading')
+    const load = catalog === 'jp' ? listJapaneseSetSeries() : listSetSeries()
+    void load
       .then((rows) => {
         if (!active) return
         setSeries(rows)
@@ -58,16 +66,19 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
         setStatus('error')
         setError(reason instanceof Error ? reason.message : 'No pude abrir las expansiones.')
       })
-    const stop = subscribeSetCatalog((rows) => {
-      if (!active) return
-      setSeries(rows)
-      setStatus('ready')
-    })
+    const stop =
+      catalog === 'western'
+        ? subscribeSetCatalog((rows) => {
+            if (!active) return
+            setSeries(rows)
+            setStatus('ready')
+          })
+        : () => undefined
     return () => {
       active = false
       stop()
     }
-  }, [])
+  }, [catalog])
 
   const selected = useMemo(() => series.flatMap((serie) => serie.sets).find((set) => set.id === setId) ?? null, [series, setId])
   const needle = fold(query)
@@ -77,20 +88,31 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
     .map((serie) => ({
       ...serie,
       sets: serie.sets.filter((set) => {
-        if (allowed.length > 0 && !allowed.includes(serie.id)) return false
+        if (catalog === 'western' && allowed.length > 0 && !allowed.includes(serie.id)) return false
         if (!needle) return true
         return set.searchTerms.some((term) => fold(term).includes(needle)) || fold(set.nameSpain).includes(needle)
       }),
     }))
     .filter((serie) => serie.sets.length > 0)
 
+  function chooseCatalog(next: ExpansionCatalog) {
+    setCatalog(next)
+    setSetId(null)
+    setEra('todas')
+    setQuery('')
+    const path = expansionListPath(next)
+    if (window.location.pathname !== path) {
+      history.pushState({ kardexia: 'sets' }, '', path)
+    }
+  }
+
   function choose(next: string | null) {
     setSetId(next)
     if (!next) return
     if (!window.location.pathname.startsWith('/expansiones')) {
-      history.pushState({ kardexia: 'sets' }, '', '/expansiones')
+      history.pushState({ kardexia: 'sets' }, '', expansionListPath(catalog))
     }
-    history.pushState({ kardexia: 'set', setId: next }, '', `/expansiones/${encodeURIComponent(next)}`)
+    history.pushState({ kardexia: 'set', setId: next }, '', expansionSetPath(next, catalog))
   }
 
   function goBack() {
@@ -98,7 +120,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
   }
 
   if (selected) {
-    return <SetDetailView set={selected} onBack={goBack} onOpenCard={onOpenCard} />
+    return <SetDetailView set={selected} catalog={catalog} onBack={goBack} onOpenCard={onOpenCard} />
   }
 
   return (
@@ -106,6 +128,26 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
       <header className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-2xl tracking-wide text-paper uppercase">Expansiones Pokémon</h1>
+          <div className="inline-flex rounded-full border border-line bg-subtle p-0.5" role="group" aria-label="Catálogo">
+            {(
+              [
+                ['western', 'Occidental'],
+                ['jp', 'Japonés (JP)'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={catalog === id}
+                onClick={() => chooseCatalog(id)}
+                className={`rounded-full px-3 py-1 text-[11px] ${
+                  catalog === id ? 'bg-lime font-semibold text-accent-fg' : 'text-paper hover:bg-subtle-hover'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
         <input
           id="set-query"
@@ -117,18 +159,20 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
           className="w-full rounded-lg border border-line bg-ink px-3 py-2 text-sm text-paper outline-none placeholder:text-muted sm:max-w-xs"
         />
       </header>
-      <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
-        {ERA_FILTERS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setEra(item.id)}
-            className={`shrink-0 rounded-full border px-3 py-1 text-[11px] ${era === item.id ? 'border-lime bg-lime font-semibold text-accent-fg' : 'border-line bg-subtle text-paper hover:bg-subtle-hover'}`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {catalog === 'western' ? (
+        <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
+          {ERA_FILTERS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setEra(item.id)}
+              className={`shrink-0 rounded-full border px-3 py-1 text-[11px] ${era === item.id ? 'border-lime bg-lime font-semibold text-accent-fg' : 'border-line bg-subtle text-paper hover:bg-subtle-hover'}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {status === 'loading' ? <SetSkeleton /> : null}
       {status === 'error' ? <p className="py-4 font-mono text-xs text-alert">{error}</p> : null}
@@ -139,14 +183,14 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
       {visible.map((serie) => (
         <section key={serie.id} className="mt-5">
           <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">
-            {cardLang === 'EN' ? serie.nameEn : serie.nameLatam}
+            {catalog === 'jp' ? serie.nameLatam : cardLang === 'EN' ? serie.nameEn : serie.nameLatam}
           </h2>
           <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             {serie.sets.map((set) => {
-              const owned = ownership(binder.cards, quotes.lines, set.id, cardLang)
+              const owned = ownership(binder.cards, quotes.lines, set.id, viewLang, catalog)
               const target = collectionTarget(set)
               const percent = target ? Math.min(100, Math.round((owned.unique / target) * 100)) : 0
-              const title = cardLang === 'EN' ? set.nameEn : set.nameLatam
+              const title = catalog === 'jp' ? set.nameLatam : cardLang === 'EN' ? set.nameEn : set.nameLatam
               const value = quotes.loading && owned.unique > 0 ? '…' : money(owned.valueMxn)
               return (
                 <li key={set.id}>
@@ -156,11 +200,11 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
                     className="group relative flex h-full w-full flex-col items-center overflow-hidden rounded-xl border border-line bg-ink p-3 pb-4 text-center transition hover:border-lime"
                   >
                     {set.releaseDate ? (
-                      <span className="absolute top-2 right-2 text-[10px] text-muted">{formatRelease(set.releaseDate, cardLang)}</span>
+                      <span className="absolute top-2 right-2 text-[10px] text-muted">{formatRelease(set.releaseDate, viewLang)}</span>
                     ) : null}
                     <span className="mt-4 flex h-28 w-full items-center justify-center overflow-hidden">
                       <span className="flex w-full items-center justify-center transition-transform duration-300 ease-out group-hover:scale-105">
-                        <SetLogo set={set} lang={cardLang} name={title} />
+                        <SetLogo set={set} lang={viewLang} name={title} />
                       </span>
                     </span>
                     <p className="mt-2 line-clamp-2 min-h-8 text-xs font-semibold text-paper">{title}</p>
@@ -199,16 +243,19 @@ function ownership(
   lines: { cardId: string; language: CardLanguage; intercambio: number | null; quantity: number }[],
   setId: string,
   language: CardLanguage,
+  catalog: ExpansionCatalog,
 ) {
   const ids = new Set<string>()
   for (const card of cards) {
     if (setIdFromCard(card.card_id) !== setId) continue
+    if (catalog === 'jp' ? !isJapaneseCardId(card.card_id) : isJapaneseCardId(card.card_id)) continue
     if (card.language !== language) continue
     ids.add(card.card_id)
   }
   let valueMxn = 0
   for (const line of lines) {
     if (setIdFromCard(line.cardId) !== setId) continue
+    if (catalog === 'jp' ? !isJapaneseCardId(line.cardId) : isJapaneseCardId(line.cardId)) continue
     if (line.language !== language) continue
     valueMxn += (line.intercambio ?? 0) * line.quantity
   }

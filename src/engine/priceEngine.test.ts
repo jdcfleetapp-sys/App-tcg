@@ -29,6 +29,21 @@ describe('calculateCardPrices', () => {
     assert.equal(es.confidence, 'Referencia Híbrida')
   })
 
+  it('JP usa el market USD igual que EN', () => {
+    const shared = {
+      tcgUsd: 10,
+      cmEur: 8,
+      ...rates,
+      rarity: 'Rare',
+      condition: 'NM' as const,
+    }
+    const jp = calculateCardPrices({ ...shared, language: 'JP' })
+    const en = calculateCardPrices({ ...shared, language: 'EN' })
+    assert.equal(jp.intercambio, en.intercambio)
+    assert.equal(jp.efectivo, en.efectivo)
+    assert.equal(jp.tienda, en.tienda)
+  })
+
   it('aplica NM, LP y MP sobre el precio del idioma', () => {
     const shared = {
       tcgUsd: 10,

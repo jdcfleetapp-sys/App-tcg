@@ -22,7 +22,7 @@ const PROMPT = [
   'Lee number, totalInSet y setCode en esa segunda imagen. No inventes dígitos a partir de la carta completa.',
   'Si el número está borroso, cortado o con poco contraste, number es null. No completes cifras.',
   'Cuando number sea null, completa igual hp, firstAttack y visualRarity: sirven de respaldo para identificar la carta.',
-  'name: nombre impreso, sin el número. Si no se lee, cadena vacía.',
+  'name: nombre impreso, sin el número. Si la carta está en inglés o español, copia ese nombre. Si no se lee, cadena vacía.',
   'number: parte izquierda de la barra. En 171/086 es "171". null si no es seguro.',
   'totalInSet: parte derecha de la barra, entero, o null.',
   'setCode: código corto impreso con claridad, o null.',
@@ -42,7 +42,10 @@ const PROMPT = [
   'No te dejes engañar por el número original (por ejemplo 58/102) ni por el copyright 1995, 1996 o 1998. Si hay sello 30th o 25th, es una reimpresión moderna aunque el número y el copyright sean los de la carta clásica.',
   'stamp y stampDigits son obligatorios. Si no hay sello, ambos son null.',
   'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
-  'language: determina el idioma leyendo el texto impreso en la carta. "ES-LATAM" si ves términos en español (PS, PI, Pokémon Básico, Fase 1, Fase 2, Debilidad, Resistencia, Coste de retirada, Costo de retirada, Entrenador, Partidario). "EN" si ves términos en inglés (HP, Basic, Stage 1, Stage 2, Weakness, Resistance, Retreat cost, Trainer, Supporter). null si no se distingue con claridad.',
+  'language: determina el idioma leyendo el texto impreso en la carta. "JP" si ves texto japonés (たね, 1進化, 2進化, 弱点, 抵抗力, にげる, トレーナーズ, サポート, o el nombre en katakana/kanji). "ES-LATAM" si ves términos en español (PS, PI, Pokémon Básico, Fase 1, Fase 2, Debilidad, Resistencia, Coste de retirada, Costo de retirada, Entrenador, Partidario). "EN" si ves términos en inglés (HP, Basic, Stage 1, Stage 2, Weakness, Resistance, Retreat cost, Trainer, Supporter). null si no se distingue con claridad.',
+  'name: si la carta es japonesa, traduce el nombre al inglés (ピカチュウ → Pikachu). Si no se lee, cadena vacía.',
+  'nameJa: nombre exacto impreso en japonés, por ejemplo "ピカチュウ". null si la carta no es japonesa o no se lee.',
+  'setCode: en cartas japonesas es el código de la esquina inferior izquierda, por ejemplo SV2a, SV8a o S12a. Conserva mayúsculas y minúsculas como están impresas.',
   'Responde solo JSON.',
 ].join('\n')
 
@@ -61,6 +64,7 @@ const RESPONSE_SCHEMA = {
     stampDigits: { type: 'STRING', nullable: true },
     stampConfidence: { type: 'STRING', nullable: true },
     language: { type: 'STRING', nullable: true },
+    nameJa: { type: 'STRING', nullable: true },
   },
   required: ['game', 'name', 'language', 'stamp', 'stampDigits'],
 }
@@ -282,7 +286,7 @@ async function callGemini(
   withSchema: boolean,
 ): Promise<{ ok: boolean; status: number; text: string }> {
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 360,
+    maxOutputTokens: 480,
     responseMimeType: 'application/json',
   }
   if (withSchema) generationConfig.responseSchema = RESPONSE_SCHEMA
@@ -324,7 +328,8 @@ function parseScan(text: string): {
   stampDigits: string | null
   stampConfidence: 'high' | 'low' | null
   game: 'pokemon' | 'other'
-  language: 'ES-LATAM' | 'EN' | null
+  language: 'ES-LATAM' | 'EN' | 'JP' | null
+  nameJa: string | null
 } | null {
   const value = parseJsonObject(text)
   if (!value) return null
@@ -340,8 +345,9 @@ function parseScan(text: string): {
   const stamp = cleanStamp(value.stampDigits) ?? cleanStamp(value.stamp ?? value.specialStamp)
   const stampConfidence = cleanConfidence(value.stampConfidence, stamp, stampDigits)
   const language = normalizeLanguage(value.language)
-  if (game === 'pokemon' && !name && !number) return null
-  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language }
+  const nameJa = cleanText(value.nameJa)
+  if (game === 'pokemon' && !name && !number && !nameJa) return null
+  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language, nameJa }
 }
 
 function cleanConfidence(value: unknown, stamp: string | null, stampDigits: string | null): 'high' | 'low' | null {
@@ -395,7 +401,7 @@ function normalizeGame(value: string): 'pokemon' | 'other' {
   return 'other'
 }
 
-function normalizeLanguage(value: unknown): 'ES-LATAM' | 'EN' | null {
+function normalizeLanguage(value: unknown): 'ES-LATAM' | 'EN' | 'JP' | null {
   if (typeof value !== 'string') return null
   const text = value
     .normalize('NFD')
@@ -403,6 +409,7 @@ function normalizeLanguage(value: unknown): 'ES-LATAM' | 'EN' | null {
     .trim()
     .toLowerCase()
   if (!text || text === 'null' || text === 'other' || text === 'unknown') return null
+  if (text === 'jp' || text === 'ja' || text.includes('japan') || text.includes('japones')) return 'JP'
   if (text === 'es-latam' || text.startsWith('es') || text.includes('spanish') || text.includes('espanol')) {
     return 'ES-LATAM'
   }
@@ -439,8 +446,8 @@ function cleanNumber(value: unknown): string | null {
 
 function cleanSetCode(value: unknown): string | null {
   if (typeof value !== 'string') return null
-  const code = value.trim().toUpperCase()
-  if (!code || /^(NULL|NONE|N\/A|UNKNOWN)$/.test(code)) return null
-  if (!/^[A-Z0-9]{2,10}$/.test(code)) return null
+  const code = value.trim()
+  if (!code || /^(null|none|n\/a|unknown)$/i.test(code)) return null
+  if (!/^[A-Za-z0-9]{2,10}$/.test(code)) return null
   return code
 }

@@ -2,6 +2,7 @@ import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine
 import { preferredVariant } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
 import { loadCachedQuotes, type CachedQuote } from '../../services/priceHistory'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { loadSetQuotes, quoteForCard, type SetCard } from '../../services/sets'
 import { getCardVariantPrices, type CardHit } from '../../services/tcgdex'
 
@@ -78,7 +79,8 @@ export async function loadSearchQuotes(
   for (const [setId, setHits] of bySet) {
     const setNameEn = setHits.find((hit) => hit.setNameEn)?.setNameEn || setHits[0]?.setName || ''
     try {
-      const setQuotes = await loadSetQuotes(setId, setNameEn)
+      const japanese = language === 'JP' || setHits.some((hit) => isJapaneseCardId(hit.id))
+      const setQuotes = await loadSetQuotes(setId, setNameEn, japanese ? 'jp' : 'western')
       for (const hit of setHits) {
         const match = quoteForCard(asSetCard(hit), setQuotes)
         const priceMxn = quoteFromUsd(match?.marketUsd ?? null, null, match?.rarity ?? '', language, fx)

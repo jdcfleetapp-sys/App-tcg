@@ -59,11 +59,14 @@ export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<vo
   const prepared = await prepareCards(cards, input, collectionTarget(input.set))
   const logo = await loadFirstImage(getSetLogoCandidates(input.set, input.language), false)
   const brand = await loadBrandMark()
-  const qr = await QRCode.toDataURL(`https://kardexia.app/expansiones/${encodeURIComponent(input.set.id)}`, {
-    margin: 0,
-    width: 128,
-    color: { dark: INK, light: '#FFFFFF' },
-  })
+  const qr = await QRCode.toDataURL(
+    `https://kardexia.app/expansiones/${input.language === 'JP' ? 'jp/' : ''}${encodeURIComponent(input.set.id)}`,
+    {
+      margin: 0,
+      width: 128,
+      color: { dark: INK, light: '#FFFFFF' },
+    },
+  )
 
   const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' })
   const perPage = input.template === 'binder' ? 9 : 20

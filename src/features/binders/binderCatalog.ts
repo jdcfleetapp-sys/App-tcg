@@ -2,12 +2,15 @@ import { supabase } from '../../lib/supabase'
 import {
   cardImageFromTcgcsv,
   cardImageSources,
+  getJapaneseSetCards,
   getSetCards,
+  listJapaneseSetSeries,
   listSetSeries,
   loadSetCardImages,
   setIdFromCard,
   type SetCard,
 } from '../../services/sets'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { loadPriceCache, type CachePrice } from '../../services/binders'
 
 export type CatalogIdentity = {
@@ -28,8 +31,9 @@ export function isRawCardLabel(value: string | null | undefined, cardId: string)
 }
 
 export function localIdFromCardId(cardId: string): string {
-  const dash = cardId.lastIndexOf('-')
-  return dash >= 0 ? cardId.slice(dash + 1) : cardId
+  const raw = cardId.startsWith('ja:') ? cardId.slice(3) : cardId
+  const dash = raw.lastIndexOf('-')
+  return dash >= 0 ? raw.slice(dash + 1) : raw
 }
 
 function isTcgdexImage(url: string | null | undefined): boolean {
@@ -122,25 +126,32 @@ export async function fillMarketImages(
   })
   if (pending.length === 0) return
 
-  const bySet = new Map<string, string[]>()
+  const bySet = new Map<string, { market: 'jp' | 'western'; ids: string[] }>()
   for (const cardId of pending) {
     const setId = setIdFromCard(cardId)
-    const list = bySet.get(setId) ?? []
-    list.push(cardId)
-    bySet.set(setId, list)
+    const market = isJapaneseCardId(cardId) ? 'jp' : 'western'
+    const key = `${market}:${setId}`
+    const current = bySet.get(key) ?? { market, ids: [] }
+    current.ids.push(cardId)
+    bySet.set(key, current)
   }
 
   let setNames = new Map<string, string>()
   try {
-    const series = await listSetSeries()
-    setNames = new Map(series.flatMap((serie) => serie.sets.map((set) => [set.id, set.nameEn || set.nameLatam])))
+    const [western, japanese] = await Promise.all([listSetSeries(), listJapaneseSetSeries().catch(() => [])])
+    setNames = new Map([
+      ...western.flatMap((serie) => serie.sets.map((set) => [`western:${set.id}`, set.nameEn || set.nameLatam] as const)),
+      ...japanese.flatMap((serie) => serie.sets.map((set) => [`jp:${set.id}`, set.nameEn || set.nameLatam] as const)),
+    ])
   } catch {
     setNames = new Map()
   }
 
-  for (const [setId, ids] of bySet) {
+  for (const [key, group] of bySet) {
+    const setId = key.slice(key.indexOf(':') + 1)
     try {
-      const maps = await loadSetCardImages(setId, setNames.get(setId) || setId)
+      const maps = await loadSetCardImages(setId, setNames.get(key) || setId, group.market)
+      const ids = group.ids
       for (const cardId of ids) {
         const row = cache.get(cardId)
         const identity = identities.get(cardId)
@@ -215,28 +226,34 @@ export async function hydrateBinderCatalog(cardIds: string[]): Promise<Map<strin
   const missing = unique.filter((cardId) => needsIdentity(cardId, cache.get(cardId)))
   if (missing.length === 0) return identities
 
-  const bySet = new Map<string, string[]>()
+  const bySet = new Map<string, { market: 'jp' | 'western'; ids: string[] }>()
   for (const cardId of missing) {
     const setId = setIdFromCard(cardId)
-    const list = bySet.get(setId) ?? []
-    list.push(cardId)
-    bySet.set(setId, list)
+    const market = isJapaneseCardId(cardId) ? 'jp' : 'western'
+    const key = `${market}:${setId}`
+    const current = bySet.get(key) ?? { market, ids: [] }
+    current.ids.push(cardId)
+    bySet.set(key, current)
   }
 
   let setNames = new Map<string, string>()
   try {
-    const series = await listSetSeries()
-    setNames = new Map(series.flatMap((serie) => serie.sets.map((set) => [set.id, set.nameLatam || set.nameEn])))
+    const [western, japanese] = await Promise.all([listSetSeries(), listJapaneseSetSeries().catch(() => [])])
+    setNames = new Map([
+      ...western.flatMap((serie) => serie.sets.map((set) => [`western:${set.id}`, set.nameLatam || set.nameEn] as const)),
+      ...japanese.flatMap((serie) => serie.sets.map((set) => [`jp:${set.id}`, set.nameLatam || set.nameEn] as const)),
+    ])
   } catch {
     setNames = new Map()
   }
 
-  for (const [setId, ids] of bySet) {
+  for (const [key, group] of bySet) {
+    const setId = key.slice(key.indexOf(':') + 1)
     try {
-      const { cards } = await getSetCards(setId)
-      const wanted = new Set(ids)
+      const { cards } = group.market === 'jp' ? await getJapaneseSetCards(setId) : await getSetCards(setId)
+      const wanted = new Set(group.ids)
       const selected = cards.filter((card) => wanted.has(card.id))
-      const saved = await persistSetCatalog(setNames.get(setId) || setId, selected)
+      const saved = await persistSetCatalog(setNames.get(key) || setId, selected)
       for (const [cardId, identity] of saved) identities.set(cardId, identity)
     } catch {
       // Si una expansión no responde, el resto de la carpeta sigue hidratándose.

@@ -51,7 +51,8 @@ export type BinderQuoteState = {
 }
 
 function asLanguage(value: CardLanguage | null): CardLanguage {
-  return value === 'EN' ? 'EN' : 'ES-LATAM'
+  if (value === 'EN' || value === 'JP') return value
+  return 'ES-LATAM'
 }
 
 function asCondition(value: CardCondition | null): CardCondition {
@@ -85,7 +86,7 @@ function displayName(
 ): string {
   const es = identity?.nameEs || cache?.name_es
   const en = identity?.nameEn || cache?.name_en
-  if (language === 'EN') {
+  if (language === 'EN' || language === 'JP') {
     if (!isRawCardLabel(en, cardId)) return en!
     if (!isRawCardLabel(es, cardId)) return es!
   } else {

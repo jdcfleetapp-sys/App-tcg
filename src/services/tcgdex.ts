@@ -15,6 +15,9 @@ import { getFxRates } from './fx'
 import { cardImageFromTcgcsv, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
 import { supabase } from '../lib/supabase'
 import { cardAssetUrl, resolveCardImageCandidates } from '../lib/cardImages'
+import { catalogCardId, isJapaneseCardId, toJapaneseCardId } from '../lib/cardLanguage'
+import { hasJapaneseScript, translateLatinPokemonQuery } from '../data/pokemonNamesJa'
+import { listJapaneseSetSeries } from './sets'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const SETS_TTL_MS = CATALOG_TTL_MS
@@ -190,10 +193,11 @@ function isPocketCard(card: {
 }
 
 function setIdOf(cardId: string, localId: string): string {
+  const raw = catalogCardId(cardId)
   const suffix = `-${localId}`
-  if (localId && cardId.endsWith(suffix)) return cardId.slice(0, -suffix.length)
-  const dash = cardId.lastIndexOf('-')
-  return dash > 0 ? cardId.slice(0, dash) : cardId
+  if (localId && raw.endsWith(suffix)) return raw.slice(0, -suffix.length)
+  const dash = raw.lastIndexOf('-')
+  return dash > 0 ? raw.slice(0, dash) : raw
 }
 
 function sameLocalId(cardLocalId: string, wanted: string): boolean {
@@ -307,14 +311,121 @@ export async function getBilingualSets(): Promise<BilingualSet[]> {
   return refreshBilingualSets()
 }
 
-async function searchLanguage(lang: 'es' | 'en', parsed: ParsedQuery, setId: string | null) {
+async function searchLanguage(lang: 'es' | 'en' | 'ja', parsed: ParsedQuery, setId: string | null) {
   const url = new URL(`https://api.tcgdex.net/v2/${lang}/cards`)
   if (parsed.cardId) url.searchParams.set('id', parsed.cardId)
   else if (parsed.name) url.searchParams.set('name', parsed.name)
   if (parsed.localId && !parsed.cardId) url.searchParams.set('localId', parsed.localId)
   if (setId) url.searchParams.set('set', setId)
   const rows = (await fetchJson<TcgdexListItem[]>(url.toString())) ?? []
-  return rows.filter((row) => !isPocketCard(row))
+  return rows.filter((row) => !isPocketCard(row) && !/^CS/i.test(setIdOf(row.id, row.localId ?? '')))
+}
+
+async function japaneseCatalogIndex(): Promise<{ id: string; name: string; cardCount: number | null }[]> {
+  try {
+    return (await listJapaneseSetSeries()).flatMap((serie) =>
+      serie.sets.map((set) => ({ id: set.id, name: set.nameLatam, cardCount: set.cardCountTotal ?? set.cardCountOfficial })),
+    )
+  } catch {
+    return []
+  }
+}
+
+function findJapaneseSetId(token: string, catalog: { id: string }[]): string | null {
+  const wanted = token.trim().toLowerCase()
+  if (!wanted) return null
+  return catalog.find((set) => set.id.toLowerCase() === wanted)?.id ?? null
+}
+
+async function prepareJapaneseSearch(
+  query: string,
+  setId: string | null,
+): Promise<{ parsed: ParsedQuery; expansion: string | null; total: number | null }> {
+  const trimmed = query.trim().replace(/\s+/g, ' ')
+  const catalog = await japaneseCatalogIndex()
+  const slash = trimmed.match(/^#?(\d+)\s*\/\s*(\d+)$/)
+  if (slash) {
+    return {
+      parsed: { name: '', localId: String(Number(slash[1])), cardId: null },
+      expansion: setId,
+      total: Number(slash[2]),
+    }
+  }
+  const setNumber = trimmed.match(/^([A-Za-z0-9.]+)\s+#?(\d+)(?:\s*\/\s*\d+)?$/)
+  if (setNumber) {
+    const found = findJapaneseSetId(setNumber[1] ?? '', catalog)
+    if (found) {
+      return {
+        parsed: { name: '', localId: String(Number(setNumber[2])), cardId: null },
+        expansion: found,
+        total: null,
+      }
+    }
+  }
+  const dashed = trimmed.match(/^([A-Za-z0-9.]+)-([A-Za-z0-9]+)$/)
+  if (dashed) {
+    const found = findJapaneseSetId(dashed[1] ?? '', catalog)
+    if (found) {
+      const local = dashed[2] ?? ''
+      const localId = /^\d+$/.test(local) ? String(Number(local)) : local
+      return {
+        parsed: { name: '', localId, cardId: `${found}-${local}` },
+        expansion: found,
+        total: null,
+      }
+    }
+  }
+  const parsed = parseCardQuery(trimmed)
+  const name =
+    parsed.name && !hasJapaneseScript(parsed.name) ? translateLatinPokemonQuery(parsed.name) : parsed.name
+  return { parsed: { ...parsed, name }, expansion: setId, total: null }
+}
+
+export async function searchJapaneseCards(query: string, setId?: string | null): Promise<CardHit[]> {
+  const expansion = setId?.trim() || null
+  const prepared = await prepareJapaneseSearch(query, expansion)
+  if (!prepared.expansion && !prepared.parsed.cardId && !prepared.parsed.localId && prepared.parsed.name.length < 2) return []
+  return dedupe(
+    `search-jp:${prepared.expansion ?? ''}:${prepared.parsed.cardId ?? ''}:${prepared.parsed.name}:${prepared.parsed.localId ?? ''}:${prepared.total ?? ''}`,
+    () => runJapaneseSearch(prepared.parsed, prepared.expansion, prepared.total),
+  )
+}
+
+async function runJapaneseSearch(parsed: ParsedQuery, expansion: string | null, total: number | null): Promise<CardHit[]> {
+  const rows = await searchLanguage('ja', parsed, expansion)
+  const catalog = await japaneseCatalogIndex()
+  const filtered =
+    total == null
+      ? rows
+      : rows.filter((row) => {
+          const setKey = setIdOf(row.id, row.localId ?? '')
+          const count = catalog.find((set) => set.id === setKey)?.cardCount
+          return count == null || count === total
+        })
+  const setsById = new Map(catalog.map((set) => [set.id, set]))
+  return filtered.map((row) => {
+    const localId = row.localId ?? ''
+    const setKey = setIdOf(row.id, localId)
+    const setInfo = setsById.get(setKey)
+    const name = row.name?.trim() || row.id
+    const image = row.image ?? null
+    return {
+      id: toJapaneseCardId(row.id),
+      name,
+      nameEn: name,
+      nameEs: name,
+      localId,
+      numberLabel: formatCollectorNumber(localId, setInfo?.cardCount ?? null),
+      setId: setKey,
+      setName: setInfo?.name || setKey,
+      setNameEs: setInfo?.name ?? null,
+      setNameEn: setInfo?.name ?? null,
+      imageUrl: image ? `${image.replace(/\/+$/, '')}/low.webp` : null,
+      imageFallbackUrl: image ? `${image.replace(/\/+$/, '')}/low.png` : null,
+      imageEs: image,
+      imageEn: image,
+    }
+  })
 }
 
 type MergedCard = {
@@ -590,9 +701,10 @@ async function quoteFromSetMarket(
   setId: string,
   setNameEn: string,
   fallback: CardVariantPrice[],
+  japanese = isJapaneseCardId(cardId),
 ): Promise<CardVariantPrice[] | null> {
   try {
-    const quotes = await loadSetQuotes(setId, setNameEn)
+    const quotes = await loadSetQuotes(setId, setNameEn, japanese ? 'jp' : 'western')
     const match = quoteForCard(
       {
         id: cardId,
@@ -620,6 +732,8 @@ async function fetchTcgcsvPrices(input: {
   setNameEn: string
   localId: string
   cardNameEn: string
+  market?: 'jp'
+  lang?: 'ja'
 }): Promise<{ status: 'hit'; variants: TcgcsvVariant[] } | { status: 'miss' } | { status: 'error' }> {
   if (!input.setNameEn || !input.localId || !input.cardNameEn) return { status: 'miss' }
   try {
@@ -648,17 +762,20 @@ async function fetchTcgcsvPrices(input: {
 async function tcgcsvIdentity(
   cardId: string,
   row: CacheRow,
-): Promise<{ setId: string; setNameEn: string; localId: string; cardNameEn: string } | null> {
+): Promise<{ setId: string; setNameEn: string; localId: string; cardNameEn: string; japanese: boolean } | null> {
   const localId = row.local_id?.trim() ?? ''
   const cardNameEn = row.name_en?.trim() ?? ''
   if (!localId || !cardNameEn) return null
   const setId = setIdOf(cardId, localId)
+  const japanese = isJapaneseCardId(cardId)
   try {
-    const setNameEn = (await getBilingualSets()).find((set) => set.id === setId)?.nameEn?.trim() ?? ''
+    const setNameEn = japanese
+      ? ((await listJapaneseSetSeries()).flatMap((serie) => serie.sets).find((set) => set.id === setId)?.nameEn?.trim() ?? setId)
+      : ((await getBilingualSets()).find((set) => set.id === setId)?.nameEn?.trim() ?? '')
     if (!setNameEn) return null
-    return { setId, setNameEn, localId, cardNameEn }
+    return { setId, setNameEn, localId, cardNameEn, japanese }
   } catch {
-    return null
+    return japanese ? { setId, setNameEn: setId, localId, cardNameEn, japanese } : null
   }
 }
 
@@ -805,7 +922,7 @@ async function marketImageForCard(
   setNameEn: string,
 ): Promise<string | null> {
   try {
-    const maps = await loadSetCardImages(setId, setNameEn)
+    const maps = await loadSetCardImages(setId, setNameEn, isJapaneseCardId(cardId) ? 'jp' : 'western')
     return cardImageFromTcgcsv(
       {
         id: cardId,
@@ -863,6 +980,84 @@ async function persistCache(
   }
 }
 
+async function loadJapaneseCardDetail(cardId: string): Promise<CardDetail> {
+  const rawId = catalogCardId(cardId)
+  if (isPocketCard({ id: rawId })) {
+    throw new Error('Esta carta es de Pokémon TCG Pocket.')
+  }
+
+  const cached = await readCache(cardId)
+  const stored = cached ? parseStoredVariants(cached.variants_pricing) : null
+  if (cached && isFresh(cached.updated_at) && stored && cachePricingSource(cached.variants_pricing) === 'tcgcsv') {
+    return cacheToDetail(cached, stored.variants, stored.declared, 'tcgcsv')
+  }
+
+  const source = await fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/ja/cards/${encodeURIComponent(rawId)}`)
+  if (!source) {
+    if (cached && stored) return cacheToDetail(cached, stored.variants, stored.declared, 'tcgdex')
+    throw new Error('No encontré esa carta japonesa en TCGdex.')
+  }
+  if (isPocketCard({ id: rawId, localId: source.localId, image: source.image, rarity: source.rarity })) {
+    throw new Error('Esta carta es de Pokémon TCG Pocket.')
+  }
+
+  const tcgdexVariants = extractVariantPrices(source, null)
+  const declared = declaredVariantIds(source, null)
+  const localId = source.localId || ''
+  const expansionId = setIdOf(cardId, localId)
+  const setName = source.set?.name?.trim() || expansionId
+  const name = source.name?.trim() || rawId
+  let variants = tcgdexVariants
+  let priceSource: PriceSource = 'tcgdex'
+  const csv = await fetchTcgcsvPrices({
+    setId: expansionId,
+    setNameEn: setName,
+    localId,
+    cardNameEn: name,
+    market: 'jp',
+    lang: 'ja',
+  })
+  if (csv.status === 'hit') {
+    variants = applyTcgcsv(csv.variants, tcgdexVariants)
+    priceSource = 'tcgcsv'
+  } else {
+    const quoted = await quoteFromSetMarket(cardId, localId, name, expansionId, setName, tcgdexVariants, true)
+    if (quoted) {
+      variants = quoted
+      priceSource = 'tcgcsv'
+    }
+  }
+  writeVariantMemory(cardId, variants)
+  const preferred = preferredVariant(variants)
+  const total = positive(source.set?.cardCount?.total)
+  const imageBase = source.image?.replace(/\/+$/, '') ?? null
+  const imageUrl = imageBase ? `${imageBase}/high.webp` : null
+  const marketImage = !imageUrl ? await marketImageForCard(cardId, localId, name, expansionId, setName) : null
+  const detail: CardDetail = {
+    id: cardId,
+    nameEn: name,
+    nameEs: name,
+    setName,
+    setNameEs: setName,
+    setNameEn: setName,
+    localId,
+    numberLabel: formatCollectorNumber(localId, total),
+    rarity: source.rarity || '',
+    imageUrl: imageUrl || marketImage,
+    imageFallbackUrl: marketImage,
+    tcgUsd: preferred?.tcgUsd ?? null,
+    cmEur: preferred?.cmEur ?? null,
+    variants,
+    declaredVariants: declared,
+    priceSource,
+  }
+  const cacheIsFresh = cached != null && isFresh(cached.updated_at)
+  if (priceSource === 'tcgcsv' || !cacheIsFresh || !stored) {
+    await saveDetailPrices(detail)
+  }
+  return detail
+}
+
 async function fetchCardPair(cardId: string): Promise<[TcgdexCard | null, TcgdexCard | null]> {
   return Promise.all([
     fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/es/cards/${encodeURIComponent(cardId)}`),
@@ -892,6 +1087,10 @@ export async function getCardVariantPrices(cardId: string): Promise<CardVariantP
 }
 
 async function loadCardVariantPrices(cardId: string): Promise<CardVariantPrice[]> {
+  if (isJapaneseCardId(cardId)) {
+    const detail = await getCardDetail(cardId)
+    return detail.variants
+  }
   const cached = await readCache(cardId)
   const stored = cached ? parseStoredVariants(cached.variants_pricing) : null
   if (cached && stored && isFresh(cached.updated_at)) {
@@ -963,6 +1162,7 @@ export async function getCardDetail(cardId: string): Promise<CardDetail> {
 }
 
 async function loadCardDetail(cardId: string): Promise<CardDetail> {
+  if (isJapaneseCardId(cardId)) return loadJapaneseCardDetail(cardId)
   if (isPocketCard({ id: cardId })) {
     throw new Error('Esta carta es de Pokémon TCG Pocket.')
   }
@@ -983,7 +1183,10 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
   if (cachedUsable && isFresh(cachedUsable.updated_at) && stored) {
     const identity = await tcgcsvIdentity(cardId, cachedUsable)
     if (identity) {
-      const csv = await fetchTcgcsvPrices(identity)
+      const csv = await fetchTcgcsvPrices({
+        ...identity,
+        ...(identity.japanese ? { market: 'jp' as const, lang: 'ja' as const } : {}),
+      })
       if (csv.status === 'hit') {
         const variants = applyTcgcsv(csv.variants, stored.variants)
         writeVariantMemory(cardId, variants)
@@ -991,7 +1194,15 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
         await saveDetailPrices(detail)
         return detail
       }
-      const quoted = await quoteFromSetMarket(cardId, identity.localId, identity.cardNameEn, identity.setId, identity.setNameEn, stored.variants)
+      const quoted = await quoteFromSetMarket(
+        cardId,
+        identity.localId,
+        identity.cardNameEn,
+        identity.setId,
+        identity.setNameEn,
+        stored.variants,
+        identity.japanese,
+      )
       if (quoted) {
         writeVariantMemory(cardId, quoted)
         const detail = await cacheToDetail(cachedUsable, quoted, stored.declared, 'tcgcsv')
@@ -1143,6 +1354,14 @@ export async function loadCardPlay(cardId: string, language: CardLanguage): Prom
 }
 
 async function readCardPlay(cardId: string, language: CardLanguage): Promise<CardPlay | null> {
+  if (isJapaneseCardId(cardId) || language === 'JP') {
+    const japanese = await fetchJson<TcgdexPlayCard>(
+      `https://api.tcgdex.net/v2/ja/cards/${encodeURIComponent(catalogCardId(cardId))}`,
+    )
+    if (!japanese) return null
+    const play = readPlay(japanese, null)
+    return hasCardPlay(play) ? play : null
+  }
   const [spanish, english] = await Promise.all([
     fetchJson<TcgdexPlayCard>(`https://api.tcgdex.net/v2/es/cards/${encodeURIComponent(cardId)}`),
     fetchJson<TcgdexPlayCard>(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`),

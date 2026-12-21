@@ -2,20 +2,20 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import {
   DEFAULT_USD_TO_MXN,
   formatDisplayAmount,
-  type CardLanguage,
   type DisplayCurrency,
+  type WesternLanguage,
 } from '../engine/priceEngine'
 import { getFxRates } from '../services/fx'
 
 const STORAGE_KEY = 'app-tcg.preferences'
 
 type Preferences = {
-  cardLang: CardLanguage
+  cardLang: WesternLanguage
   currency: DisplayCurrency
 }
 
 type PreferencesValue = Preferences & {
-  setCardLang: (cardLang: CardLanguage) => void
+  setCardLang: (cardLang: WesternLanguage) => void
   setCurrency: (currency: DisplayCurrency) => void
 }
 

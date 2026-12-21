@@ -13,6 +13,7 @@ import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { applyContinuousFocus, applyTorch, readCameraCaps, refocusTrack } from './camera'
 import { captureFile, captureGuide, guideLuma, lumaVariance, meanAbsDiff } from './crop'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { matchScan, normalizeScanLanguage, printedNumber, scanLanguageFor, type ScanRead, type ScanStamp } from './matchScan'
 
 const STABLE_DIFF = 28
@@ -296,7 +297,10 @@ export function ScannerPanel({
         showBrief('Ya está en el lote')
         return
       }
-      const language = scanLanguageFor(read.language, langRef.current)
+      const language =
+        matched.selected && isJapaneseCardId(matched.selected.id)
+          ? 'JP'
+          : scanLanguageFor(read.language, langRef.current)
       const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
       patchItem(id, {
         status: 'ready',
@@ -820,11 +824,15 @@ function ReviewRow({
               Idioma
               <select
                 value={item.language}
-                onChange={(event) => onChange({ language: event.target.value === 'EN' ? 'EN' : 'ES-LATAM' })}
+                onChange={(event) => {
+                  const next = event.target.value
+                  onChange({ language: next === 'EN' || next === 'JP' ? next : 'ES-LATAM' })
+                }}
                 className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
               >
                 <option value="ES-LATAM">ES-LATAM</option>
                 <option value="EN">EN</option>
+                <option value="JP">JP</option>
               </select>
             </label>
             <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
@@ -979,6 +987,7 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     stampConfidence?: string | null
     specialStamp?: string | null
     language?: string | null
+    nameJa?: string | null
     remaining?: number | null
     unlimited?: boolean
   }
@@ -995,6 +1004,7 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     visualRarity: cleanLabel(body?.visualRarity),
     stamp: readStamp(body?.stampDigits, body?.stamp ?? body?.specialStamp, body?.stampConfidence),
     language: normalizeScanLanguage(body?.language),
+    nameJa: typeof body?.nameJa === 'string' && body.nameJa.trim() ? body.nameJa.trim() : null,
     unlimited: body?.unlimited === true,
     remaining: body?.unlimited === true || typeof body?.remaining !== 'number' ? null : body.remaining,
   }
@@ -1011,8 +1021,8 @@ function cleanNumber(value: unknown): string | null {
 
 function cleanSetCode(value: unknown): string | null {
   if (typeof value !== 'string') return null
-  const code = value.trim().toUpperCase()
-  if (!/^[A-Z0-9]{2,10}$/.test(code)) return null
+  const code = value.trim()
+  if (!/^[A-Za-z0-9]{2,10}$/.test(code)) return null
   return code
 }
 

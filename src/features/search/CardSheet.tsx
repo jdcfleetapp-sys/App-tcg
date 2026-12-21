@@ -21,7 +21,9 @@ import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
 import { loadCardPriceHistory, type PriceHistoryPoint } from '../../services/priceHistory'
-import { setIdFromCard } from '../../services/sets'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
+import { hasSpanishCard, setIdFromCard } from '../../services/sets'
+import { expansionSetPath } from '../sets/expansionRoute'
 import { getCardDetail, hasCardPlay, loadCardPlay, type CardDetail, type CardPlay } from '../../services/tcgdex'
 import { addCardWatch, isCardWatched, removeCardWatch } from '../../services/watchlist'
 import { QuantityStepper } from '../binders/BinderBody'
@@ -51,6 +53,13 @@ function cardImageForLanguage(
     (primary?.includes('/en/') ? primary : null) ??
     (alternate?.includes('/en/') ? alternate : null) ??
     (spanish ? spanish.replace(/\/es\//, '/en/') : primary)
+  if (language === 'JP') {
+    const japanese =
+      (primary?.includes('/ja/') ? primary : null) ??
+      (alternate?.includes('/ja/') ? alternate : null) ??
+      primary
+    return { src: japanese ?? '', fallback: alternate && alternate !== japanese ? alternate : null }
+  }
   if (language === 'EN') return { src: english ?? primary ?? '', fallback: null }
   return {
     src: spanish ?? english ?? primary ?? '',
@@ -65,6 +74,7 @@ function fold(value: string): string {
 function setCaption(language: CardLanguage, detail: CardDetail): { primary: string; secondary: string | null } {
   const es = detail.setNameEs?.trim() || ''
   const en = detail.setNameEn?.trim() || ''
+  if (language === 'JP') return { primary: detail.setName || en || es, secondary: null }
   const primary = language === 'ES-LATAM' ? es || en || detail.setName : en || es || detail.setName
   const other = language === 'ES-LATAM' ? en : es
   const secondary = other && fold(other) !== fold(primary) ? other : null
@@ -78,10 +88,10 @@ function openExpansions() {
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
-function openExpansion(setId: string) {
-  const path = `/expansiones/${encodeURIComponent(setId)}`
+function openExpansion(setId: string, japanese = false) {
+  const path = expansionSetPath(setId, japanese ? 'jp' : 'western')
   if (!window.location.pathname.startsWith('/expansiones')) {
-    history.pushState({ kardexia: 'sets' }, '', '/expansiones')
+    history.pushState({ kardexia: 'sets' }, '', japanese ? '/expansiones/jp' : '/expansiones')
   }
   if (window.location.pathname !== path) {
     history.pushState({ kardexia: 'set', setId }, '', path)
@@ -113,7 +123,9 @@ export function CardSheet({
   prefsRef.current = prefs
   const [detail, setDetail] = useState<CardDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [language, setLanguage] = useState<CardLanguage>(initialLanguage ?? prefs.cardLang)
+  const japaneseCard = isJapaneseCardId(cardId)
+  const [language, setLanguage] = useState<CardLanguage>(japaneseCard ? 'JP' : (initialLanguage ?? prefs.cardLang))
+  const [spanishAvailable, setSpanishAvailable] = useState(true)
   const [condition, setCondition] = useState<CardCondition>('NM')
   const [variantId, setVariantId] = useState('normal')
   const [binderOpen, setBinderOpen] = useState(false)
@@ -140,14 +152,35 @@ export function CardSheet({
   }, [])
 
   useEffect(() => {
-    setLanguage(prefs.cardLang)
-  }, [prefs.cardLang])
+    if (!japaneseCard && spanishAvailable) setLanguage(prefs.cardLang)
+  }, [japaneseCard, prefs.cardLang, spanishAvailable])
+
+  useEffect(() => {
+    if (japaneseCard) {
+      setSpanishAvailable(false)
+      return
+    }
+    let active = true
+    setSpanishAvailable(true)
+    void hasSpanishCard(cardId)
+      .then((ok) => {
+        if (!active) return
+        setSpanishAvailable(ok)
+        if (!ok) setLanguage('EN')
+      })
+      .catch(() => {
+        if (active) setSpanishAvailable(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [cardId, japaneseCard])
 
   useEffect(() => {
     let active = true
     setDetail(null)
     setError(null)
-    setLanguage(initialLanguage ?? prefsRef.current.cardLang)
+    setLanguage(isJapaneseCardId(cardId) ? 'JP' : (initialLanguage ?? prefsRef.current.cardLang))
     setCondition('NM')
     setVariantId('normal')
     setNotice(null)
@@ -254,8 +287,34 @@ export function CardSheet({
   const title = detail
     ? language === 'ES-LATAM'
       ? detail.nameEs || detail.nameEn || 'Carta'
-      : detail.nameEn || 'Carta'
+      : detail.nameEn || detail.nameEs || 'Carta'
     : preview?.name || 'Carta'
+  const enQuote =
+    detail
+      ? calculateCardPrices({
+          tcgUsd: selectedUsd,
+          marketUsd: selectedUsd,
+          cmEur: selected?.cmEur ?? detail.cmEur,
+          usdToMxn: fx.usdToMxn,
+          eurToMxn: fx.eurToMxn,
+          rarity: detail.rarity,
+          condition,
+          language: 'EN',
+        })
+      : null
+  const esQuote =
+    detail
+      ? calculateCardPrices({
+          tcgUsd: selectedUsd,
+          marketUsd: selectedUsd,
+          cmEur: selected?.cmEur ?? detail.cmEur,
+          usdToMxn: fx.usdToMxn,
+          eurToMxn: fx.eurToMxn,
+          rarity: detail.rarity,
+          condition,
+          language: 'ES-LATAM',
+        })
+      : null
   const caption = detail ? setCaption(language, detail) : null
   const previewImage = preview?.imageUrl || preview?.imageFallbackUrl || ''
   const sheetImage = detail ? cardImageForLanguage(detail, language) : { src: previewImage, fallback: preview?.imageFallbackUrl ?? null }
@@ -264,7 +323,7 @@ export function CardSheet({
   const setLabel = caption?.primary || preview?.setName || '—'
   const numberLabel = detail?.numberLabel || detail?.localId || preview?.numberLabel || '—'
   const rarityText =
-    language === 'EN' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
+    language === 'EN' || language === 'JP' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
   const pending = !detail && !error
   const quoteReady = Boolean(detail) && fx.source !== 'fallback'
   const headlineMxn = preview?.priceMxn != null && !quoteReady ? preview.priceMxn : (quote?.intercambio ?? preview?.priceMxn ?? null)
@@ -368,7 +427,7 @@ export function CardSheet({
   }
 
   function goToSet() {
-    openExpansion(setId)
+    openExpansion(setId, japaneseCard || language === 'JP')
     onClose()
   }
 
@@ -397,7 +456,14 @@ export function CardSheet({
               <span aria-hidden="true">›</span>
               <span className="text-paper">{title}</span>
             </nav>
-            <h2 className="mt-2 font-display text-3xl leading-none tracking-tight text-paper uppercase sm:text-4xl">{title}</h2>
+            <h2 className="mt-2 font-display text-3xl leading-none tracking-tight text-paper uppercase sm:text-4xl">
+              {title}
+              {language === 'JP' ? (
+                <span className="ml-2 align-middle rounded-full border border-line px-2 py-0.5 font-mono text-xs tracking-wide text-muted">
+                  JP
+                </span>
+              ) : null}
+            </h2>
             <p className="mt-2 text-sm text-muted">
               <span className="font-mono tabular-nums">{numberLabel}</span>
               {rarityText ? ` · ${rarityText}` : pending ? ' · …' : ''}
@@ -452,21 +518,48 @@ export function CardSheet({
             </div>
           )}
           <div className="mt-4 space-y-4">
-            <Field label="Idioma">
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Idioma">
-                {(['ES-LATAM', 'EN'] as const).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    aria-pressed={language === item}
-                    onClick={() => setLanguage(item)}
-                    className={`rounded-full border px-3 py-1.5 font-display text-sm tracking-wide uppercase ${choiceClass(language === item)}`}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </Field>
+            {language === 'JP' ? (
+              <Field label="Idioma">
+                <p className="inline-flex rounded-full border border-line bg-subtle px-3 py-1.5 font-display text-sm tracking-wide text-paper uppercase">
+                  JP
+                </p>
+              </Field>
+            ) : !spanishAvailable ? (
+              <Field label="Precio por idioma">
+                <div className="rounded-xl border border-lime bg-lime/15 px-3 py-2">
+                  <span className="block font-display text-xs tracking-wide text-muted uppercase">EN</span>
+                  <span className="mt-1 block font-display text-lg leading-none text-paper tabular-nums">
+                    {pending ? '…' : money(enQuote?.intercambio ?? null)}
+                  </span>
+                </div>
+              </Field>
+            ) : (
+              <Field label="Precio por idioma">
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Comparar precios EN y ES-LATAM">
+                  {(
+                    [
+                      ['EN', enQuote?.intercambio ?? null],
+                      ['ES-LATAM', esQuote?.intercambio ?? null],
+                    ] as const
+                  ).map(([item, price]) => (
+                    <button
+                      key={item}
+                      type="button"
+                      aria-pressed={language === item}
+                      onClick={() => setLanguage(item)}
+                      className={`rounded-xl border px-3 py-2 text-left ${
+                        language === item ? 'border-lime bg-lime/15' : 'border-line bg-subtle hover:bg-subtle-hover'
+                      }`}
+                    >
+                      <span className="block font-display text-xs tracking-wide text-muted uppercase">{item}</span>
+                      <span className="mt-1 block font-display text-lg leading-none text-paper tabular-nums">
+                        {pending ? '…' : money(price)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            )}
             {pending ? (
               <Field label="Variante">
                 <Bone className="h-8 w-40" />

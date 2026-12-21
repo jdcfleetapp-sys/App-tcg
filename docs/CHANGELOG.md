@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Búsqueda JP por nombre latino, escáner JP y cartas solo EN
+
+- **Bloque:** Explorar, Escáner, Ficha, docs.
+- **Resumen:** Con el filtro `Japonés (JP)`, una búsqueda en letras latinas (`pikachu`, `charizard ex`) se traduce al nombre japonés antes de consultar TCGdex, y también acepta `SV2a 173` o `173/165`. El escáner reconoce cartas japonesas (`language: JP`, `nameJa`, código de set), las empata primero por set+número y cotiza con TCGCSV categoría 85. En la ficha occidental, si la carta no existe en `/v2/es/`, se oculta `ES-LATAM` y se agrega como `EN`.
+- **Archivos:** `src/data/pokemonNamesJa.ts`, `src/services/tcgdex.ts`, `src/services/sets.ts`, `supabase/functions/scan-card/index.ts`, `src/features/scanner/matchScan.ts`, `src/features/scanner/matchScan.test.ts`, `src/features/scanner/ScannerPanel.tsx`, `src/features/search/CardSheet.tsx`, `docs/CHANGELOG.md`, `docs/ROADMAP.md`.
+
+## 2026-12-21 — Pokémon Japonés (JP) y comparador EN vs ES-LATAM
+
+- **Bloque:** Base de datos, precios TCGCSV, catálogo, Expansiones, Explorar, Ficha, Carpetas, docs.
+- **Resumen:** Kardexia suma el catálogo japonés de TCGdex con pestaña `Occidental | Japonés (JP)` en Expansiones, filtro gratuito de idioma en Explorar y ficha dedicada con arte y precios TCGCSV `categoryId: 85`. Las cartas JP se guardan con `language: 'JP'` y id `ja:` para no mezclar caché con el catálogo occidental, y pueden convivir con `EN` y `ES-LATAM` en la misma carpeta. La ficha occidental muestra a la vez los precios `EN` y `ES-LATAM`; un toque elige cuál se agrega. El selector del navbar sigue siendo la preferencia de visualización occidental.
+- **Archivos:** `supabase/migrations/011_japanese_language_support.sql`, `supabase/functions/tcgcsv-prices/index.ts`, `scripts/daily-price-snapshot.ts`, `src/lib/cardLanguage.ts`, `src/lib/cardImages.ts`, `src/engine/priceEngine.ts`, `src/engine/priceEngine.test.ts`, `src/engine/index.ts`, `src/context/PreferencesContext.tsx`, `src/context/TradeContext.tsx`, `src/context/activeBinder.tsx`, `src/services/tcgdex.ts`, `src/services/sets.ts`, `src/services/priceHistory.ts`, `src/services/market.ts`, `src/services/trades.ts`, `src/features/sets/expansionRoute.ts`, `src/features/sets/SetExplorer.tsx`, `src/features/sets/SetDetailView.tsx`, `src/features/sets/checklistPdf.ts`, `src/features/search/SearchPanel.tsx`, `src/features/search/ExploreGrid.tsx`, `src/features/search/CardSheet.tsx`, `src/features/search/searchQuotes.ts`, `src/features/binders/BinderBody.tsx`, `src/features/binders/binderPricing.ts`, `src/features/binders/binderCatalog.ts`, `src/features/binders/AddToBinderDialog.tsx`, `src/features/market/MarketPanel.tsx`, `src/features/market/CreateListingModal.tsx`, `docs/ROADMAP.md`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Pulido móvil, logos, miniaturas 30th-c y roadmap
 
 - **Bloque:** App, Expansiones, Carpetas, Mercado, docs.

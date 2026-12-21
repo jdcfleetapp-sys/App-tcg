@@ -151,7 +151,7 @@ export function CreateListingModal({
 
         <Field label="Idioma">
           <div className="flex flex-wrap gap-2">
-            {(['ES-LATAM', 'EN'] as const).map((item) => (
+            {(seed.language === 'JP' ? (['JP'] as const) : (['ES-LATAM', 'EN'] as const)).map((item) => (
               <button
                 key={item}
                 type="button"

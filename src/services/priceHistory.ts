@@ -56,7 +56,7 @@ async function readHistory(
   for (const row of data ?? []) {
     const latam = asNumber(row.latam_mxn)
     const base = asNumber(row.base_en_mxn)
-    const mxn = language === 'EN' ? (base ?? latam) : (latam ?? base)
+    const mxn = language === 'ES-LATAM' ? (latam ?? base) : (base ?? latam)
     if (mxn == null || typeof row.recorded_at !== 'string') continue
     points.push({ recordedAt: row.recorded_at, mxn })
   }
@@ -237,7 +237,7 @@ export async function loadPriceDeltas(cardIds: string[], language: CardLanguage)
         if (typeof row.card_id !== 'string' || typeof row.recorded_at !== 'string') continue
         const latam = asNumber(row.latam_mxn)
         const base = asNumber(row.base_en_mxn)
-        const mxn = language === 'EN' ? (base ?? latam) : (latam ?? base)
+        const mxn = language === 'ES-LATAM' ? (latam ?? base) : (base ?? latam)
         if (mxn == null) continue
         const series = grouped.get(row.card_id) ?? []
         if (series.some((point) => point.day === row.recorded_at)) continue
@@ -297,9 +297,9 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
                 condition: 'NM',
                 language,
               }).intercambio
-            : language === 'EN'
-              ? (base ?? latam)
-              : (latam ?? base)
+            : language === 'ES-LATAM'
+              ? (latam ?? base)
+              : (base ?? latam)
         quotes.set(row.card_id, { priceMxn, rarity })
       }
     }

@@ -11,6 +11,7 @@ import {
 } from '../supabase/functions/tcgcsv-prices/match'
 
 const POKEMON_CATEGORY = 3
+const POKEMON_JP_CATEGORY = 85
 const UPSERT_BATCH = 500
 const SET_PAUSE_MS = 300
 const PAGE_SIZE = 1000
@@ -84,16 +85,22 @@ function mexicoToday(): string {
   }).format(new Date())
 }
 
+function catalogCardId(cardId: string): string {
+  return cardId.startsWith('ja:') ? cardId.slice(3) : cardId
+}
+
 function setIdFromCard(cardId: string): string {
-  const dash = cardId.lastIndexOf('-')
-  return dash > 0 ? cardId.slice(0, dash) : cardId
+  const raw = catalogCardId(cardId)
+  const dash = raw.lastIndexOf('-')
+  return dash > 0 ? raw.slice(0, dash) : raw
 }
 
 function localIdFromCard(cardId: string, localId: string | null): string {
   const stored = localId?.trim() ?? ''
   if (stored) return stored
-  const dash = cardId.lastIndexOf('-')
-  return dash > 0 ? cardId.slice(dash + 1) : cardId
+  const raw = catalogCardId(cardId)
+  const dash = raw.lastIndexOf('-')
+  return dash > 0 ? raw.slice(dash + 1) : raw
 }
 
 function asNumber(value: unknown): number | null {
@@ -175,8 +182,9 @@ async function loadActiveCards(supabase: SupabaseClient): Promise<ActiveCard[]> 
   const missing = [...byId.values()].filter((card) => !card.nameEn)
   for (const card of missing) {
     try {
+      const japanese = card.cardId.startsWith('ja:')
       const detail = await fetchJson<{ name?: string; localId?: string; rarity?: string }>(
-        `https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(card.cardId)}`,
+        `https://api.tcgdex.net/v2/${japanese ? 'ja' : 'en'}/cards/${encodeURIComponent(catalogCardId(card.cardId))}`,
       )
       card.nameEn = detail.name?.trim() ?? ''
       card.localId = detail.localId?.trim() || card.localId
@@ -189,11 +197,11 @@ async function loadActiveCards(supabase: SupabaseClient): Promise<ActiveCard[]> 
   return [...byId.values()].filter((card) => card.setId && card.localId && card.nameEn)
 }
 
-async function loadGroups(supabase: SupabaseClient): Promise<TcgcsvGroup[]> {
+async function loadGroups(supabase: SupabaseClient, categoryId = POKEMON_CATEGORY): Promise<TcgcsvGroup[]> {
   const { data } = await supabase
     .from('tcgcsv_groups_cache')
     .select('groups, fetched_at')
-    .eq('category_id', POKEMON_CATEGORY)
+    .eq('category_id', categoryId)
     .maybeSingle()
   const fetchedAt = typeof data?.fetched_at === 'string' ? Date.parse(data.fetched_at) : Number.NaN
   const cached = Array.isArray(data?.groups) ? data.groups : []
@@ -211,25 +219,27 @@ async function loadGroups(supabase: SupabaseClient): Promise<TcgcsvGroup[]> {
   }
 
   const body = await fetchJson<{ results?: TcgcsvGroup[] }>(
-    `https://tcgcsv.com/tcgplayer/${POKEMON_CATEGORY}/groups`,
+    `https://tcgcsv.com/tcgplayer/${categoryId}/groups`,
     TCGCSV_HEADERS,
   )
   return (body.results ?? []).filter((group) => typeof group.groupId === 'number' && Boolean(group.name?.trim()))
 }
 
-async function setNameEn(setId: string): Promise<string> {
-  const detail = await fetchJson<{ name?: string }>(`https://api.tcgdex.net/v2/en/sets/${encodeURIComponent(setId)}`)
+async function setNameEn(setId: string, japanese = false): Promise<string> {
+  const detail = await fetchJson<{ name?: string }>(
+    `https://api.tcgdex.net/v2/${japanese ? 'ja' : 'en'}/sets/${encodeURIComponent(setId)}`,
+  )
   return detail.name?.trim() ?? ''
 }
 
-async function loadCatalog(group: TcgcsvGroup): Promise<GroupCatalog> {
+async function loadCatalog(group: TcgcsvGroup, categoryId = POKEMON_CATEGORY): Promise<GroupCatalog> {
   const [productsBody, pricesBody] = await Promise.all([
     fetchJson<{ results?: TcgcsvProduct[] }>(
-      `https://tcgcsv.com/tcgplayer/${POKEMON_CATEGORY}/${group.groupId}/products`,
+      `https://tcgcsv.com/tcgplayer/${categoryId}/${group.groupId}/products`,
       TCGCSV_HEADERS,
     ),
     fetchJson<{ results?: TcgcsvPrice[] }>(
-      `https://tcgcsv.com/tcgplayer/${POKEMON_CATEGORY}/${group.groupId}/prices`,
+      `https://tcgcsv.com/tcgplayer/${categoryId}/${group.groupId}/prices`,
       TCGCSV_HEADERS,
     ),
   ])
@@ -294,13 +304,15 @@ async function main() {
   const recordedAt = mexicoToday()
   const fx = await loadFx()
   const cards = await loadActiveCards(supabase)
-  const groups = await loadGroups(supabase)
+  const groups = await loadGroups(supabase, POKEMON_CATEGORY)
+  const jpGroups = await loadGroups(supabase, POKEMON_JP_CATEGORY)
 
   const bySet = new Map<string, ActiveCard[]>()
   for (const card of cards) {
-    const list = bySet.get(card.setId) ?? []
+    const key = `${card.cardId.startsWith('ja:') ? 'jp' : 'western'}:${card.setId}`
+    const list = bySet.get(key) ?? []
     list.push(card)
-    bySet.set(card.setId, list)
+    bySet.set(key, list)
   }
 
   let setsProcessed = 0
@@ -308,11 +320,15 @@ async function main() {
   let pricesWritten = 0
   const errors: string[] = []
 
-  for (const [setId, setCards] of bySet) {
+  for (const [setKey, setCards] of bySet) {
+    const japanese = setKey.startsWith('jp:')
+    const setId = setKey.slice(setKey.indexOf(':') + 1)
+    const categoryId = japanese ? POKEMON_JP_CATEGORY : POKEMON_CATEGORY
+    const catalogGroups = japanese ? jpGroups : groups
     try {
-      const nameEn = await setNameEn(setId)
-      const matched = matchGroups(setId, nameEn, groups)
-      const fallback = matched.length > 0 ? matched : [matchImageGroup(setId, nameEn, [], groups)].filter((group) => group != null)
+      const nameEn = await setNameEn(setId, japanese)
+      const matched = matchGroups(setId, nameEn, catalogGroups)
+      const fallback = matched.length > 0 ? matched : [matchImageGroup(setId, nameEn, [], catalogGroups)].filter((group) => group != null)
       if (fallback.length === 0) {
         console.log(`${setId}: sin grupo TCGCSV, se omite`)
         setsSkipped += 1
@@ -321,7 +337,7 @@ async function main() {
 
       const catalogs: GroupCatalog[] = []
       for (const group of fallback) {
-        catalogs.push(await loadCatalog(group))
+        catalogs.push(await loadCatalog(group, categoryId))
         await sleep(SET_PAUSE_MS)
       }
 
