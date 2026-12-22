@@ -12,6 +12,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { AuthDialogProvider, useAuthDialog } from './context/authDialog'
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext'
+import { COUNTRY_OPTIONS } from './lib/geo'
 import { legalFromPath, tabFromPath, writeTabPath, type AppTabId, type LegalPageId } from './features/sets/expansionRoute'
 import { AppFooter } from './features/legal/AppFooter'
 import { PrivacyPage } from './features/legal/PrivacyPage'
@@ -84,7 +85,9 @@ function AppShell() {
   const [openToken, setOpenToken] = useState(0)
   const [catalogQuery, setCatalogQuery] = useState('')
   const { picking, pendingSide, cardCount } = useTrade()
-  const { cardLang, currency, setCardLang, setCurrency } = usePreferences()
+  const { cardLang, currency, country, marketEnabled, setCardLang, setCurrency, setCountry } = usePreferences()
+  const visibleDesktopTabs = desktopTabs.filter((item) => item.id !== 'mercado' || marketEnabled)
+  const visibleMobileTabs = tabs.filter((item) => item.id !== 'mercado' || marketEnabled)
   const shareSlug = readShareSlug(window.location.pathname)
 
   useEffect(() => {
@@ -108,6 +111,11 @@ function AppShell() {
   useEffect(() => {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
   }, [])
+
+  useEffect(() => {
+    if (!session?.user.id) return
+    void supabase.from('profiles').update({ country_code: country }).eq('id', session.user.id)
+  }, [session?.user.id, country])
 
   useEffect(() => {
     if (tab === 'escanear') return
@@ -227,7 +235,7 @@ function AppShell() {
           <KardexiaLogo variant="full" />
         </button>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Secciones">
-          {desktopTabs.map((item) => {
+          {visibleDesktopTabs.map((item) => {
             const active = item.id === tab
             return (
               <button
@@ -263,6 +271,8 @@ function AppShell() {
               initial={initial}
               name={displayName}
               email={session.user.email ?? ''}
+              country={country}
+              onCountry={setCountry}
               onRefresh={() => {
                 clearCatalogCaches()
                 window.location.reload()
@@ -270,14 +280,28 @@ function AppShell() {
               onSignOut={() => void signOut()}
             />
           ) : (
-            <button
-              type="button"
-              onClick={openAuth}
-              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-lime px-2.5 py-1 font-display text-[12px] font-bold tracking-tight whitespace-nowrap text-accent-fg touch-manipulation sm:px-3 sm:text-[13px]"
-            >
-              <span className="sm:hidden">Entrar</span>
-              <span className="hidden sm:inline">Iniciar sesión</span>
-            </button>
+            <>
+              <select
+                aria-label="País"
+                value={COUNTRY_OPTIONS.some((item) => item.code === country) ? country : 'MX'}
+                onChange={(event) => setCountry(event.target.value)}
+                className="hidden h-10 rounded-lg border border-line bg-subtle px-2 text-xs text-paper sm:block"
+              >
+                {COUNTRY_OPTIONS.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.code}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={openAuth}
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-lime px-2.5 py-1 font-display text-[12px] font-bold tracking-tight whitespace-nowrap text-accent-fg touch-manipulation sm:px-3 sm:text-[13px]"
+              >
+                <span className="sm:hidden">Entrar</span>
+                <span className="hidden sm:inline">Iniciar sesión</span>
+              </button>
+            </>
           )}
         </div>
         </div>
@@ -361,7 +385,9 @@ function AppShell() {
                     <TradePanel session={session} onSignIn={openAuth} />
                   </div>
                 ) : null}
-                {keptTabs.has('mercado') ? (
+                {tab === 'mercado' && !marketEnabled ? (
+                  <MarketUnavailable country={country} onCountry={setCountry} />
+                ) : keptTabs.has('mercado') ? (
                   <div hidden={tab !== 'mercado'}>
                     <MarketPanel session={session} onSignIn={openAuth} />
                   </div>
@@ -419,8 +445,8 @@ function AppShell() {
           className={`fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink md:hidden ${tab === 'escanear' ? 'hidden' : ''}`}
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
-          <ul className="mx-auto grid max-w-md grid-cols-5 items-end">
-            {tabs.map((item) => {
+          <ul className={`mx-auto grid max-w-md items-end ${visibleMobileTabs.length === 4 ? 'grid-cols-4' : 'grid-cols-5'}`}>
+            {visibleMobileTabs.map((item) => {
               const Icon = item.icon
               const active = item.id === tab || (item.id === 'buscar' && tab === 'expansiones')
               const center = item.id === 'escanear'
@@ -614,11 +640,38 @@ function PillToggle<T extends string>({
   )
 }
 
+function MarketUnavailable({ country, onCountry }: { country: string; onCountry: (country: string) => void }) {
+  return (
+    <section className="mx-auto max-w-lg py-16 text-center">
+      <p className="font-display text-2xl font-bold tracking-tight text-paper">
+        Mercado Kardexia está disponible actualmente en México. Próximamente en tu país.
+      </p>
+      <label className="mt-6 inline-flex flex-col items-center gap-2 text-sm text-muted">
+        País
+        <select
+          aria-label="País"
+          value={COUNTRY_OPTIONS.some((item) => item.code === country) ? country : 'MX'}
+          onChange={(event) => onCountry(event.target.value)}
+          className="h-10 rounded-lg border border-line bg-subtle px-3 text-sm text-paper"
+        >
+          {COUNTRY_OPTIONS.map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </section>
+  )
+}
+
 function UserMenu({
   avatar,
   initial,
   name,
   email,
+  country,
+  onCountry,
   onRefresh,
   onSignOut,
 }: {
@@ -626,6 +679,8 @@ function UserMenu({
   initial: string
   name: string
   email: string
+  country: string
+  onCountry: (country: string) => void
   onRefresh: () => void
   onSignOut: () => void
 }) {
@@ -674,6 +729,21 @@ function UserMenu({
             <p className="truncate text-sm font-semibold text-paper">{name}</p>
             {email ? <p className="truncate text-xs text-muted">{email}</p> : null}
           </div>
+          <label className="mt-2 block px-2 text-xs text-muted">
+            País
+            <select
+              aria-label="País"
+              value={COUNTRY_OPTIONS.some((item) => item.code === country) ? country : 'MX'}
+              onChange={(event) => onCountry(event.target.value)}
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+            >
+              {COUNTRY_OPTIONS.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             role="menuitem"

@@ -24,6 +24,7 @@ import {
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
+import { loadGradedPrice, type GradedPriceResult } from '../../services/gradedPrices'
 import { loadCardPriceHistory, type PriceHistoryPoint } from '../../services/priceHistory'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { readableJapaneseCardName } from '../../data/pokemonNamesJa'
@@ -138,6 +139,8 @@ export function CardSheet({
   const [variantId, setVariantId] = useState('normal')
   const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(null)
   const [grade, setGrade] = useState<string | null>(null)
+  const [gradedQuote, setGradedQuote] = useState<GradedPriceResult | null>(null)
+  const [gradedPending, setGradedPending] = useState(false)
   const [binderOpen, setBinderOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [savingCopy, setSavingCopy] = useState(false)
@@ -216,7 +219,11 @@ export function CardSheet({
   useEffect(() => {
     let active = true
     setMarket(null)
-    void getCardMarketSummary(cardId)
+    if (!prefs.marketEnabled) {
+      setMarket(null)
+      return
+    }
+    void getCardMarketSummary(cardId, prefs.country)
       .then((summary) => {
         if (active) setMarket(summary)
       })
@@ -226,7 +233,7 @@ export function CardSheet({
     return () => {
       active = false
     }
-  }, [cardId])
+  }, [cardId, prefs.country, prefs.marketEnabled])
 
   useEffect(() => {
     let active = true
@@ -279,6 +286,37 @@ export function CardSheet({
       active = false
     }
   }, [cardId, session])
+
+  useEffect(() => {
+    if (!gradingCompany || !grade || !detail) {
+      setGradedQuote(null)
+      setGradedPending(false)
+      return
+    }
+    let active = true
+    setGradedPending(true)
+    void loadGradedPrice({
+      cardId: detail.id,
+      company: gradingCompany,
+      grade,
+      cardName: detail.nameEn || detail.nameEs || '',
+      setName: detail.setNameEn || detail.setName,
+      localId: detail.localId,
+      language,
+    })
+      .then((next) => {
+        if (active) setGradedQuote(next)
+      })
+      .catch(() => {
+        if (active) setGradedQuote({ available: false, medianUsd: null, sampleCount: 0 })
+      })
+      .finally(() => {
+        if (active) setGradedPending(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [detail, gradingCompany, grade, language])
 
   const selected =
     detail?.variants.find((item) => item.id === variantId) ?? preferredVariant(detail?.variants ?? [])
@@ -723,7 +761,7 @@ export function CardSheet({
             {quote?.intercambio == null && !pending ? (
               <p className="mt-2 text-sm text-muted">No hay precio de referencia para esta carta.</p>
             ) : null}
-            {detail && market && market.activeCount > 0 ? (
+            {prefs.marketEnabled && detail && market && market.activeCount > 0 ? (
               <button
                 type="button"
                 onClick={() => requestBrowse({ cardId: detail.id, name: title })}
@@ -779,12 +817,23 @@ export function CardSheet({
                 </select>
               </label>
             ) : null}
-            <dl className="mt-3">
-              <PriceLine label="Precio de mercado" value={gradingCompany && grade ? 'Sin dato' : '—'} />
-              <PriceLine label="Pop" value={gradingCompany && grade ? 'Sin dato' : '—'} />
-            </dl>
             {gradingCompany && grade ? (
-              <p className="mt-2 text-xs text-muted">TCGCSV cotiza cartas raw. Sin una fuente verificable, el slab no tiene precio.</p>
+              gradedPending ? (
+                <p className="mt-3 text-xs text-muted">Buscando referencia de ventas…</p>
+              ) : gradedQuote?.medianUsd != null && gradedQuote.medianUsd > 0 ? (
+                <div className="mt-3">
+                  <p className="font-display text-lg leading-none text-paper tabular-nums">
+                    {money(gradedQuote.medianUsd * fx.usdToMxn)}
+                  </p>
+                  <p className="mt-1 text-xs text-muted tabular-nums">
+                    Ref. ventas eBay ({gradedQuote.sampleCount} {gradedQuote.sampleCount === 1 ? 'venta' : 'ventas'})
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-muted">
+                  Sin referencia automática para este grado — puedes registrarla manualmente en tu carpeta
+                </p>
+              )
             ) : null}
           </Panel>
 
@@ -798,14 +847,16 @@ export function CardSheet({
               >
                 Agregar a intercambio
               </button>
-              <button
-                type="button"
-                disabled={!detail || !quote}
-                onClick={publishListing}
-                className="rounded-full border border-line bg-subtle px-3 py-2 font-display text-sm tracking-wide text-paper uppercase hover:bg-subtle-hover disabled:opacity-60"
-              >
-                Publicar en Mercado
-              </button>
+              {prefs.marketEnabled ? (
+                <button
+                  type="button"
+                  disabled={!detail || !quote}
+                  onClick={publishListing}
+                  className="rounded-full border border-line bg-subtle px-3 py-2 font-display text-sm tracking-wide text-paper uppercase hover:bg-subtle-hover disabled:opacity-60"
+                >
+                  Publicar en Mercado
+                </button>
+              ) : null}
             </div>
             {notice ? (
               <p className={`mt-2 font-mono text-xs ${notice.startsWith('Sumada') || notice.startsWith('Guardada') || notice.startsWith('Agregada') ? 'text-up' : 'text-alert'}`}>

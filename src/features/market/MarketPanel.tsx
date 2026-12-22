@@ -1,6 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
-import { useFormatMoney } from '../../context/PreferencesContext'
+import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS, CONDITION_TONE } from '../../lib/conditions'
 import { listMarketListings, type ListingType, type MarketListing } from '../../services/market'
@@ -13,6 +13,7 @@ const STATUS_LABEL = { active: 'Activa', sold: 'Vendida', expired: 'Vencida', pa
 
 export function MarketPanel({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
   const { filter, clearFilter, revision } = useMarketIntent()
+  const { country } = usePreferences()
   const [mine, setMine] = useState(false)
   const [draft, setDraft] = useState('')
   const [text, setText] = useState('')
@@ -39,6 +40,7 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
       listingType,
       condition,
       language,
+      countryCode: country,
     })
       .then((next) => {
         if (live) setRows(next)
@@ -51,7 +53,7 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
     return () => {
       live = false
     }
-  }, [mine, session, filter, text, listingType, condition, language, revision, reload])
+  }, [mine, session, filter, text, listingType, condition, language, revision, reload, country])
 
   return (
     <section aria-label="Mercado" className="py-3">

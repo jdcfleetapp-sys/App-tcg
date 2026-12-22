@@ -5,6 +5,16 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'local-geo',
+      configureServer(server) {
+        server.middlewares.use('/api/geo', (_req, res) => {
+          res.setHeader('Content-Type', 'application/json')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end(JSON.stringify({ country: 'MX' }))
+        })
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
@@ -23,6 +33,7 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>

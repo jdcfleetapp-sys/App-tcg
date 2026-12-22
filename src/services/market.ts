@@ -1,5 +1,6 @@
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { dedupe } from '../lib/inflight'
+import { readStoredCountry } from '../lib/geo'
 import { supabase } from '../lib/supabase'
 import { deleteListingPhotos, type ListingPhotoAsset } from './mediaStorage'
 
@@ -61,6 +62,7 @@ export type NewListing = {
   state: string | null
   contactWhatsapp: string | null
   notes: string | null
+  countryCode?: string
 }
 
 export type MarketBrowseFilter = {
@@ -70,6 +72,7 @@ export type MarketBrowseFilter = {
   listingType: 'all' | ListingType
   condition: CardCondition | 'all'
   language: CardLanguage | 'all'
+  countryCode: string
 }
 
 export type SellerSnippet = {
@@ -175,26 +178,30 @@ function likeTerm(value: string): string {
   return `%${value.replace(/[%_\\]/g, '').trim()}%`
 }
 
-export async function getCardMarketSummary(cardId: string): Promise<MarketSummary> {
-  const cached = marketSummaryMemory.get(cardId)
+export async function getCardMarketSummary(cardId: string, countryCode = 'MX'): Promise<MarketSummary> {
+  const cacheKey = `${cardId}:${countryCode}`
+  const cached = marketSummaryMemory.get(cacheKey)
   if (cached) return cached
-  return dedupe(`market-summary:${cardId}`, async () => {
-    const hit = marketSummaryMemory.get(cardId)
+  return dedupe(`market-summary:${cacheKey}`, async () => {
+    const hit = marketSummaryMemory.get(cacheKey)
     if (hit) return hit
-    const { data, error } = await supabase.rpc('get_card_market_summary', { p_card_id: cardId })
+    const { data, error } = await supabase.rpc('get_card_market_summary', {
+      p_card_id: cardId,
+      p_country_code: countryCode,
+    })
     if (error) throw new Error(error.message)
     const row = Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : null
     const summary = {
       activeCount: Math.max(0, Math.trunc(asNumber(row?.active_count) ?? 0)),
       minPriceMxn: asNumber(row?.min_price_mxn),
     }
-    marketSummaryMemory.set(cardId, summary)
+    marketSummaryMemory.set(cacheKey, summary)
     return summary
   })
 }
 
 export async function listMarketListings(filter: MarketBrowseFilter): Promise<MarketListing[]> {
-  let query = supabase.from('market_listings').select(LISTING_COLUMNS)
+  let query = supabase.from('market_listings').select(LISTING_COLUMNS).eq('country_code', filter.countryCode || 'MX')
   if (filter.mineUserId) {
     query = query.eq('user_id', filter.mineUserId)
   } else {
@@ -235,6 +242,7 @@ export async function createListing(input: NewListing): Promise<void> {
     contact_whatsapp: input.contactWhatsapp,
     notes: input.notes,
     status: 'active',
+    country_code: input.countryCode ?? readStoredCountry()?.code ?? 'MX',
   })
   if (error) throw failure(error)
 }

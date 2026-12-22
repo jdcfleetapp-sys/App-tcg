@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Cotización de slabs y Mercado por país
+
+- **Bloque:** Ficha, Mercado, Supabase, Vercel, docs.
+- **Resumen:** El panel `Gradeadas` consulta `graded-prices` al elegir certificadora y grado. Si hay mediana de ventas, la muestra en la moneda activa con `Ref. ventas eBay`; si no, una línea discreta invita a registrarla en la carpeta. La función usa caché de 72 h y guarda todos los grados de la carta en una sola consulta. El país sale de `/api/geo` o de la zona horaria, preselecciona la moneda en la primera visita y deja Mercado solo en México.
+- **Archivos:** `supabase/migrations/014_graded_cache_and_country.sql`, `supabase/functions/graded-prices/index.ts`, `api/geo.ts`, `src/lib/geo.ts`, `src/services/gradedPrices.ts`, `src/context/PreferencesContext.tsx`, `src/features/search/CardSheet.tsx`, `src/services/market.ts`, `src/App.tsx`, `docs/ROADMAP.md`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Multi-moneda LATAM y cartas gradeadas
 
 - **Bloque:** Precios, Ficha, Carpetas, Cambios, Supabase, docs.

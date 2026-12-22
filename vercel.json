@@ -26,6 +26,6 @@
     }
   ],
   "rewrites": [
-    { "source": "/((?!logos/|brand/|icons/|assets/|favicon|apple-touch-icon|manifest\\.webmanifest|sw\\.js|registerSW).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|logos/|brand/|icons/|assets/|favicon|apple-touch-icon|manifest\\.webmanifest|sw\\.js|registerSW).*)", "destination": "/index.html" }
   ]
 }

@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `013_graded_cards.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `014_graded_cache_and_country.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 La cuenta de Supabase conectada al MCP no tiene permiso sobre el proyecto de la app (`ouvqxykjvgbqqvdwcvcq` en `.env`). `list_migrations` respondió *permission denied*, así que este documento no confirma qué versión está aplicada en el servidor remoto. La única organización visible en esa cuenta es otro proyecto, inactivo y distinto.
 
@@ -20,6 +20,7 @@ Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_u
 | `username` | `text` | — | **Único** (varios `NULL` permitidos) |
 | `avatar_url` | `text` | — | |
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+| `country_code` | `text` | `'MX'` | `NOT NULL` (`014`). ISO 3166-1 alpha-2 |
 
 **Índices:** PK en `id`; unique en `username`.
 
@@ -355,8 +356,9 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 | `photos_deleted_at` | `timestamptz` | — | Cuándo se liberaron las fotos |
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` |
 | `updated_at` | `timestamptz` | `now()` | `NOT NULL`. Lo mueve `touch_market_listing_updated_at` |
+| `country_code` | `text` | `'MX'` | `NOT NULL` (`014`). País del anuncio |
 
-**Índices:** PK en `id`; `market_listings_card_active_idx` en `(card_id, price_mxn)` donde `status = 'active'`; `market_listings_user_status_idx` en `(user_id, status)`; `market_listings_expires_idx` en `expires_at` donde `status = 'active'`; `market_listings_binder_card_idx` en `binder_card_id` donde no es null.
+**Índices:** PK en `id`; `market_listings_card_active_idx` en `(card_id, price_mxn)` donde `status = 'active'`; `market_listings_user_status_idx` en `(user_id, status)`; `market_listings_expires_idx` en `expires_at` donde `status = 'active'`; `market_listings_binder_card_idx` en `binder_card_id` donde no es null; `market_listings_country_status_idx` en `(country_code, status)` (`014`).
 
 **Triggers:**
 
@@ -373,6 +375,27 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 | `market_listings_delete_own` | `DELETE` | `authenticated` | `using`: `(select auth.uid()) = user_id` |
 
 **Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT`, `UPDATE`, `DELETE` para `authenticated`. `service_role`: CRUD completo.
+
+---
+
+## `graded_prices_cache`
+
+Caché global de medianas gradeadas (`014`). `cache_key` es `{card_id}:{company}:{grade}`.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `cache_key` | `text` | — | **PK** |
+| `card_id` | `text` | — | `NOT NULL` |
+| `grading_company` | `text` | — | `NOT NULL`. `PSA`, `BGS`, `CGC`, `TAG`, `ACE` o `SGC` |
+| `grade` | `text` | — | `NOT NULL` |
+| `median_usd` | `numeric` | — | Null si no hubo ventas |
+| `sample_count` | `integer` | `0` | `NOT NULL` |
+| `source` | `text` | `'pokemonpricetracker'` | `NOT NULL` |
+| `updated_at` | `timestamptz` | `now()` | `NOT NULL`. La función reusa la fila si tiene menos de 72 h |
+
+**Índices:** PK en `cache_key`; `graded_prices_cache_card_updated_idx` en `(card_id, updated_at desc)`.
+
+**RLS:** activa. `SELECT` para `anon` y `authenticated`. Escritura solo `service_role`.
 
 ---
 
@@ -484,6 +507,10 @@ Tabla `trade_drafts` (`id`, `user_id`, `name`, `payload jsonb`, `created_at`, `u
 ### `013` — `013_graded_cards.sql`
 
 Agrega a `binder_cards` las columnas opcionales `grading_company`, `grade`, `cert_number` y `graded_value_mxn`. Si hay certificadora, el grado es obligatorio. Amplía `trades_currency_display_check` a `MXN`, `USD`, `ARS`, `CLP`, `COP` y `PEN`.
+
+### `014` — `014_graded_cache_and_country.sql`
+
+Crea `graded_prices_cache` (`cache_key` `{card_id}:{company}:{grade}`, mediana USD, conteo de ventas, fuente y `updated_at`). RLS: `SELECT` público; escritura solo `service_role`. Agrega `country_code` a `profiles` y `market_listings`, con índice `(country_code, status)`. `get_card_market_summary` filtra por país.
 
 ### `011` — `011_japanese_language_support.sql`
 

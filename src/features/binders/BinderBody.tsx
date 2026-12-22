@@ -615,6 +615,7 @@ export function BinderCardList({
   const [menuId, setMenuId] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const money = useFormatMoney()
+  const { marketEnabled } = usePreferences()
   const { add } = useTrade()
   const { openPublish } = useMarketIntent()
 
@@ -763,9 +764,11 @@ export function BinderCardList({
                 <button type="button" onClick={() => sendToTrade(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
                   {flash === line.id ? 'Agregada' : 'A intercambio'}
                 </button>
-                <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
-                  Publicar
-                </button>
+                {marketEnabled ? (
+                  <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
+                    Publicar
+                  </button>
+                ) : null}
                 {onRemove ? (
                   <button type="button" onClick={() => onRemove(line.id)} className="min-h-9 rounded-lg px-3 text-left text-sm">
                     Quitar
@@ -847,9 +850,11 @@ export function BinderCardList({
                     <button type="button" onClick={() => sendToTrade(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
                       {flash === line.id ? 'Agregada' : 'A intercambio'}
                     </button>
-                    <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
-                      Publicar
-                    </button>
+                    {marketEnabled ? (
+                      <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
+                        Publicar
+                      </button>
+                    ) : null}
                     {onRemove ? (
                       <button type="button" onClick={() => onRemove(line.id)} className="min-h-9 rounded-lg px-3 text-left text-sm">
                         Quitar

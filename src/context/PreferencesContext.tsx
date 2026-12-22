@@ -1,5 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { formatDisplayAmount, type DisplayCurrency, type WesternLanguage } from '../engine/priceEngine'
+import {
+  currencyForCountry,
+  detectCountry,
+  marketEnabled,
+  readStoredCountry,
+  writeStoredCountry,
+  countryFromTimeZone,
+} from '../lib/geo'
 import { safeGetItem, safeSetItem } from '../lib/storage'
 import { getFxRates, isDisplayCurrency, peekFxRates, type FxRates } from '../services/fx'
 
@@ -8,43 +16,82 @@ const STORAGE_KEY = 'app-tcg.preferences'
 type Preferences = {
   cardLang: WesternLanguage
   currency: DisplayCurrency
+  country: string
 }
 
 type PreferencesValue = Preferences & {
+  marketEnabled: boolean
   setCardLang: (cardLang: WesternLanguage) => void
   setCurrency: (currency: DisplayCurrency) => void
+  setCountry: (country: string) => void
 }
 
-const DEFAULTS: Preferences = { cardLang: 'ES-LATAM', currency: 'MXN' }
+const DEFAULTS: Preferences = { cardLang: 'ES-LATAM', currency: 'MXN', country: 'MX' }
 
 const PreferencesContext = createContext<PreferencesValue | null>(null)
 
-function readPreferences(): Preferences {
+function readSavedPreferences(): { prefs: Preferences; hadCurrency: boolean } {
+  const storedCountry = readStoredCountry()
+  const country = storedCountry?.code ?? countryFromTimeZone()
   try {
     const raw = safeGetItem(STORAGE_KEY)
-    if (!raw) return DEFAULTS
+    if (!raw) {
+      return {
+        prefs: { ...DEFAULTS, country, currency: currencyForCountry(country) },
+        hadCurrency: false,
+      }
+    }
     const parsed = JSON.parse(raw) as Partial<Preferences>
     return {
-      cardLang: parsed.cardLang === 'EN' ? 'EN' : 'ES-LATAM',
-      currency: isDisplayCurrency(parsed.currency) ? parsed.currency : 'MXN',
+      prefs: {
+        cardLang: parsed.cardLang === 'EN' ? 'EN' : 'ES-LATAM',
+        currency: isDisplayCurrency(parsed.currency) ? parsed.currency : 'MXN',
+        country,
+      },
+      hadCurrency: isDisplayCurrency(parsed.currency),
     }
   } catch {
-    return DEFAULTS
+    return { prefs: { ...DEFAULTS, country }, hadCurrency: false }
   }
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-  const [prefs, setPrefs] = useState<Preferences>(readPreferences)
+  const initial = readSavedPreferences()
+  const [prefs, setPrefs] = useState<Preferences>(initial.prefs)
+  const [hadCurrency] = useState(initial.hadCurrency)
 
   useEffect(() => {
-    safeSetItem(STORAGE_KEY, JSON.stringify(prefs))
-  }, [prefs])
+    safeSetItem(STORAGE_KEY, JSON.stringify({ cardLang: prefs.cardLang, currency: prefs.currency }))
+  }, [prefs.cardLang, prefs.currency])
+
+  useEffect(() => {
+    let active = true
+    void detectCountry().then((country) => {
+      if (!active) return
+      const stored = readStoredCountry()
+      if (stored?.manual) return
+      writeStoredCountry(country, false)
+      setPrefs((current) => ({
+        ...current,
+        country,
+        currency: hadCurrency ? current.currency : currencyForCountry(country),
+      }))
+    })
+    return () => {
+      active = false
+    }
+  }, [hadCurrency])
 
   const value = useMemo<PreferencesValue>(
     () => ({
       ...prefs,
+      marketEnabled: marketEnabled(prefs.country),
       setCardLang: (cardLang) => setPrefs((current) => ({ ...current, cardLang })),
       setCurrency: (currency) => setPrefs((current) => ({ ...current, currency })),
+      setCountry: (country) => {
+        writeStoredCountry(country, true)
+        setPrefs((current) => ({ ...current, country }))
+      },
     }),
     [prefs],
   )
