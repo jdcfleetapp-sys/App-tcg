@@ -19,6 +19,7 @@ type SealedRow = {
   seller_badge: string | null
   fulfillment_type: string | null
   in_stock: boolean
+  release_date: string | null
 }
 
 // Solo se avisa de producto nuevo o resurtido; quien llama dice cuál de los dos es.
@@ -46,6 +47,14 @@ function money(value: number): string {
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/** Fecha de salida si es futura en México; null si ya se vende. */
+function presaleDate(value: string | null): string | null {
+  if (!value) return null
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
+  if (value <= today) return null
+  return new Date(`${value}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
 function jwtRole(token: string): unknown {
@@ -95,7 +104,7 @@ Deno.serve(async (req) => {
   if (!eventLabel) return json({ sent: false, reason: 'event_required' })
 
   const response = await fetch(
-    `${url}/rest/v1/sealed_products?id=eq.${encodeURIComponent(id)}&select=id,set_name,product_name,language,packs_count,msrp_mxn,best_price_mxn,store_name,affiliate_url,image_url,seller_badge,fulfillment_type,in_stock`,
+    `${url}/rest/v1/sealed_products?id=eq.${encodeURIComponent(id)}&select=id,set_name,product_name,language,packs_count,msrp_mxn,best_price_mxn,store_name,affiliate_url,image_url,seller_badge,fulfillment_type,in_stock,release_date`,
     {
       headers: {
         apikey: serviceKey,
@@ -119,8 +128,9 @@ Deno.serve(async (req) => {
     ? `<b>${escapeHtml(badge === 'Full' ? 'FULL' : badge)}</b> · <b>${escapeHtml(product.product_name)}</b>`
     : `<b>${escapeHtml(product.product_name)}</b>`
   const setName = product.set_name.trim()
+  const presale = presaleDate(product.release_date)
   const lines = [
-    eventLabel,
+    presale ? `🗓️ Preventa · sale el ${presale}` : eventLabel,
     heading,
     setName ? `${escapeHtml(setName)} · ${escapeHtml(product.language)}` : escapeHtml(product.language),
     price != null ? `Precio actual: ${money(price)}` : 'Precio actual: sin dato',

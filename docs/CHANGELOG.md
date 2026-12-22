@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Etiqueta de preventa y agotados fuera de la vista
+
+- **Bloque:** Mercado, scripts, Supabase, docs.
+- **Resumen:** El radar lee la fecha de salida de Amazon y la guarda en `release_date`; la tarjeta y Telegram muestran `Preventa` con la fecha hasta que llega. Una oferta sin precio principal en la búsqueda se retira en ese ciclo, y lo que deja de salir se confirma en su página de producto. Las tarjetas agotadas que ve el admin ya no tienen enlace. Los paquetes `A + B` suman sus sobres y `Caja de 36 Sobres` cuenta como `Booster Box`.
+- **Archivos:** `supabase/migrations/018_sealed_release_date.sql`, `scripts/amazon_radar.py`, `src/services/sealed.ts`, `src/features/market/SealedRadarPanel.tsx`, `supabase/functions/notify-sealed-telegram/index.ts`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Radar sin sobres sueltos, alertas solo de Amazon MX y botón Limpiar
 
 - **Bloque:** Cambios, Mercado, scripts, Supabase, docs.

@@ -23,6 +23,7 @@ export type SealedProduct = {
   updatedAt: string
   sellerBadge: string | null
   fulfillmentType: SealedFulfillment | null
+  releaseDate: string | null
 }
 
 export type SealedWatchQuery = {
@@ -56,6 +57,7 @@ type SealedRow = {
   updated_at: string
   seller_badge: string | null
   fulfillment_type: string | null
+  release_date: string | null
 }
 
 type WatchQueryRow = {
@@ -106,6 +108,7 @@ function mapRow(row: SealedRow): SealedProduct {
     updatedAt: row.updated_at,
     sellerBadge: row.seller_badge,
     fulfillmentType: asFulfillment(row.fulfillment_type),
+    releaseDate: row.release_date,
   }
 }
 
@@ -128,7 +131,7 @@ export async function listSealedProducts(countryCode: string): Promise<SealedPro
   const { data, error } = await supabase
     .from('sealed_products')
     .select(
-      'id, set_name, product_name, product_type, language, packs_count, msrp_mxn, best_price_mxn, store_name, affiliate_url, image_url, country_code, priority, in_stock, updated_at, seller_badge, fulfillment_type',
+      'id, set_name, product_name, product_type, language, packs_count, msrp_mxn, best_price_mxn, store_name, affiliate_url, image_url, country_code, priority, in_stock, updated_at, seller_badge, fulfillment_type, release_date',
     )
     .eq('country_code', countryCode)
     .order('updated_at', { ascending: false })

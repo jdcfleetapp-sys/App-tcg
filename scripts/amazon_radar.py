@@ -129,6 +129,24 @@ def fold(value: str) -> str:
     return stripped.lower()
 
 
+MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def release_date(card_text: str) -> str | None:
+    """Fecha de `Este producto saldrá a la venta el 5 de febrero de 2027`, en ISO."""
+    match = re.search(r"saldra a la venta el (\d{1,2}) de ([a-z]{3})[a-z]* de (\d{4})", " ".join(card_text.split()))
+    if not match or match.group(2) not in MONTHS:
+        return None
+    try:
+        return datetime(int(match.group(3)), MONTHS.index(match.group(2)) + 1, int(match.group(1))).date().isoformat()
+    except ValueError:
+        return None
+
+
+# Sin oferta principal el precio que se había guardado ya no existe.
+SOLD_OUT_PATTERN = re.compile(r"no hay ofertas destacadas|no disponible por el momento|actualmente no disponible|currently unavailable")
+
+
 def words(value: str) -> str:
     """Título plegado, con º/ª como letra y sin puntuación: `30.º` → `30 o`."""
     text = fold(value).replace("º", "o").replace("°", "o").replace("ª", "a")
@@ -223,7 +241,12 @@ def infer_type(name: str) -> str | None:
         return "UPC"
     if "elite trainer" in name or "caja de entrenador" in name or re.search(r"\betb\b", name):
         return "ETB"
-    if "booster box" in name or ("paquete de expansion" in name and "box" in name):
+    full_box = re.search(r"\bcaja de (\d+) sobres\b", name)
+    if (
+        "booster box" in name
+        or ("paquete de expansion" in name and "box" in name)
+        or (full_box and int(full_box.group(1)) >= 18)
+    ):
         return "Booster Box"
     if "booster bundle" in name or "paquete de sobres de refuerzo" in name or "paquete de sobres" in name:
         return "Booster Bundle"
@@ -239,6 +262,7 @@ def infer_type(name: str) -> str | None:
         or "tech sticker" in name
         or "build & battle" in name
         or "build and battle" in name
+        or "combina y combate" in name
     ):
         return "Collection"
     if "blister" in name or "booster pack" in name or re.search(r"\bsobre\b", name):
@@ -277,7 +301,7 @@ def exception_packs(name: str, language: str) -> int | None:
         return 6
     if "build & battle stadium" in name or "build and battle stadium" in name:
         return 12
-    if "build & battle" in name or "build and battle" in name:
+    if "build & battle" in name or "build and battle" in name or "combina y combate" in name:
         return 4
     if jp and "151" in name and "booster box" in name:
         return 20
@@ -313,11 +337,31 @@ def standard_packs(name: str, language: str) -> int | None:
     return None
 
 
+def infer_combo(product_name: str, language: str) -> dict[str, Any] | None:
+    """Suma los sobres de un paquete `A + B`. Si una parte sellada no se entiende, no adivina."""
+    total = 0
+    types: set[str] = set()
+    for part in product_name.split("+"):
+        meta = infer_sealed_meta(part, language)
+        if meta["packsCount"]:
+            total += meta["packsCount"]
+            types.add(meta["productType"] or "Collection")
+        elif CONTAINER_PATTERN.search(fold(part)):
+            return {"productType": "Collection", "packsCount": None}
+    if not total:
+        return None
+    return {"productType": types.pop() if len(types) == 1 else "Collection", "packsCount": total}
+
+
 def infer_sealed_meta(product_name: str, language: str | None = None) -> dict[str, Any]:
     name = fold(product_name.strip())
     lang = (language or "").strip().upper()
     if not name:
         return {"productType": None, "packsCount": None}
+    if "+" in name:
+        combo = infer_combo(product_name, lang)
+        if combo:
+            return combo
     if is_single_pack(product_name):
         return {"productType": "Blister", "packsCount": 1}
     packs = explicit_packs(name)
@@ -428,7 +472,7 @@ def fetch_existing(base_url: str, service_key: str) -> dict[str, dict[str, Any]]
         headers=rest_headers(service_key),
         params={
             "external_id": "like.AMZ-*",
-            "select": "id,external_id,product_name,product_type,language,packs_count,in_stock,fulfillment_type,seller_badge",
+            "select": "id,external_id,product_name,product_type,language,packs_count,in_stock,fulfillment_type,seller_badge,updated_at",
         },
         timeout=30,
     )
@@ -579,23 +623,38 @@ class SellerChecker:
             return hit.get("trusted")
         if self.stopped or self.checks >= MAX_SELLER_CHECKS:
             return None
+        if not self.open_product(asin):
+            return None
+        trusted, text = seller_from_page(self.page)
+        self.log.append({"asin": asin, "trusted": trusted, "seller_text": text})
+        if trusted is not None:
+            self.cache[asin] = {"price": price, "trusted": trusted, "at": time.time()}
+        return trusted
+
+    def open_product(self, asin: str) -> bool:
         self.checks += 1
         time.sleep(random.uniform(3.0, 5.0))
         try:
             self.page.goto(f"https://www.amazon.com.mx/dp/{asin}", wait_until="domcontentloaded", timeout=45000)
             self.page.wait_for_timeout(1200)
             if page_has_captcha(self.page):
-                print("  CAPTCHA en página de producto. No reviso más vendedores en este ciclo.")
+                print("  CAPTCHA en página de producto. No reviso más productos en este ciclo.")
                 self.stopped = True
-                return None
-            trusted, text = seller_from_page(self.page)
+                return False
         except Exception as error:  # noqa: BLE001
             print(f"  no pude revisar {asin}: {str(error)[:120]}")
-            return None
-        self.log.append({"asin": asin, "trusted": trusted, "seller_text": text})
-        if trusted is not None:
-            self.cache[asin] = {"price": price, "trusted": trusted, "at": time.time()}
-        return trusted
+            return False
+        return True
+
+    def sold_out(self, asin: str) -> bool:
+        """Confirma en la página si algo que ya no salió en la búsqueda se agotó."""
+        if self.stopped or self.checks >= MAX_SELLER_CHECKS or not self.open_product(asin):
+            return False
+        element = self.page.query_selector("#availability, #outOfStock")
+        text = " ".join(fold(element.text_content() or "").split()) if element else ""
+        gone = bool(SOLD_OUT_PATTERN.search(text)) or "no disponible" in text
+        self.log.append({"asin": asin, "sold_out": gone, "availability_text": text[:200]})
+        return gone
 
     def save(self) -> None:
         limit = time.time() - SELLER_CACHE_HOURS * 3600
@@ -644,19 +703,21 @@ def extract_results(page: Any, affiliate_tag: str) -> list[dict[str, Any]]:
                 "image": image,
                 "url": href,
                 "trusted": trusted,
+                "release_date": release_date(card_text),
+                "sold_out": bool(SOLD_OUT_PATTERN.search(card_text)),
             }
         )
     return items
 
 
 def evaluate_item(watch: dict[str, Any], item: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
-    """Filtra un resultado. `reject` = no es un producto válido; `skip` = fuera de rango o sin datos."""
+    """Filtra un resultado. `reject` = no válido o agotado; `skip` = fuera de rango o sin datos."""
     title = str(item.get("title") or "").strip()
     price = item.get("price")
     asin = str(item.get("asin") or "").strip()
     if not title or not asin:
         return "skip", None
-    if blocked_title(title) or is_single_pack(title):
+    if item.get("sold_out") or blocked_title(title) or is_single_pack(title):
         return "reject", None
     if not isinstance(price, (int, float)):
         return "skip", None
@@ -685,6 +746,7 @@ def evaluate_item(watch: dict[str, Any], item: dict[str, Any]) -> tuple[str, dic
         "url": item.get("url"),
         "image": item.get("image") or None,
         "trusted": True if item.get("trusted") else None,
+        "release_date": item.get("release_date"),
         "require_trusted": watch.get("require_trusted_fulfillment") is True,
         "hot": watch.get("priority") == "hot",
     }
@@ -797,6 +859,7 @@ def store_candidates(
                 "country_code": "MX",
                 "priority": "hot" if item["hot"] else "normal",
                 "in_stock": True,
+                "release_date": item["release_date"],
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
@@ -818,6 +881,17 @@ def store_candidates(
         pending.pop(asin, None)
         row = existing.get(f"AMZ-{asin}")
         if row and row.get("in_stock"):
+            mark_out_of_stock(base_url, service_key, str(row["id"]))
+            totals["removed"] += 1
+
+    # Lo que dejó de salir en la búsqueda: se confirma en su página, primero lo más viejo.
+    unseen = [
+        row
+        for external_id, row in existing.items()
+        if row.get("in_stock") and external_id[4:] not in candidates and external_id[4:] not in rejected
+    ]
+    for row in sorted(unseen, key=lambda entry: str(entry.get("updated_at") or "")):
+        if sellers.sold_out(str(row["external_id"])[4:]):
             mark_out_of_stock(base_url, service_key, str(row["id"]))
             totals["removed"] += 1
 

@@ -214,6 +214,7 @@ Catálogo de producto cerrado. Sin políticas de escritura para el cliente.
 | `external_id` | `text` | — | Único (`016`). Id de Mercado Libre (`MLM…`) o ASIN de Amazon |
 | `seller_badge` | `text` | — | `016`. `Tienda Oficial`, `Full`, `MercadoLíder` o `Amazon MX` |
 | `fulfillment_type` | `text` | — | `016`. Check: null o `full`, `official_store`, `amazon_mx`, `third_party` |
+| `release_date` | `date` | — | `018`. Fecha de salida anunciada. Es preventa mientras sea futura |
 
 **Índices:** PK en `id`. Unique en `external_id`. `sealed_products_country_priority_updated_idx` en `(country_code, priority, updated_at desc)`. Parcial `sealed_products_auto_stock_updated_idx` en `(priority, updated_at)` donde `external_id is not null` (`017`). No hay unique de set+producto.
 
@@ -563,6 +564,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `018` — `018_sealed_release_date.sql`
+
+Agrega `sealed_products.release_date` para etiquetar preventas en la app y en Telegram.
 
 ### `017` — `017_sealed_expiration_purge.sql`
 

@@ -61,6 +61,14 @@ function isTrustedOffer(product: SealedProduct): boolean {
   return badge === 'Amazon MX' || badge === 'Full' || badge === 'Tienda Oficial'
 }
 
+/** Fecha de salida legible si todavía no llega; null si ya se vende. */
+function presaleDate(releaseDate: string | null): string | null {
+  if (!releaseDate) return null
+  const date = new Date(`${releaseDate}T00:00:00`)
+  if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) return null
+  return date.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 export function SealedRadarPanel({
   session,
   country,
@@ -227,6 +235,7 @@ function SealedCard({ product }: { product: SealedProduct }) {
   const packs = product.packsCount != null && product.packsCount > 0 ? product.packsCount : null
   const perPack =
     packs != null && product.bestPriceMxn != null ? product.bestPriceMxn / packs : null
+  const presale = presaleDate(product.releaseDate)
   const vsMsrp =
     product.bestPriceMxn != null && product.msrpMxn != null && product.msrpMxn > 0
       ? Math.round(((product.bestPriceMxn - product.msrpMxn) / product.msrpMxn) * 100)
@@ -252,6 +261,11 @@ function SealedCard({ product }: { product: SealedProduct }) {
           {product.sellerBadge ? (
             <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
               {product.sellerBadge}
+            </span>
+          ) : null}
+          {presale ? (
+            <span className="rounded-full border border-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-paper">
+              Preventa · {presale}
             </span>
           ) : null}
           {!product.inStock ? (
@@ -285,7 +299,7 @@ function SealedCard({ product }: { product: SealedProduct }) {
           <p className="mt-0.5 text-sm text-paper tabular-nums">{moneyMxn(perPack)} / sobre</p>
         ) : null}
         {product.storeName ? <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p> : null}
-        {product.affiliateUrl ? (
+        {product.affiliateUrl && product.inStock ? (
           <a
             href={product.affiliateUrl}
             target="_blank"
