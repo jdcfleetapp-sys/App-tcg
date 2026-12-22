@@ -12,11 +12,12 @@ import { useMarketIntent } from './marketIntent'
 const TYPE_LABEL = { sale: 'Venta', trade: 'Cambio', both: 'Ambos' } as const
 const STATUS_LABEL = { active: 'Activa', sold: 'Vendida', expired: 'Vencida', paused: 'Pausada' } as const
 
-export function MarketPanel({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
-  const { filter, clearFilter, revision } = useMarketIntent()
+export function MarketPanel({ session }: { session: Session | null }) {
+  const { filter, clearFilter, revision, canPublish } = useMarketIntent()
   const { country } = usePreferences()
-  const [section, setSection] = useState<'p2p' | 'sealed'>('p2p')
-  const [mine, setMine] = useState(false)
+  const [section, setSection] = useState<'p2p' | 'sealed'>(filter ? 'p2p' : 'sealed')
+  const [wantsMine, setMine] = useState(false)
+  const mine = wantsMine && canPublish
   const [draft, setDraft] = useState('')
   const [text, setText] = useState('')
   const [listingType, setListingType] = useState<'all' | ListingType>('all')
@@ -27,13 +28,14 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
   const [selected, setSelected] = useState<MarketListing | null>(null)
   const [reload, setReload] = useState(0)
 
+  // Llegar desde una carta o recién publicar lleva a las cartas, no al producto cerrado.
   useEffect(() => {
+    if (filter || revision > 0) setSection('p2p')
+  }, [filter, revision])
+
+  useEffect(() => {
+    if (section !== 'p2p') return
     let live = true
-    if (mine && !session) {
-      setRows([])
-      setError(null)
-      return
-    }
     setError(null)
     void listMarketListings({
       mineUserId: mine ? session?.user.id ?? null : null,
@@ -55,22 +57,11 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
     return () => {
       live = false
     }
-  }, [mine, session, filter, text, listingType, condition, language, revision, reload, country])
+  }, [section, mine, session, filter, text, listingType, condition, language, revision, reload, country])
 
   return (
     <section aria-label="Mercado" className="py-3">
       <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'p2p'}
-          onClick={() => setSection('p2p')}
-          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
-            section === 'p2p' ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-          }`}
-        >
-          Cartas P2P
-        </button>
         <button
           type="button"
           role="tab"
@@ -82,6 +73,17 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
         >
           Producto Cerrado
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'p2p'}
+          onClick={() => setSection('p2p')}
+          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+            section === 'p2p' ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+          }`}
+        >
+          Cartas
+        </button>
       </div>
 
       {section === 'sealed' ? (
@@ -91,7 +93,7 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
       ) : (
         <P2pMarket
           session={session}
-          onSignIn={onSignIn}
+          canPublish={canPublish}
           mine={mine}
           setMine={setMine}
           draft={draft}
@@ -119,7 +121,7 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
 
 function P2pMarket({
   session,
-  onSignIn,
+  canPublish,
   mine,
   setMine,
   draft,
@@ -141,7 +143,7 @@ function P2pMarket({
   setReload,
 }: {
   session: Session | null
-  onSignIn: () => void
+  canPublish: boolean
   mine: boolean
   setMine: (value: boolean) => void
   draft: string
@@ -167,30 +169,34 @@ function P2pMarket({
       <p className="mt-3 text-sm text-muted">
         Anuncios de coleccionistas. El precio oficial de Kardexia no se mezcla con estos precios.
       </p>
-      <div className="mt-3 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista del mercado">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!mine}
-          onClick={() => setMine(false)}
-          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
-            !mine ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-          }`}
-        >
-          Explorar
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mine}
-          onClick={() => setMine(true)}
-          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
-            mine ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-          }`}
-        >
-          Mis publicaciones
-        </button>
-      </div>
+      {canPublish ? (
+        <div className="mt-3 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista del mercado">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!mine}
+            onClick={() => setMine(false)}
+            className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+              !mine ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+            }`}
+          >
+            Explorar
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mine}
+            onClick={() => setMine(true)}
+            className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+              mine ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+            }`}
+          >
+            Mis publicaciones
+          </button>
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-muted">La publicación está habilitada solo para vendedores verificados.</p>
+      )}
 
       {filter ? (
         <button
@@ -252,21 +258,9 @@ function P2pMarket({
         />
       </div>
 
-      {mine && !session ? (
-        <div className="py-6">
-          <p className="text-sm text-muted">Inicia sesión para ver tus publicaciones.</p>
-          <button
-            type="button"
-            onClick={onSignIn}
-            className="mt-3 rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold tracking-wide text-accent-fg uppercase"
-          >
-            Iniciar sesión con Google
-          </button>
-        </div>
-      ) : null}
       {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
       {rows == null ? <p className="py-4 font-mono text-xs text-muted">Cargando mercado…</p> : null}
-      {rows && rows.length === 0 && !error && !(mine && !session) ? (
+      {rows && rows.length === 0 && !error ? (
         <p className="py-4 text-sm text-muted">No hay publicaciones con esos filtros.</p>
       ) : null}
       <ul className="mt-3 grid gap-3 sm:grid-cols-2">

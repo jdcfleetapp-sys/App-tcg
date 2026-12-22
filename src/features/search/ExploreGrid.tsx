@@ -53,10 +53,9 @@ export function ExploreGrid({
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [marketImages, setMarketImages] = useState<Map<string, string>>(new Map())
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set())
-  const [marketSettled, setMarketSettled] = useState(false)
+  const [settledIds, setSettledIds] = useState<Set<string>>(new Set())
   const sentinel = useRef<HTMLDivElement>(null)
-  const cardsRef = useRef(cards)
-  cardsRef.current = cards
+  const previousIds = useRef<string[]>([])
   const binder = useActiveBinder()
   const { cardLang } = usePreferences()
   const uniqueCards = useMemo(() => {
@@ -69,18 +68,35 @@ export function ExploreGrid({
   }, [cards, failedImages])
   const sourceKey = useMemo(() => cards.map((card) => card.id).join(','), [cards])
   const shown = uniqueCards.slice(0, visible)
+  const shownRef = useRef(shown)
+  shownRef.current = shown
+  const shownKey = shown.map((card) => card.id).join(',')
   const more = visible < uniqueCards.length
 
   useEffect(() => {
+    const ids = sourceKey ? sourceKey.split(',') : []
+    const before = previousIds.current
+    previousIds.current = ids
+    // Si solo se agregaron cartas al final, la lista sigue donde estaba.
+    if (before.length > 0 && before.length <= ids.length && before.every((id, index) => ids[index] === id)) return
     setVisible(PAGE_SIZE)
     setFailedImages(new Set())
-    setMarketSettled(false)
+    setSettledIds(new Set())
   }, [sourceKey])
 
+  // Solo busca fotos de respaldo para las cartas en pantalla, no para todo el lote.
   useEffect(() => {
-    const missing = cardsRef.current.filter((card) => card.setId || card.id.includes('-'))
+    const pending = shownRef.current.filter((card) => !settledIds.has(card.id))
+    if (pending.length === 0) return
+    const settle = () =>
+      setSettledIds((current) => {
+        const next = new Set(current)
+        for (const card of pending) next.add(card.id)
+        return next
+      })
+    const missing = pending.filter((card) => card.setId || card.id.includes('-'))
     if (missing.length === 0) {
-      setMarketSettled(true)
+      settle()
       return
     }
     let active = true
@@ -127,12 +143,12 @@ export function ExploreGrid({
         }
         return next
       })
-      setMarketSettled(true)
+      settle()
     })
     return () => {
       active = false
     }
-  }, [sourceKey])
+  }, [shownKey, settledIds])
 
   useEffect(() => {
     const node = sentinel.current
@@ -193,7 +209,7 @@ export function ExploreGrid({
               >
                 <span className="block overflow-hidden">
                   <CardImage
-                    key={`${card.id}-${imageLang}-${marketSettled ? 'market' : 'pending'}`}
+                    key={`${card.id}-${imageLang}-${settledIds.has(card.id) ? 'market' : 'pending'}`}
                     src={imageUrl}
                     fallbackSrc={fallback}
                     sources={sources}
@@ -203,7 +219,7 @@ export function ExploreGrid({
                     number={card.numberLabel}
                     className="aspect-[2.5/3.5] w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"
                     onExhausted={() => {
-                      if (!marketSettled) return
+                      if (!settledIds.has(card.id)) return
                       setFailedImages((current) => {
                         if (current.has(card.id)) return current
                         const next = new Set(current)

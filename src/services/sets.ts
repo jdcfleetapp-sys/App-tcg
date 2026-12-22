@@ -1086,6 +1086,8 @@ export type FeaturedCard = {
 const FEATURED_SET_COUNT = 15
 const FEATURED_PER_SET = 8
 const FEATURED_BATCH = 24
+/** Con menos cartas en caché no vale la pena adelantar una pantalla a medias. */
+const FEATURED_FIRST_MIN = 12
 const featuredMemory = new Map<string, FeaturedCard[]>()
 const EXPLORE_BATCH_KEY = 'app-tcg.exploreBatch.v1'
 
@@ -1322,19 +1324,34 @@ export async function loadFeaturedCards(
   language: CardLanguage,
   seed = 'kardexia',
   previousIds: string[] = [],
+  onFirst?: (cards: FeaturedCard[]) => void,
 ): Promise<FeaturedCard[]> {
   const memoryKey = `${language}:${seed}:${previousIds.join(',')}`
   const cached = featuredMemory.get(memoryKey)
   if (cached) return cached
+
+  const fxReady = getFxRates()
+  // Una sola consulta a nuestra base: la primera pantalla no espera al catálogo de expansiones.
+  let first: FeaturedCard[] = []
+  const cachedReady = fxReady
+    .then((rates) => loadCachedFeatured(language, rates))
+    .catch(() => [] as FeaturedCard[])
+    .then((cards) => {
+      if (onFirst && cards.length >= FEATURED_FIRST_MIN) {
+        first = avoidPreviousBatch(shuffleWithSeed(cards, `${seed}:${language}:first`), previousIds).slice(0, FEATURED_BATCH)
+        onFirst(first)
+      }
+      return cards
+    })
 
   const series = language === 'JP' ? await listJapaneseSetSeries() : await listSetSeries()
   const sets = pickFeaturedSets(
     series.flatMap((serie) => serie.sets),
     `${seed}:${language}`,
   )
-  const fx = await getFxRates()
+  const fx = await fxReady
   const [cachedCards, batches] = await Promise.all([
-    loadCachedFeatured(language, fx).catch(() => [] as FeaturedCard[]),
+    cachedReady,
     Promise.allSettled(sets.map((set) => loadFeaturedFromSet(set, language, fx, seed))),
   ])
   const mixed: FeaturedCard[] = []
@@ -1352,8 +1369,11 @@ export async function loadFeaturedCards(
   const shuffled = avoidPreviousBatch(shuffleWithSeed(mixed, `${seed}:${language}`), previousIds).filter(
     (card) => Boolean(usableImageUrl(card.imageUrl) || usableImageUrl(card.imageFallbackUrl)),
   )
-  featuredMemory.set(memoryKey, shuffled)
-  return shuffled
+  // Lo que ya se ve no cambia de lugar: el resto se agrega debajo.
+  const shownIds = new Set(first.map((card) => card.id))
+  const ordered = [...first, ...shuffled.filter((card) => !shownIds.has(card.id))]
+  featuredMemory.set(memoryKey, ordered)
+  return ordered
 }
 
 export function quoteForCard(card: SetCard, quotes: SetQuote[]): SetQuote | null {

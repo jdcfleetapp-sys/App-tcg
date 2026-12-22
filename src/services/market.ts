@@ -164,7 +164,7 @@ function mapListing(row: Record<string, unknown>): MarketListing {
 }
 
 function failure(error: { message: string; code?: string }): Error {
-  if (error.code === '42501') return new Error('No tienes permiso para hacer eso.')
+  if (error.code === '42501') return new Error('Solo los vendedores verificados pueden publicar o editar publicaciones.')
   if (error.code === '23514' || error.message.includes('publicaciones activas')) {
     return new Error(`Puedes tener hasta ${FREE_ACTIVE_LISTING_LIMIT} publicaciones activas en la cuenta gratuita.`)
   }
@@ -219,6 +219,13 @@ export async function listMarketListings(filter: MarketBrowseFilter): Promise<Ma
   const { data, error } = await query.order('created_at', { ascending: false }).limit(80)
   if (error) throw failure(error)
   return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
+}
+
+/** Si la consulta falla responde `false`: nadie publica por un error de red. */
+export async function isVerifiedSeller(userId: string): Promise<boolean> {
+  const { data, error } = await supabase.from('profiles').select('is_verified_seller').eq('id', userId).maybeSingle()
+  if (error) return false
+  return (data as { is_verified_seller?: boolean } | null)?.is_verified_seller === true
 }
 
 export async function createListing(input: NewListing): Promise<void> {

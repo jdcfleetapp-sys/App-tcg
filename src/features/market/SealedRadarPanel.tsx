@@ -26,6 +26,21 @@ const TYPE_FILTERS = [
   ['Blister', 'Blister'],
 ] as const
 
+/** Cuándo una oferta merece el badge HOT. Precios en MXN por sobre. */
+const HOT_RULE = {
+  maxPerPack: 110,
+  restockMaxPerPack: 125,
+  restockHours: 48,
+} as const
+
+const SORT_OPTIONS = [
+  ['per-pack', 'Mejor precio por sobre'],
+  ['price-asc', 'Menor a mayor precio'],
+  ['price-desc', 'Mayor a menor precio'],
+  ['recent', 'Más recientes'],
+] as const
+type SortId = (typeof SORT_OPTIONS)[number][0]
+
 const LANG_FILTERS = [
   ['all', 'Todos'],
   ['ES-LATAM', 'ES-LATAM'],
@@ -69,6 +84,39 @@ function presaleDate(releaseDate: string | null): string | null {
   return date.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+function pricePerPack(product: SealedProduct): number | null {
+  if (product.packsCount == null || product.packsCount <= 0) return null
+  if (product.bestPriceMxn == null || product.bestPriceMxn <= 0) return null
+  return product.bestPriceMxn / product.packsCount
+}
+
+function isHotDeal(product: SealedProduct): boolean {
+  const perPack = pricePerPack(product)
+  if (perPack == null || !product.inStock) return false
+  if (perPack <= HOT_RULE.maxPerPack) return true
+  if (product.priority !== 'hot' || product.fulfillmentType !== 'amazon_mx' || !product.restockedAt) return false
+  const age = Date.now() - Date.parse(product.restockedAt)
+  return age < HOT_RULE.restockHours * 60 * 60 * 1000 && perPack <= HOT_RULE.restockMaxPerPack
+}
+
+/** Compara dejando los valores vacíos al final, sin importar la dirección. */
+function compareValues(left: number | null, right: number | null, direction: 1 | -1 = 1): number {
+  if (left == null || right == null) return Number(left == null) - Number(right == null)
+  return (left - right) * direction
+}
+
+function compareProducts(left: SealedProduct, right: SealedProduct, sort: SortId): number {
+  const newest = right.updatedAt.localeCompare(left.updatedAt)
+  if (sort === 'recent') return newest
+  // Los agotados que ve el admin nunca van antes que algo que sí se puede comprar.
+  const stock = Number(!left.inStock) - Number(!right.inStock)
+  if (stock !== 0) return stock
+  if (sort === 'price-asc') return compareValues(left.bestPriceMxn, right.bestPriceMxn) || newest
+  if (sort === 'price-desc') return compareValues(left.bestPriceMxn, right.bestPriceMxn, -1) || newest
+  const presale = Number(presaleDate(left.releaseDate) != null) - Number(presaleDate(right.releaseDate) != null)
+  return presale || compareValues(pricePerPack(left), pricePerPack(right)) || newest
+}
+
 export function SealedRadarPanel({
   session,
   country,
@@ -85,6 +133,7 @@ export function SealedRadarPanel({
   const [queriesOpen, setQueriesOpen] = useState(false)
   const [trustedOnly, setTrustedOnly] = useState(false)
   const [showSoldOut, setShowSoldOut] = useState(false)
+  const [sort, setSort] = useState<SortId>('per-pack')
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
@@ -122,8 +171,8 @@ export function SealedRadarPanel({
         return true
       })
       .slice()
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-  }, [rows, typeFilter, langFilter, trustedOnly, admin, showSoldOut])
+      .sort((left, right) => compareProducts(left, right, sort))
+  }, [rows, typeFilter, langFilter, trustedOnly, admin, showSoldOut, sort])
 
   return (
     <div>
@@ -170,6 +219,20 @@ export function SealedRadarPanel({
             Ver agotados
           </FilterChip>
         ) : null}
+        <label className="flex items-center gap-2 text-sm text-muted sm:ml-auto">
+          Ordenar
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as SortId)}
+            className="min-h-9 rounded-full border border-line bg-surface px-3 py-1 text-sm text-paper"
+          >
+            {SORT_OPTIONS.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
@@ -233,8 +296,7 @@ function FilterChip({
 
 function SealedCard({ product }: { product: SealedProduct }) {
   const packs = product.packsCount != null && product.packsCount > 0 ? product.packsCount : null
-  const perPack =
-    packs != null && product.bestPriceMxn != null ? product.bestPriceMxn / packs : null
+  const perPack = pricePerPack(product)
   const presale = presaleDate(product.releaseDate)
   const vsMsrp =
     product.bestPriceMxn != null && product.msrpMxn != null && product.msrpMxn > 0
@@ -242,72 +304,78 @@ function SealedCard({ product }: { product: SealedProduct }) {
       : null
 
   return (
-    <article className="flex h-full gap-3 rounded-xl border border-line bg-surface px-3 py-2">
-      {product.imageUrl ? (
-        <img src={product.imageUrl} alt="" className="h-24 w-[4.5rem] shrink-0 rounded-lg object-contain bg-subtle" />
-      ) : (
-        <span className="grid h-24 w-[4.5rem] shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">
-          Sin foto
-        </span>
-      )}
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
-            {product.language}
-          </span>
-          {product.priority === 'hot' ? (
-            <span className="rounded-full bg-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">Hot</span>
-          ) : null}
-          {product.sellerBadge ? (
-            <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
-              {product.sellerBadge}
+    <article className="flex h-full flex-col rounded-xl border border-line bg-surface px-3 py-2.5">
+      <div className="flex flex-1 flex-col">
+        <div className="flex gap-3">
+          {product.imageUrl ? (
+            <img src={product.imageUrl} alt="" className="h-24 w-[4.5rem] shrink-0 rounded-lg object-contain bg-subtle" />
+          ) : (
+            <span className="grid h-24 w-[4.5rem] shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">
+              Sin foto
             </span>
-          ) : null}
-          {presale ? (
-            <span className="rounded-full border border-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-paper">
-              Preventa · {presale}
-            </span>
-          ) : null}
-          {!product.inStock ? (
-            <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-alert">Agotado</span>
-          ) : null}
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
+                {product.language}
+              </span>
+              {isHotDeal(product) ? (
+                <span className="rounded-full bg-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">Hot</span>
+              ) : null}
+              {product.sellerBadge ? (
+                <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
+                  {product.sellerBadge}
+                </span>
+              ) : null}
+              {presale ? (
+                <span className="rounded-full border border-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-paper">
+                  Preventa · {presale}
+                </span>
+              ) : null}
+              {!product.inStock ? (
+                <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-alert">Agotado</span>
+              ) : null}
+            </div>
+            <h3
+              title={product.productName}
+              className="mt-1 line-clamp-2 font-display text-base leading-tight tracking-tight text-paper"
+            >
+              {product.productName}
+            </h3>
+            {product.setName.trim() ? <p className="mt-0.5 truncate text-xs text-muted">{product.setName}</p> : null}
+            {packs != null ? (
+              <p className="mt-0.5 text-xs text-muted tabular-nums">
+                {packs} {packs === 1 ? 'sobre' : 'sobres'}
+              </p>
+            ) : null}
+            <p className="mt-1.5 font-display text-xl leading-none text-paper tabular-nums">
+              {product.bestPriceMxn == null ? 'Sin precio' : moneyMxn(product.bestPriceMxn)}
+            </p>
+            {product.msrpMxn != null ? (
+              <p className="mt-1 text-xs text-muted tabular-nums">MSRP {moneyMxn(product.msrpMxn)}</p>
+            ) : null}
+            {vsMsrp != null ? (
+              <p className={`mt-0.5 font-mono text-[11px] tabular-nums ${vsMsrp <= 0 ? 'text-up' : 'text-down'}`}>
+                {vsMsrp > 0 ? `+${vsMsrp}%` : `${vsMsrp}%`}
+              </p>
+            ) : null}
+            {perPack != null ? (
+              <p className="mt-0.5 text-sm text-paper tabular-nums">{moneyMxn(perPack)} / sobre</p>
+            ) : null}
+            {product.storeName ? <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p> : null}
+          </div>
         </div>
-        <h3
-          title={product.productName}
-          className="mt-1 line-clamp-2 font-display text-base leading-tight tracking-tight text-paper"
-        >
-          {product.productName}
-        </h3>
-        {product.setName.trim() ? <p className="mt-0.5 truncate text-xs text-muted">{product.setName}</p> : null}
-        {packs != null ? (
-          <p className="mt-0.5 text-xs text-muted tabular-nums">
-            {packs} {packs === 1 ? 'sobre' : 'sobres'}
-          </p>
-        ) : null}
-        <p className="mt-1.5 font-display text-xl leading-none text-paper tabular-nums">
-          {product.bestPriceMxn == null ? 'Sin precio' : moneyMxn(product.bestPriceMxn)}
-        </p>
-        {product.msrpMxn != null ? (
-          <p className="mt-1 text-xs text-muted tabular-nums">MSRP {moneyMxn(product.msrpMxn)}</p>
-        ) : null}
-        {vsMsrp != null ? (
-          <p className={`mt-0.5 font-mono text-[11px] tabular-nums ${vsMsrp <= 0 ? 'text-up' : 'text-down'}`}>
-            {vsMsrp > 0 ? `+${vsMsrp}%` : `${vsMsrp}%`}
-          </p>
-        ) : null}
-        {perPack != null ? (
-          <p className="mt-0.5 text-sm text-paper tabular-nums">{moneyMxn(perPack)} / sobre</p>
-        ) : null}
-        {product.storeName ? <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p> : null}
         {product.affiliateUrl && product.inStock ? (
-          <a
-            href={product.affiliateUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-1.5 inline-flex min-h-9 items-center rounded-full border border-line px-3 text-sm text-accent-text"
-          >
-            Ir al enlace ↗
-          </a>
+          <div className="mt-auto pt-3">
+            <a
+              href={product.affiliateUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-9 items-center rounded-full border border-line px-3 text-sm text-accent-text"
+            >
+              Ir al enlace ↗
+            </a>
+          </div>
         ) : null}
       </div>
     </article>

@@ -269,7 +269,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-2 text-[12px] text-muted">
                 Guía
-                <ConditionGuideButton onClick={() => setGuideOpen(true)} />
+                <ConditionGuideButton label="Guía de cambios" onClick={() => setGuideOpen(true)} />
               </span>
               <button
                 type="button"
@@ -426,7 +426,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
         </>
       )}
 
-      <ConditionGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <ConditionGuideModal usage open={guideOpen} onClose={() => setGuideOpen(false)} />
       {closeOpen ? (
         <CloseTradeDialog
           session={session}

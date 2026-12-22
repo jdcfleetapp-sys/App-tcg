@@ -68,10 +68,11 @@ export function CardImage({
   return (
     <img
       key={sourceKey}
+      loading={size === 'high' ? 'eager' : 'lazy'}
+      decoding="async"
       src={current}
       alt={name}
       className={`bg-subtle ${className}`}
-      decoding="async"
       onError={() => setStep((value) => value + 1)}
     />
   )

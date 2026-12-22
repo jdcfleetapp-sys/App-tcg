@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Explorar más rápido, vendedores verificados y orden en Producto Cerrado
+
+- **Bloque:** Explorar, Cambios, Mercado, scripts, Supabase, docs.
+- **Resumen:** Explorar pinta primero las cartas de `card_prices_cache` y agrega el resto debajo; el lote queda en la sesión 30 minutos, las búsquedas en memoria y las imágenes cargan en diferido. La guía de Cambios explica la calculadora y conserva la de condición. Mercado abre en `Producto Cerrado` y `Cartas P2P` pasa a `Cartas`. Publicar cartas exige `is_verified_seller` o admin, también en RLS. Producto Cerrado suma orden (por defecto, mejor precio por sobre), enlace fijo al pie de la tarjeta y `HOT` solo hasta 110 MXN por sobre o resurtido reciente hasta 125.
+- **Archivos:** `src/features/search/exploreCache.ts`, `src/features/search/SearchPanel.tsx`, `src/features/search/ExploreGrid.tsx`, `src/features/search/CardImage.tsx`, `src/features/search/CardGridSkeleton.tsx`, `src/features/search/CardSheet.tsx`, `src/services/sets.ts`, `src/components/ConditionGuideModal.tsx`, `src/features/trade/TradePanel.tsx`, `src/features/market/MarketPanel.tsx`, `src/features/market/marketIntent.tsx`, `src/features/market/SealedRadarPanel.tsx`, `src/features/binders/BinderBody.tsx`, `src/services/market.ts`, `src/services/sealed.ts`, `src/App.tsx`, `scripts/amazon_radar.py`, `supabase/migrations/019_verified_sellers_and_restock.sql`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Etiqueta de preventa y agotados fuera de la vista
 
 - **Bloque:** Mercado, scripts, Supabase, docs.

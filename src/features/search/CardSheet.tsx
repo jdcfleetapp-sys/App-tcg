@@ -125,7 +125,7 @@ export function CardSheet({
   onClose: () => void
 }) {
   const { add } = useTrade()
-  const { requestBrowse, openPublish } = useMarketIntent()
+  const { requestBrowse, openPublish, canPublish } = useMarketIntent()
   const prefs = usePreferences()
   const binder = useActiveBinder()
   const prefsRef = useRef(prefs)
@@ -849,7 +849,7 @@ export function CardSheet({
               >
                 Agregar a intercambio
               </button>
-              {prefs.marketEnabled ? (
+              {prefs.marketEnabled && canPublish ? (
                 <button
                   type="button"
                   disabled={!detail || !quote}

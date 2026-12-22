@@ -16,6 +16,7 @@ import { CompactFolderSelect } from '../binders/ActiveBinderBar'
 import { CardGridSkeleton } from './CardGridSkeleton'
 import { CardImage } from './CardImage'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
+import { lastFeatured, readFeatured, readHits, writeFeatured, writeHits } from './exploreCache'
 import type { CardPreview } from './cardPreview'
 import { safeGetItem, safeSetItem } from '../../lib/storage'
 import { loadSearchQuotes } from './searchQuotes'
@@ -23,6 +24,8 @@ import { loadSearchQuotes } from './searchQuotes'
 const RECENT_KEY = 'app-tcg.recentSearches.v1'
 const SUGGEST_LIMIT = 10
 const SUGGEST_DELAY_MS = 220
+/** Primera pantalla: solo estas cartas se vuelven a cotizar contra su expansión. */
+const FEATURED_QUOTED = 24
 const EXPLORE_SEED_KEY = 'app-tcg.exploreSeed.v1'
 const EXPLORE_SCROLL_KEY = 'app-tcg.exploreScroll.v1'
 type SortKey = 'destacadas' | 'precio-desc' | 'precio-asc' | 'subidas' | 'nombre'
@@ -32,8 +35,18 @@ function freshExploreSeed(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-function readExploreSeed(): string {
-  const next = freshExploreSeed()
+function uniqueFeatured(rows: FeaturedCard[]): FeaturedCard[] {
+  const seen = new Set<string>()
+  return rows.filter((card) => {
+    if (seen.has(card.id)) return false
+    if (!card.imageUrl?.startsWith('https://') && !card.imageFallbackUrl?.startsWith('https://')) return false
+    seen.add(card.id)
+    return true
+  })
+}
+
+function readExploreSeed(language: CardLanguage): string {
+  const next = lastFeatured(language)?.seed ?? freshExploreSeed()
   writeExploreSeed(next)
   return next
 }
@@ -141,10 +154,12 @@ export function SearchPanel({
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [recent, setRecent] = useState<string[]>(readRecent)
-  const [featured, setFeatured] = useState<FeaturedCard[]>([])
+  const { cardLang, currency } = usePreferences()
+  const [exploreSeed, setExploreSeed] = useState(() => readExploreSeed(cardLang))
+  const [featured, setFeatured] = useState<FeaturedCard[]>(() => readFeatured(cardLang, exploreSeed)?.cards ?? [])
   const [featuredStatus, setFeaturedStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [exploreSeed, setExploreSeed] = useState(readExploreSeed)
   const previousBatch = useRef<string[]>(readPreviousExploreBatch())
+  const loadedOnce = useRef(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [sort, setSort] = useState<SortKey>('destacadas')
   const [rarity, setRarity] = useState('todas')
@@ -161,9 +176,7 @@ export function SearchPanel({
   const [suggestQuery, setSuggestQuery] = useState('')
   const [suggestQuotes, setSuggestQuotes] = useState<Map<string, CachedQuote>>(new Map())
   const [activeIndex, setActiveIndex] = useState(-1)
-  const catalogRef = useRef<{ key: string; rows: CardHit[] } | null>(null)
   const searchBox = useRef<HTMLDivElement>(null)
-  const { cardLang, currency } = usePreferences()
   const money = useFormatMoney()
   const quoteLang: CardLanguage = exploreLang === 'jp' ? 'JP' : cardLang
 
@@ -183,26 +196,41 @@ export function SearchPanel({
 
   useEffect(() => {
     let active = true
-    setFeaturedStatus('loading')
     const language: CardLanguage = exploreLang === 'jp' ? 'JP' : cardLang
-    void loadFeaturedCards(language, exploreSeed, previousBatch.current)
+    const saved = readFeatured(language, exploreSeed)
+    if (saved) {
+      setFeatured(saved.cards)
+      setFeaturedStatus('ready')
+      return
+    }
+    setFeatured([])
+    setFeaturedStatus('loading')
+    let started = false
+    const showFirst = (rows: FeaturedCard[]) => {
+      if (!active) return
+      started = true
+      setFeatured(uniqueFeatured(rows))
+      setFeaturedStatus('ready')
+    }
+    // `Mezclar` ya tiene el catálogo en memoria: espera la mezcla completa para dar más variedad.
+    const firstLoad = !loadedOnce.current
+    void loadFeaturedCards(language, exploreSeed, previousBatch.current, firstLoad ? showFirst : undefined)
       .then((rows) => {
         if (!active) return
-        const unique: FeaturedCard[] = []
-        const seen = new Set<string>()
-        for (const card of rows) {
-          if (seen.has(card.id)) continue
-          if (!card.imageUrl?.startsWith('https://') && !card.imageFallbackUrl?.startsWith('https://')) continue
-          seen.add(card.id)
-          unique.push(card)
-        }
+        loadedOnce.current = true
+        const unique = uniqueFeatured(rows)
         previousBatch.current = unique.slice(0, 24).map((card) => card.id)
         writeExploreBatch(previousBatch.current)
-        setFeatured(unique)
+        writeFeatured({ language, seed: exploreSeed, at: Date.now(), quoted: false, cards: unique })
+        // Conserva los precios que ya se actualizaron en la primera pantalla.
+        setFeatured((current) => {
+          const prices = new Map(current.map((card) => [card.id, card.priceMxn]))
+          return unique.map((card) => ({ ...card, priceMxn: prices.get(card.id) ?? card.priceMxn }))
+        })
         setFeaturedStatus('ready')
       })
       .catch(() => {
-        if (!active) return
+        if (!active || started) return
         setFeatured([])
         setFeaturedStatus('error')
       })
@@ -211,10 +239,16 @@ export function SearchPanel({
     }
   }, [cardLang, exploreLang, exploreSeed])
 
+  const quotedKey = featured
+    .slice(0, FEATURED_QUOTED)
+    .map((card) => card.id)
+    .join(',')
   useEffect(() => {
-    if (featured.length === 0) return
+    if (!quotedKey) return
+    const entry = readFeatured(quoteLang, exploreSeed)
+    if (entry?.quoted) return
     let active = true
-    const hits: CardHit[] = featured.map((card) => ({
+    const hits: CardHit[] = featured.slice(0, FEATURED_QUOTED).map((card) => ({
       id: card.id,
       name: card.name,
       nameEn: card.name,
@@ -238,13 +272,23 @@ export function SearchPanel({
           return priceMxn == null ? card : { ...card, priceMxn }
         }),
       )
-    }).catch(() => {
-      // Destacadas conserva el precio del set si el lote híbrido no responde.
     })
+      .then((next) => {
+        const current = readFeatured(quoteLang, exploreSeed)
+        if (!current) return
+        writeFeatured({
+          ...current,
+          quoted: true,
+          cards: current.cards.map((card) => ({ ...card, priceMxn: next.get(card.id)?.priceMxn ?? card.priceMxn })),
+        })
+      })
+      .catch(() => {
+        // Destacadas conserva el precio del set si el lote híbrido no responde.
+      })
     return () => {
       active = false
     }
-  }, [featured.length, quoteLang, exploreSeed, cardLang])
+  }, [quotedKey, quoteLang, exploreSeed])
 
   const wasVisible = useRef(false)
   useEffect(() => {
@@ -291,9 +335,9 @@ export function SearchPanel({
       setError(null)
       return
     }
-    const cached = catalogRef.current
-    if (cached?.key === key) {
-      setHits(cached.rows)
+    const cached = readHits(key)
+    if (cached) {
+      setHits(cached)
       setStatus('ready')
       setError(null)
       return
@@ -305,7 +349,8 @@ export function SearchPanel({
     void fetchCardHits(next, sets, exploreLang, cardLang)
       .then((rows) => {
         if (!active) return
-        catalogRef.current = { key, rows }
+        // Sin expansiones cargadas la búsqueda no reconoce sets: ese resultado no se guarda.
+        if (sets.length > 0) writeHits(key, rows)
         setHits(rows)
         setStatus('ready')
       })
@@ -331,10 +376,11 @@ export function SearchPanel({
     let active = true
     const handle = window.setTimeout(() => {
       const key = catalogKey(exploreLang, cardLang, next)
-      void fetchCardHits(next, sets, exploreLang, cardLang)
+      const cached = readHits(key)
+      void (cached ? Promise.resolve(cached) : fetchCardHits(next, sets, exploreLang, cardLang))
         .then((rows) => {
           if (!active) return
-          catalogRef.current = { key, rows }
+          if (sets.length > 0) writeHits(key, rows)
           setSuggestQuery(next)
           setSuggestions(rows.slice(0, SUGGEST_LIMIT))
         })
@@ -836,7 +882,7 @@ export function SearchPanel({
 
       {!showingResults ? (
         <div className="pb-4">
-          {featuredStatus === 'loading' ? <CardGridSkeleton /> : null}
+          {featuredStatus === 'loading' && featured.length === 0 ? <CardGridSkeleton /> : null}
           {featuredStatus === 'error' ? <p className="py-3 text-sm text-muted">No pude cargar las destacadas.</p> : null}
           {featuredStatus === 'ready' && exploreCards.length === 0 ? (
             <p className="py-3 text-sm text-muted">Ninguna carta coincide con estos filtros.</p>

@@ -617,7 +617,7 @@ export function BinderCardList({
   const money = useFormatMoney()
   const { marketEnabled } = usePreferences()
   const { add } = useTrade()
-  const { openPublish } = useMarketIntent()
+  const { openPublish, canPublish } = useMarketIntent()
 
   if (lines.length === 0) {
     return <p className="py-4 text-sm text-muted">Todavía no hay cartas en esta carpeta.</p>
@@ -764,7 +764,7 @@ export function BinderCardList({
                 <button type="button" onClick={() => sendToTrade(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
                   {flash === line.id ? 'Agregada' : 'A intercambio'}
                 </button>
-                {marketEnabled ? (
+                {marketEnabled && canPublish ? (
                   <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
                     Publicar
                   </button>
@@ -850,7 +850,7 @@ export function BinderCardList({
                     <button type="button" onClick={() => sendToTrade(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
                       {flash === line.id ? 'Agregada' : 'A intercambio'}
                     </button>
-                    {marketEnabled ? (
+                    {marketEnabled && canPublish ? (
                       <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
                         Publicar
                       </button>

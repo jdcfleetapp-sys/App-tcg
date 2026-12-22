@@ -1,5 +1,7 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import { isAdminEmail } from '../../lib/admin'
+import { isVerifiedSeller } from '../../services/market'
 import { CreateListingModal } from './CreateListingModal'
 import type { ListingSeed, MarketCardFilter } from './types'
 
@@ -9,6 +11,8 @@ type MarketIntentValue = {
   requestBrowse: (filter: MarketCardFilter) => void
   openPublish: (seed: ListingSeed) => void
   revision: number
+  /** Vendedor verificado o admin. La base lo vuelve a comprobar al guardar. */
+  canPublish: boolean
 }
 
 const MarketIntentContext = createContext<MarketIntentValue | null>(null)
@@ -27,6 +31,20 @@ export function MarketIntentProvider({
   const [filter, setFilter] = useState<MarketCardFilter | null>(null)
   const [seed, setSeed] = useState<ListingSeed | null>(null)
   const [revision, setRevision] = useState(0)
+  const [verifiedId, setVerifiedId] = useState<string | null>(null)
+  const userId = session?.user.id ?? null
+  const canPublish = Boolean(userId) && (isAdminEmail(session?.user.email) || verifiedId === userId)
+
+  useEffect(() => {
+    if (!userId) return
+    let live = true
+    void isVerifiedSeller(userId).then((verified) => {
+      if (live) setVerifiedId(verified ? userId : null)
+    })
+    return () => {
+      live = false
+    }
+  }, [userId])
 
   const requestBrowse = useCallback(
     (next: MarketCardFilter) => {
@@ -38,11 +56,16 @@ export function MarketIntentProvider({
 
   const clearFilter = useCallback(() => setFilter(null), [])
 
-  const openPublish = useCallback((next: ListingSeed) => setSeed(next), [])
+  const openPublish = useCallback(
+    (next: ListingSeed) => {
+      if (canPublish) setSeed(next)
+    },
+    [canPublish],
+  )
 
   const value = useMemo<MarketIntentValue>(
-    () => ({ filter, clearFilter, requestBrowse, openPublish, revision }),
-    [filter, clearFilter, requestBrowse, openPublish, revision],
+    () => ({ filter, clearFilter, requestBrowse, openPublish, revision, canPublish }),
+    [filter, clearFilter, requestBrowse, openPublish, revision, canPublish],
   )
 
   return (

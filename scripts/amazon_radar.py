@@ -802,6 +802,7 @@ def store_candidates(
                 muted += 1
             else:
                 pending.setdefault(item["asin"], "restock")
+                item["restocked"] = True
 
     # Las revisiones por ciclo son limitadas: primero lo que podría generar una alerta.
     for item in sorted(candidates.values(), key=lambda entry: entry["asin"] not in pending):
@@ -860,6 +861,7 @@ def store_candidates(
                 "priority": "hot" if item["hot"] else "normal",
                 "in_stock": True,
                 "release_date": item["release_date"],
+                **({"restocked_at": datetime.now(timezone.utc).isoformat()} if item.get("restocked") else {}),
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )

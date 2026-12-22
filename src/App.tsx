@@ -389,7 +389,7 @@ function AppShell() {
                   <MarketUnavailable country={country} onCountry={setCountry} />
                 ) : keptTabs.has('mercado') ? (
                   <div hidden={tab !== 'mercado'}>
-                    <MarketPanel session={session} onSignIn={openAuth} />
+                    <MarketPanel session={session} />
                   </div>
                 ) : null}
               </div>
