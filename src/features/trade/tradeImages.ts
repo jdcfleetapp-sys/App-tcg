@@ -31,7 +31,7 @@ function hitImages(hit: CardHit): TradeImages {
 }
 
 export async function attachTradeSearchImages(hits: CardHit[], language: CardLanguage): Promise<CardHit[]> {
-  if (language !== 'JP' || hits.length === 0) return hits
+  if (hits.length === 0) return hits
   const next = hits.map((hit) => ({ ...hit }))
   const bySet = new Map<string, CardHit[]>()
   for (const hit of next) {
@@ -39,32 +39,33 @@ export async function attachTradeSearchImages(hits: CardHit[], language: CardLan
     list.push(hit)
     bySet.set(hit.setId, list)
   }
+  const market = language === 'JP' ? 'jp' : 'western'
   await Promise.all(
     [...bySet.entries()].map(async ([setId, setHits]) => {
       const setName = setHits.find((hit) => hit.setNameEn)?.setNameEn || setHits[0]?.setName || setId
       try {
-        const images = await loadSetCardImages(setId, setName, 'jp')
+        const images = await loadSetCardImages(setId, setName, market)
         for (const hit of setHits) {
-          const market = cardImageFromTcgcsv(
+          const found = cardImageFromTcgcsv(
             {
               id: hit.id,
               localId: hit.localId,
               name: hit.name,
               nameEn: hit.nameEn,
               numberLabel: hit.numberLabel,
-              imageEs: null,
-              imageEn: null,
-              imageMarket: null,
+              imageEs: hit.imageEs,
+              imageEn: hit.imageEn,
+              imageMarket: hit.imageMarket ?? null,
               imageFromApi: Boolean(hit.imageUrl),
             },
             images,
           )
-          if (!market) continue
-          hit.imageMarket = market
-          if (!hit.imageUrl) hit.imageUrl = market
+          if (!found) continue
+          hit.imageMarket = found
+          if (!hit.imageUrl) hit.imageUrl = found
         }
       } catch {
-        // La fila sigue con el arte de TCGdex si el set japonés no trae foto de mercado.
+        // La fila sigue con el arte de TCGdex si el set no trae foto de mercado.
       }
     }),
   )

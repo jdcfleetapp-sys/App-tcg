@@ -15,6 +15,7 @@ import { resolveCardImageCandidates } from '../../lib/cardImages'
 import { QuantityStepper } from '../binders/BinderBody'
 import { CardImage } from './CardImage'
 import type { CardPreview } from './cardPreview'
+import { PriceDeltaPill } from './PriceDeltaPill'
 
 const PAGE_SIZE = 24
 
@@ -199,7 +200,7 @@ export function ExploreGrid({
                   <p className="mt-1.5 text-base font-bold text-paper tabular-nums sm:text-lg">
                     {card.pricePending ? '…' : money(card.priceMxn)}
                   </p>
-                  {delta ? <PriceDeltaLine delta={delta} money={money} /> : null}
+                  {delta ? <PriceDeltaPill delta={delta} money={money} /> : null}
                 </div>
               </button>
               <QuickCopy
@@ -225,24 +226,6 @@ export function ExploreGrid({
         </>
       ) : null}
     </>
-  )
-}
-
-function PriceDeltaLine({
-  delta,
-  money,
-}: {
-  delta: PriceDelta
-  money: (mxn: number | null | undefined) => string
-}) {
-  const up = delta.deltaMxn >= 0
-  const sign = up ? '+' : '−'
-  return (
-    <p className={`font-mono text-[11px] tabular-nums ${up ? 'text-up' : 'text-down'}`}>
-      {sign}
-      {money(Math.abs(delta.deltaMxn))} / {sign}
-      {Math.abs(delta.deltaPct).toFixed(1)}%
-    </p>
   )
 }
 

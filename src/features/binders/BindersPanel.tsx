@@ -1,6 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { Check, FolderOpen, Share2, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   changeCardQuantity,
   reloadActiveBinder,
@@ -53,7 +53,11 @@ export function BindersPanel({
   const [error, setError] = useState<string | null>(null)
   const binderKey = folderPreviewKey(store.binders.map((binder) => binder.id))
   const [previews, setPreviews] = useState<Map<string, FolderPreview>>(() => readFolderPreviews(binderKey) ?? new Map())
-  const opened = store.binders.find((binder) => binder.id === openedId) ?? null
+  const openedFromStore = store.binders.find((binder) => binder.id === openedId) ?? null
+  const openedRef = useRef<BinderRow | null>(null)
+  if (openedFromStore) openedRef.current = openedFromStore
+  if (!openedId) openedRef.current = null
+  const opened = openedFromStore ?? (openedId && openedRef.current?.id === openedId ? openedRef.current : null)
   const atCap = store.binders.length >= FREE_BINDER_LIMIT
   const quotaError = /QuotaExceededError|exceeded the quota/i.test(store.error ?? '')
 
@@ -96,7 +100,7 @@ export function BindersPanel({
     }
   }
 
-  if (!session) {
+  if (!session && !store.session) {
     return (
       <section className="py-6" aria-label="Carpetas">
         <p className="text-sm text-paper">Inicia sesión con Google para crear carpetas y compartirlas.</p>

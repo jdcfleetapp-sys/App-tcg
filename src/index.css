@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(html:not([data-theme='light']), html:not([data-theme='light']) *));
+
 @theme {
   --font-sans: 'Inter', 'Segoe UI', sans-serif;
   --font-display: 'Plus Jakarta Sans', 'Inter', sans-serif;

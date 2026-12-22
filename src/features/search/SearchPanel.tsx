@@ -875,9 +875,11 @@ async function fetchCardHits(
 ): Promise<CardHit[]> {
   const resolved = resolveSearch(query, sets)
   if (resolved.name.length < 2 && !resolved.setId) return []
+  const catalogQuery = resolved.setId ? resolved.name : query.trim()
+  if (catalogQuery.length < 2 && !resolved.setId) return []
   return exploreLang === 'jp'
-    ? searchJapaneseCards(resolved.name || query.trim(), resolved.setId)
-    : searchCards(resolved.name, resolved.setId, cardLang)
+    ? searchJapaneseCards(catalogQuery, resolved.setId)
+    : searchCards(catalogQuery, resolved.setId, cardLang)
 }
 
 function boundToMxn(raw: string, currency: 'MXN' | 'USD', usdToMxn: number): number | null {

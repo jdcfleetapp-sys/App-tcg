@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { amountInCurrency, type DisplayCurrency } from '../../engine/priceEngine'
 import type { PriceHistoryPoint } from '../../services/priceHistory'
 
@@ -52,11 +52,11 @@ export function PriceHistoryCard({
   emptyNote?: string
   label?: string
 }) {
-  const shown = useMemo(() => filterHistory(points ?? [], range), [points, range])
+  const shown = useMemo(() => withLiveToday(filterHistory(points ?? [], range), currentMxn), [points, range, currentMxn])
   const current = amountInCurrency(currentMxn, currency, usdToMxn)
 
   return (
-    <section aria-label={label} className="rounded-2xl border border-line bg-surface p-4">
+    <section aria-label={label} className="w-full rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
         <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="Rango del historial">
@@ -94,6 +94,20 @@ export function PriceHistoryCard({
       ) : null}
     </section>
   )
+}
+
+function withLiveToday(points: PriceHistoryPoint[], currentMxn: number | null): PriceHistoryPoint[] {
+  if (currentMxn == null || !Number.isFinite(currentMxn)) return points
+  const today = new Date().toISOString().slice(0, 10)
+  if (points.length === 0) return [{ recordedAt: today, mxn: currentMxn }]
+  const last = points[points.length - 1]
+  if (!last) return [{ recordedAt: today, mxn: currentMxn }]
+  if (last.recordedAt === today) {
+    if (last.mxn === currentMxn) return points
+    return [...points.slice(0, -1), { recordedAt: today, mxn: currentMxn }]
+  }
+  if (last.recordedAt > today) return points
+  return [...points, { recordedAt: today, mxn: currentMxn }]
 }
 
 function HistoryDelta({
@@ -142,8 +156,22 @@ function PriceChart({
   format: (mxn: number | null | undefined) => string
 }) {
   const [hover, setHover] = useState<number | null>(null)
-  const width = 360
+  const frame = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(360)
   const height = 188
+
+  useEffect(() => {
+    const node = frame.current
+    if (!node) return
+    const update = () => {
+      const next = Math.max(280, Math.round(node.clientWidth))
+      setWidth((current) => (current === next ? current : next))
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   const pad = { left: 78, right: 12, top: 16, bottom: 24 }
   const values = points.map((point) => amountInCurrency(point.mxn, currency, usdToMxn) ?? point.mxn)
   const min = Math.min(...values)
@@ -167,10 +195,11 @@ function PriceChart({
   }
 
   return (
-    <div className="relative mt-3">
+    <div ref={frame} className="relative mt-3 w-full">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-48 w-full touch-none"
+        preserveAspectRatio="xMinYMin meet"
+        className="block h-48 w-full touch-none"
         role="img"
         aria-label="Gráfica de precio"
         onPointerDown={(event) => move(event.clientX, event.currentTarget.getBoundingClientRect())}

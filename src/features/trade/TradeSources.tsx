@@ -7,7 +7,7 @@ import { pillStyle } from '../../lib/pillStyle'
 import { listBinderCards, listMyBinders, type BinderCardRow, type BinderRow } from '../../services/binders'
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
-import { getCardDetail, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
+import { getCardDetail, matchesSearchQuery, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
 import { useBinderQuotes, type PricedBinderLine } from '../binders/useBinderQuotes'
 import { CardImage } from '../search/CardImage'
 import { attachTradeSearchImages, pickTradeImages } from './tradeImages'
@@ -44,11 +44,8 @@ export function TradeSources({
   const searchSeq = useRef(0)
   const sideLabel = side === 'give' ? 'Yo doy' : 'Yo recibo'
   const filteredLines = useMemo(() => {
-    const needle = binderFilter.trim().toLowerCase()
-    if (!needle) return lines
-    return lines.filter((line) =>
-      [line.name, line.numberLabel, line.setName].some((part) => part.toLowerCase().includes(needle)),
-    )
+    if (!binderFilter.trim()) return lines
+    return lines.filter((line) => matchesSearchQuery(binderFilter, [line.name, line.numberLabel, line.setName]))
   }, [binderFilter, lines])
 
   function closeResults() {
@@ -72,7 +69,7 @@ export function TradeSources({
     try {
       const next = sourceLang === 'JP' ? await searchJapaneseCards(trimmed) : await searchCards(trimmed, null, sourceLang)
       if (seq !== searchSeq.current) return
-      setHits(await attachTradeSearchImages(next.slice(0, 8), sourceLang))
+      setHits(await attachTradeSearchImages(next.slice(0, 40), sourceLang))
       if (seq !== searchSeq.current) return
       setResultsOpen(true)
       if (next.length === 0) setError('No encontré cartas con esa búsqueda.')
@@ -275,7 +272,7 @@ export function TradeSources({
               Cerrar resultados
             </button>
           </div>
-          <ul className="max-h-72 overflow-y-auto">
+          <ul className="max-h-80 overflow-y-auto">
             {hits.map((hit) => (
               <li key={hit.id} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
                 <CardImage

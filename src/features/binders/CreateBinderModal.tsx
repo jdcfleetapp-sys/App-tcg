@@ -5,13 +5,10 @@ import { createNamedBinder, refreshActiveBinderCards, removeActiveBinder } from 
 import { usePreferences } from '../../context/PreferencesContext'
 import { FREE_BINDER_LIMIT, insertBinderCards } from '../../services/binders'
 import { listSetSeries, type CatalogSet } from '../../services/sets'
+import { matchesSearchQuery } from '../../services/tcgdex'
 import { buildSetBinderCards, suggestedSetBinderName, type SetBinderMode } from './binderFromSet'
 
 type CreateMode = 'empty' | SetBinderMode
-
-function fold(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-}
 
 export function CreateBinderModal({
   open,
@@ -84,14 +81,8 @@ export function CreateBinderModal({
   }, [selected, mode, language, nameTouched])
 
   const shownSets = useMemo(() => {
-    const needle = fold(query.trim())
-    const next = needle
-      ? sets.filter(
-          (set) =>
-            fold(set.nameLatam).includes(needle) ||
-            fold(set.nameEn).includes(needle) ||
-            fold(set.id).includes(needle),
-        )
+    const next = query.trim()
+      ? sets.filter((set) => matchesSearchQuery(query, [set.nameLatam, set.nameEn, set.id]))
       : sets
     return next.slice(0, 40)
   }, [sets, query])

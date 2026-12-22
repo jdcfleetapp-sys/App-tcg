@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Pills de precio, gráfica de portafolio, búsqueda combinada y carpetas estables
+
+- **Bloque:** Explorar, Expansiones, Carpetas, Cambios, docs.
+- **Resumen:** Las tarjetas muestran el cambio de precio en un pill sólido `+$78 (+1.5%)` o `-$78 (-1.5%)`. La gráfica de evolución del portafolio ocupa el ancho de la tarjeta y cierra la serie con el valor vivo de hoy, alineado con el total y con `Hoy $X`. La búsqueda compartida separa nombre y expansión o número, así `lugia 30th`, `lugia silver` o `lugia 186` funcionan en Explorar, Cambios, Carpetas y Expansiones. Cambios lista hasta 40 resultados recientes con scroll y completa miniaturas con TCGCSV. Al volver de otra pestaña, la carpeta abierta se mantiene sin skeletons ni regreso a la lista.
+- **Archivos:** `src/services/tcgdex.ts`, `src/features/search/PriceDeltaPill.tsx`, `src/features/search/ExploreGrid.tsx`, `src/features/search/PriceHistoryCard.tsx`, `src/features/search/SearchPanel.tsx`, `src/features/binders/BinderBody.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/binders/CreateBinderModal.tsx`, `src/features/sets/SetExplorer.tsx`, `src/features/sets/SetDetailView.tsx`, `src/features/trade/TradeSources.tsx`, `src/features/trade/tradeImages.ts`, `src/context/activeBinder.tsx`, `src/App.tsx`, `src/index.css`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Títulos unificados, precios de ficha y pulido de Carpetas y Cambios
 
 - **Bloque:** Explorar, Expansiones, Carpetas, Cambios, docs.

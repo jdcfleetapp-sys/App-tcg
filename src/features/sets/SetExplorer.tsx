@@ -18,6 +18,7 @@ import type { CardPreview } from '../search/cardPreview'
 import { SetDetailView } from './SetDetailView'
 import { SetLogo } from './SetLogo'
 import { PageTitle } from '../../components/PageTitle'
+import { matchesSearchQuery } from '../../services/tcgdex'
 
 export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview) => void }) {
   const { cardLang } = usePreferences()
@@ -82,7 +83,6 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
   }, [catalog])
 
   const selected = useMemo(() => series.flatMap((serie) => serie.sets).find((set) => set.id === setId) ?? null, [series, setId])
-  const needle = fold(query)
   const allowed = ERA_FILTERS.find((item) => item.id === era)?.series ?? []
 
   const visible = series
@@ -90,8 +90,8 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
       ...serie,
       sets: serie.sets.filter((set) => {
         if (catalog === 'western' && allowed.length > 0 && !allowed.includes(serie.id)) return false
-        if (!needle) return true
-        return set.searchTerms.some((term) => fold(term).includes(needle)) || fold(set.nameSpain).includes(needle)
+        if (!query.trim()) return true
+        return matchesSearchQuery(query, [...set.searchTerms, set.nameSpain, set.nameEn, set.nameLatam, set.id])
       }),
     }))
     .filter((serie) => serie.sets.length > 0)
@@ -273,8 +273,4 @@ function formatRelease(value: string, language: CardLanguage): string {
   const date = new Date(`${value}T00:00:00`)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat(language === 'EN' ? 'en-US' : 'es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
-}
-
-function fold(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 }

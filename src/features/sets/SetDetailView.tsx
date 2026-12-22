@@ -27,6 +27,7 @@ import {
 } from '../../services/sets'
 import type { ExpansionCatalog } from './expansionRoute'
 import { QuantityStepper } from '../binders/BinderBody'
+import { matchesSearchQuery } from '../../services/tcgdex'
 import { useBinderQuotes } from '../binders/useBinderQuotes'
 import { CardGridSkeleton } from '../search/CardGridSkeleton'
 import { CardImage } from '../search/CardImage'
@@ -99,16 +100,15 @@ export function SetDetailView({
     }
   }, [catalog, market, set.id, set.nameEn, set.searchTerms])
 
-  const needle = fold(query)
   const shown = cards
     .filter((card) => {
       if (viewLang === 'EN' && !card.nameEn) return false
       const has = ownedIds.has(card.id)
       if (own === 'tengo' && !has) return false
       if (own === 'faltan' && has) return false
-      if (!needle) return true
+      if (!query.trim()) return true
       const name = viewLang === 'EN' ? card.nameEn : card.name
-      return fold(name).includes(needle) || fold(card.nameEn).includes(needle) || fold(card.localId).includes(needle) || fold(card.numberLabel).includes(needle)
+      return matchesSearchQuery(query, [name, card.nameEn, card.localId, card.numberLabel, set.nameEn, set.nameLatam, set.id])
     })
     .sort((left, right) => {
       if (sort === 'numero') return 0
@@ -378,10 +378,6 @@ function rarityLabel(rarity: string, language: CardLanguage): string {
   if (language === 'EN' || language === 'JP') return rarity
   const key = rarity.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   return RARITY_ES[key] ?? rarity
-}
-
-function fold(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 }
 
 const RARITY_ES: Record<string, string> = {

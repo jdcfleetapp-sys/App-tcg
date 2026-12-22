@@ -68,20 +68,25 @@ function message(reason: unknown, fallback: string): string {
   return reason instanceof Error ? reason.message : fallback
 }
 
-async function loadCards(binderId: string, token: number) {
-  commit({ cardsReady: false, error: null })
+async function loadCards(binderId: string, token: number, background = false) {
+  if (!background) commit({ cardsReady: false, error: null })
   try {
     const cards = await listBinderCards(binderId)
     if (token !== loadToken) return
-    commit({ cards, cardsReady: true, activeId: binderId })
+    commit({ cards, cardsReady: true, activeId: binderId, error: null })
   } catch (reason: unknown) {
     if (token !== loadToken) return
+    if (background && snapshot.cardsReady) {
+      commit({ error: message(reason, 'No pude abrir la carpeta.') })
+      return
+    }
     commit({ cards: [], cardsReady: true, error: message(reason, 'No pude abrir la carpeta.') })
   }
 }
 
-async function loadForSession(session: Session | null) {
+async function loadForSession(session: Session | null, background = false) {
   const token = ++loadToken
+  const keepView = background && snapshot.bindersReady && snapshot.session?.user.id === session?.user.id
   commit({ session, authReady: true, error: null })
   if (!session) {
     remember(null)
@@ -95,21 +100,36 @@ async function loadForSession(session: Session | null) {
     return
   }
 
-  commit({ bindersReady: false, cardsReady: false })
+  if (!keepView) commit({ bindersReady: false, cardsReady: false })
   try {
     const binders = await listMyBinders()
     if (token !== loadToken) return
     const saved = storedId()
     const activeId =
+      (keepView && snapshot.activeId && binders.some((binder) => binder.id === snapshot.activeId)
+        ? snapshot.activeId
+        : null) ??
       binders.find((binder) => binder.id === saved)?.id ??
       binders.find((binder) => binder.name === DEFAULT_NAME)?.id ??
       binders[0]?.id ??
       null
+    if (keepView) {
+      const sameFolder = activeId != null && activeId === snapshot.activeId && snapshot.cardsReady
+      commit({ binders, bindersReady: true, activeId })
+      remember(activeId)
+      if (activeId) await loadCards(activeId, token, sameFolder)
+      else commit({ cards: [], cardsReady: true })
+      return
+    }
     commit({ binders, bindersReady: true, activeId, cards: [], cardsReady: !activeId })
     remember(activeId)
     if (activeId) await loadCards(activeId, token)
   } catch (reason: unknown) {
     if (token !== loadToken) return
+    if (keepView) {
+      commit({ error: message(reason, 'No pude cargar las carpetas.') })
+      return
+    }
     commit({
       binders: [],
       bindersReady: true,
@@ -126,7 +146,14 @@ function ensureStarted() {
   void supabase.auth.getSession().then(({ data }) => {
     void loadForSession(data.session)
   })
-  supabase.auth.onAuthStateChange((_event, session) => {
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (!session && event !== 'SIGNED_OUT' && snapshot.session) return
+    const sameUser = Boolean(session?.user.id && session.user.id === snapshot.session?.user.id)
+    if (sameUser && snapshot.bindersReady && (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED' || event === 'SIGNED_IN')) {
+      commit({ session, authReady: true })
+      void loadForSession(session, true)
+      return
+    }
     void loadForSession(session)
   })
 }
@@ -215,7 +242,7 @@ async function reloadCards() {
 
 export async function reloadActiveBinder() {
   if (!snapshot.session) return
-  await loadForSession(snapshot.session)
+  await loadForSession(snapshot.session, snapshot.bindersReady)
 }
 
 export async function changeCardQuantity(rowId: string, quantity: number) {

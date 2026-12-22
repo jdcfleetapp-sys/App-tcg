@@ -12,13 +12,12 @@ import { CATALOG_TTL_MS } from '../lib/appCache'
 import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
-import { cardImageFromTcgcsv, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
+import { cardImageFromTcgcsv, listJapaneseSetSeries, listSetSeries, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
 import { supabase } from '../lib/supabase'
 import { cardAssetUrl, resolveCardImageCandidates } from '../lib/cardImages'
 import { catalogCardId, isJapaneseCardId, toJapaneseCardId } from '../lib/cardLanguage'
 import { hasJapaneseScript, readableJapaneseCardName, translateLatinPokemonQuery } from '../data/pokemonNamesJa'
 import { readableJapaneseSetName } from '../data/japaneseSetNames'
-import { listJapaneseSetSeries } from './sets'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const SETS_TTL_MS = CATALOG_TTL_MS
@@ -83,6 +82,7 @@ type ParsedQuery = {
   name: string
   localId: string | null
   cardId: string | null
+  filters: string[]
 }
 
 type TcgdexListItem = {
@@ -115,18 +115,71 @@ type CacheRow = {
 
 let setsMemory: { savedAt: number; sets: BilingualSet[] } | null = null
 
+const SEARCH_ALIASES: Record<string, string[]> = {
+  '30th': ['30th', '30 aniversario', '30 anniversary', 'celebration', 'celebracion'],
+  silver: ['silver', 'plateada', 'plateado'],
+}
+
+export function foldSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function matchesSearchQuery(query: string, fields: Array<string | null | undefined>): boolean {
+  const tokens = foldSearchText(query).split(' ').filter(Boolean)
+  if (tokens.length === 0) return true
+  const haystack = foldSearchText(fields.filter((field): field is string => Boolean(field?.trim())).join(' '))
+  return tokens.every((token) => tokenMatches(token, haystack))
+}
+
+function tokenMatches(token: string, haystack: string): boolean {
+  if (haystack.includes(token)) return true
+  return (SEARCH_ALIASES[token] ?? []).some((alias) => haystack.includes(alias))
+}
+
+function hitMatchesFilters(
+  filters: string[],
+  hit: {
+    name: string
+    nameEn?: string | null
+    nameEs?: string | null
+    nameJa?: string | null
+    localId: string
+    numberLabel: string
+    setId: string
+    setName: string
+    setNameEs?: string | null
+    setNameEn?: string | null
+  },
+): boolean {
+  if (filters.length === 0) return true
+  return matchesSearchQuery(filters.join(' '), [
+    hit.name,
+    hit.nameEn,
+    hit.nameEs,
+    hit.nameJa,
+    hit.localId,
+    hit.numberLabel,
+    hit.setId,
+    hit.setName,
+    hit.setNameEs,
+    hit.setNameEn,
+  ])
+}
+
 export function parseCardQuery(query: string): ParsedQuery {
   const trimmed = query.trim().replace(/\s+/g, ' ')
   const idMatch = trimmed.match(/^([a-z0-9]+)-([a-z0-9]+)$/i)
   if (idMatch) {
-    return { name: '', localId: idMatch[2] ?? null, cardId: trimmed.toLowerCase() }
+    return { name: '', localId: idMatch[2] ?? null, cardId: trimmed.toLowerCase(), filters: [] }
   }
-  const match = trimmed.match(/^(.*?)(?:\s+#?(\d+))(?:\s*\/\s*\d+)?$/)
-  if (!match) return { name: trimmed, localId: null, cardId: null }
-  const name = match[1]?.trim() ?? ''
-  const localId = match[2] ?? null
-  if (!name || !localId) return { name: trimmed, localId: null, cardId: null }
-  return { name, localId, cardId: null }
+  const tokens = trimmed.split(' ').filter(Boolean)
+  if (tokens.length <= 1) return { name: trimmed, localId: null, cardId: null, filters: [] }
+  return { name: tokens[0] ?? '', localId: null, cardId: null, filters: tokens.slice(1) }
 }
 
 export function formatCollectorNumber(localId: string, total: number | null): string {
@@ -310,14 +363,50 @@ async function searchLanguage(lang: 'es' | 'en' | 'ja', parsed: ParsedQuery, set
   return rows.filter((row) => !isPocketCard(row) && !/^CS/i.test(setIdOf(row.id, row.localId ?? '')))
 }
 
-async function japaneseCatalogIndex(): Promise<{ id: string; name: string; cardCount: number | null }[]> {
+async function japaneseCatalogIndex(): Promise<{ id: string; name: string; cardCount: number | null; releaseDate: string | null }[]> {
   try {
     return (await listJapaneseSetSeries()).flatMap((serie) =>
-      serie.sets.map((set) => ({ id: set.id, name: readableJapaneseSetName(set.id, set.nameLatam), cardCount: set.cardCountTotal ?? set.cardCountOfficial })),
+      serie.sets.map((set) => ({
+        id: set.id,
+        name: readableJapaneseSetName(set.id, set.nameLatam),
+        cardCount: set.cardCountTotal ?? set.cardCountOfficial,
+        releaseDate: set.releaseDate,
+      })),
     )
   } catch {
     return []
   }
+}
+
+async function westernReleaseDates(): Promise<Map<string, string>> {
+  try {
+    const series = await listSetSeries()
+    return new Map(series.flatMap((serie) => serie.sets.map((set) => [set.id, set.releaseDate ?? ''] as const)))
+  } catch {
+    return new Map()
+  }
+}
+
+function compareSearchHits(
+  left: { id: string; name: string; nameEn?: string; nameEs?: string | null; localId: string; setId: string; imageUrl: string | null },
+  right: { id: string; name: string; nameEn?: string; nameEs?: string | null; localId: string; setId: string; imageUrl: string | null },
+  dates: Map<string, string>,
+  parsed: ParsedQuery,
+): number {
+  const rankLeft = searchRank(
+    { id: left.id, localId: left.localId, nameEn: left.nameEn || left.name, nameEs: left.nameEs ?? null, imageEs: null, imageEn: null },
+    parsed,
+  )
+  const rankRight = searchRank(
+    { id: right.id, localId: right.localId, nameEn: right.nameEn || right.name, nameEs: right.nameEs ?? null, imageEs: null, imageEn: null },
+    parsed,
+  )
+  if (rankLeft !== rankRight) return rankLeft - rankRight
+  const dateLeft = dates.get(left.setId) ?? ''
+  const dateRight = dates.get(right.setId) ?? ''
+  if (dateLeft !== dateRight) return dateRight.localeCompare(dateLeft)
+  if (Boolean(left.imageUrl) !== Boolean(right.imageUrl)) return Number(Boolean(right.imageUrl)) - Number(Boolean(left.imageUrl))
+  return left.name.localeCompare(right.name, 'es')
 }
 
 function findJapaneseSetId(token: string, catalog: { id: string }[]): string | null {
@@ -335,7 +424,7 @@ async function prepareJapaneseSearch(
   const slash = trimmed.match(/^#?(\d+)\s*\/\s*(\d+)$/)
   if (slash) {
     return {
-      parsed: { name: '', localId: String(Number(slash[1])), cardId: null },
+      parsed: { name: '', localId: String(Number(slash[1])), cardId: null, filters: [] },
       expansion: setId,
       total: Number(slash[2]),
     }
@@ -345,7 +434,7 @@ async function prepareJapaneseSearch(
     const found = findJapaneseSetId(setNumber[1] ?? '', catalog)
     if (found) {
       return {
-        parsed: { name: '', localId: String(Number(setNumber[2])), cardId: null },
+        parsed: { name: '', localId: String(Number(setNumber[2])), cardId: null, filters: [] },
         expansion: found,
         total: null,
       }
@@ -358,7 +447,7 @@ async function prepareJapaneseSearch(
       const local = dashed[2] ?? ''
       const localId = /^\d+$/.test(local) ? String(Number(local)) : local
       return {
-        parsed: { name: '', localId, cardId: `${found}-${local}` },
+        parsed: { name: '', localId, cardId: `${found}-${local}`, filters: [] },
         expansion: found,
         total: null,
       }
@@ -375,7 +464,7 @@ export async function searchJapaneseCards(query: string, setId?: string | null):
   const prepared = await prepareJapaneseSearch(query, expansion)
   if (!prepared.expansion && !prepared.parsed.cardId && !prepared.parsed.localId && prepared.parsed.name.length < 2) return []
   return dedupe(
-    `search-jp:${prepared.expansion ?? ''}:${prepared.parsed.cardId ?? ''}:${prepared.parsed.name}:${prepared.parsed.localId ?? ''}:${prepared.total ?? ''}`,
+    `search-jp:${prepared.expansion ?? ''}:${prepared.parsed.cardId ?? ''}:${prepared.parsed.name}:${prepared.parsed.localId ?? ''}:${prepared.parsed.filters.join(',')}:${prepared.total ?? ''}`,
     () => runJapaneseSearch(prepared.parsed, prepared.expansion, prepared.total),
   )
 }
@@ -392,32 +481,36 @@ async function runJapaneseSearch(parsed: ParsedQuery, expansion: string | null, 
           return count == null || count === total
         })
   const setsById = new Map(catalog.map((set) => [set.id, set]))
-  return filtered.map((row) => {
-    const localId = row.localId ?? ''
-    const setKey = setIdOf(row.id, localId)
-    const setInfo = setsById.get(setKey)
-    const printed = row.name?.trim() || row.id
-    const name = readableJapaneseCardName(printed)
-    const image = row.image ?? null
-    const setName = readableJapaneseSetName(setKey, setInfo?.name)
-    return {
-      id: toJapaneseCardId(row.id),
-      name,
-      nameEn: name,
-      nameEs: name,
-      nameJa: printed,
-      localId,
-      numberLabel: formatCollectorNumber(localId, setInfo?.cardCount ?? null),
-      setId: setKey,
-      setName,
-      setNameEs: setName,
-      setNameEn: setName,
-      imageUrl: image ? `${image.replace(/\/+$/, '')}/low.webp` : null,
-      imageFallbackUrl: image ? `${image.replace(/\/+$/, '')}/low.png` : null,
-      imageEs: image,
-      imageEn: image,
-    }
-  })
+  const dates = new Map(catalog.map((set) => [set.id, set.releaseDate ?? '']))
+  return filtered
+    .map((row) => {
+      const localId = row.localId ?? ''
+      const setKey = setIdOf(row.id, localId)
+      const setInfo = setsById.get(setKey)
+      const printed = row.name?.trim() || row.id
+      const name = readableJapaneseCardName(printed)
+      const image = row.image ?? null
+      const setName = readableJapaneseSetName(setKey, setInfo?.name)
+      return {
+        id: toJapaneseCardId(row.id),
+        name,
+        nameEn: name,
+        nameEs: name,
+        nameJa: printed,
+        localId,
+        numberLabel: formatCollectorNumber(localId, setInfo?.cardCount ?? null),
+        setId: setKey,
+        setName,
+        setNameEs: setName,
+        setNameEn: setName,
+        imageUrl: image ? `${image.replace(/\/+$/, '')}/low.webp` : null,
+        imageFallbackUrl: image ? `${image.replace(/\/+$/, '')}/low.png` : null,
+        imageEs: image,
+        imageEn: image,
+      }
+    })
+    .filter((hit) => hitMatchesFilters(parsed.filters, hit))
+    .sort((left, right) => compareSearchHits(left, right, dates, parsed))
 }
 
 type MergedCard = {
@@ -468,7 +561,8 @@ function searchRank(card: MergedCard, parsed: ParsedQuery): number {
   const exactName =
     wanted.length > 0 &&
     (foldText(card.nameEn) === wanted || (card.nameEs != null && foldText(card.nameEs) === wanted))
-  const exactLocal = parsed.localId != null && sameLocalId(card.localId, parsed.localId)
+  const wantedLocal = parsed.localId ?? parsed.filters.find((token) => /^\d+$/.test(token)) ?? null
+  const exactLocal = wantedLocal != null && sameLocalId(card.localId, wantedLocal)
   if (exactName && exactLocal) return 1
   if (exactLocal || (parsed.cardId != null && card.id.toLowerCase().startsWith(`${parsed.cardId}-`))) return 2
   return 3
@@ -483,7 +577,7 @@ export async function searchCards(
   const expansion = setId?.trim() || null
   if (!expansion && !parsed.cardId && parsed.name.length < 2) return []
   return dedupe(
-    `search:${language}:${expansion ?? ''}:${parsed.cardId ?? ''}:${parsed.name}:${parsed.localId ?? ''}`,
+    `search:${language}:${expansion ?? ''}:${parsed.cardId ?? ''}:${parsed.name}:${parsed.localId ?? ''}:${parsed.filters.join(',')}`,
     () => runSearch(parsed, expansion, language),
   )
 }
@@ -510,6 +604,7 @@ async function runSearch(parsed: ParsedQuery, expansion: string | null, language
     catalog = []
   }
   const setsById = new Map(catalog.map((set) => [set.id, set]))
+  const dates = await westernReleaseDates()
 
   return merged
     .filter((card) => (language === 'EN' ? Boolean(card.nameEn) : Boolean(card.nameEs || card.nameEn)))
@@ -542,21 +637,10 @@ async function runSearch(parsed: ParsedQuery, expansion: string | null, language
         imageFallbackUrl: images[1] ?? null,
         imageEs: card.imageEs,
         imageEn: card.imageEn,
-        rank: searchRank(card, parsed),
-        hasImage: images.length > 0,
       }
     })
-    .sort((a, b) => {
-      if (a.rank !== b.rank) return a.rank - b.rank
-      if (a.rank === 1) {
-        const baseBoost = Number(a.setId !== 'base1') - Number(b.setId !== 'base1')
-        if (baseBoost !== 0) return baseBoost
-      }
-      if (a.rank <= 1 && a.setId !== b.setId) return a.setId.localeCompare(b.setId)
-      if (a.hasImage !== b.hasImage) return Number(b.hasImage) - Number(a.hasImage)
-      return a.name.localeCompare(b.name, language === 'EN' ? 'en' : 'es')
-    })
-    .map(({ rank: _rank, hasImage: _hasImage, ...hit }) => hit)
+    .filter((hit) => hitMatchesFilters(parsed.filters, hit))
+    .sort((left, right) => compareSearchHits(left, right, dates, parsed))
 }
 
 const VARIANT_TTL_MS = 24 * 60 * 60 * 1000

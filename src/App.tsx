@@ -90,7 +90,8 @@ function AppShell() {
       if (active) setSession(data.session)
     })
 
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      if (!next && event !== 'SIGNED_OUT') return
       setSession(next)
     })
 

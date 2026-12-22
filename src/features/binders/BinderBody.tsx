@@ -8,8 +8,10 @@ import { useMarketIntent } from '../market'
 import { variantLabel } from '../../services/cardVariants'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
+import { PriceDeltaPill } from '../search/PriceDeltaPill'
 import { filterHistory, historyChange, PriceHistoryCard, type HistoryRange } from '../search/PriceHistoryCard'
 import { loadPriceDeltas, type PriceDelta } from '../../services/priceHistory'
+import { matchesSearchQuery } from '../../services/tcgdex'
 import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
@@ -36,10 +38,6 @@ function MetricCard({ label, value, tone }: { label: string; value: string; tone
       <p className={`mt-2 font-display text-xl leading-none font-bold tracking-tight tabular-nums sm:text-2xl ${color}`}>{value}</p>
     </div>
   )
-}
-
-function fold(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
 function parseBound(value: string): number | null {
@@ -384,11 +382,10 @@ function BinderCardsTab({
   }, [deltaKey, cardLang, lines])
 
   const shown = useMemo(() => {
-    const needle = fold(query.trim())
     const min = parseBound(minPrice)
     const max = parseBound(maxPrice)
     const next = lines.filter((line) => {
-      if (needle && !fold(line.name).includes(needle) && !fold(line.numberLabel).includes(needle)) return false
+      if (query.trim() && !matchesSearchQuery(query, [line.name, line.numberLabel, line.setName])) return false
       if (language !== 'all' && line.language !== language) return false
       if (condition !== 'all' && line.condition !== condition) return false
       if (min != null && (line.intercambio == null || line.intercambio < min)) return false
@@ -670,12 +667,7 @@ export function BinderCardList({
                   <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px]">{line.condition}</span>
                 </p>
                 <p className="mt-1 text-sm font-bold text-paper tabular-nums">{money(line.intercambio)}</p>
-                {delta ? (
-                  <p className={`text-[11px] tabular-nums ${delta.deltaMxn > 0 ? 'text-up' : delta.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
-                    {delta.deltaMxn > 0 ? '+' : ''}
-                    {money(delta.deltaMxn)}
-                  </p>
-                ) : null}
+                {delta ? <PriceDeltaPill delta={delta} money={money} /> : null}
               </div>
             </button>
             <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-2">
