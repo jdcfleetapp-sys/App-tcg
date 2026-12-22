@@ -15,6 +15,7 @@ import { TradeHistory } from './TradeHistory'
 import { CardImage } from '../search/CardImage'
 import { TradeSources } from './TradeSources'
 import { resolveTradeLineImages } from './tradeImages'
+import { peso, tradeSideTotal } from './tradeTotals'
 
 const PRESETS = [100, 85, 80, 70] as const
 
@@ -36,15 +37,6 @@ function suggestDraftName(give: TradeLine[], receive: TradeLine[]): string {
   const name = lead ? `${lead} · ${date}` : `Cambio ${date}`
   return name.slice(0, 80)
 }
-
-function rawTotal(lines: TradeLine[]): number {
-  return lines.reduce((sum, line) => sum + (line.intercambio ?? 0) * line.quantity, 0)
-}
-
-function adjusted(lines: TradeLine[], percent: number): number {
-  return Math.round(rawTotal(lines) * percent) / 100
-}
-
 
 export function TradePanel({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
   const trade = useTrade()
@@ -72,10 +64,8 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
     }
   }, [])
 
-  const giveCards = adjusted(trade.give, trade.givePercent)
-  const receiveCards = adjusted(trade.receive, trade.receivePercent)
-  const giveValue = giveCards + trade.giveCashMxn
-  const receiveValue = receiveCards + trade.receiveCashMxn
+  const giveValue = tradeSideTotal(trade.give, trade.givePercent, trade.giveCashMxn)
+  const receiveValue = tradeSideTotal(trade.receive, trade.receivePercent, trade.receiveCashMxn)
   const diff = receiveValue - giveValue
   const searchRef = useRef<HTMLInputElement>(null)
   const [addSide, setAddSide] = useState<TradeSide>('give')
@@ -137,6 +127,12 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
     }
   }, [session?.user.id, tab])
 
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
   return (
     <section aria-label="Intercambio" className="py-3">
       <div className="flex max-w-full flex-wrap gap-1 rounded-full border border-line p-0.5" role="tablist" aria-label="Intercambio">
@@ -152,7 +148,10 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
             type="button"
             role="tab"
             aria-selected={tab === id}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              setTab(id)
+              setNotice(null)
+            }}
             className={`min-h-9 rounded-full px-3 py-1.5 text-xs sm:px-4 sm:text-sm ${
               tab === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
             }`}
@@ -161,7 +160,19 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
           </button>
         ))}
       </div>
-      {notice ? <p className="mt-3 font-mono text-xs text-lime">{notice}</p> : null}
+      {notice ? (
+        <div className="mt-3 flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2">
+          <p className="min-w-0 flex-1 text-sm text-paper">{notice}</p>
+          <button
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setNotice(null)}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-muted hover:text-paper"
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
 
       {tab === 'historial' ? (
         session ? (
@@ -394,8 +405,8 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
       {closeOpen ? (
         <CloseTradeDialog
           session={session}
-          giveTotal={giveCards}
-          receiveTotal={receiveCards}
+          giveTotal={giveValue}
+          receiveTotal={receiveValue}
           onClose={() => setCloseOpen(false)}
           onSaved={(result, warning) => {
             const draftId = activeDraftId
@@ -573,7 +584,7 @@ function TradeColumn({
                 {line.photos.length > 0 ? ' · con fotos' : ''}
               </p>
               <p className="mt-1 text-sm tabular-nums">
-                {line.intercambio == null ? 'Sin precio' : money(line.intercambio)}
+                {line.intercambio == null ? 'Sin precio' : money(peso(line.intercambio))}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
@@ -739,9 +750,9 @@ function CloseTradeDialog({
         counterpartyName: name.trim() || null,
         givePercent: trade.givePercent,
         receivePercent: trade.receivePercent,
-        giveTotalMxn: Math.round(giveTotal * 100) / 100,
-        receiveTotalMxn: Math.round(receiveTotal * 100) / 100,
-        cashDiffMxn: Math.round(trade.cashDiffMxn * 100) / 100,
+        giveTotalMxn: giveTotal,
+        receiveTotalMxn: receiveTotal,
+        cashDiffMxn: peso(trade.receiveCashMxn) - peso(trade.giveCashMxn),
         currencyDisplay: currency,
         notes: notes.trim() || null,
         syncedBinderId: sync ? binderId : null,
@@ -755,7 +766,7 @@ function CloseTradeDialog({
           condition: line.condition,
           variant: line.variantId,
           quantity: line.quantity,
-          unitValueMxn: line.intercambio ?? 0,
+          unitValueMxn: peso(line.intercambio ?? 0),
           binderCardId: line.binderCardId,
           photos: line.photos,
         })),
@@ -789,7 +800,7 @@ function CloseTradeDialog({
           Cerrar intercambio
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Yo doy {money(giveTotal + trade.giveCashMxn)} · Yo recibo {money(receiveTotal + trade.receiveCashMxn)}
+          Yo doy {money(giveTotal)} · Yo recibo {money(receiveTotal)}
         </p>
         <label className="mt-4 block text-[11px] tracking-wider text-zinc-400 uppercase">
           ¿Con quién fue el trato?

@@ -5,7 +5,7 @@ export type FolderPreview = {
   quantity: number
   value: number
   ready: boolean
-  thumbs: { cardId: string; name: string; imageUrl: string | null; number: string }[]
+  thumbs: { cardId: string; name: string; imageUrl: string | null; number: string; language?: string | null }[]
 }
 
 type CacheEntry = {

@@ -54,6 +54,9 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [ ] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres.
 - [ ] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**
 - [ ] **Soporte para Cartas Gradeadas (Slabs):** registro de certificadora (`PSA`, `BGS`, `CGC`, `TAG`, `ACE`) y grado.
+  - **Punto de la ficha:** panel `Gradeadas` en la columna derecha de `CardSheet`, justo debajo de `Referencia de precios` y encima de `Acciones`. La cotización raw (`NM`–`DMG`, Intercambio / Efectivo / Tienda) se queda como está. El panel elige certificadora y grado, y muestra precio de mercado en MXN (`tabular-nums`) y **pop** (cuántas copias existen en ese grado). Si no hay fuente real, se muestra `Sin dato` y no se inventa un precio.
+  - **Alta a carpeta:** con un grado seleccionado, `Mi colección` → `+ Agregar a carpeta` y `Editar detalles` guardan esa copia como slab (`certificadora`, `grado`, número de certificado opcional), distinta de una copia raw de la misma carta. La carpeta muestra el badge del grado y el valor del portafolio usa el precio gradeado cuando existe.
+  - **Datos:** TCGCSV hoy cotiza raw. Precio y pop de slabs entran solo con una fuente verificable y caché; el historial de la ficha puede sumar la serie del grado elegido sin mezclarla con la serie raw.
 - [ ] **Escáner vinculado por QR (PC ↔ Celular):** generar un QR temporal en escritorio y recibir en vivo las cartas escaneadas desde la cámara del celular mediante Supabase Realtime (Broadcast).
 - [ ] **Plan PRO (Freemium):** 5 carpetas gratis / ilimitadas en PRO, escaneos ilimitados, exportación de inventario y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
 

@@ -13,6 +13,7 @@ import { filterHistory, historyChange, PriceHistoryCard, type HistoryRange } fro
 import { loadPriceDeltas, type PriceDelta } from '../../services/priceHistory'
 import { matchesSearchQuery } from '../../services/tcgdex'
 import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
+import { readBinderCardNote, writeBinderCardNote } from './binderNotes'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
 const VARIANTS = [
@@ -635,15 +636,29 @@ export function BinderCardList({
     setMenuId(null)
   }
 
+  const editingLine = editing ? (lines.find((line) => line.id === editing) ?? null) : null
+  const editor =
+    editingLine && onSave ? (
+      <CardEditor
+        line={editingLine}
+        onClose={() => setEditing(null)}
+        onSave={async (patch) => {
+          await onSave(editingLine.id, patch)
+          setEditing(null)
+        }}
+      />
+    ) : null
+
   if (view === 'grid') {
     return (
+      <>
       <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {lines.map((line) => {
           const delta = deltas?.get(line.cardId)
           return (
           <li
             key={line.id}
-            className={`relative overflow-visible rounded-xl border border-line bg-surface ${editing === line.id ? 'col-span-full' : ''}`}
+            className="relative overflow-visible rounded-xl border border-line bg-surface"
           >
             <button type="button" onClick={() => openLine(line)} className="block w-full touch-manipulation text-left">
               <span className="grid place-items-center bg-surface px-2 pt-2">
@@ -719,26 +734,17 @@ export function BinderCardList({
                 ) : null}
               </div>
             ) : null}
-            {editing === line.id && onSave ? (
-              <div className="px-2 pb-2">
-                <CardEditor
-                  line={line}
-                  onClose={() => setEditing(null)}
-                  onSave={async (patch) => {
-                    await onSave(line.id, patch)
-                    setEditing(null)
-                  }}
-                />
-              </div>
-            ) : null}
           </li>
           )
         })}
       </ul>
+      {editor}
+      </>
     )
   }
 
   return (
+    <>
     <ul className="divide-y divide-line border-b border-line">
       {lines.map((line) => (
         <li key={line.id} className="py-3">
@@ -814,19 +820,11 @@ export function BinderCardList({
               </div>
             ) : null}
           </div>
-          {editing === line.id && onSave ? (
-            <CardEditor
-              line={line}
-              onClose={() => setEditing(null)}
-              onSave={async (patch) => {
-                await onSave(line.id, patch)
-                setEditing(null)
-              }}
-            />
-          ) : null}
         </li>
       ))}
     </ul>
+    {editor}
+    </>
   )
 }
 
@@ -886,109 +884,194 @@ function CardEditor({
   const [variant, setVariant] = useState(line.variant)
   const [quantity, setQuantity] = useState(String(line.quantity))
   const [paid, setPaid] = useState(line.pricePaid == null ? '' : String(line.pricePaid))
+  const [notes, setNotes] = useState(() => readBinderCardNote(line.id))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const options = VARIANTS.includes(variant) ? VARIANTS : [variant, ...VARIANTS]
 
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   return (
-    <form
-      className="mt-3 grid gap-2 border border-line p-3"
-      onSubmit={(event) => {
-        event.preventDefault()
-        const count = Number(quantity)
-        if (!Number.isInteger(count) || count < 1) {
-          setError('La cantidad tiene que ser un entero mayor que cero.')
-          return
-        }
-        const trimmed = paid.trim().replace(',', '.')
-        let pricePaidMxn: number | null = null
-        if (trimmed) {
-          const numeric = Number(trimmed)
-          if (!Number.isFinite(numeric) || numeric < 0) {
-            setError('El precio pagado no es válido.')
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3" role="presentation">
+      <button type="button" aria-label="Cerrar edición" className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="card-editor-title"
+        className="relative z-10 max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const count = Number(quantity)
+          if (!Number.isInteger(count) || count < 1) {
+            setError('La cantidad tiene que ser un entero mayor que cero.')
             return
           }
-          pricePaidMxn = numeric
-        }
-        setBusy(true)
-        setError(null)
-        void onSave({
-          language,
-          condition,
-          variant: variant || 'normal',
-          quantity: count,
-          pricePaidMxn,
-        })
-          .catch((reason: unknown) => {
-            setError(reason instanceof Error ? reason.message : 'No pude guardar la carta.')
+          const trimmed = paid.trim().replace(',', '.')
+          let pricePaidMxn: number | null = null
+          if (trimmed) {
+            const numeric = Number(trimmed)
+            if (!Number.isFinite(numeric) || numeric < 0) {
+              setError('El precio pagado no es válido.')
+              return
+            }
+            pricePaidMxn = numeric
+          }
+          setBusy(true)
+          setError(null)
+          writeBinderCardNote(line.id, notes)
+          void onSave({
+            language,
+            condition,
+            variant: variant || 'normal',
+            quantity: count,
+            pricePaidMxn,
           })
-          .finally(() => setBusy(false))
-      }}
-    >
-      <div className="grid grid-cols-2 gap-px bg-line">
-        {(line.language === 'JP' ? (['JP'] as const) : (['ES-LATAM', 'EN'] as const)).map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={language === item}
-            onClick={() => setLanguage(item)}
-            className={`py-2 font-mono text-[11px] ${language === item ? 'bg-lime text-ink' : 'bg-ink text-muted'}`}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
-      <div className="grid grid-cols-5 gap-px bg-line">
-        {CONDITIONS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={condition === item}
-            onClick={() => setCondition(item)}
-            className={`py-2 font-mono text-[11px] ${condition === item ? 'bg-lime text-ink' : 'bg-ink text-muted'}`}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
-      <select
-        aria-label="Variante"
-        value={variant}
-        onChange={(event) => setVariant(event.target.value)}
-        className="border border-line bg-ink px-2 py-2 text-sm text-paper"
+            .catch((reason: unknown) => {
+              setError(reason instanceof Error ? reason.message : 'No pude guardar la carta.')
+            })
+            .finally(() => setBusy(false))
+        }}
       >
-        {options.map((item) => (
-          <option key={item} value={item}>
-            {variantLabel(item)}
-          </option>
-        ))}
-      </select>
-      <div className="grid grid-cols-2 gap-2">
-        <input
-          inputMode="numeric"
-          value={quantity}
-          onChange={(event) => setQuantity(event.target.value)}
-          aria-label="Cantidad"
-          className="border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
-        />
-        <input
-          inputMode="decimal"
-          value={paid}
-          onChange={(event) => setPaid(event.target.value)}
-          placeholder="Pagado MXN"
-          aria-label="Precio pagado MXN"
-          className="border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
-        />
-      </div>
-      {error ? <p className="font-mono text-xs text-alert">{error}</p> : null}
-      <div className="grid grid-cols-2 gap-2">
-        <button type="submit" disabled={busy} className="bg-lime py-2 font-display text-sm text-ink uppercase">
-          Guardar
-        </button>
-        <button type="button" onClick={onClose} className="border border-line py-2 font-display text-sm uppercase">
-          Cancelar
-        </button>
-      </div>
-    </form>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id="card-editor-title" className="font-display text-lg font-semibold tracking-tight text-paper">
+            Editar carta
+          </h2>
+          <button
+            type="button"
+            aria-label="Cerrar"
+            onClick={onClose}
+            className="grid h-8 w-8 place-items-center rounded-full text-muted hover:text-paper"
+          >
+            ×
+          </button>
+        </div>
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+          <div className="flex gap-3 sm:w-36 sm:shrink-0 sm:flex-col">
+            <CardImage
+              src={line.imageUrl}
+              fallbackSrc={line.imageUrl}
+              lang={line.language}
+              name={line.name}
+              number={line.numberLabel}
+              className="w-28 shrink-0 rounded-lg object-contain sm:w-32"
+            />
+            <div className="min-w-0">
+              <p className="line-clamp-2 text-sm font-semibold text-paper">{line.name}</p>
+              <p className="mt-1 text-xs text-muted">
+                {[line.numberLabel, line.setName].filter(Boolean).join(' · ') || '—'}
+              </p>
+            </div>
+          </div>
+          <div className="grid min-w-0 flex-1 gap-2">
+            <label className="text-xs text-muted">
+              Cantidad
+              <input
+                inputMode="numeric"
+                value={quantity}
+                onChange={(event) => setQuantity(event.target.value)}
+                aria-label="Cantidad"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums outline-none"
+              />
+            </label>
+            <div>
+              <p className="text-xs text-muted">Idioma</p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {(['EN', 'ES-LATAM', 'JP'] as const).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={language === item}
+                    onClick={() => setLanguage(item)}
+                    className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                      language === item ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-xs text-muted">Condición</p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {CONDITIONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={condition === item}
+                    onClick={() => setCondition(item)}
+                    className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                      condition === item ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="text-xs text-muted">
+              Variante
+              <select
+                aria-label="Variante"
+                value={variant}
+                onChange={(event) => setVariant(event.target.value)}
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+              >
+                {options.map((item) => (
+                  <option key={item} value={item}>
+                    {variantLabel(item)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs text-muted">
+              Precio de compra
+              <input
+                inputMode="decimal"
+                value={paid}
+                onChange={(event) => setPaid(event.target.value)}
+                placeholder="MXN"
+                aria-label="Precio de compra"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums outline-none"
+              />
+            </label>
+            <label className="text-xs text-muted">
+              Notas
+              <textarea
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                maxLength={500}
+                rows={2}
+                aria-label="Notas"
+                className="mt-1 w-full rounded-lg border border-line bg-subtle px-2 py-1.5 text-sm text-paper outline-none"
+              />
+            </label>
+          </div>
+        </div>
+        {error ? <p className="mt-2 text-xs text-alert">{error}</p> : null}
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full border border-line px-3 py-1.5 text-sm font-semibold text-paper"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-full bg-lime px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-50"
+          >
+            Guardar cambios
+          </button>
+        </div>
+      </form>
+    </div>
   )
 }

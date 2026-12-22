@@ -263,7 +263,8 @@ function FolderCard({
               <CardImage
                 key={thumb.cardId}
                 src={thumb.imageUrl}
-                fallbackSrc={null}
+                fallbackSrc={thumb.imageUrl}
+                lang={thumb.language === 'EN' || thumb.language === 'JP' || thumb.language === 'ES-LATAM' ? thumb.language : 'ES-LATAM'}
                 name={thumb.name}
                 number={thumb.number}
                 className="h-full w-full object-contain"
@@ -365,9 +366,11 @@ function previewFromLines(
   ready: boolean,
 ): FolderPreview {
   const ranked = [...lines].sort((left, right) => (right.intercambio ?? 0) * right.quantity - (left.intercambio ?? 0) * left.quantity)
+  const pictured = ranked.filter((line) => Boolean(line.imageUrl))
+  const rest = ranked.filter((line) => !line.imageUrl)
   const seen = new Set<string>()
   const thumbs: FolderPreview['thumbs'] = []
-  for (const line of ranked) {
+  for (const line of [...pictured, ...rest]) {
     if (seen.has(line.cardId)) continue
     seen.add(line.cardId)
     thumbs.push({
@@ -375,6 +378,7 @@ function previewFromLines(
       name: line.name,
       imageUrl: line.imageUrl,
       number: line.numberLabel,
+      language: line.language,
     })
     if (thumbs.length === 4) break
   }
@@ -456,10 +460,28 @@ function OpenedBinder({
 
   useEffect(() => {
     if (!ready || refreshing) return
+    const ranked = [...lines].sort((left, right) => (right.intercambio ?? 0) * right.quantity - (left.intercambio ?? 0) * left.quantity)
+    const pictured = ranked.filter((line) => Boolean(line.imageUrl))
+    const rest = ranked.filter((line) => !line.imageUrl)
+    const seen = new Set<string>()
+    const thumbs: { cardId: string; name: string; imageUrl: string | null; number: string; language?: string | null }[] = []
+    for (const line of [...pictured, ...rest]) {
+      if (seen.has(line.cardId)) continue
+      seen.add(line.cardId)
+      thumbs.push({
+        cardId: line.cardId,
+        name: line.name,
+        imageUrl: line.imageUrl,
+        number: line.numberLabel,
+        language: line.language,
+      })
+      if (thumbs.length === 4) break
+    }
     patchFolderPreview(binder.id, {
       quantity: totals.quantity,
       value: totals.intercambio,
       ready: true,
+      thumbs,
     })
   }, [binder.id, ready, refreshing, totals.intercambio, totals.quantity])
 

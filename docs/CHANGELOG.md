@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Modal de carta, Cambios visuales y totales al peso
+
+- **Bloque:** Carpetas, Cambios, docs.
+- **Resumen:** Editar una carta en Carpetas abre un modal centrado `max-w-lg` con miniatura, cantidad, idioma, condición, variante, precio de compra y notas. Las notas quedan en este navegador porque `binder_cards` no tiene columna `notes`. En Cambios, toda la fila del catálogo agrega la carta al lado activo, con hover lima y badge `✓ ×N`. `Agregar desde Mi Carpeta` abre una cuadrícula de fotos con buscador. El Historial muestra cada trato como recibo en dos columnas, con miniaturas, efectivo y subtotal. Los totales de columna, balance, cierre e historial nuevo usan el mismo redondeo al peso. El collage de carpetas completa 4 miniaturas, y el aviso de guardado se cierra al cambiar de pestaña, a los 5 segundos o con `×`.
+- **Archivos:** `src/features/binders/BinderBody.tsx`, `src/features/binders/binderNotes.ts`, `src/features/binders/BindersPanel.tsx`, `src/features/binders/folderPreviewCache.ts`, `src/features/trade/TradePanel.tsx`, `src/features/trade/TradeSources.tsx`, `src/features/trade/TradeHistory.tsx`, `src/features/trade/tradeTotals.ts`, `docs/CHANGELOG.md`.
+
+## 2026-12-21 — Roadmap: precio, pop y carpeta de cartas gradeadas
+
+- **Bloque:** docs.
+- **Resumen:** El roadmap detalla el soporte de slabs. En la ficha, el bloque `Gradeadas` va debajo de `Referencia de precios`: certificadora, grado, precio en MXN y pop. Con un grado elegido, la carta se puede agregar a la carpeta como slab, separada de la copia raw.
+- **Archivos:** `docs/ROADMAP.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Pills de precio, gráfica de portafolio, búsqueda combinada y carpetas estables
 
 - **Bloque:** Explorar, Expansiones, Carpetas, Cambios, docs.
