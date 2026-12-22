@@ -73,7 +73,9 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
   const [imageTick, setImageTick] = useState(0)
 
   useEffect(() => {
-    const missing = [...trade.give, ...trade.receive].filter((line) => !line.imageUrl)
+    const missing = [...trade.give, ...trade.receive].filter(
+      (line) => !line.imageUrl || (/assets\.tcgdex\.net/i.test(line.imageUrl) && /30th-c/i.test(line.cardId)),
+    )
     for (const line of missing) {
       if (resolvingImages.current.has(line.cardId)) continue
       resolvingImages.current.add(line.cardId)
@@ -565,7 +567,7 @@ function TradeColumn({
             <CardImage
               src={line.imageUrl}
               fallbackSrc={line.imageFallbackUrl}
-              imageMarket={line.imageFallbackUrl}
+              imageMarket={line.imageFallbackUrl || line.imageUrl}
               lang={line.language}
               name={line.name}
               number={line.numberLabel}
@@ -627,9 +629,10 @@ function TradeColumn({
                 </button>
                 <button
                   type="button"
+                  title="Quitar carta"
                   aria-label={`Quitar ${line.name}`}
                   onClick={() => onRemove(line.key)}
-                  className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-paper"
+                  className="grid h-8 w-8 place-items-center rounded-full border border-line bg-subtle text-sm font-semibold text-paper transition-colors hover:border-down hover:bg-down/10 hover:text-down"
                 >
                   ×
                 </button>

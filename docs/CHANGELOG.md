@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Fotos de Cambios, Mew RGB, PWA y Destacadas
+
+- **Bloque:** Cambios, Expansiones, Explorar, Carpetas, PWA, Supabase, docs.
+- **Resumen:** Al agregar una carta en Cambios se guarda la URL de imagen ya resuelta, incluido el arte TCGCSV de `30th-c` y de sets sin foto en TCGdex, y `Yo doy` / `Yo recibo` la muestran de inmediato. El `×` de cada carta lleva `title="Quitar carta"` y hover rojo. En `30th Celebration`, Mew `B/161`, `G/161` y `R/161` usan la foto TCGCSV de su número (`R/RGB`, `B/RGB`, `G/RGB`) en lugar del Mew genérico. El Service Worker sigue en `autoUpdate` con `skipWaiting`, `clientsClaim` y `cleanupOutdatedCaches`; al cambiar el controlador la app recarga una sola vez por deploy. Carpetas no vuelve a pintar skeletons si ya hay carpetas cargadas al regresar de otra pestaña. Destacadas solo incluye cartas con `https` y oculta las que agotan sus fotos.
+- **Archivos:** `src/features/trade/TradePanel.tsx`, `src/features/trade/TradeSources.tsx`, `src/features/trade/tradeImages.ts`, `src/context/TradeContext.tsx`, `src/services/sets.ts`, `src/services/tcgdex.ts`, `supabase/functions/tcgcsv-prices/match.ts`, `src/lib/deployReload.ts`, `src/main.tsx`, `src/features/binders/BindersPanel.tsx`, `src/context/activeBinder.tsx`, `src/features/search/SearchPanel.tsx`, `src/features/search/ExploreGrid.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Explorar variado y páginas legales
 
 - **Bloque:** Explorar, legal, docs.

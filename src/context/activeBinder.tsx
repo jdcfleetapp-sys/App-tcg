@@ -86,7 +86,12 @@ async function loadCards(binderId: string, token: number, background = false) {
 
 async function loadForSession(session: Session | null, background = false) {
   const token = ++loadToken
-  const keepView = background && snapshot.bindersReady && snapshot.session?.user.id === session?.user.id
+  const sameUser = Boolean(session?.user.id && session.user.id === snapshot.session?.user.id)
+  const keepView =
+    Boolean(session) &&
+    sameUser &&
+    snapshot.bindersReady &&
+    (background || snapshot.binders.length > 0)
   commit({ session, authReady: true, error: null })
   if (!session) {
     remember(null)

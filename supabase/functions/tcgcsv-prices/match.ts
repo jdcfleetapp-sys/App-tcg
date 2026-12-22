@@ -320,13 +320,16 @@ export function marketImages(products: TcgcsvProduct[]): { images: Record<string
 
   const images: Record<string, string> = {}
   if (useNumbers) {
-    for (const row of numbered) {
+    const assign = (row: { raw: string | null; image: string }, allowOtherDenom: boolean) => {
       const denom = row.raw!.includes('/') ? (row.raw!.split('/')[1]?.trim() ?? '') : ''
-      if (sharedDenom && denom && denom !== mode) continue
+      if (!allowOtherDenom && sharedDenom && denom && denom !== mode) return
       const key = normalizeCollector(row.raw!)
-      if (!key || images[key]) continue
+      if (!key || images[key]) return
       images[key] = row.image
     }
+    for (const row of numbered) assign(row, false)
+    // Secretos con otro denominador (`R/RGB`, `168/161`) conservan su foto si el número no choca.
+    for (const row of numbered) assign(row, true)
   }
 
   const names: Record<string, string> = {}

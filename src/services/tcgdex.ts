@@ -255,6 +255,14 @@ function setIdOf(cardId: string, localId: string): string {
   return dash > 0 ? raw.slice(0, dash) : raw
 }
 
+function needsMarketArt(setId: string, localId: string, imageUrl: string | null): boolean {
+  if (!imageUrl || setId === '30th-c') return true
+  if (setId !== '30th') return false
+  if (!/^\d+$/.test(localId.trim())) return true
+  const numeric = Number(localId)
+  return Number.isFinite(numeric) && numeric > 161
+}
+
 function sameLocalId(cardLocalId: string, wanted: string): boolean {
   if (cardLocalId.toLowerCase() === wanted.toLowerCase()) return true
   if (!/^\d+$/.test(cardLocalId) || !/^\d+$/.test(wanted)) return false
@@ -877,10 +885,10 @@ async function cacheToDetail(
       : { imageUrl: high, imageFallbackUrl: null }
   const displayName = japanese ? readableJapaneseCardName(row.name_en) : row.name_en
   const marketImage =
-    japanese || setId === '30th-c' || !images.imageUrl
+    japanese || needsMarketArt(setId, localId, images.imageUrl)
       ? await marketImageForCard(row.card_id, localId, displayName, setId, setNameEn || row.set_name || setId)
       : null
-  const preferMarket = Boolean(marketImage) && (setId === '30th-c' || !images.imageUrl)
+  const preferMarket = Boolean(marketImage) && needsMarketArt(setId, localId, images.imageUrl)
   return {
     id: row.card_id,
     nameEn: displayName,
@@ -1329,10 +1337,10 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
   const setName = setNameEs || setNameEn || expansionId.toUpperCase()
   const total = positive(spanish?.set?.cardCount?.total) ?? positive(english?.set?.cardCount?.total)
   const images = assetPair(spanish?.image, english?.image, 'high')
-  const marketImage =
-    !images.imageUrl || expansionId === '30th-c'
-      ? await marketImageForCard(cardId, localId, nameEn, expansionId, setNameEn || setName)
-      : null
+  const marketImage = needsMarketArt(expansionId, localId, images.imageUrl)
+    ? await marketImageForCard(cardId, localId, nameEn, expansionId, setNameEn || setName)
+    : null
+  const preferMarket = Boolean(marketImage) && needsMarketArt(expansionId, localId, images.imageUrl)
   const detail: CardDetail = {
     id: cardId,
     nameEn,
@@ -1343,9 +1351,8 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
     localId,
     numberLabel: formatCollectorNumber(localId, total),
     rarity: english?.rarity || spanish?.rarity || '',
-    imageUrl: expansionId === '30th-c' ? marketImage || images.imageUrl : images.imageUrl || marketImage,
-    imageFallbackUrl:
-      expansionId === '30th-c' ? images.imageUrl || images.imageFallbackUrl : images.imageFallbackUrl || marketImage,
+    imageUrl: preferMarket ? marketImage : images.imageUrl || marketImage,
+    imageFallbackUrl: preferMarket ? images.imageUrl || images.imageFallbackUrl : images.imageFallbackUrl || marketImage,
     tcgUsd: preferred?.tcgUsd ?? null,
     cmEur: preferred?.cmEur ?? null,
     variants,

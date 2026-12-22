@@ -62,7 +62,9 @@ export async function attachTradeSearchImages(hits: CardHit[], language: CardLan
           )
           if (!found) continue
           hit.imageMarket = found
-          if (!hit.imageUrl) hit.imageUrl = found
+          const classic = hit.setId === '30th-c' || hit.id.startsWith('30th-c-')
+          const rgb = hit.setId === '30th' && !/^\d+$/.test((hit.localId || '').trim())
+          if (!hit.imageUrl || classic || rgb) hit.imageUrl = found
         }
       } catch {
         // La fila sigue con el arte de TCGdex si el set no trae foto de mercado.
@@ -83,7 +85,8 @@ export async function resolveTradeLineImages(line: {
     const detail = await getCardDetail(line.cardId)
     if (sameName(line.name, detail.nameEn, detail.nameEs, detail.nameJa)) {
       const images = pickTradeImages(detail.imageUrl, detail.imageFallbackUrl)
-      if (images.imageUrl) return images
+      const brokenClassic = /30th-c/i.test(line.cardId) && Boolean(images.imageUrl && /assets\.tcgdex\.net/i.test(images.imageUrl))
+      if (images.imageUrl && !brokenClassic) return images
     }
   } catch {
     // Si el id no responde, se busca por el nombre visible de la carta.

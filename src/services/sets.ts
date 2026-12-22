@@ -448,7 +448,7 @@ export async function getSetCards(
     for (const row of english?.cards ?? []) addCard(byId, row, 'en', total, serieId, setId)
     for (const row of spanish?.cards ?? []) addCard(byId, row, 'es', total, serieId, setId)
     const cards = [...byId.values()].sort((a, b) => compareLocalId(a.localId, b.localId))
-    if (cards.some((card) => !card.imageFromApi)) {
+    if (cards.some((card) => !card.imageFromApi) || setId === '30th' || setId === '30th-c') {
       await fillMissingCardImages(setId, hint?.nameEn ?? english?.name ?? '', cards)
     }
     const checklist = {
@@ -470,16 +470,30 @@ export function collectionTarget(set: CatalogSet): number | null {
   return set.cardCountTotal ?? set.cardCountOfficial
 }
 
+function preferMarketArt(card: SetCard): boolean {
+  if (!card.imageMarket) return false
+  const setId = setIdFromCard(card.id)
+  if (setId === '30th-c' || !card.imageFromApi) return true
+  if (setId !== '30th') return false
+  if (!/^\d+$/.test(card.localId.trim())) return true
+  const numeric = Number(card.localId)
+  return Number.isFinite(numeric) && numeric > 161
+}
+
 export function cardImageSources(card: SetCard, language: CardLanguage): string[] {
   const urls: string[] = []
   const push = (base: string | null, ext: 'webp' | 'png') => {
     const url = sizedCard(base, ext)
     if (url && !urls.includes(url)) urls.push(url)
   }
+  const pushMarket = () => {
+    if (card.imageMarket && !urls.includes(card.imageMarket)) urls.push(card.imageMarket)
+  }
+  if (preferMarketArt(card)) pushMarket()
   if (language === 'JP') {
     push(card.imageEn || card.imageEs, 'webp')
     push(card.imageEn || card.imageEs, 'png')
-    if (card.imageMarket && !urls.includes(card.imageMarket)) urls.push(card.imageMarket)
+    pushMarket()
     return urls
   }
   const active = language === 'EN' ? card.imageEn : card.imageEs
@@ -488,7 +502,7 @@ export function cardImageSources(card: SetCard, language: CardLanguage): string[
   push(english, 'webp')
   push(active, 'png')
   push(english, 'png')
-  if (card.imageMarket && !urls.includes(card.imageMarket)) urls.push(card.imageMarket)
+  pushMarket()
   return urls
 }
 
@@ -852,11 +866,21 @@ export async function loadSetCardImages(
 }
 
 export function cardImageFromTcgcsv(card: SetCard, maps: TcgcsvCardImages): string | null {
-  const byNumber = maps.byNumber[normalizeCollector(card.localId)]
+  const numberKey = normalizeCollector(card.localId)
+  const byNumber = maps.byNumber[numberKey]
   if (typeof byNumber === 'string' && byNumber.startsWith('https://')) return byNumber
+  const labelKey = normalizeCollector(card.numberLabel)
+  if (labelKey && labelKey !== numberKey) {
+    const byLabel = maps.byNumber[labelKey]
+    if (typeof byLabel === 'string' && byLabel.startsWith('https://')) return byLabel
+  }
+  const named = imageByNameAndNumber(card, maps)
+  if (named) return named
+  // Las Mew RGB (`B`/`G`/`R`) no deben heredar la foto del Mew genérico del mismo set.
+  if (!/^\d+$/.test(card.localId.trim())) return null
   const byName = maps.byName[marketNameKey(card.nameEn || card.name)]
   if (typeof byName === 'string' && byName.startsWith('https://')) return byName
-  return imageByNameAndNumber(card, maps)
+  return null
 }
 
 function imageByNameAndNumber(card: SetCard, maps: TcgcsvCardImages): string | null {
@@ -878,7 +902,6 @@ async function fillMissingCardImages(setId: string, nameEn: string, cards: SetCa
     const maps = await loadSetCardImages(setId, nameEn, market)
     const pending: SetCard[] = []
     for (const card of cards) {
-      if (card.imageFromApi && market !== 'jp') continue
       const url = cardImageFromTcgcsv(card, maps)
       if (url) card.imageMarket = url
       else if (!card.imageFromApi) pending.push(card)
@@ -1138,6 +1161,12 @@ function cacheNumber(value: unknown): number | null {
   return null
 }
 
+function usableImageUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const url = value.trim()
+  return url.startsWith('https://') ? url : null
+}
+
 function cachePriceMxn(
   row: { tcg_usd?: unknown; cm_eur?: unknown; base_en_mxn?: unknown; latam_mxn?: unknown; rarity?: unknown },
   language: CardLanguage,
@@ -1182,7 +1211,7 @@ async function loadCachedFeatured(
       if (typeof row.card_id !== 'string' || !row.card_id.trim()) continue
       const japanese = row.card_id.startsWith('ja:')
       if (language === 'JP' ? !japanese : japanese) continue
-      const imageUrl = typeof row.image_url === 'string' && row.image_url.trim() ? row.image_url.trim() : null
+      const imageUrl = usableImageUrl(row.image_url)
       if (!imageUrl) continue
       if (language === 'ES-LATAM' && !(cacheNumber(row.latam_mxn) != null && (cacheNumber(row.latam_mxn) ?? 0) > 0)) continue
       if (language === 'EN' && !(cacheNumber(row.base_en_mxn) != null && (cacheNumber(row.base_en_mxn) ?? 0) > 0) && !(cacheNumber(row.tcg_usd) != null && (cacheNumber(row.tcg_usd) ?? 0) > 0)) {
@@ -1250,8 +1279,8 @@ async function loadFeaturedFromSet(
         localId: card.localId,
         numberLabel: card.numberLabel,
         setName,
-        imageUrl: sources[0] ?? null,
-        imageFallbackUrl: sources[1] ?? null,
+        imageUrl: usableImageUrl(sources[0]) ?? usableImageUrl(card.imageMarket),
+        imageFallbackUrl: usableImageUrl(sources[1]) ?? usableImageUrl(card.imageMarket),
         priceMxn,
         rarity: quote?.rarity ?? null,
       }
@@ -1320,7 +1349,9 @@ export async function loadFeaturedCards(
     if (batch.status !== 'fulfilled') continue
     for (const card of batch.value) push(card)
   }
-  const shuffled = avoidPreviousBatch(shuffleWithSeed(mixed, `${seed}:${language}`), previousIds)
+  const shuffled = avoidPreviousBatch(shuffleWithSeed(mixed, `${seed}:${language}`), previousIds).filter(
+    (card) => Boolean(usableImageUrl(card.imageUrl) || usableImageUrl(card.imageFallbackUrl)),
+  )
   featuredMemory.set(memoryKey, shuffled)
   return shuffled
 }

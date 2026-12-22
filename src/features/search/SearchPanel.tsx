@@ -192,6 +192,7 @@ export function SearchPanel({
         const seen = new Set<string>()
         for (const card of rows) {
           if (seen.has(card.id)) continue
+          if (!card.imageUrl?.startsWith('https://') && !card.imageFallbackUrl?.startsWith('https://')) continue
           seen.add(card.id)
           unique.push(card)
         }

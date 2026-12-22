@@ -257,8 +257,8 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       condition: draft.condition,
       quantity,
       intercambio: draft.intercambio,
-      imageUrl: draft.imageUrl,
-      imageFallbackUrl: draft.imageFallbackUrl ?? null,
+      imageUrl: draft.imageUrl?.trim() || null,
+      imageFallbackUrl: draft.imageFallbackUrl?.trim() || null,
       binderCardId: draft.binderCardId ?? null,
       photos: draft.photos ?? [],
     }
@@ -297,7 +297,9 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     setSides((current) => {
       const patch = (lines: TradeLine[]) =>
         lines.map((line) =>
-          line.cardId === cardId && !line.imageUrl ? { ...line, imageUrl, imageFallbackUrl } : line,
+          line.cardId === cardId && (!line.imageUrl || /assets\.tcgdex\.net\/.+\/30th-c\//i.test(line.imageUrl))
+            ? { ...line, imageUrl, imageFallbackUrl }
+            : line,
         )
       return { give: patch(current.give), receive: patch(current.receive) }
     })

@@ -52,6 +52,8 @@ export function ExploreGrid({
 }) {
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [marketImages, setMarketImages] = useState<Map<string, string>>(new Map())
+  const [failedImages, setFailedImages] = useState<Set<string>>(new Set())
+  const [marketSettled, setMarketSettled] = useState(false)
   const sentinel = useRef<HTMLDivElement>(null)
   const cardsRef = useRef(cards)
   cardsRef.current = cards
@@ -60,22 +62,27 @@ export function ExploreGrid({
   const uniqueCards = useMemo(() => {
     const seen = new Set<string>()
     return cards.filter((card) => {
-      if (seen.has(card.id)) return false
+      if (seen.has(card.id) || failedImages.has(card.id)) return false
       seen.add(card.id)
       return true
     })
-  }, [cards])
-  const listKey = useMemo(() => uniqueCards.map((card) => card.id).join(','), [uniqueCards])
+  }, [cards, failedImages])
+  const sourceKey = useMemo(() => cards.map((card) => card.id).join(','), [cards])
   const shown = uniqueCards.slice(0, visible)
   const more = visible < uniqueCards.length
 
   useEffect(() => {
     setVisible(PAGE_SIZE)
-  }, [listKey])
+    setFailedImages(new Set())
+    setMarketSettled(false)
+  }, [sourceKey])
 
   useEffect(() => {
     const missing = cardsRef.current.filter((card) => card.setId || card.id.includes('-'))
-    if (missing.length === 0) return
+    if (missing.length === 0) {
+      setMarketSettled(true)
+      return
+    }
     let active = true
     const bySet = new Map<string, ExploreCard[]>()
     for (const card of missing) {
@@ -120,11 +127,12 @@ export function ExploreGrid({
         }
         return next
       })
+      setMarketSettled(true)
     })
     return () => {
       active = false
     }
-  }, [listKey])
+  }, [sourceKey])
 
   useEffect(() => {
     const node = sentinel.current
@@ -185,7 +193,7 @@ export function ExploreGrid({
               >
                 <span className="block overflow-hidden">
                   <CardImage
-                    key={`${card.id}-${imageLang}`}
+                    key={`${card.id}-${imageLang}-${marketSettled ? 'market' : 'pending'}`}
                     src={imageUrl}
                     fallbackSrc={fallback}
                     sources={sources}
@@ -194,6 +202,15 @@ export function ExploreGrid({
                     name={card.name}
                     number={card.numberLabel}
                     className="aspect-[2.5/3.5] w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+                    onExhausted={() => {
+                      if (!marketSettled) return
+                      setFailedImages((current) => {
+                        if (current.has(card.id)) return current
+                        const next = new Set(current)
+                        next.add(card.id)
+                        return next
+                      })
+                    }}
                   />
                 </span>
                 <div className="p-3">

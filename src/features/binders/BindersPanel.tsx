@@ -160,7 +160,7 @@ export function BindersPanel({
               Llegaste al máximo de {FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.
             </p>
           ) : null}
-          {!store.bindersReady ? (
+          {!store.bindersReady && store.binders.length === 0 ? (
             <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 3 }, (_, index) => (
                 <li key={index}>

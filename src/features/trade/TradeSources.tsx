@@ -125,6 +125,10 @@ export function TradeSources({
         language: sourceLang,
       })
       const name = sourceLang === 'JP' ? hit.name : sourceLang === 'EN' ? detail.nameEn : detail.nameEs || detail.nameEn
+      const pictured =
+        hit.imageMarket || hit.imageUrl
+          ? hit
+          : ((await attachTradeSearchImages([hit], sourceLang))[0] ?? hit)
       add(side, {
         cardId: detail.id,
         name,
@@ -136,7 +140,15 @@ export function TradeSources({
         language: sourceLang,
         condition: 'NM',
         intercambio: quote.intercambio,
-        ...pickTradeImages(hit.imageMarket, hit.imageUrl, detail.imageUrl, detail.imageFallbackUrl, hit.imageFallbackUrl),
+        ...pickTradeImages(
+          pictured.imageMarket,
+          pictured.imageUrl,
+          pictured.imageFallbackUrl,
+          pictured.imageEn,
+          pictured.imageEs,
+          detail.imageUrl,
+          detail.imageFallbackUrl,
+        ),
       })
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : 'No pude agregar la carta.')
@@ -158,6 +170,7 @@ export function TradeSources({
       condition: line.condition,
       intercambio: line.intercambio,
       ...pickTradeImages(line.imageUrl),
+
       binderCardId: line.id,
       quantity: 1,
     })
