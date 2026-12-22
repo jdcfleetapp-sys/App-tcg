@@ -250,12 +250,12 @@ function FolderCard({
 
   return (
     <article className="flex h-full flex-col rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-accent-text">
-      <button type="button" onClick={onOpen} className="text-left">
-        <div className="grid h-32 grid-cols-2 grid-rows-2 gap-1.5 overflow-hidden rounded-xl bg-subtle p-2">
+      <button type="button" onClick={onOpen} className="group text-left">
+        <div className="flex h-32 items-center justify-center gap-2.5 overflow-hidden rounded-xl bg-subtle p-3 sm:h-36">
           {!ready ? (
-            <div className="col-span-2 row-span-2 animate-pulse rounded-lg bg-line/60" />
+            <div className="h-full w-full animate-pulse rounded-lg bg-line/60" />
           ) : thumbs.length === 0 ? (
-            <div className="col-span-2 row-span-2 grid place-items-center">
+            <div className="grid h-full w-full place-items-center">
               <FolderOpen size={28} className="text-muted" aria-hidden="true" />
             </div>
           ) : (
@@ -267,7 +267,7 @@ function FolderCard({
                 lang={thumb.language === 'EN' || thumb.language === 'JP' || thumb.language === 'ES-LATAM' ? thumb.language : 'ES-LATAM'}
                 name={thumb.name}
                 number={thumb.number}
-                className="h-full w-full object-contain"
+                className="aspect-[63/88] h-full w-auto max-w-[calc((100%-1.875rem)/4)] rounded-md object-cover shadow-sm transition-transform group-hover:scale-[1.03]"
               />
             ))
           )}

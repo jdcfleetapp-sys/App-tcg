@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Collage horizontal en las tarjetas de carpeta
+
+- **Bloque:** Carpetas, docs.
+- **Resumen:** La vista previa de cada carpeta muestra hasta 4 cartas en una sola fila, a casi toda la altura del recuadro, en proporción de carta y con un leve aumento al pasar el cursor. El espacio gris del collage 2×2 desaparece.
+- **Archivos:** `src/features/binders/BindersPanel.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Modal de carta, Cambios visuales y totales al peso
 
 - **Bloque:** Carpetas, Cambios, docs.
