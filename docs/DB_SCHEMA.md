@@ -194,7 +194,7 @@ Catálogo de producto cerrado. Sin políticas de escritura para el cliente.
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
 | `id` | `uuid` | `gen_random_uuid()` | **PK** |
-| `set_name` | `text` | — | `NOT NULL` |
+| `set_name` | `text` | — | `NOT NULL`. Vacío si el radar no reconoce la expansión |
 | `product_name` | `text` | — | `NOT NULL` |
 | `product_type` | `text` | — | `NOT NULL` |
 | `language` | `text` | — | `NOT NULL`. Sin check de idioma |

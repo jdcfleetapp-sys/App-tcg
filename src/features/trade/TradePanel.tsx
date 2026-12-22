@@ -115,6 +115,15 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
   const givePercentLabel = Math.round(giveShare)
   const receivePercentLabel = 100 - givePercentLabel
   const hasCards = trade.give.length + trade.receive.length > 0
+  const canClear = hasCards || trade.giveCashMxn > 0 || trade.receiveCashMxn > 0
+
+  function clearCalculator() {
+    trade.clear()
+    // Lo siguiente es un intercambio nuevo: cerrarlo no debe borrar el borrador que estaba cargado.
+    setActiveDraftId(null)
+    setDraftOpen(false)
+    setNotice(null)
+  }
 
   useEffect(() => {
     let live = true
@@ -242,8 +251,11 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               <button
                 type="button"
                 onClick={() => {
-                  if (giveValue > receiveValue) trade.setCash('receive', trade.receiveCashMxn + (giveValue - receiveValue))
-                  else trade.setCash('give', trade.giveCashMxn + (receiveValue - giveValue))
+                  if (giveValue > receiveValue) {
+                    trade.setCash('receive', roundMoney(trade.receiveCashMxn + (giveValue - receiveValue)))
+                  } else {
+                    trade.setCash('give', roundMoney(trade.giveCashMxn + (receiveValue - giveValue)))
+                  }
                 }}
                 className="mt-3 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle"
               >
@@ -254,10 +266,20 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
 
           <div className="mt-3 flex items-center justify-between gap-2">
             <p className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">Condiciones</p>
-            <span className="inline-flex items-center gap-2 text-[12px] text-muted">
-              Guía
-              <ConditionGuideButton onClick={() => setGuideOpen(true)} />
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-2 text-[12px] text-muted">
+                Guía
+                <ConditionGuideButton onClick={() => setGuideOpen(true)} />
+              </span>
+              <button
+                type="button"
+                disabled={!canClear}
+                onClick={clearCalculator}
+                className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle disabled:opacity-40"
+              >
+                Limpiar
+              </button>
+            </div>
           </div>
 
           <TradeSources
@@ -451,6 +473,10 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
   )
 }
 
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
 function SideCashField({
   cashMxn,
   currency,
@@ -471,7 +497,7 @@ function SideCashField({
       setText('')
       return
     }
-    const shown = amountInCurrency(cashMxn, currency, fx) ?? 0
+    const shown = roundMoney(amountInCurrency(cashMxn, currency, fx) ?? 0)
     setText(String(shown))
   }, [cashMxn, currency, fx, focused])
 
@@ -497,7 +523,7 @@ function SideCashField({
           }
           const numeric = Number(next)
           if (!Number.isFinite(numeric) || numeric < 0) return
-          onChange(currencyToMxn(numeric, currency, fx))
+          onChange(roundMoney(currencyToMxn(numeric, currency, fx)))
         }}
         className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-3 text-sm text-paper tabular-nums outline-none"
       />

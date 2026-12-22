@@ -2,6 +2,30 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Radar sin sobres sueltos, alertas solo de Amazon MX y botón Limpiar
+
+- **Bloque:** Cambios, Mercado, scripts, Supabase, docs.
+- **Resumen:** Cambios suma `Limpiar`, que vacía cartas, efectivo y porcentajes. Producto Cerrado usa hasta 4 columnas, título a 2 líneas y `Ir al enlace ↗`. El radar descarta sobres sueltos, detecta JP y EN por el título, infiere la expansión del título (vacía si no la reconoce), limpia el relleno de Amazon y quita ofertas de terceros cuando Amazon MX vende el mismo producto. Telegram solo avisa de `amazon_mx` nuevo o resurtido: `notify-sealed-telegram` exige `event` (`new` / `restock`) y `check-sealed-deals` deja de avisar. Se retira la casilla de alerta del alta manual. Las alertas sin vendedor confirmado o con error de envío quedan pendientes en `logs/amazon_radar_state.json`.
+- **Archivos:** `src/features/trade/TradePanel.tsx`, `src/features/market/SealedRadarPanel.tsx`, `scripts/amazon_radar.py`, `supabase/functions/notify-sealed-telegram/index.ts`, `supabase/functions/check-sealed-deals/index.ts`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
+## 2026-12-22 — Radar Amazon confirma quién envía
+
+- **Bloque:** scripts, docs.
+- **Resumen:** Los resultados de búsqueda de Amazon MX no muestran Prime ni remitente. El radar abre la página de producto solo de las ofertas que ya pasaron los filtros (máximo 8 por ciclo, pausa de 3–5 s, caché de 24 h en `logs/amazon_sellers.json`) y se detiene ante un CAPTCHA. Sin confirmar, la oferta queda sin badge. `mini lata` cuenta 2 sobres y `3-Booster` / `Three-Booster Blister`, 3.
+- **Archivos:** `scripts/amazon_radar.py`, `docs/CHANGELOG.md`.
+
+## 2026-12-22 — Confianza real en Amazon MX y autorización de Telegram
+
+- **Bloque:** Mercado, scripts, Supabase, docs.
+- **Resumen:** `Solo Full / Oficiales` ya no acepta cualquier oferta por ser de la tienda Amazon MX: exige Prime / envío de Amazon, Full o tienda oficial. El radar amplía la detección de Prime y suma `--debug`, que guarda tarjetas de muestra en `logs/amazon_debug.json`. `notify-sealed-telegram` acepta cualquier JWT con rol `service_role` (firma validada por el gateway), porque la clave local no coincidía con la del entorno y respondía 401.
+- **Archivos:** `scripts/amazon_radar.py`, `src/features/market/SealedRadarPanel.tsx`, `supabase/functions/notify-sealed-telegram/index.ts`, `docs/CHANGELOG.md`.
+
+## 2026-12-22 — Filtros de producto cerrado, efectivo redondeado y radar Amazon amplio
+
+- **Bloque:** Mercado, Cambios, scripts, docs.
+- **Resumen:** `Solo Full / Oficiales` incluye Prime / Amazon MX y los badges de respaldo. Producto Cerrado suma el chip `Blister`. El efectivo de Cambios se redondea a centavos para no mostrar `5999.999999999999`. El radar de Amazon MX recorre las búsquedas amplias `pokemon tcg` y `pokemon jcc` en orden Destacados, páginas 1 y 2, ignora patrocinados y reconoce títulos reales de Amazon MX.
+- **Archivos:** `src/features/market/SealedRadarPanel.tsx`, `src/features/trade/TradePanel.tsx`, `src/engine/priceEngine.ts`, `src/services/fx.ts`, `scripts/amazon_radar.py`, `scripts/README-radar.md`, `.gitignore`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Radar Amazon MX local y caducidad de producto cerrado
 
 - **Bloque:** Mercado, Supabase, scripts, docs.

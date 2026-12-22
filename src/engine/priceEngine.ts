@@ -150,7 +150,7 @@ export function amountInCurrency(
   rates: FxLike | number,
 ): number | null {
   if (mxn == null || !Number.isFinite(mxn)) return null
-  return mxnToCurrency(mxn, currency, asFx(rates))
+  return Math.round(mxnToCurrency(mxn, currency, asFx(rates)) * 100) / 100
 }
 
 export function presentLevels(

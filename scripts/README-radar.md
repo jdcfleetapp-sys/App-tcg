@@ -1,6 +1,6 @@
 # Radar local de Amazon MX
 
-Corre en Windows con IP residencial. Copia `.env.radar.example` a `.env.radar` y completa `SUPABASE_SERVICE_ROLE_KEY`.
+Corre en Windows con IP residencial y Google Chrome instalado. Copia `.env.radar.example` a `.env.radar` y completa `SUPABASE_SERVICE_ROLE_KEY`. El perfil local queda en `.radar-chrome-profile`.
 
 ```bat
 pip install -r scripts/requirements-radar.txt

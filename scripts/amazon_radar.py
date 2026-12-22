@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import random
 import re
@@ -21,6 +22,15 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
+PROFILE_DIR = ROOT / ".radar-chrome-profile"
+DEBUG_FILE = ROOT / "logs" / "amazon_debug.json"
+SELLER_CACHE_FILE = ROOT / "logs" / "amazon_sellers.json"
+RADAR_STATE_FILE = ROOT / "logs" / "amazon_radar_state.json"
+SELLER_CACHE_HOURS = 24
+# La base marca agotado lo `hot` a las 6 h sin verlo. Con una pausa mayor que esto,
+# "agotado" puede significar solo que el radar estuvo apagado.
+BLIND_GAP_HOURS = 5
+MAX_SELLER_CHECKS = 8
 load_dotenv(ROOT / ".env.radar")
 
 TITLE_BLACKLIST = (
@@ -39,12 +49,69 @@ TITLE_BLACKLIST = (
     "protector",
     "funda",
     "sleeves",
+    "beyblade",
+    "topps",
+    "ravensburger",
+    "rompecabezas",
+    "puzzle",
+    "toploader",
+    "deck box",
+    "caja para cartas",
+    "bolsa para accesorios",
+    "league battle deck",
+    "starter set",
+    "carpetas",
+    "tarjetas coleccionables",
 )
 
 WINDOWS_CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/131.0.0.0 Safari/537.36"
+)
+
+# (español LATAM, inglés, otros nombres). El título manda: sin coincidencia no hay expansión.
+SETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("Puños Fluidos", "Puños Fluidos", ()),
+    ("Dominio Delta", "Delta Reign", ()),
+    ("Tinieblas Umbrías", "Pitch Black", ("Oscuridad Absoluta",)),
+    ("Caos Creciente", "Chaos Rising", ()),
+    ("Equilibrio Perfecto", "Perfect Order", ()),
+    ("Ascenso Heroico", "Ascended Heroes", ("Héroes Ascendentes",)),
+    ("Llamaradas Fantasmales", "Phantasmal Flames", ("Fuegos Fantasmales",)),
+    ("Fulgor Negro y Llama Blanca", "Black Bolt & White Flare", ("Black Bolt", "White Flare", "Fulgor Negro", "Llama Blanca")),
+    ("Rivales Predestinados", "Destined Rivals", ()),
+    ("Aventuras Compartidas", "Journey Together", ("Juntos de Aventuras",)),
+    ("Evoluciones Prismáticas", "Prismatic Evolutions", ()),
+    ("Chispas Fulgurantes", "Surging Sparks", ()),
+    ("Corona Astral", "Stellar Crown", ("Astral Crown",)),
+    ("Fábula Sombría", "Shrouded Fable", ()),
+    ("Mascarada Crepuscular", "Twilight Masquerade", ()),
+    ("Fuerzas Temporales", "Temporal Forces", ()),
+    ("Destinos de Paldea", "Paldean Fates", ()),
+    ("Brecha Paradójica", "Paradox Rift", ()),
+    ("151", "151", ()),
+    ("Llamas Obsidianas", "Obsidian Flames", ()),
+    ("Evoluciones en Paldea", "Paldea Evolved", ()),
+    ("Cénit Supremo", "Crown Zenith", ()),
+    ("Tempestad Plateada", "Silver Tempest", ()),
+    ("Origen Perdido", "Lost Origin", ()),
+    ("Resplandor Astral", "Astral Radiance", ()),
+    ("Astros Brillantes", "Brilliant Stars", ()),
+    ("Golpe Fusión", "Fusion Strike", ()),
+    ("Cielos Evolutivos", "Evolving Skies", ()),
+    ("Reinado Escalofriante", "Chilling Reign", ()),
+    ("Storm Emeralda", "Storm Emeralda", ("Storm Emerald",)),
+    ("Terastal Festival", "Terastal Festival", ()),
+)
+ANNIVERSARY_SET = ("Celebración 30.º Aniversario", "30th Celebration")
+ANNIVERSARY_PATTERN = re.compile(r"\b30 ?(th|o|a)? (anniversary|celebration|aniversario|celebracion)\b|\bcelebracion (del )?30\b|\b30th\b")
+
+SHIPPER_SELECTORS = (
+    "#fulfillerInfoFeature_feature_div",
+    "#merchantInfoFeature_feature_div",
+    "#tabular-buybox",
+    "#merchant-info",
 )
 
 CAPTCHA_MARKERS = (
@@ -62,13 +129,60 @@ def fold(value: str) -> str:
     return stripped.lower()
 
 
+def words(value: str) -> str:
+    """Título plegado, con º/ª como letra y sin puntuación: `30.º` → `30 o`."""
+    text = fold(value).replace("º", "o").replace("°", "o").replace("ª", "a")
+    return " ".join(re.sub(r"[^a-z0-9+]+", " ", text).split())
+
+
+def find_sets(title: str) -> list[tuple[str, str]]:
+    text = f" {words(title)} "
+    found: list[tuple[str, str]] = []
+    for spanish, english, others in SETS:
+        if any(f" {words(alias)} " in text for alias in (spanish, english, *others)):
+            found.append((spanish, english))
+    if ANNIVERSARY_PATTERN.search(text):
+        found.append(ANNIVERSARY_SET)
+    return found
+
+
+def infer_set_name(title: str, language: str) -> str | None:
+    """Expansión que nombra el título. Con dos (combos) o ninguna, no se adivina."""
+    found = find_sets(title)
+    if len(found) != 1:
+        return None
+    spanish, english = found[0]
+    return spanish if language == "ES-LATAM" else english
+
+
+FILLER_PATTERNS = (
+    r"\(?\s*producto\s+en\s+espa[nñ]ol(\s+de)?(\s+(latinoamericano|latinoam[eé]rica|lationamerica|latino))?\s*\)?",
+    r"\bjuego\s+de\s+cartas\s+coleccionables\b(\s+pok[eé]mon\b)?",
+    r",\s*1\s+pieza\b",
+    r"\bde\s+jcc\b",
+)
+
+
+def clean_amazon_title(title: str) -> str:
+    """Quita el relleno de Amazon y deja producto y expansión."""
+    original = " ".join(title.split())
+    text = original
+    for pattern in FILLER_PATTERNS:
+        text = re.sub(pattern, " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"^\s*pok[eé]mon\s+(tcg|jcc)\s*[:\-–—|]\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\(\s*\)", " ", text)
+    text = re.sub(r"\s+([,.;:)])", r"\1", " ".join(text.split()))
+    text = text.strip(" -–—|,:;")
+    return text if len(text) >= 8 else original
+
+
 def explicit_packs(name: str) -> int | None:
     patterns = (
-        r"(\d+)\s*booster\s*packs?",
-        r"(\d+)\s*packs?",
-        r"(\d+)\s*sobres?",
-        r"(\d+)\s*-\s*pack",
-        r"(\d+)\s*pack\b",
+        # Sin letras, dígitos ni punto antes: `SV3 Booster Pack` es un código, no 3 sobres.
+        r"(?<![a-z\d.])(\d+)\s*booster\s*packs?",
+        r"(?<![a-z\d.])(\d+)\s*packs?",
+        r"(?<![a-z\d.])(\d+)\s*sobres?",
+        r"(?<![a-z\d.])(\d+)\s*-\s*pack",
     )
     for pattern in patterns:
         match = re.search(pattern, name)
@@ -80,6 +194,26 @@ def explicit_packs(name: str) -> int | None:
     return None
 
 
+CONTAINER_PATTERN = re.compile(
+    r"\b(caja|box|blister|tin|tins|latas?|minilatas?|hojalata|bundle|collection|coleccion|display|upc|etb)\b"
+    r"|\bpaquete de sobres\b|\bpoke ball\b"
+)
+SINGLE_PACK_PATTERN = re.compile(
+    r"\b1 paquete\b|\b10 (tarjetas|cartas)\b|\b5 (tarjetas|cartas) por paquete\b"
+    r"|\bbooster packs?\b|\bsleeved booster\b|\bpaquete de refuerzo\b|\b1 sobre\b"
+)
+
+
+def is_single_pack(title: str) -> bool:
+    """Sobre suelto: sin caja, blíster, lata, bundle ni 3 o más sobres en el título."""
+    name = fold(title)
+    if re.search(r"\bsobres? (sueltos?|individual(es)?)\b", name):
+        return True
+    if CONTAINER_PATTERN.search(name) or (explicit_packs(name) or 0) >= 3:
+        return False
+    return bool(SINGLE_PACK_PATTERN.search(name))
+
+
 def has_upc(name: str) -> bool:
     return bool(re.search(r"\bupc\b", name) or "ultra-premium" in name or "ultra premium" in name)
 
@@ -87,18 +221,21 @@ def has_upc(name: str) -> bool:
 def infer_type(name: str) -> str | None:
     if has_upc(name):
         return "UPC"
-    if "elite trainer" in name or re.search(r"\betb\b", name):
+    if "elite trainer" in name or "caja de entrenador" in name or re.search(r"\betb\b", name):
         return "ETB"
-    if "booster box" in name:
+    if "booster box" in name or ("paquete de expansion" in name and "box" in name):
         return "Booster Box"
-    if "booster bundle" in name:
+    if "booster bundle" in name or "paquete de sobres de refuerzo" in name or "paquete de sobres" in name:
         return "Booster Bundle"
-    if "mini tin" in name or re.search(r"\btin\b", name) or "lata" in name or "poke ball" in name:
+    if "minilata" in name or "mini tin" in name or re.search(r"\b(tins?|latas?|hojalata)\b", name) or "poke ball" in name:
         return "Tin"
     if (
         "binder collection" in name
         or "coleccion con carpeta" in name
         or "poster collection" in name
+        or "coleccion de posteres" in name
+        or "knock out collection" in name
+        or ("premium collection" in name and not has_upc(name))
         or "tech sticker" in name
         or "build & battle" in name
         or "build and battle" in name
@@ -125,8 +262,19 @@ def exception_packs(name: str, language: str) -> int | None:
         return 18
     if "binder collection" in name or "coleccion con carpeta" in name:
         return 5
-    if "poster collection" in name or "tech sticker" in name or "poke ball" in name:
+    if (
+        "poster collection" in name
+        or "coleccion de posteres" in name
+        or "tech sticker" in name
+        or "poke ball" in name
+    ):
         return 3
+    if "knock out collection" in name:
+        return 2
+    if re.search(r"\b(3|three)[- ]booster blister", name):
+        return 3
+    if "premium collection" in name and not has_upc(name):
+        return 6
     if "build & battle stadium" in name or "build and battle stadium" in name:
         return 12
     if "build & battle" in name or "build and battle" in name:
@@ -144,19 +292,21 @@ def exception_packs(name: str, language: str) -> int | None:
 
 
 def standard_packs(name: str, language: str) -> int | None:
-    if "booster box" in name:
-        return 30 if language == "JP" else 36
-    if "pokemon center" in name and ("elite trainer" in name or re.search(r"\betb\b", name)):
+    if "booster box" in name or ("paquete de expansion" in name and "box" in name):
+        return 30 if language == "JP" or ("paquete de expansion" in name and "box" in name) else 36
+    if "pokemon center" in name and (
+        "elite trainer" in name or "caja de entrenador" in name or re.search(r"\betb\b", name)
+    ):
         return 11
-    if "elite trainer" in name or re.search(r"\betb\b", name):
+    if "elite trainer" in name or "caja de entrenador" in name or re.search(r"\betb\b", name):
         return 9
-    if "booster bundle" in name:
+    if "booster bundle" in name or "paquete de sobres de refuerzo" in name or "paquete de sobres" in name:
         return 6
     if has_upc(name):
         return 16
-    if "mini tin" in name:
+    if "minilata" in name or "mini lata" in name or "mini tin" in name or "miniatura de hojalata" in name:
         return 2
-    if re.search(r"\btin\b", name) or "lata" in name:
+    if re.search(r"\b(tins?|latas?|hojalata)\b", name):
         return 4
     if "blister" in name or re.search(r"\bsobre\b", name) or "booster pack" in name:
         return 1
@@ -168,12 +318,37 @@ def infer_sealed_meta(product_name: str, language: str | None = None) -> dict[st
     lang = (language or "").strip().upper()
     if not name:
         return {"productType": None, "packsCount": None}
+    if is_single_pack(product_name):
+        return {"productType": "Blister", "packsCount": 1}
     packs = explicit_packs(name)
     if packs is None:
         packs = exception_packs(name, lang)
     if packs is None:
         packs = standard_packs(name, lang)
     return {"productType": infer_type(name), "packsCount": packs}
+
+
+def detect_language(title: str, fallback: str) -> str:
+    name = fold(title)
+    if "paquete de expansion" in name and "box" in name:
+        return "JP"
+    if re.search(r"\bjapon(es|esa|eses|esas)\b|\bjapanese\b|\bjp\b|\b5 (cartas|tarjetas) por paquete\b", name):
+        return "JP"
+    if any(
+        marker in name
+        for marker in ("espanol", "jcc", "megaevolucion", "caja de entrenador", "paquete de sobres")
+    ):
+        return "ES-LATAM"
+    sets = find_sets(title)
+    text = f" {words(title)} "
+    if any(spanish != english and f" {words(spanish)} " in text for spanish, english in sets):
+        return "ES-LATAM"
+    # Códigos japoneses (sv3, sv4a, s12a, m2a). `SV 8.5` es numeración occidental.
+    if not sets and re.search(r"\b(sv\d{1,2}[a-z]?|s\d{1,2}[a-z]|m\d[a-z])\b(?!\.\d)", name):
+        return "JP"
+    if any(f" {words(english)} " in text for spanish, english in sets if spanish != english):
+        return "EN"
+    return fallback or "ES-LATAM"
 
 
 def env_required(name: str) -> str:
@@ -247,21 +422,30 @@ def fetch_watch_queries(base_url: str, service_key: str) -> list[dict[str, Any]]
     return rows if isinstance(rows, list) else []
 
 
-def existing_product(base_url: str, service_key: str, external_id: str) -> dict[str, Any] | None:
+def fetch_existing(base_url: str, service_key: str) -> dict[str, dict[str, Any]]:
     response = requests.get(
         f"{base_url}/rest/v1/sealed_products",
         headers=rest_headers(service_key),
         params={
-            "external_id": f"eq.{external_id}",
-            "select": "id,last_alerted_price_mxn",
+            "external_id": "like.AMZ-*",
+            "select": "id,external_id,product_name,product_type,language,packs_count,in_stock,fulfillment_type,seller_badge",
         },
         timeout=30,
     )
     response.raise_for_status()
-    rows = response.json()
-    if isinstance(rows, list) and rows:
-        return rows[0]
-    return None
+    return {str(row["external_id"]): row for row in response.json() if row.get("external_id")}
+
+
+def mark_out_of_stock(base_url: str, service_key: str, product_id: str) -> None:
+    response = requests.patch(
+        f"{base_url}/rest/v1/sealed_products",
+        headers=rest_headers(service_key, {"Prefer": "return=minimal"}),
+        params={"id": f"eq.{product_id}"},
+        json={"in_stock": False},
+        timeout=30,
+    )
+    if not response.ok:
+        print(f"  no pude retirar {product_id} ({response.status_code}): {response.text[:180]}")
 
 
 def upsert_product(base_url: str, service_key: str, payload: dict[str, Any]) -> str | None:
@@ -284,11 +468,11 @@ def upsert_product(base_url: str, service_key: str, payload: dict[str, Any]) -> 
     return None
 
 
-def notify_telegram(base_url: str, service_key: str, product_id: str) -> bool:
+def notify_telegram(base_url: str, service_key: str, product_id: str, event: str) -> bool:
     response = requests.post(
         f"{base_url}/functions/v1/notify-sealed-telegram",
         headers=rest_headers(service_key),
-        json={"id": product_id},
+        json={"id": product_id, "event": event},
         timeout=30,
     )
     if not response.ok:
@@ -298,24 +482,149 @@ def notify_telegram(base_url: str, service_key: str, product_id: str) -> bool:
     return bool(isinstance(body, dict) and body.get("sent") is True)
 
 
+def search_result_cards(page: Any) -> list[Any]:
+    return page.query_selector_all('div[data-component-type="s-search-result"][data-asin]')
+
+
+def page_needs_continue(page: Any) -> bool:
+    try:
+        text = fold(page.inner_text("body")[:2000])
+    except Exception:
+        return False
+    return "continuar a compras" in text or "continue shopping" in text
+
+
 def page_has_captcha(page: Any) -> bool:
+    if search_result_cards(page):
+        return False
     try:
         text = fold(page.inner_text("body")[:4000])
     except Exception:
         text = ""
     html = fold(page.content()[:8000])
     blob = f"{text} {html}"
-    return any(marker in blob for marker in CAPTCHA_MARKERS)
+    return any(marker in blob for marker in CAPTCHA_MARKERS) or page_needs_continue(page)
+
+
+def open_search(page: Any, url: str) -> None:
+    page.goto(url, wait_until="domcontentloaded", timeout=45000)
+    page.wait_for_timeout(1500)
+    if search_result_cards(page) or not page_needs_continue(page):
+        return
+    button = page.get_by_role("button", name="Continuar a Compras")
+    if button.count() > 0:
+        button.first.click()
+        page.wait_for_timeout(2000)
+    page.goto(url, wait_until="domcontentloaded", timeout=45000)
+    page.wait_for_timeout(1500)
+
+
+def launch_radar_context(playwright: Any) -> Any:
+    PROFILE_DIR.mkdir(exist_ok=True)
+    options = {
+        "user_data_dir": str(PROFILE_DIR),
+        "headless": True,
+        "locale": "es-MX",
+        "timezone_id": "America/Mexico_City",
+        "user_agent": WINDOWS_CHROME_UA,
+        "viewport": {"width": 1366, "height": 900},
+    }
+    try:
+        return playwright.chromium.launch_persistent_context(channel="chrome", **options)
+    except Exception:
+        return playwright.chromium.launch_persistent_context(**options)
+
+
+def card_is_trusted(card: Any, card_text: str) -> bool:
+    """Prime o logística de Amazon. `card_text` llega sin acentos y en minúsculas."""
+    if card.query_selector('i.a-icon-prime, .s-prime, [aria-label*="Prime"]'):
+        return True
+    return bool(re.search(r"(enviados?|vendidos?)( y (enviados?|vendidos?))? por amazon|amazon mexico", card_text))
+
+
+def seller_from_page(page: Any) -> tuple[bool | None, str]:
+    """Lee quién envía en la página del producto. None = no se pudo saber."""
+    seen: list[str] = []
+    for selector in SHIPPER_SELECTORS:
+        element = page.query_selector(selector)
+        text = " ".join(fold(element.text_content() or "").split()) if element else ""
+        if not text:
+            continue
+        seen.append(text[:300])
+        if selector == "#fulfillerInfoFeature_feature_div":
+            return "amazon" in text, text[:300]
+        match = re.search(r"(?:enviado por|remitente)[\s:/]*(?:vendedor[\s:]*)?(.{0,60})", text)
+        if match:
+            return "amazon" in match.group(1), text[:300]
+    return None, " | ".join(seen)
+
+
+class SellerChecker:
+    """Confirma el envío por Amazon con pocas visitas: caché de 24 h y tope por ciclo."""
+
+    def __init__(self, page: Any) -> None:
+        self.page = page
+        self.checks = 0
+        self.stopped = False
+        self.log: list[dict[str, Any]] = []
+        try:
+            data = json.loads(SELLER_CACHE_FILE.read_text(encoding="utf-8"))
+            self.cache: dict[str, Any] = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            self.cache = {}
+
+    def check(self, asin: str, price: float) -> bool | None:
+        hit = self.cache.get(asin)
+        if hit and hit.get("price") == price and time.time() - hit.get("at", 0) < SELLER_CACHE_HOURS * 3600:
+            return hit.get("trusted")
+        if self.stopped or self.checks >= MAX_SELLER_CHECKS:
+            return None
+        self.checks += 1
+        time.sleep(random.uniform(3.0, 5.0))
+        try:
+            self.page.goto(f"https://www.amazon.com.mx/dp/{asin}", wait_until="domcontentloaded", timeout=45000)
+            self.page.wait_for_timeout(1200)
+            if page_has_captcha(self.page):
+                print("  CAPTCHA en página de producto. No reviso más vendedores en este ciclo.")
+                self.stopped = True
+                return None
+            trusted, text = seller_from_page(self.page)
+        except Exception as error:  # noqa: BLE001
+            print(f"  no pude revisar {asin}: {str(error)[:120]}")
+            return None
+        self.log.append({"asin": asin, "trusted": trusted, "seller_text": text})
+        if trusted is not None:
+            self.cache[asin] = {"price": price, "trusted": trusted, "at": time.time()}
+        return trusted
+
+    def save(self) -> None:
+        limit = time.time() - SELLER_CACHE_HOURS * 3600
+        fresh = {asin: hit for asin, hit in self.cache.items() if hit.get("at", 0) > limit}
+        SELLER_CACHE_FILE.parent.mkdir(exist_ok=True)
+        SELLER_CACHE_FILE.write_text(json.dumps(fresh, indent=1), encoding="utf-8")
+
+
+def debug_card(card: Any) -> dict[str, Any]:
+    """Lo que la tarjeta muestra, para ajustar la detección de Prime sin adivinar."""
+    return {
+        "asin": card.get_attribute("data-asin"),
+        "text": card.inner_text(),
+        "aria": card.eval_on_selector_all("[aria-label]", "els => els.map(e => e.getAttribute('aria-label'))"),
+        "icons": card.eval_on_selector_all("i", "els => els.map(e => e.className)"),
+    }
 
 
 def extract_results(page: Any, affiliate_tag: str) -> list[dict[str, Any]]:
-    cards = page.query_selector_all('div[data-component-type="s-search-result"][data-asin]')
+    cards = search_result_cards(page)
     items: list[dict[str, Any]] = []
     for card in cards:
-        if len(items) >= 25:
+        if len(items) >= 48:
             break
         asin = (card.get_attribute("data-asin") or "").strip()
         if not asin:
+            continue
+        card_text = fold(card.inner_text())
+        if "patrocinado" in card_text or "sponsored" in card_text:
             continue
         title_el = card.query_selector("h2 span") or card.query_selector("h2")
         title = (title_el.inner_text() if title_el else "").strip()
@@ -323,10 +632,7 @@ def extract_results(page: Any, affiliate_tag: str) -> list[dict[str, Any]]:
         price = parse_price(price_el.inner_text() if price_el else "")
         image_el = card.query_selector("img.s-image")
         image = (image_el.get_attribute("src") if image_el else "") or ""
-        card_text = fold(card.inner_text())
-        trusted = bool(card.query_selector("i.a-icon-prime")) or (
-            "enviado por amazon" in card_text or "amazon mexico" in card_text
-        )
+        trusted = card_is_trusted(card, card_text)
         href = f"https://www.amazon.com.mx/dp/{asin}"
         if affiliate_tag:
             href = f"{href}?tag={quote(affiliate_tag)}"
@@ -343,69 +649,185 @@ def extract_results(page: Any, affiliate_tag: str) -> list[dict[str, Any]]:
     return items
 
 
-def process_item(
-    base_url: str,
-    service_key: str,
-    watch: dict[str, Any],
-    item: dict[str, Any],
-) -> str:
+def evaluate_item(watch: dict[str, Any], item: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    """Filtra un resultado. `reject` = no es un producto válido; `skip` = fuera de rango o sin datos."""
     title = str(item.get("title") or "").strip()
     price = item.get("price")
     asin = str(item.get("asin") or "").strip()
-    if not title or not asin or not isinstance(price, (int, float)):
-        return "skip"
-    if blocked_title(title):
-        return "skip"
+    if not title or not asin:
+        return "skip", None
+    if blocked_title(title) or is_single_pack(title):
+        return "reject", None
+    if not isinstance(price, (int, float)):
+        return "skip", None
 
-    trusted = bool(item.get("trusted"))
-    if watch.get("require_trusted_fulfillment") is True and not trusted:
-        return "skip"
-
-    language = str(watch.get("language") or "ES-LATAM")
+    # Idioma, tipo y expansión salen del título original: la limpieza borra pistas como "JCC".
+    language = detect_language(title, str(watch.get("language") or "ES-LATAM"))
     inferred = infer_sealed_meta(title, language)
     packs = inferred.get("packsCount")
     if not isinstance(packs, int) or packs <= 0:
-        return "skip"
+        return "skip", None
 
     min_pack = as_money(watch.get("min_price_per_pack_mxn")) or 75
     max_pack = as_money(watch.get("max_price_per_pack_mxn")) or 165
     per_pack = float(price) / packs
     if per_pack < min_pack or per_pack > max_pack:
-        return "skip"
+        return "skip", None
 
-    external_id = f"AMZ-{asin}"
-    existing = existing_product(base_url, service_key, external_id)
-    last_alerted = as_money(existing.get("last_alerted_price_mxn") if existing else None)
-    payload = {
-        "external_id": external_id,
-        "product_name": title[:180],
-        "set_name": str(watch.get("query") or title)[:120],
-        "product_type": inferred.get("productType") or "Collection",
+    return "ok", {
+        "asin": asin,
+        "price": float(price),
+        "name": clean_amazon_title(title)[:180],
+        "set_name": infer_set_name(title, language),
+        "type": inferred.get("productType") or "Collection",
         "language": language,
-        "packs_count": packs,
-        "best_price_mxn": float(price),
-        "store_name": "Amazon MX",
-        "affiliate_url": item.get("url"),
-        "image_url": item.get("image") or None,
-        "seller_badge": "Amazon MX" if trusted else "Amazon Tercero",
-        "fulfillment_type": "amazon_mx" if trusted else "third_party",
-        "country_code": "MX",
-        "priority": "hot" if watch.get("priority") == "hot" else "normal",
-        "in_stock": True,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "packs": packs,
+        "url": item.get("url"),
+        "image": item.get("image") or None,
+        "trusted": True if item.get("trusted") else None,
+        "require_trusted": watch.get("require_trusted_fulfillment") is True,
+        "hot": watch.get("priority") == "hot",
     }
-    product_id = upsert_product(base_url, service_key, payload)
-    if not product_id:
-        return "error"
-
-    should_alert = last_alerted is None or float(price) < last_alerted
-    if should_alert:
-        notify_telegram(base_url, service_key, product_id)
-        return "alerted"
-    return "saved"
 
 
-def scan_once() -> None:
+def same_product_keys(name: str, product_type: str, language: str, packs: Any) -> set[tuple[Any, ...]]:
+    """Claves con las que dos publicaciones se consideran el mismo producto."""
+    title = " ".join(word for word in words(name).split() if word not in {"pokemon", "tcg", "jcc", "de", "en"})
+    keys: set[tuple[Any, ...]] = {("title", title, language)}
+    sets = find_sets(name)
+    # Latas, colecciones y UPC tienen varios modelos por expansión: ahí solo cuenta el título.
+    if len(sets) == 1 and "+" not in name and product_type in {"ETB", "Booster Box", "Booster Bundle", "Blister"}:
+        keys.add(("set", sets[0][1], product_type, language, packs))
+    return keys
+
+
+def read_state() -> dict[str, Any]:
+    try:
+        data = json.loads(RADAR_STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state: dict[str, Any]) -> None:
+    RADAR_STATE_FILE.parent.mkdir(exist_ok=True)
+    RADAR_STATE_FILE.write_text(json.dumps(state, indent=1), encoding="utf-8")
+
+
+def store_candidates(
+    base_url: str,
+    service_key: str,
+    candidates: dict[str, dict[str, Any]],
+    rejected: set[str],
+    sellers: SellerChecker,
+) -> dict[str, int]:
+    """Decide vendedor, duplicados y alertas con el escaneo completo a la vista."""
+    totals = {"saved": 0, "alerted": 0, "duplicates": 0, "removed": 0, "errors": 0}
+    existing = fetch_existing(base_url, service_key)
+    state = read_state()
+    pending: dict[str, str] = dict(state.get("pending") or {})
+    now = time.time()
+    blind = now - float(state.get("last_scan") or 0) > BLIND_GAP_HOURS * 3600
+    muted = 0
+
+    for item in candidates.values():
+        row = existing.get(f"AMZ-{item['asin']}")
+        item["row"] = row
+        if row is None:
+            pending[item["asin"]] = "new"
+        elif not row.get("in_stock"):
+            if blind:
+                muted += 1
+            else:
+                pending.setdefault(item["asin"], "restock")
+
+    # Las revisiones por ciclo son limitadas: primero lo que podría generar una alerta.
+    for item in sorted(candidates.values(), key=lambda entry: entry["asin"] not in pending):
+        checked = item["trusted"] if item["trusted"] is not None else sellers.check(item["asin"], item["price"])
+        item["confirmed"] = checked is not None
+        if checked is None and item["row"]:
+            # Sin revisión nueva se conserva lo último que se supo del vendedor.
+            if item["row"].get("fulfillment_type") == "amazon_mx":
+                checked = True
+            elif item["row"].get("seller_badge") == "Amazon Tercero":
+                checked = False
+        item["trusted"] = checked
+
+    amazon_keys: set[tuple[Any, ...]] = set()
+    for item in candidates.values():
+        if item["trusted"]:
+            amazon_keys |= same_product_keys(item["name"], item["type"], item["language"], item["packs"])
+    for external_id, row in existing.items():
+        if external_id[4:] in candidates or external_id[4:] in rejected:
+            continue
+        if row.get("in_stock") and row.get("fulfillment_type") == "amazon_mx":
+            name = str(row.get("product_name") or "")
+            language = detect_language(name, str(row.get("language") or "ES-LATAM"))
+            amazon_keys |= same_product_keys(name, str(row.get("product_type") or ""), language, row.get("packs_count"))
+
+    for asin, item in candidates.items():
+        row = item["row"]
+        if item["require_trusted"] and not item["trusted"]:
+            continue
+        if not item["trusted"] and amazon_keys & same_product_keys(item["name"], item["type"], item["language"], item["packs"]):
+            totals["duplicates"] += 1
+            pending.pop(asin, None)
+            if row and row.get("in_stock"):
+                mark_out_of_stock(base_url, service_key, str(row["id"]))
+            continue
+
+        trusted = item["trusted"]
+        product_id = upsert_product(
+            base_url,
+            service_key,
+            {
+                "external_id": f"AMZ-{asin}",
+                "product_name": item["name"],
+                # La columna no acepta null: vacío significa "expansión sin identificar".
+                "set_name": item["set_name"] or "",
+                "product_type": item["type"],
+                "language": item["language"],
+                "packs_count": item["packs"],
+                "best_price_mxn": item["price"],
+                "store_name": "Amazon MX",
+                "affiliate_url": item["url"],
+                "image_url": item["image"],
+                "seller_badge": "Amazon MX" if trusted else "Amazon Tercero" if trusted is False else None,
+                "fulfillment_type": "amazon_mx" if trusted else "third_party",
+                "country_code": "MX",
+                "priority": "hot" if item["hot"] else "normal",
+                "in_stock": True,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        if not product_id:
+            totals["errors"] += 1
+            continue
+        totals["saved"] += 1
+
+        event = pending.get(asin)
+        if not event or not item["confirmed"]:
+            continue  # Sin confirmar, la alerta espera a la siguiente revisión.
+        if not trusted:
+            pending.pop(asin, None)
+        elif notify_telegram(base_url, service_key, product_id, event):
+            totals["alerted"] += 1
+            pending.pop(asin, None)
+
+    for asin in rejected - set(candidates):
+        pending.pop(asin, None)
+        row = existing.get(f"AMZ-{asin}")
+        if row and row.get("in_stock"):
+            mark_out_of_stock(base_url, service_key, str(row["id"]))
+            totals["removed"] += 1
+
+    if muted:
+        print(f"{muted} reaparecieron tras más de {BLIND_GAP_HOURS} h sin escanear: no cuentan como resurtido.")
+    save_state({"last_scan": now, "pending": pending})
+    return totals
+
+
+def scan_once(debug: bool = False) -> None:
     base_url = env_required("SUPABASE_URL")
     service_key = env_required("SUPABASE_SERVICE_ROLE_KEY")
     affiliate_tag = (os.getenv("AMAZON_AFFILIATE_TAG") or "").strip()
@@ -414,58 +836,82 @@ def scan_once() -> None:
     if not watches:
         return
 
+    debug_cards: list[dict[str, Any]] = []
+    candidates: dict[str, dict[str, Any]] = {}
+    rejected: set[str] = set()
+    scanned = 0
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        context = browser.new_context(
-            locale="es-MX",
-            timezone_id="America/Mexico_City",
-            user_agent=WINDOWS_CHROME_UA,
-            viewport={"width": 1366, "height": 900},
-        )
-        page = context.new_page()
+        context = launch_radar_context(playwright)
+        page = context.pages[0] if context.pages else context.new_page()
+        sellers = SellerChecker(context.new_page())
         try:
             for index, watch in enumerate(watches):
                 query = str(watch.get("query") or "").strip()
                 if not query:
                     continue
                 if index > 0:
-                    time.sleep(random.uniform(2.5, 5.0))
-                url = f"https://www.amazon.com.mx/s?k={quote(query)}&s=date-desc-rank"
+                    time.sleep(random.uniform(3.0, 5.0))
                 print(f"Buscando: {query}")
                 try:
-                    page.goto(url, wait_until="domcontentloaded", timeout=45000)
-                    page.wait_for_timeout(1500)
-                    if page_has_captcha(page):
-                        cooldown = random.uniform(90, 150)
-                        print(f"  CAPTCHA detectado. Enfriamiento de {int(cooldown)} s.")
-                        time.sleep(cooldown)
+                    items: list[dict[str, Any]] = []
+                    seen: set[str] = set()
+                    captcha = False
+                    for page_number in (1, 2):
+                        if page_number > 1:
+                            time.sleep(random.uniform(3.0, 5.0))
+                        url = f"https://www.amazon.com.mx/s?k={quote(query)}&page={page_number}"
+                        open_search(page, url)
+                        if page_has_captcha(page):
+                            cooldown = random.uniform(90, 150)
+                            print(f"  CAPTCHA detectado. Enfriamiento de {int(cooldown)} s.")
+                            time.sleep(cooldown)
+                            captcha = True
+                            break
+                        if debug:
+                            debug_cards.extend(debug_card(card) for card in search_result_cards(page)[:12])
+                        for item in extract_results(page, affiliate_tag):
+                            asin = str(item.get("asin") or "")
+                            if not asin or asin in seen:
+                                continue
+                            seen.add(asin)
+                            items.append(item)
+                    if captcha:
                         continue
-                    items = extract_results(page, affiliate_tag)
-                    saved = 0
-                    alerted = 0
-                    skipped = 0
+                    scanned += 1
+                    valid = 0
                     for item in items:
-                        result = process_item(base_url, service_key, watch, item)
-                        if result == "alerted":
-                            saved += 1
-                            alerted += 1
-                        elif result == "saved":
-                            saved += 1
-                        else:
-                            skipped += 1
-                    print(f"  {len(items)} resultados · {saved} guardados · {alerted} alertas · {skipped} omitidos")
+                        status, candidate = evaluate_item(watch, item)
+                        if candidate:
+                            valid += 1
+                            candidates.setdefault(candidate["asin"], candidate)
+                        elif status == "reject":
+                            rejected.add(str(item["asin"]))
+                    print(f"  {len(items)} resultados · {valid} en rango · {len(items) - valid} omitidos")
                 except PlaywrightTimeout:
                     print(f"  timeout en {query}")
                 except Exception as error:  # noqa: BLE001
                     print(f"  error en {query}: {error}")
+            if scanned:
+                totals = store_candidates(base_url, service_key, candidates, rejected, sellers)
+                print(
+                    f"Guardados: {totals['saved']} · alertas: {totals['alerted']} · "
+                    f"duplicados de terceros: {totals['duplicates']} · retirados: {totals['removed']} · errores: {totals['errors']}"
+                )
         finally:
             context.close()
-            browser.close()
+            sellers.save()
+            confirmed = sum(1 for hit in sellers.cache.values() if hit.get("trusted"))
+            print(f"Vendedores: {sellers.checks} revisados ahora · {confirmed} con envío de Amazon en caché")
+            if debug:
+                DEBUG_FILE.parent.mkdir(exist_ok=True)
+                DEBUG_FILE.write_text(json.dumps({"sellers": sellers.log, "cards": debug_cards}, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(f"Diagnóstico: {DEBUG_FILE}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Radar local de Amazon MX")
     parser.add_argument("--once", action="store_true", help="Corre un solo ciclo y termina")
+    parser.add_argument("--debug", action="store_true", help="Guarda logs/amazon_debug.json con tarjetas de muestra")
     args = parser.parse_args()
     interval = int(os.getenv("RADAR_INTERVAL_SECONDS") or "300")
     if interval < 30:
@@ -473,7 +919,7 @@ def main() -> None:
 
     while True:
         try:
-            scan_once()
+            scan_once(debug=args.debug)
         except Exception as error:  # noqa: BLE001
             print(f"Ciclo falló: {error}")
         if args.once:

@@ -9,6 +9,7 @@ dev-dist
 .env.local
 .env.*.local
 .env.radar
+.radar-chrome-profile
 
 # Logs y sistema
 logs

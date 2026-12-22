@@ -130,9 +130,9 @@ export function currencyToMxn(
   currency: DisplayCurrency,
   rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
 ): number {
-  if (currency === 'MXN') return amount
+  if (currency === 'MXN') return Math.round(amount * 100) / 100
   const usd = currency === 'USD' ? amount : amount / rateOf(rates, currency)
-  return usd * rateOf(rates, 'MXN')
+  return Math.round(usd * rateOf(rates, 'MXN') * 100) / 100
 }
 
 function fractionDigits(currency: DisplayCurrency, amount: number): number {

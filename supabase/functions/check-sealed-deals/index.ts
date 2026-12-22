@@ -214,21 +214,6 @@ function fulfillmentOf(item: MlItem): {
   return { isOfficial, isFull, isGreenSeller, fulfillmentType, sellerBadge }
 }
 
-async function notifyDeal(url: string, serviceKey: string, id: string): Promise<boolean> {
-  const notify = await fetch(`${url}/functions/v1/notify-sealed-telegram`, {
-    method: 'POST',
-    headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ id }),
-  })
-  if (!notify.ok) return false
-  const result = (await notify.json()) as { sent?: boolean }
-  return result.sent === true
-}
-
 async function searchMercadoLibre(query: string): Promise<{ items: MlItem[]; error: string | null }> {
   const token = Deno.env.get('MELI_ACCESS_TOKEN')?.trim()
   const headers: Record<string, string> = {
@@ -316,18 +301,17 @@ async function scanWatchQueries(
   url: string,
   serviceKey: string,
   priority: 'hot' | 'normal' | 'all',
-): Promise<{ scanned: number; upserted: number; alerted: number; skipped: number; errors: string[] }> {
+): Promise<{ scanned: number; upserted: number; skipped: number; errors: string[] }> {
   const priorityFilter = priority === 'all' ? '' : `&priority=eq.${priority}`
   const list = await fetch(
     `${url}/rest/v1/sealed_watch_queries?is_active=eq.true&source=in.(all,mercadolibre)${priorityFilter}&select=id,query,source,language,min_price_per_pack_mxn,max_price_per_pack_mxn,require_trusted_fulfillment,priority`,
     { headers: restHeaders(serviceKey) },
   )
   if (!list.ok) {
-    return { scanned: 0, upserted: 0, alerted: 0, skipped: 0, errors: ['No pude leer las búsquedas'] }
+    return { scanned: 0, upserted: 0, skipped: 0, errors: ['No pude leer las búsquedas'] }
   }
   const watches = (await list.json()) as WatchQuery[]
   let upserted = 0
-  let alerted = 0
   let skipped = 0
   const errors: string[] = []
 
@@ -375,14 +359,10 @@ async function scanWatchQueries(
         continue
       }
       upserted += 1
-
-      const shouldAlert = saved.isNew || saved.lastAlerted == null || price < saved.lastAlerted
-      if (!shouldAlert) continue
-      if (await notifyDeal(url, serviceKey, saved.id)) alerted += 1
     }
   }
 
-  return { scanned: watches.length, upserted, alerted, skipped, errors }
+  return { scanned: watches.length, upserted, skipped, errors }
 }
 
 Deno.serve(async (req) => {
@@ -415,7 +395,6 @@ Deno.serve(async (req) => {
   const rate = await usdToMxn()
   const catalogs = new Map<string, { products: TcgcsvProduct[]; prices: TcgcsvPrice[] }>()
   let updated = 0
-  let alerted = 0
 
   for (const row of rows) {
     let price = asMoney(row.best_price_mxn)
@@ -441,11 +420,6 @@ Deno.serve(async (req) => {
         }
       }
     }
-
-    const lastAlerted = asMoney(row.last_alerted_price_mxn)
-    const shouldAlert = row.in_stock && price != null && (lastAlerted == null || price < lastAlerted)
-    if (!shouldAlert) continue
-    if (await notifyDeal(url, serviceKey, row.id)) alerted += 1
   }
 
   const scan = await scanWatchQueries(url, serviceKey, priority)
@@ -453,7 +427,8 @@ Deno.serve(async (req) => {
     priority,
     checked: rows.length,
     updated,
-    alerted: alerted + scan.alerted,
+    // Telegram solo avisa de Amazon MX, y eso lo decide el radar local.
+    alerted: 0,
     queries: scan.scanned,
     upserted: scan.upserted,
     skipped: scan.skipped,

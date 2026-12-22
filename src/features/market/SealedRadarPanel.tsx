@@ -23,6 +23,7 @@ const TYPE_FILTERS = [
   ['Booster Bundle', 'Booster Bundle'],
   ['UPC', 'UPC'],
   ['tin', 'Tin / Colección'],
+  ['Blister', 'Blister'],
 ] as const
 
 const LANG_FILTERS = [
@@ -44,7 +45,20 @@ function matchesType(productType: string, filter: string): boolean {
     const folded = productType.toLowerCase()
     return folded.includes('tin') || folded.includes('collection') || folded.includes('colección')
   }
+  if (filter === 'Blister') return productType.toLowerCase().includes('blister')
   return productType === filter
+}
+
+function isTrustedOffer(product: SealedProduct): boolean {
+  if (
+    product.fulfillmentType === 'full' ||
+    product.fulfillmentType === 'official_store' ||
+    product.fulfillmentType === 'amazon_mx'
+  ) {
+    return true
+  }
+  const badge = (product.sellerBadge ?? '').trim()
+  return badge === 'Amazon MX' || badge === 'Full' || badge === 'Tienda Oficial'
 }
 
 export function SealedRadarPanel({
@@ -96,14 +110,7 @@ export function SealedRadarPanel({
         }
         if (!matchesType(row.productType, typeFilter)) return false
         if (langFilter !== 'all' && row.language !== langFilter) return false
-        if (
-          trustedOnly &&
-          row.fulfillmentType !== 'full' &&
-          row.fulfillmentType !== 'official_store' &&
-          row.fulfillmentType !== 'amazon_mx'
-        ) {
-          return false
-        }
+        if (trustedOnly && !isTrustedOffer(row)) return false
         return true
       })
       .slice()
@@ -163,9 +170,9 @@ export function SealedRadarPanel({
         <p className="py-4 text-sm text-muted">No hay productos con esos filtros.</p>
       ) : null}
 
-      <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+      <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {visible.map((product) => (
-          <li key={product.id}>
+          <li key={product.id} className="min-w-0">
             <SealedCard product={product} />
           </li>
         ))}
@@ -226,11 +233,11 @@ function SealedCard({ product }: { product: SealedProduct }) {
       : null
 
   return (
-    <article className="flex gap-3 rounded-xl border border-line bg-surface p-3">
+    <article className="flex h-full gap-3 rounded-xl border border-line bg-surface px-3 py-2">
       {product.imageUrl ? (
-        <img src={product.imageUrl} alt="" className="h-28 w-20 shrink-0 rounded-lg object-contain bg-subtle" />
+        <img src={product.imageUrl} alt="" className="h-24 w-[4.5rem] shrink-0 rounded-lg object-contain bg-subtle" />
       ) : (
-        <span className="grid h-28 w-20 shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">
+        <span className="grid h-24 w-[4.5rem] shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">
           Sin foto
         </span>
       )}
@@ -251,12 +258,19 @@ function SealedCard({ product }: { product: SealedProduct }) {
             <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-alert">Agotado</span>
           ) : null}
         </div>
-        <h3 className="mt-1 font-display text-lg leading-tight tracking-tight text-paper">{product.productName}</h3>
-        <p className="mt-0.5 truncate text-xs text-muted">{product.setName}</p>
+        <h3
+          title={product.productName}
+          className="mt-1 line-clamp-2 font-display text-base leading-tight tracking-tight text-paper"
+        >
+          {product.productName}
+        </h3>
+        {product.setName.trim() ? <p className="mt-0.5 truncate text-xs text-muted">{product.setName}</p> : null}
         {packs != null ? (
-          <p className="mt-1 text-xs text-muted tabular-nums">{packs} sobres</p>
+          <p className="mt-0.5 text-xs text-muted tabular-nums">
+            {packs} {packs === 1 ? 'sobre' : 'sobres'}
+          </p>
         ) : null}
-        <p className="mt-2 font-display text-xl leading-none text-paper tabular-nums">
+        <p className="mt-1.5 font-display text-xl leading-none text-paper tabular-nums">
           {product.bestPriceMxn == null ? 'Sin precio' : moneyMxn(product.bestPriceMxn)}
         </p>
         {product.msrpMxn != null ? (
@@ -268,17 +282,17 @@ function SealedCard({ product }: { product: SealedProduct }) {
           </p>
         ) : null}
         {perPack != null ? (
-          <p className="mt-1 text-sm text-paper tabular-nums">{moneyMxn(perPack)} / sobre</p>
+          <p className="mt-0.5 text-sm text-paper tabular-nums">{moneyMxn(perPack)} / sobre</p>
         ) : null}
-        {product.storeName ? <p className="mt-1 truncate text-xs text-muted">{product.storeName}</p> : null}
+        {product.storeName ? <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p> : null}
         {product.affiliateUrl ? (
           <a
             href={product.affiliateUrl}
             target="_blank"
             rel="noreferrer"
-            className="mt-2 inline-flex min-h-9 items-center rounded-full border border-line px-3 text-sm text-accent-text"
+            className="mt-1.5 inline-flex min-h-9 items-center rounded-full border border-line px-3 text-sm text-accent-text"
           >
-            Ver oferta ↗
+            Ir al enlace ↗
           </a>
         ) : null}
       </div>
@@ -298,7 +312,6 @@ function WatchProductModal({ onClose, onSaved }: { onClose: () => void; onSaved:
   const [storeName, setStoreName] = useState('')
   const [affiliateUrl, setAffiliateUrl] = useState('')
   const [imageUrl, setImageUrl] = useState('')
-  const [notifyTelegram, setNotifyTelegram] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [touchedMeta, setTouchedMeta] = useState(false)
@@ -328,7 +341,7 @@ function WatchProductModal({ onClose, onSaved }: { onClose: () => void; onSaved:
         affiliateUrl: affiliateUrl.trim(),
         imageUrl: imageUrl.trim(),
         priority,
-        notifyTelegram,
+        notifyTelegram: false,
       })
       onSaved()
     } catch (reason: unknown) {
@@ -462,14 +475,6 @@ function WatchProductModal({ onClose, onSaved }: { onClose: () => void; onSaved:
             className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
           />
         </label>
-        <label className="mt-3 flex items-center gap-2 text-sm text-paper">
-          <input
-            type="checkbox"
-            checked={notifyTelegram}
-            onChange={(event) => setNotifyTelegram(event.target.checked)}
-          />
-          Enviar alerta a Telegram ahora
-        </label>
         {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
         <button
           type="submit"
@@ -555,7 +560,7 @@ function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScan
       const result = await scanSealedDeals('all')
       const extra = result.errors.length > 0 ? ` ${result.errors[0]}` : ''
       setScanNote(
-        `Escaneé ${result.queries} búsquedas, guardé ${result.upserted} ofertas y envié ${result.alerted} alertas.${extra}`,
+        `Escaneé ${result.queries} búsquedas y guardé ${result.upserted} ofertas.${extra}`,
       )
       onScanned()
     } catch (reason: unknown) {
