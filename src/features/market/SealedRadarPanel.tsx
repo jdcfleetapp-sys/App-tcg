@@ -62,6 +62,7 @@ export function SealedRadarPanel({
   const [watchOpen, setWatchOpen] = useState(false)
   const [queriesOpen, setQueriesOpen] = useState(false)
   const [trustedOnly, setTrustedOnly] = useState(false)
+  const [showSoldOut, setShowSoldOut] = useState(false)
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
@@ -88,20 +89,26 @@ export function SealedRadarPanel({
   }, [country, reload])
 
   const visible = useMemo(() => {
-    return (rows ?? []).filter((row) => {
-      if (!matchesType(row.productType, typeFilter)) return false
-      if (langFilter !== 'all' && row.language !== langFilter) return false
-      if (
-        trustedOnly &&
-        row.fulfillmentType !== 'full' &&
-        row.fulfillmentType !== 'official_store' &&
-        row.fulfillmentType !== 'amazon_mx'
-      ) {
-        return false
-      }
-      return true
-    })
-  }, [rows, typeFilter, langFilter, trustedOnly])
+    return (rows ?? [])
+      .filter((row) => {
+        if (!admin || !showSoldOut) {
+          if (!row.inStock) return false
+        }
+        if (!matchesType(row.productType, typeFilter)) return false
+        if (langFilter !== 'all' && row.language !== langFilter) return false
+        if (
+          trustedOnly &&
+          row.fulfillmentType !== 'full' &&
+          row.fulfillmentType !== 'official_store' &&
+          row.fulfillmentType !== 'amazon_mx'
+        ) {
+          return false
+        }
+        return true
+      })
+      .slice()
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+  }, [rows, typeFilter, langFilter, trustedOnly, admin, showSoldOut])
 
   return (
     <div>
@@ -143,6 +150,11 @@ export function SealedRadarPanel({
         <FilterChip active={trustedOnly} onClick={() => setTrustedOnly((current) => !current)}>
           Solo Full / Oficiales
         </FilterChip>
+        {admin ? (
+          <FilterChip active={showSoldOut} onClick={() => setShowSoldOut((current) => !current)}>
+            Ver agotados
+          </FilterChip>
+        ) : null}
       </div>
 
       {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
@@ -234,6 +246,9 @@ function SealedCard({ product }: { product: SealedProduct }) {
             <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
               {product.sellerBadge}
             </span>
+          ) : null}
+          {!product.inStock ? (
+            <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-alert">Agotado</span>
           ) : null}
         </div>
         <h3 className="mt-1 font-display text-lg leading-tight tracking-tight text-paper">{product.productName}</h3>

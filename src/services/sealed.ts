@@ -131,7 +131,6 @@ export async function listSealedProducts(countryCode: string): Promise<SealedPro
       'id, set_name, product_name, product_type, language, packs_count, msrp_mxn, best_price_mxn, store_name, affiliate_url, image_url, country_code, priority, in_stock, updated_at, seller_badge, fulfillment_type',
     )
     .eq('country_code', countryCode)
-    .order('priority', { ascending: true })
     .order('updated_at', { ascending: false })
 
   if (error) throw new Error(error.message)

@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `016_sealed_watch_queries.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `017_sealed_expiration_purge.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
@@ -215,9 +215,10 @@ Catálogo de producto cerrado. Sin políticas de escritura para el cliente.
 | `seller_badge` | `text` | — | `016`. `Tienda Oficial`, `Full`, `MercadoLíder` o `Amazon MX` |
 | `fulfillment_type` | `text` | — | `016`. Check: null o `full`, `official_store`, `amazon_mx`, `third_party` |
 
-**Índices:** PK en `id`. Unique en `external_id`. `sealed_products_country_priority_updated_idx` en `(country_code, priority, updated_at desc)`. No hay unique de set+producto.
+**Índices:** PK en `id`. Unique en `external_id`. `sealed_products_country_priority_updated_idx` en `(country_code, priority, updated_at desc)`. Parcial `sealed_products_auto_stock_updated_idx` en `(priority, updated_at)` donde `external_id is not null` (`017`). No hay unique de set+producto.
 
-**Triggers:** ninguno.
+**Triggers:**
+- `sealed_products_set_updated_at` — `BEFORE UPDATE`, por fila, ejecuta `public.touch_sealed_product_updated_at()` (`017`). Pone `updated_at = now()`.
 
 **RLS:** activa.
 
@@ -493,6 +494,9 @@ No hay política de `UPDATE`.
 | `get_card_market_summary(text)` | función | `market_listings` | `SECURITY INVOKER`; execute `anon`, `authenticated`, `service_role`. Devuelve `active_count`, `min_price_mxn` |
 | `get_seller_trade_count(uuid)` | función | `trades` | `SECURITY DEFINER`; solo el conteo, sin filas. Execute `anon`, `authenticated`, `service_role` |
 | `purge_expired_listing_photos()` | función | `market_listings` + `storage.objects` | `SECURITY DEFINER`; execute solo `service_role`. Cron semanal |
+| `touch_sealed_product_updated_at()` | función + trigger `sealed_products_set_updated_at` | `sealed_products` | `SECURITY INVOKER`; execute `postgres`, `service_role` |
+| `expire_stale_sealed_products()` | función | `sealed_products` | `SECURITY INVOKER`; execute `postgres`, `service_role`. Cron cada hora: `hot` 6 h, `normal` 24 h |
+| `purge_old_sealed_products()` | función | `sealed_products` | `SECURITY INVOKER`; execute `postgres`, `service_role`. Cron diario 04:00. Solo borra `external_id` no nulo |
 
 ---
 
@@ -559,6 +563,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `017` — `017_sealed_expiration_purge.sql`
+
+Caducidad del radar automático. Trigger `sealed_products_set_updated_at` pone `updated_at = now()` en cada UPDATE. Job `expire-stale-sealed-products` (`0 * * * *`) marca `in_stock = false` en filas con `external_id` si `hot` lleva más de 6 h sin verse o `normal` más de 24 h. Job `purge-old-sealed-products` (`0 4 * * *`) borra automáticos agotados con más de 14 días. Las altas manuales (`external_id` null) no se expiran ni se borran solas.
 
 ### `011` — `011_japanese_language_support.sql`
 

@@ -53,6 +53,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones, Showcase LATAM y CTA directo a la app.
 - [x] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres. Mercado → Producto Cerrado, `inferSealedMeta` y alertas de Telegram para drops `hot`.
 - [x] **Radar por búsquedas completas:** `sealed_watch_queries`, escaneo de Mercado Libre MX con filtros anti-estafa / anti-revendedor, badges Full / Tienda Oficial / MercadoLíder y alta admin de búsquedas.
+- [x] **Radar local Amazon MX y caducidad:** script Playwright en Windows, caducidad `hot`/`normal`, purga a 14 días y vista pública solo con stock vigente.
 - [x] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**
 - [x] **Soporte para Cartas Gradeadas (Slabs):** registro de certificadora (`PSA`, `BGS`, `CGC`, `TAG`, `ACE`) y grado.
   - **Punto de la ficha:** panel `Gradeadas` en la columna derecha de `CardSheet`, justo debajo de `Referencia de precios` y encima de `Acciones`. La cotización raw (`NM`–`DMG`, Intercambio / Efectivo / Tienda) se queda como está. El panel elige certificadora y grado, y muestra precio de mercado en MXN (`tabular-nums`) y **pop** (cuántas copias existen en ese grado). Si no hay fuente real, se muestra `Sin dato` y no se inventa un precio.

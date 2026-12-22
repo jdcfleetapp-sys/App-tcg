@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Radar Amazon MX local y caducidad de producto cerrado
+
+- **Bloque:** Mercado, Supabase, scripts, docs.
+- **Resumen:** El radar suma un script local de Amazon MX (`scripts/amazon_radar.py`) que lee `sealed_watch_queries`, filtra estafas y reventa, y hace upsert `AMZ-<ASIN>`. Las publicaciones automáticas caducan si el radar deja de verlas (`hot` 6 h, `normal` 24 h) y se purgan a los 14 días agotadas. La vista pública solo muestra `in_stock = true` ordenado por `updated_at`; el admin puede activar `Ver agotados`.
+- **Archivos:** `scripts/amazon_radar.py`, `scripts/requirements-radar.txt`, `scripts/run_amazon_radar.bat`, `scripts/README-radar.md`, `.env.radar.example`, `.gitignore`, `supabase/migrations/017_sealed_expiration_purge.sql`, `src/services/sealed.ts`, `src/features/market/SealedRadarPanel.tsx`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`, `docs/ROADMAP.md`.
+
 ## 2026-12-22 — Radar de producto cerrado por búsquedas completas
 
 - **Bloque:** Mercado, Supabase, docs.

@@ -8,6 +8,7 @@ dev-dist
 .env
 .env.local
 .env.*.local
+.env.radar
 
 # Logs y sistema
 logs
