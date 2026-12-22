@@ -14,6 +14,7 @@ import { TradeDrafts } from './TradeDrafts'
 import { TradeHistory } from './TradeHistory'
 import { CardImage } from '../search/CardImage'
 import { TradeSources } from './TradeSources'
+import { resolveTradeLineImages } from './tradeImages'
 
 const PRESETS = [100, 85, 80, 70] as const
 
@@ -78,6 +79,29 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
   const diff = receiveValue - giveValue
   const searchRef = useRef<HTMLInputElement>(null)
   const [addSide, setAddSide] = useState<TradeSide>('give')
+  const resolvingImages = useRef(new Set<string>())
+  const [imageTick, setImageTick] = useState(0)
+
+  useEffect(() => {
+    const missing = [...trade.give, ...trade.receive].filter((line) => !line.imageUrl)
+    for (const line of missing) {
+      if (resolvingImages.current.has(line.cardId)) continue
+      resolvingImages.current.add(line.cardId)
+      void resolveTradeLineImages(line)
+        .then((images) => {
+          if (images?.imageUrl) {
+            trade.fillImages(line.cardId, images.imageUrl, images.imageFallbackUrl)
+            return
+          }
+          resolvingImages.current.delete(line.cardId)
+          if (imageTick < 3) window.setTimeout(() => setImageTick((tick) => tick + 1), 700)
+        })
+        .catch(() => {
+          resolvingImages.current.delete(line.cardId)
+          if (imageTick < 3) window.setTimeout(() => setImageTick((tick) => tick + 1), 700)
+        })
+    }
+  }, [trade, imageTick])
 
   function pointSearchAt(side: TradeSide) {
     setAddSide(side)
@@ -521,7 +545,8 @@ function TradeColumn({
           <li key={line.key} className="flex gap-3 px-3 py-3">
             <CardImage
               src={line.imageUrl}
-              fallbackSrc={null}
+              fallbackSrc={line.imageFallbackUrl}
+              imageMarket={line.imageFallbackUrl}
               lang={line.language}
               name={line.name}
               number={line.numberLabel}

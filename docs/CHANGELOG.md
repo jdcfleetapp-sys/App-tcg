@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Miniaturas recuperadas en las cartas de Cambios
+
+- **Bloque:** Cambios, docs.
+- **Resumen:** Las cartas ya agregadas a `Yo doy` y `Yo recibo` que no tenían foto buscan su miniatura por id o, si el nombre no coincide, por nombre e idioma, y la guardan en el trato. Al agregar desde el catálogo se conserva también la imagen de respaldo. La búsqueda japonesa de Cambios completa la foto con TCGCSV cuando TCGdex no trae arte.
+- **Archivos:** `src/features/trade/tradeImages.ts`, `src/features/trade/TradePanel.tsx`, `src/features/trade/TradeSources.tsx`, `src/context/TradeContext.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Miniaturas y cierre de resultados en Cambios
 
 - **Bloque:** Cambios, docs.

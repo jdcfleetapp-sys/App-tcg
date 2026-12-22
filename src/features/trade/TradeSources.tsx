@@ -10,6 +10,7 @@ import { getFxRates } from '../../services/fx'
 import { getCardDetail, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
 import { useBinderQuotes, type PricedBinderLine } from '../binders/useBinderQuotes'
 import { CardImage } from '../search/CardImage'
+import { attachTradeSearchImages, pickTradeImages } from './tradeImages'
 
 export function TradeSources({
   session,
@@ -67,7 +68,7 @@ export function TradeSources({
     setError(null)
     try {
       const next = sourceLang === 'JP' ? await searchJapaneseCards(trimmed) : await searchCards(trimmed, null, sourceLang)
-      setHits(next.slice(0, 8))
+      setHits(await attachTradeSearchImages(next.slice(0, 8), sourceLang))
       setResultsOpen(true)
       if (next.length === 0) setError('No encontré cartas con esa búsqueda.')
     } catch (reason: unknown) {
@@ -107,7 +108,7 @@ export function TradeSources({
         language: sourceLang,
         condition: 'NM',
         intercambio: quote.intercambio,
-        imageUrl: detail.imageUrl ?? detail.imageFallbackUrl,
+        ...pickTradeImages(hit.imageMarket, hit.imageUrl, detail.imageUrl, detail.imageFallbackUrl, hit.imageFallbackUrl),
       })
       setNotice(`Agregada a ${sideLabel}.`)
     } catch (reason: unknown) {
@@ -129,7 +130,7 @@ export function TradeSources({
       language: line.language,
       condition: line.condition,
       intercambio: line.intercambio,
-      imageUrl: line.imageUrl,
+      ...pickTradeImages(line.imageUrl),
       binderCardId: line.id,
       quantity: 1,
     })
@@ -326,7 +327,7 @@ export function TradeSources({
               <li key={line.id} className="flex items-center gap-3 py-2">
                 <CardImage
                   src={line.imageUrl}
-                  fallbackSrc={null}
+                  fallbackSrc={line.imageUrl}
                   lang={line.language}
                   name={line.name}
                   number={line.numberLabel}

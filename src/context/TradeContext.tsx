@@ -23,16 +23,18 @@ export type TradeLine = {
   quantity: number
   intercambio: number | null
   imageUrl: string | null
+  imageFallbackUrl: string | null
   binderCardId: string | null
   photos: TradePhoto[]
 }
 
-type TradeDraft = Omit<TradeLine, 'key' | 'quantity' | 'setName' | 'localId' | 'binderCardId' | 'photos'> & {
+type TradeDraft = Omit<TradeLine, 'key' | 'quantity' | 'setName' | 'localId' | 'binderCardId' | 'photos' | 'imageFallbackUrl'> & {
   quantity?: number
   setName?: string
   localId?: string
   binderCardId?: string | null
   photos?: TradePhoto[]
+  imageFallbackUrl?: string | null
 }
 
 type TradeApi = {
@@ -50,6 +52,7 @@ type TradeApi = {
   add: (side: TradeSide, line: TradeDraft) => void
   setQuantity: (side: TradeSide, key: string, quantity: number) => void
   setCondition: (side: TradeSide, key: string, condition: CardCondition) => void
+  fillImages: (cardId: string, imageUrl: string, imageFallbackUrl: string | null) => void
   setPercent: (side: TradeSide, percent: number) => void
   setCashDiff: (mxn: number) => void
   setCash: (side: TradeSide, mxn: number) => void
@@ -131,6 +134,7 @@ function asLine(value: unknown): TradeLine | null {
     quantity,
     intercambio,
     imageUrl: typeof row.imageUrl === 'string' ? row.imageUrl : null,
+    imageFallbackUrl: typeof row.imageFallbackUrl === 'string' ? row.imageFallbackUrl : null,
     binderCardId: typeof row.binderCardId === 'string' ? row.binderCardId : null,
     photos: asPhotos(row.photos),
   }
@@ -254,6 +258,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       quantity,
       intercambio: draft.intercambio,
       imageUrl: draft.imageUrl,
+      imageFallbackUrl: draft.imageFallbackUrl ?? null,
       binderCardId: draft.binderCardId ?? null,
       photos: draft.photos ?? [],
     }
@@ -264,7 +269,14 @@ export function TradeProvider({ children }: { children: ReactNode }) {
         return {
           ...current,
           [side]: list.map((item) =>
-            item.key === found.key ? { ...item, quantity: item.quantity + quantity } : item,
+            item.key === found.key
+              ? {
+                  ...item,
+                  quantity: item.quantity + quantity,
+                  imageUrl: item.imageUrl ?? line.imageUrl,
+                  imageFallbackUrl: item.imageFallbackUrl ?? line.imageFallbackUrl,
+                }
+              : item,
           ),
         }
       }
@@ -278,6 +290,17 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       ...current,
       [side]: current[side].map((line) => (line.key === key ? { ...line, quantity: next } : line)),
     }))
+  }, [])
+
+  const fillImages = useCallback((cardId: string, imageUrl: string, imageFallbackUrl: string | null) => {
+    if (!imageUrl) return
+    setSides((current) => {
+      const patch = (lines: TradeLine[]) =>
+        lines.map((line) =>
+          line.cardId === cardId && !line.imageUrl ? { ...line, imageUrl, imageFallbackUrl } : line,
+        )
+      return { give: patch(current.give), receive: patch(current.receive) }
+    })
   }, [])
 
   const setCondition = useCallback((side: TradeSide, key: string, condition: CardCondition) => {
@@ -363,6 +386,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       add,
       setQuantity,
       setCondition,
+      fillImages,
       setPercent,
       setCashDiff,
       setCash,
@@ -384,6 +408,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       add,
       setQuantity,
       setCondition,
+      fillImages,
       setPercent,
       setCashDiff,
       setCash,
