@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Cron de precios, slabs ES-LATAM y radar de producto cerrado
+
+- **Bloque:** Precios, Ficha, Mercado, Supabase, GitHub Actions, docs.
+- **Resumen:** `src/lib/supabase.ts` lee `import.meta.env` o `process.env` para que `snapshot:prices` no truene en Node. En Gradeadas, si el idioma activo es `ES-LATAM`, la nota queda `Ref. ventas eBay (EN · N ventas)` sin cambiar el precio. Mercado suma `Producto Cerrado` con filtros, costo por sobre y alta admin. `inferSealedMeta` infiere tipo y sobres. Las funciones `notify-sealed-telegram` y `check-sealed-deals` avisan drops; si faltan los secrets de Telegram responden `not_configured`.
+- **Archivos:** `src/lib/supabase.ts`, `scripts/daily-price-snapshot.ts`, `src/features/search/CardSheet.tsx`, `src/lib/sealedMeta.ts`, `supabase/functions/_shared/sealedMeta.ts`, `supabase/migrations/015_sealed_radar.sql`, `src/features/market/MarketPanel.tsx`, `src/features/market/SealedRadarPanel.tsx`, `src/services/sealed.ts`, `src/lib/admin.ts`, `supabase/functions/notify-sealed-telegram/index.ts`, `supabase/functions/check-sealed-deals/index.ts`, `supabase/functions/watch-sealed-product/index.ts`, `docs/ROADMAP.md`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Cotización de slabs y Mercado por país
 
 - **Bloque:** Ficha, Mercado, Supabase, Vercel, docs.

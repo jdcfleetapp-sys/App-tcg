@@ -6,6 +6,7 @@ import { CONDITIONS, CONDITION_TONE } from '../../lib/conditions'
 import { listMarketListings, type ListingType, type MarketListing } from '../../services/market'
 import { variantLabel } from '../../services/cardVariants'
 import { ListingDetailModal } from './ListingDetailModal'
+import { SealedRadarPanel } from './SealedRadarPanel'
 import { useMarketIntent } from './marketIntent'
 
 const TYPE_LABEL = { sale: 'Venta', trade: 'Cambio', both: 'Ambos' } as const
@@ -14,6 +15,7 @@ const STATUS_LABEL = { active: 'Activa', sold: 'Vendida', expired: 'Vencida', pa
 export function MarketPanel({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
   const { filter, clearFilter, revision } = useMarketIntent()
   const { country } = usePreferences()
+  const [section, setSection] = useState<'p2p' | 'sealed'>('p2p')
   const [mine, setMine] = useState(false)
   const [draft, setDraft] = useState('')
   const [text, setText] = useState('')
@@ -57,7 +59,112 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
 
   return (
     <section aria-label="Mercado" className="py-3">
-      <p className="text-sm text-muted">
+      <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'p2p'}
+          onClick={() => setSection('p2p')}
+          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+            section === 'p2p' ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+          }`}
+        >
+          Cartas P2P
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'sealed'}
+          onClick={() => setSection('sealed')}
+          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+            section === 'sealed' ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+          }`}
+        >
+          Producto Cerrado
+        </button>
+      </div>
+
+      {section === 'sealed' ? (
+        <div className="mt-3">
+          <SealedRadarPanel session={session} country={country} />
+        </div>
+      ) : (
+        <P2pMarket
+          session={session}
+          onSignIn={onSignIn}
+          mine={mine}
+          setMine={setMine}
+          draft={draft}
+          setDraft={setDraft}
+          setText={setText}
+          listingType={listingType}
+          setListingType={setListingType}
+          condition={condition}
+          setCondition={setCondition}
+          language={language}
+          setLanguage={setLanguage}
+          rows={rows}
+          error={error}
+          selected={selected}
+          setSelected={setSelected}
+          filter={filter}
+          clearFilter={clearFilter}
+          setRows={setRows}
+          setReload={setReload}
+        />
+      )}
+    </section>
+  )
+}
+
+function P2pMarket({
+  session,
+  onSignIn,
+  mine,
+  setMine,
+  draft,
+  setDraft,
+  setText,
+  listingType,
+  setListingType,
+  condition,
+  setCondition,
+  language,
+  setLanguage,
+  rows,
+  error,
+  selected,
+  setSelected,
+  filter,
+  clearFilter,
+  setRows,
+  setReload,
+}: {
+  session: Session | null
+  onSignIn: () => void
+  mine: boolean
+  setMine: (value: boolean) => void
+  draft: string
+  setDraft: (value: string) => void
+  setText: (value: string) => void
+  listingType: 'all' | ListingType
+  setListingType: (value: 'all' | ListingType) => void
+  condition: CardCondition | 'all'
+  setCondition: (value: CardCondition | 'all') => void
+  language: CardLanguage | 'all'
+  setLanguage: (value: CardLanguage | 'all') => void
+  rows: MarketListing[] | null
+  error: string | null
+  selected: MarketListing | null
+  setSelected: (value: MarketListing | null) => void
+  filter: { name: string } | null
+  clearFilter: () => void
+  setRows: (value: MarketListing[] | null) => void
+  setReload: (update: (current: number) => number) => void
+}) {
+  return (
+    <>
+      <p className="mt-3 text-sm text-muted">
         Anuncios de coleccionistas. El precio oficial de Kardexia no se mezcla con estos precios.
       </p>
       <div className="mt-3 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista del mercado">
@@ -181,7 +288,7 @@ export function MarketPanel({ session, onSignIn }: { session: Session | null; on
           }}
         />
       ) : null}
-    </section>
+    </>
   )
 }
 

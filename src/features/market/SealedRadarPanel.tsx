@@ -1,0 +1,421 @@
+import type { Session } from '@supabase/supabase-js'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { isAdminEmail } from '../../lib/admin'
+import { inferSealedMeta } from '../../lib/sealedMeta'
+import {
+  listSealedProducts,
+  watchSealedProduct,
+  type SealedPriority,
+  type SealedProduct,
+} from '../../services/sealed'
+
+const TYPE_FILTERS = [
+  ['all', 'Todos'],
+  ['ETB', 'ETB'],
+  ['Booster Box', 'Booster Box'],
+  ['Booster Bundle', 'Booster Bundle'],
+  ['UPC', 'UPC'],
+  ['tin', 'Tin / Colección'],
+] as const
+
+const LANG_FILTERS = [
+  ['all', 'Todos'],
+  ['ES-LATAM', 'ES-LATAM'],
+  ['EN', 'EN'],
+  ['JP', 'JP'],
+] as const
+
+const TYPE_OPTIONS = ['ETB', 'Booster Box', 'Booster Bundle', 'UPC', 'Tin', 'Collection', 'Blister'] as const
+
+function moneyMxn(value: number): string {
+  return `MX$ ${Math.round(value).toLocaleString('es-MX')}`
+}
+
+function matchesType(productType: string, filter: string): boolean {
+  if (filter === 'all') return true
+  if (filter === 'tin') {
+    const folded = productType.toLowerCase()
+    return folded.includes('tin') || folded.includes('collection') || folded.includes('colección')
+  }
+  return productType === filter
+}
+
+export function SealedRadarPanel({
+  session,
+  country,
+}: {
+  session: Session | null
+  country: string
+}) {
+  const admin = isAdminEmail(session?.user.email)
+  const [typeFilter, setTypeFilter] = useState<(typeof TYPE_FILTERS)[number][0]>('all')
+  const [langFilter, setLangFilter] = useState<(typeof LANG_FILTERS)[number][0]>('all')
+  const [rows, setRows] = useState<SealedProduct[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [watchOpen, setWatchOpen] = useState(false)
+  const [reload, setReload] = useState(0)
+
+  useEffect(() => {
+    let live = true
+    setError(null)
+    void listSealedProducts(country)
+      .then((next) => {
+        if (live) setRows(next)
+      })
+      .catch((reason: unknown) => {
+        if (!live) return
+        setRows([])
+        setError(reason instanceof Error ? reason.message : 'No pude cargar el producto cerrado.')
+      })
+    return () => {
+      live = false
+    }
+  }, [country, reload])
+
+  const visible = useMemo(() => {
+    return (rows ?? []).filter((row) => {
+      if (!matchesType(row.productType, typeFilter)) return false
+      if (langFilter !== 'all' && row.language !== langFilter) return false
+      return true
+    })
+  }, [rows, typeFilter, langFilter])
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted">Ofertas de producto cerrado en México. El costo por sobre usa el precio actual.</p>
+        {admin ? (
+          <button
+            type="button"
+            onClick={() => setWatchOpen(true)}
+            className="min-h-10 rounded-full bg-lime px-4 py-1.5 text-sm font-semibold text-accent-fg"
+          >
+            + Vigilar producto
+          </button>
+        ) : null}
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {TYPE_FILTERS.map(([id, label]) => (
+          <FilterChip key={id} active={typeFilter === id} onClick={() => setTypeFilter(id)}>
+            {label}
+          </FilterChip>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {LANG_FILTERS.map(([id, label]) => (
+          <FilterChip key={id} active={langFilter === id} onClick={() => setLangFilter(id)}>
+            {label}
+          </FilterChip>
+        ))}
+      </div>
+
+      {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
+      {rows == null ? <p className="py-4 font-mono text-xs text-muted">Cargando producto cerrado…</p> : null}
+      {rows && visible.length === 0 && !error ? (
+        <p className="py-4 text-sm text-muted">No hay productos con esos filtros.</p>
+      ) : null}
+
+      <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+        {visible.map((product) => (
+          <li key={product.id}>
+            <SealedCard product={product} />
+          </li>
+        ))}
+      </ul>
+
+      {watchOpen ? (
+        <WatchProductModal
+          onClose={() => setWatchOpen(false)}
+          onSaved={() => {
+            setWatchOpen(false)
+            setRows(null)
+            setReload((current) => current + 1)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`min-h-9 rounded-full border px-3 py-1 text-sm ${
+        active ? 'border-lime bg-lime font-semibold text-accent-fg' : 'border-line text-muted'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+function SealedCard({ product }: { product: SealedProduct }) {
+  const packs = product.packsCount != null && product.packsCount > 0 ? product.packsCount : null
+  const perPack =
+    packs != null && product.bestPriceMxn != null ? product.bestPriceMxn / packs : null
+  const vsMsrp =
+    product.bestPriceMxn != null && product.msrpMxn != null && product.msrpMxn > 0
+      ? Math.round(((product.bestPriceMxn - product.msrpMxn) / product.msrpMxn) * 100)
+      : null
+
+  return (
+    <article className="flex gap-3 rounded-xl border border-line bg-surface p-3">
+      {product.imageUrl ? (
+        <img src={product.imageUrl} alt="" className="h-28 w-20 shrink-0 rounded-lg object-contain bg-subtle" />
+      ) : (
+        <span className="grid h-28 w-20 shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">
+          Sin foto
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
+            {product.language}
+          </span>
+          {product.priority === 'hot' ? (
+            <span className="rounded-full bg-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">Hot</span>
+          ) : null}
+        </div>
+        <h3 className="mt-1 font-display text-lg leading-tight tracking-tight text-paper">{product.productName}</h3>
+        <p className="mt-0.5 truncate text-xs text-muted">{product.setName}</p>
+        {packs != null ? (
+          <p className="mt-1 text-xs text-muted tabular-nums">{packs} sobres</p>
+        ) : null}
+        <p className="mt-2 font-display text-xl leading-none text-paper tabular-nums">
+          {product.bestPriceMxn == null ? 'Sin precio' : moneyMxn(product.bestPriceMxn)}
+        </p>
+        {product.msrpMxn != null ? (
+          <p className="mt-1 text-xs text-muted tabular-nums">MSRP {moneyMxn(product.msrpMxn)}</p>
+        ) : null}
+        {vsMsrp != null ? (
+          <p className={`mt-0.5 font-mono text-[11px] tabular-nums ${vsMsrp <= 0 ? 'text-up' : 'text-down'}`}>
+            {vsMsrp > 0 ? `+${vsMsrp}%` : `${vsMsrp}%`}
+          </p>
+        ) : null}
+        {perPack != null ? (
+          <p className="mt-1 text-sm text-paper tabular-nums">{moneyMxn(perPack)} / sobre</p>
+        ) : null}
+        {product.storeName ? <p className="mt-1 truncate text-xs text-muted">{product.storeName}</p> : null}
+        {product.affiliateUrl ? (
+          <a
+            href={product.affiliateUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 inline-flex min-h-9 items-center rounded-full border border-line px-3 text-sm text-accent-text"
+          >
+            Ver oferta ↗
+          </a>
+        ) : null}
+      </div>
+    </article>
+  )
+}
+
+function WatchProductModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [productName, setProductName] = useState('')
+  const [setName, setSetName] = useState('')
+  const [language, setLanguage] = useState('ES-LATAM')
+  const [productType, setProductType] = useState('')
+  const [packsCount, setPacksCount] = useState('')
+  const [priority, setPriority] = useState<SealedPriority>('normal')
+  const [msrpMxn, setMsrpMxn] = useState('')
+  const [bestPriceMxn, setBestPriceMxn] = useState('')
+  const [storeName, setStoreName] = useState('')
+  const [affiliateUrl, setAffiliateUrl] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
+  const [notifyTelegram, setNotifyTelegram] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [touchedMeta, setTouchedMeta] = useState(false)
+
+  useEffect(() => {
+    if (touchedMeta) return
+    const inferred = inferSealedMeta(productName, language)
+    setProductType(inferred.productType ?? '')
+    setPacksCount(inferred.packsCount == null ? '' : String(inferred.packsCount))
+  }, [productName, language, touchedMeta])
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const packs = packsCount.trim() === '' ? null : Number(packsCount)
+      await watchSealedProduct({
+        productName: productName.trim(),
+        setName: setName.trim(),
+        productType: productType.trim(),
+        language,
+        packsCount: packs != null && Number.isFinite(packs) && packs > 0 ? packs : null,
+        msrpMxn: msrpMxn.trim() === '' ? null : Number(msrpMxn),
+        bestPriceMxn: bestPriceMxn.trim() === '' ? null : Number(bestPriceMxn),
+        storeName: storeName.trim(),
+        affiliateUrl: affiliateUrl.trim(),
+        imageUrl: imageUrl.trim(),
+        priority,
+        notifyTelegram,
+      })
+      onSaved()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : 'No pude guardar el producto.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 grid place-items-end bg-black/50 p-3 sm:place-items-center" role="dialog" aria-modal="true" aria-label="Vigilar producto">
+      <form onSubmit={onSubmit} className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl tracking-tight">Vigilar producto</h2>
+          <button type="button" onClick={onClose} className="text-sm text-muted">
+            Cerrar
+          </button>
+        </div>
+        <label className="mt-3 block text-xs text-muted">
+          Nombre
+          <input
+            required
+            value={productName}
+            onChange={(event) => setProductName(event.target.value)}
+            className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+          />
+        </label>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs text-muted">
+            Expansión
+            <input
+              required
+              value={setName}
+              onChange={(event) => setSetName(event.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+            />
+          </label>
+          <label className="block text-xs text-muted">
+            Idioma
+            <select
+              value={language}
+              onChange={(event) => setLanguage(event.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+            >
+              <option value="ES-LATAM">ES-LATAM</option>
+              <option value="EN">EN</option>
+              <option value="JP">JP</option>
+            </select>
+          </label>
+          <label className="block text-xs text-muted">
+            Tipo
+            <select
+              value={productType}
+              onChange={(event) => {
+                setTouchedMeta(true)
+                setProductType(event.target.value)
+              }}
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+            >
+              <option value="">Sin tipo</option>
+              {TYPE_OPTIONS.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs text-muted">
+            Sobres
+            <input
+              inputMode="numeric"
+              value={packsCount}
+              onChange={(event) => {
+                setTouchedMeta(true)
+                setPacksCount(event.target.value)
+              }}
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums"
+            />
+          </label>
+          <label className="block text-xs text-muted">
+            Prioridad
+            <select
+              value={priority}
+              onChange={(event) => setPriority(event.target.value === 'hot' ? 'hot' : 'normal')}
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+            >
+              <option value="hot">Hot — cada 5 min</option>
+              <option value="normal">Normal</option>
+            </select>
+          </label>
+          <label className="block text-xs text-muted">
+            MSRP
+            <input
+              inputMode="decimal"
+              value={msrpMxn}
+              onChange={(event) => setMsrpMxn(event.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums"
+            />
+          </label>
+          <label className="block text-xs text-muted">
+            Precio actual
+            <input
+              inputMode="decimal"
+              value={bestPriceMxn}
+              onChange={(event) => setBestPriceMxn(event.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums"
+            />
+          </label>
+          <label className="block text-xs text-muted">
+            Tienda
+            <input
+              value={storeName}
+              onChange={(event) => setStoreName(event.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+            />
+          </label>
+        </div>
+        <label className="mt-3 block text-xs text-muted">
+          URL
+          <input
+            value={affiliateUrl}
+            onChange={(event) => setAffiliateUrl(event.target.value)}
+            className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+          />
+        </label>
+        <label className="mt-3 block text-xs text-muted">
+          Foto
+          <input
+            value={imageUrl}
+            onChange={(event) => setImageUrl(event.target.value)}
+            className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+          />
+        </label>
+        <label className="mt-3 flex items-center gap-2 text-sm text-paper">
+          <input
+            type="checkbox"
+            checked={notifyTelegram}
+            onChange={(event) => setNotifyTelegram(event.target.checked)}
+          />
+          Enviar alerta a Telegram ahora
+        </label>
+        {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
+        <button
+          type="submit"
+          disabled={busy}
+          className="mt-4 min-h-10 w-full rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-60"
+        >
+          {busy ? 'Guardando…' : 'Guardar'}
+        </button>
+      </form>
+    </div>
+  )
+}

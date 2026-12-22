@@ -826,7 +826,9 @@ export function CardSheet({
                     {money(gradedQuote.medianUsd * fx.usdToMxn)}
                   </p>
                   <p className="mt-1 text-xs text-muted tabular-nums">
-                    Ref. ventas eBay ({gradedQuote.sampleCount} {gradedQuote.sampleCount === 1 ? 'venta' : 'ventas'})
+                    {language === 'ES-LATAM'
+                      ? `Ref. ventas eBay (EN · ${gradedQuote.sampleCount} ${gradedQuote.sampleCount === 1 ? 'venta' : 'ventas'})`
+                      : `Ref. ventas eBay (${gradedQuote.sampleCount} ${gradedQuote.sampleCount === 1 ? 'venta' : 'ventas'})`}
                   </p>
                 </div>
               ) : (

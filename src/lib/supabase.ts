@@ -1,7 +1,14 @@
 import { createClient } from '@supabase/supabase-js'
 
+function readEnv(name: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | undefined {
+  const viteValue = import.meta.env?.[name]
+  const nodeValue = typeof process !== 'undefined' ? process.env?.[name] : undefined
+  const value = (viteValue ?? nodeValue)?.trim()
+  return value || undefined
+}
+
 function requiredEnv(name: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string {
-  const value = import.meta.env[name]?.trim()
+  const value = readEnv(name)
   if (!value) {
     throw new Error(
       `Falta ${name}. Copia .env.example a .env.local y completa la URL del proyecto y la clave pública.`,

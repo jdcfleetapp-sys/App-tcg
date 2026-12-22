@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `014_graded_cache_and_country.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `015_sealed_radar.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 La cuenta de Supabase conectada al MCP no tiene permiso sobre el proyecto de la app (`ouvqxykjvgbqqvdwcvcq` en `.env`). `list_migrations` respondió *permission denied*, así que este documento no confirma qué versión está aplicada en el servidor remoto. La única organización visible en esa cuenta es otro proyecto, inactivo y distinto.
 
@@ -198,15 +198,21 @@ Catálogo de producto cerrado. Sin políticas de escritura para el cliente.
 | `product_name` | `text` | — | `NOT NULL` |
 | `product_type` | `text` | — | `NOT NULL` |
 | `language` | `text` | — | `NOT NULL`. Sin check de idioma |
-| `packs_count` | `integer` | — | `NOT NULL`. Check `sealed_products_packs_count_check`: `packs_count > 0` |
+| `packs_count` | `integer` | — | Nullable (`015`). Check `sealed_products_packs_count_check`: `packs_count is null or packs_count > 0` |
 | `msrp_mxn` | `numeric` | — | |
 | `best_price_mxn` | `numeric` | — | |
 | `store_name` | `text` | — | |
 | `affiliate_url` | `text` | — | |
 | `image_url` | `text` | — | |
 | `updated_at` | `timestamptz` | `now()` | `NOT NULL` |
+| `country_code` | `text` | `'MX'` | `NOT NULL` (`015`). Check ISO alpha-2 |
+| `priority` | `text` | `'normal'` | `NOT NULL` (`015`). Check `hot` o `normal` |
+| `in_stock` | `boolean` | `true` | `NOT NULL` (`015`) |
+| `last_alerted_price_mxn` | `numeric` | — | Último precio avisado por Telegram (`015`) |
+| `tcgcsv_group_id` | `integer` | — | Grupo TCGCSV para refrescar precio (`015`) |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` (`015`) |
 
-**Índices:** PK en `id`. No hay unique de set+producto.
+**Índices:** PK en `id`. `sealed_products_country_priority_updated_idx` en `(country_code, priority, updated_at desc)`. No hay unique de set+producto.
 
 **Triggers:** ninguno.
 
@@ -511,6 +517,10 @@ Agrega a `binder_cards` las columnas opcionales `grading_company`, `grade`, `cer
 ### `014` — `014_graded_cache_and_country.sql`
 
 Crea `graded_prices_cache` (`cache_key` `{card_id}:{company}:{grade}`, mediana USD, conteo de ventas, fuente y `updated_at`). RLS: `SELECT` público; escritura solo `service_role`. Agrega `country_code` a `profiles` y `market_listings`, con índice `(country_code, status)`. `get_card_market_summary` filtra por país.
+
+### `015` — `015_sealed_radar.sql`
+
+Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count is null or packs_count > 0`. Agrega `country_code` (default `MX`), `priority` (`hot` / `normal`), `in_stock`, `last_alerted_price_mxn`, `tcgcsv_group_id` y `created_at`. Índice `(country_code, priority, updated_at desc)`. La escritura del cliente sigue cerrada: el alta admin usa la Edge Function `watch-sealed-product`.
 
 ### `011` — `011_japanese_language_support.sql`
 

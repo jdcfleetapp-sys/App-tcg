@@ -1,3 +1,5 @@
+// Este script corre en Node (tsx / GitHub Actions). No importa `src/lib/supabase.ts`,
+// que es el cliente del navegador. Usa SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { calculateCardPrices } from '../src/engine/priceEngine'
 import {

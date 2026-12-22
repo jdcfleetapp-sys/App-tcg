@@ -51,7 +51,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [x] **Calculadora de Cambios v2:** barra de Tú das / Recibes, `Trato justo` si la diferencia es ≤5% o ≤$20 MXN, `Igualar con efectivo` y borradores con nombre en `trade_drafts` (o `localStorage` sin sesión). Al cerrar el trato, el borrador cargado sale de la lista.
 - [x] **Páginas legales y cumplimiento (requerido para web y tiendas móviles):** Términos y Condiciones (`/terminos`), Política de Privacidad (`/privacidad`), Disclaimer de propiedad intelectual de Pokémon TCG en footer y aceptación en onboarding/perfil.
 - [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones, Showcase LATAM y CTA directo a la app.
-- [ ] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres.
+- [x] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres. Mercado → Producto Cerrado, `inferSealedMeta` y alertas de Telegram para drops `hot`.
 - [x] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**
 - [x] **Soporte para Cartas Gradeadas (Slabs):** registro de certificadora (`PSA`, `BGS`, `CGC`, `TAG`, `ACE`) y grado.
   - **Punto de la ficha:** panel `Gradeadas` en la columna derecha de `CardSheet`, justo debajo de `Referencia de precios` y encima de `Acciones`. La cotización raw (`NM`–`DMG`, Intercambio / Efectivo / Tienda) se queda como está. El panel elige certificadora y grado, y muestra precio de mercado en MXN (`tabular-nums`) y **pop** (cuántas copias existen en ese grado). Si no hay fuente real, se muestra `Sin dato` y no se inventa un precio.
