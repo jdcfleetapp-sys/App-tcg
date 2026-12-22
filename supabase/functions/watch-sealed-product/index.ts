@@ -25,6 +25,71 @@ function asMoney(value: unknown): number | null {
   return Number.isFinite(amount) ? amount : null
 }
 
+async function handleWatchQuery(
+  url: string,
+  serviceKey: string,
+  action: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const headers = {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+    'Content-Type': 'application/json',
+  }
+
+  if (action === 'create-query') {
+    const query = clip(body.query, 180)
+    if (!query) return json({ error: 'Falta la búsqueda' }, 400)
+    const source = body.source === 'mercadolibre' || body.source === 'amazon' ? body.source : 'all'
+    const language = clip(body.language, 16) || 'ES-LATAM'
+    const minPrice = asMoney(body.minPricePerPackMxn) ?? 75
+    const maxPrice = asMoney(body.maxPricePerPackMxn) ?? 165
+    if (minPrice <= 0 || maxPrice < minPrice) return json({ error: 'El rango por sobre no es válido' }, 400)
+    const insert = await fetch(`${url}/rest/v1/sealed_watch_queries`, {
+      method: 'POST',
+      headers: { ...headers, Prefer: 'return=representation' },
+      body: JSON.stringify({
+        query,
+        source,
+        language,
+        min_price_per_pack_mxn: minPrice,
+        max_price_per_pack_mxn: maxPrice,
+        require_trusted_fulfillment: body.requireTrustedFulfillment === true,
+        priority: body.priority === 'normal' ? 'normal' : 'hot',
+        is_active: true,
+      }),
+    })
+    if (!insert.ok) {
+      const detail = await insert.text()
+      return json({ error: 'No pude guardar la búsqueda', detail: detail.slice(0, 240) }, 502)
+    }
+    const rows = (await insert.json()) as { id?: string }[]
+    const id = rows[0]?.id
+    if (!id) return json({ error: 'No pude guardar la búsqueda' }, 502)
+    return json({ id })
+  }
+
+  const id = clip(body.id, 80)
+  if (!id) return json({ error: 'Falta la búsqueda' }, 400)
+
+  if (action === 'delete-query') {
+    const remove = await fetch(`${url}/rest/v1/sealed_watch_queries?id=eq.${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { ...headers, Prefer: 'return=minimal' },
+    })
+    if (!remove.ok) return json({ error: 'No pude eliminar la búsqueda' }, 502)
+    return json({ id, deleted: true })
+  }
+
+  const patch = await fetch(`${url}/rest/v1/sealed_watch_queries?id=eq.${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { ...headers, Prefer: 'return=minimal' },
+    body: JSON.stringify({ is_active: action === 'resume-query' }),
+  })
+  if (!patch.ok) return json({ error: 'No pude actualizar la búsqueda' }, 502)
+  return json({ id, isActive: action === 'resume-query' })
+}
+
 function adminEmails(): Set<string> {
   const raw = Deno.env.get('ADMIN_EMAILS') ?? Deno.env.get('SCAN_UNLIMITED_EMAILS') ?? ''
   return new Set(
@@ -65,6 +130,11 @@ Deno.serve(async (req) => {
     body = (await req.json()) as Record<string, unknown>
   } catch {
     return json({ error: 'Cuerpo inválido' }, 400)
+  }
+
+  const action = clip(body.action, 40)
+  if (action === 'create-query' || action === 'pause-query' || action === 'resume-query' || action === 'delete-query') {
+    return handleWatchQuery(url, serviceKey, action, body)
   }
 
   const productName = clip(body.productName, 180)

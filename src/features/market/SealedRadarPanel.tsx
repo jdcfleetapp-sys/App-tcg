@@ -3,10 +3,17 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { isAdminEmail } from '../../lib/admin'
 import { inferSealedMeta } from '../../lib/sealedMeta'
 import {
+  createSealedWatchQuery,
+  deleteSealedWatchQuery,
   listSealedProducts,
+  listSealedWatchQueries,
+  scanSealedDeals,
+  setSealedWatchQueryActive,
   watchSealedProduct,
   type SealedPriority,
   type SealedProduct,
+  type SealedSource,
+  type SealedWatchQuery,
 } from '../../services/sealed'
 
 const TYPE_FILTERS = [
@@ -53,22 +60,30 @@ export function SealedRadarPanel({
   const [rows, setRows] = useState<SealedProduct[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [watchOpen, setWatchOpen] = useState(false)
+  const [queriesOpen, setQueriesOpen] = useState(false)
+  const [trustedOnly, setTrustedOnly] = useState(false)
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
     let live = true
-    setError(null)
-    void listSealedProducts(country)
-      .then((next) => {
-        if (live) setRows(next)
-      })
-      .catch((reason: unknown) => {
-        if (!live) return
-        setRows([])
-        setError(reason instanceof Error ? reason.message : 'No pude cargar el producto cerrado.')
-      })
+    const load = (silent: boolean) => {
+      if (!silent) setError(null)
+      void listSealedProducts(country)
+        .then((next) => {
+          if (live) setRows(next)
+        })
+        .catch((reason: unknown) => {
+          if (!live) return
+          if (silent) return
+          setRows([])
+          setError(reason instanceof Error ? reason.message : 'No pude cargar el producto cerrado.')
+        })
+    }
+    load(false)
+    const timer = window.setInterval(() => load(true), 60000)
     return () => {
       live = false
+      window.clearInterval(timer)
     }
   }, [country, reload])
 
@@ -76,22 +91,39 @@ export function SealedRadarPanel({
     return (rows ?? []).filter((row) => {
       if (!matchesType(row.productType, typeFilter)) return false
       if (langFilter !== 'all' && row.language !== langFilter) return false
+      if (
+        trustedOnly &&
+        row.fulfillmentType !== 'full' &&
+        row.fulfillmentType !== 'official_store' &&
+        row.fulfillmentType !== 'amazon_mx'
+      ) {
+        return false
+      }
       return true
     })
-  }, [rows, typeFilter, langFilter])
+  }, [rows, typeFilter, langFilter, trustedOnly])
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted">Ofertas de producto cerrado en México. El costo por sobre usa el precio actual.</p>
         {admin ? (
-          <button
-            type="button"
-            onClick={() => setWatchOpen(true)}
-            className="min-h-10 rounded-full bg-lime px-4 py-1.5 text-sm font-semibold text-accent-fg"
-          >
-            + Vigilar producto
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setQueriesOpen(true)}
+              className="min-h-10 rounded-full border border-line px-4 py-1.5 text-sm text-paper"
+            >
+              Búsquedas automáticas
+            </button>
+            <button
+              type="button"
+              onClick={() => setWatchOpen(true)}
+              className="min-h-10 rounded-full bg-lime px-4 py-1.5 text-sm font-semibold text-accent-fg"
+            >
+              + Vigilar producto
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -108,6 +140,9 @@ export function SealedRadarPanel({
             {label}
           </FilterChip>
         ))}
+        <FilterChip active={trustedOnly} onClick={() => setTrustedOnly((current) => !current)}>
+          Solo Full / Oficiales
+        </FilterChip>
       </div>
 
       {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
@@ -130,6 +165,14 @@ export function SealedRadarPanel({
           onSaved={() => {
             setWatchOpen(false)
             setRows(null)
+            setReload((current) => current + 1)
+          }}
+        />
+      ) : null}
+      {queriesOpen ? (
+        <WatchQueriesModal
+          onClose={() => setQueriesOpen(false)}
+          onScanned={() => {
             setReload((current) => current + 1)
           }}
         />
@@ -186,6 +229,11 @@ function SealedCard({ product }: { product: SealedProduct }) {
           </span>
           {product.priority === 'hot' ? (
             <span className="rounded-full bg-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">Hot</span>
+          ) : null}
+          {product.sellerBadge ? (
+            <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
+              {product.sellerBadge}
+            </span>
           ) : null}
         </div>
         <h3 className="mt-1 font-display text-lg leading-tight tracking-tight text-paper">{product.productName}</h3>
@@ -416,6 +464,244 @@ function WatchProductModal({ onClose, onSaved }: { onClose: () => void; onSaved:
           {busy ? 'Guardando…' : 'Guardar'}
         </button>
       </form>
+    </div>
+  )
+}
+
+const SOURCE_LABEL: Record<SealedSource, string> = {
+  all: 'Todas',
+  mercadolibre: 'ML',
+  amazon: 'Amazon',
+}
+
+function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScanned: () => void }) {
+  const [rows, setRows] = useState<SealedWatchQuery[] | null>(null)
+  const [query, setQuery] = useState('')
+  const [source, setSource] = useState<SealedSource>('all')
+  const [language, setLanguage] = useState('ES-LATAM')
+  const [minPrice, setMinPrice] = useState('75')
+  const [maxPrice, setMaxPrice] = useState('165')
+  const [trusted, setTrusted] = useState(false)
+  const [priority, setPriority] = useState<SealedPriority>('hot')
+  const [busy, setBusy] = useState(false)
+  const [scanBusy, setScanBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [scanNote, setScanNote] = useState<string | null>(null)
+
+  async function refresh() {
+    const next = await listSealedWatchQueries()
+    setRows(next)
+  }
+
+  useEffect(() => {
+    let live = true
+    void listSealedWatchQueries()
+      .then((next) => {
+        if (live) setRows(next)
+      })
+      .catch((reason: unknown) => {
+        if (!live) return
+        setRows([])
+        setError(reason instanceof Error ? reason.message : 'No pude cargar las búsquedas.')
+      })
+    return () => {
+      live = false
+    }
+  }, [])
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await createSealedWatchQuery({
+        query: query.trim(),
+        source,
+        language,
+        minPricePerPackMxn: Number(minPrice),
+        maxPricePerPackMxn: Number(maxPrice),
+        requireTrustedFulfillment: trusted,
+        priority,
+      })
+      setQuery('')
+      await refresh()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : 'No pude guardar la búsqueda.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onScan() {
+    setScanBusy(true)
+    setError(null)
+    setScanNote(null)
+    try {
+      const result = await scanSealedDeals('all')
+      const extra = result.errors.length > 0 ? ` ${result.errors[0]}` : ''
+      setScanNote(
+        `Escaneé ${result.queries} búsquedas, guardé ${result.upserted} ofertas y envié ${result.alerted} alertas.${extra}`,
+      )
+      onScanned()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : 'No pude escanear ahora.')
+    } finally {
+      setScanBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 grid place-items-end bg-black/50 p-3 sm:place-items-center" role="dialog" aria-modal="true" aria-label="Búsquedas automáticas">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl tracking-tight">Búsquedas automáticas</h2>
+          <button type="button" onClick={onClose} className="text-sm text-muted">
+            Cerrar
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void onScan()}
+          disabled={scanBusy}
+          className="mt-3 min-h-10 w-full rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-60"
+        >
+          {scanBusy ? 'Escaneando…' : 'Escanear ahora'}
+        </button>
+        {scanNote ? <p className="mt-2 text-xs text-muted">{scanNote}</p> : null}
+
+        {rows == null ? <p className="mt-3 font-mono text-xs text-muted">Cargando búsquedas…</p> : null}
+        {rows && rows.length === 0 ? <p className="mt-3 text-sm text-muted">Todavía no hay búsquedas.</p> : null}
+        <ul className="mt-3 grid gap-2">
+          {(rows ?? []).map((row) => (
+            <li key={row.id} className="rounded-xl border border-line p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-paper">{row.query}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-muted">
+                    {SOURCE_LABEL[row.source]} · {row.language} · {row.priority === 'hot' ? 'Hot' : 'Normal'}
+                    {row.requireTrustedFulfillment ? ' · Solo Full / Oficiales' : ''}
+                    {row.isActive ? '' : ' · Pausada'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted tabular-nums">
+                    {moneyMxn(row.minPricePerPackMxn)}–{moneyMxn(row.maxPricePerPackMxn)} / sobre
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    className="text-xs text-accent-text"
+                    onClick={() => {
+                      void setSealedWatchQueryActive(row.id, !row.isActive)
+                        .then(() => refresh())
+                        .catch((reason: unknown) => {
+                          setError(reason instanceof Error ? reason.message : 'No pude pausar la búsqueda.')
+                        })
+                    }}
+                  >
+                    {row.isActive ? 'Pausar' : 'Reanudar'}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-xs text-alert"
+                    onClick={() => {
+                      void deleteSealedWatchQuery(row.id)
+                        .then(() => refresh())
+                        .catch((reason: unknown) => {
+                          setError(reason instanceof Error ? reason.message : 'No pude eliminar la búsqueda.')
+                        })
+                    }}
+                  >
+                    Eliminar
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        <form onSubmit={onSubmit} className="mt-4 border-t border-line pt-3">
+          <label className="block text-xs text-muted">
+            Búsqueda
+            <input
+              required
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Pokemon TCG 30th"
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+            />
+          </label>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs text-muted">
+              Fuente
+              <select
+                value={source}
+                onChange={(event) => setSource(event.target.value as SealedSource)}
+                className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+              >
+                <option value="all">Todas</option>
+                <option value="mercadolibre">ML</option>
+                <option value="amazon">Amazon</option>
+              </select>
+            </label>
+            <label className="block text-xs text-muted">
+              Idioma
+              <select
+                value={language}
+                onChange={(event) => setLanguage(event.target.value)}
+                className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+              >
+                <option value="ES-LATAM">ES-LATAM</option>
+                <option value="EN">EN</option>
+                <option value="JP">JP</option>
+              </select>
+            </label>
+            <label className="block text-xs text-muted">
+              Piso por sobre
+              <input
+                required
+                inputMode="decimal"
+                value={minPrice}
+                onChange={(event) => setMinPrice(event.target.value)}
+                className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums"
+              />
+            </label>
+            <label className="block text-xs text-muted">
+              Techo por sobre
+              <input
+                required
+                inputMode="decimal"
+                value={maxPrice}
+                onChange={(event) => setMaxPrice(event.target.value)}
+                className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums"
+              />
+            </label>
+            <label className="block text-xs text-muted">
+              Prioridad
+              <select
+                value={priority}
+                onChange={(event) => setPriority(event.target.value === 'hot' ? 'hot' : 'normal')}
+                className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+              >
+                <option value="hot">Hot</option>
+                <option value="normal">Normal</option>
+              </select>
+            </label>
+          </div>
+          <label className="mt-3 flex items-center gap-2 text-sm text-paper">
+            <input type="checkbox" checked={trusted} onChange={(event) => setTrusted(event.target.checked)} />
+            Solo Full / Oficiales / Amazon MX
+          </label>
+          {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
+          <button
+            type="submit"
+            disabled={busy}
+            className="mt-4 min-h-10 w-full rounded-full border border-line px-4 py-2 text-sm font-semibold text-paper disabled:opacity-60"
+          >
+            {busy ? 'Guardando…' : 'Crear búsqueda'}
+          </button>
+        </form>
+      </div>
     </div>
   )
 }

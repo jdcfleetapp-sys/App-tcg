@@ -1,8 +1,8 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `015_sealed_radar.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `016_sealed_watch_queries.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
-La cuenta de Supabase conectada al MCP no tiene permiso sobre el proyecto de la app (`ouvqxykjvgbqqvdwcvcq` en `.env`). `list_migrations` respondió *permission denied*, así que este documento no confirma qué versión está aplicada en el servidor remoto. La única organización visible en esa cuenta es otro proyecto, inactivo y distinto.
+El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
 Extensión: `pgcrypto` en el schema `extensions` (`001`). `gen_random_uuid()` viene de `pg_catalog` (PostgreSQL 17).
 
@@ -211,8 +211,11 @@ Catálogo de producto cerrado. Sin políticas de escritura para el cliente.
 | `last_alerted_price_mxn` | `numeric` | — | Último precio avisado por Telegram (`015`) |
 | `tcgcsv_group_id` | `integer` | — | Grupo TCGCSV para refrescar precio (`015`) |
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` (`015`) |
+| `external_id` | `text` | — | Único (`016`). Id de Mercado Libre (`MLM…`) o ASIN de Amazon |
+| `seller_badge` | `text` | — | `016`. `Tienda Oficial`, `Full`, `MercadoLíder` o `Amazon MX` |
+| `fulfillment_type` | `text` | — | `016`. Check: null o `full`, `official_store`, `amazon_mx`, `third_party` |
 
-**Índices:** PK en `id`. `sealed_products_country_priority_updated_idx` en `(country_code, priority, updated_at desc)`. No hay unique de set+producto.
+**Índices:** PK en `id`. Unique en `external_id`. `sealed_products_country_priority_updated_idx` en `(country_code, priority, updated_at desc)`. No hay unique de set+producto.
 
 **Triggers:** ninguno.
 
@@ -223,6 +226,37 @@ Catálogo de producto cerrado. Sin políticas de escritura para el cliente.
 | `sealed_products_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
 
 **Privilegios:** `SELECT` para `anon` y `authenticated`. Escritura solo vía `service_role` (CRUD completo).
+
+---
+
+## `sealed_watch_queries`
+
+Búsquedas completas que el radar escanea (`016`). Comentario: términos como `Pokemon TCG 30th` o `Pokemon Delta Reign`.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `query` | `text` | — | `NOT NULL`. Check: trim no vacío |
+| `source` | `text` | `'all'` | `NOT NULL`. Check: `all`, `mercadolibre` o `amazon` |
+| `language` | `text` | `'ES-LATAM'` | `NOT NULL` |
+| `min_price_per_pack_mxn` | `numeric` | `75` | `NOT NULL`. Piso anti-estafa. Check `> 0` |
+| `max_price_per_pack_mxn` | `numeric` | `165` | `NOT NULL`. Techo anti-revendedor. Check `>= min` |
+| `require_trusted_fulfillment` | `boolean` | `false` | `NOT NULL`. Si es true, solo Full / oficial / Amazon MX |
+| `priority` | `text` | `'hot'` | `NOT NULL`. Check `hot` o `normal` |
+| `is_active` | `boolean` | `true` | `NOT NULL` |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**Índices:** PK en `id`. Parcial `sealed_watch_queries_active_priority_idx` en `(priority, source)` donde `is_active`.
+
+**Triggers:** ninguno.
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `sealed_watch_queries_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
+
+**Privilegios:** `SELECT` para `anon` y `authenticated`. Escritura solo vía `service_role`. El alta, pausa y baja admin pasan por `watch-sealed-product`.
 
 ---
 
@@ -464,7 +498,7 @@ No hay política de `UPDATE`.
 
 ## Historial de migraciones
 
-Archivos en `supabase/migrations/`, en el orden en que deben aplicarse. La aplicación remota no se pudo leer (MCP sin permiso sobre `ouvqxykjvgbqqvdwcvcq`).
+Archivos en `supabase/migrations/`, en el orden en que deben aplicarse. El remoto de la app se verifica con la CLI (`--remote=ouvqxykjvgbqqvdwcvcq`).
 
 ### `001` — `001_init.sql`
 
@@ -521,6 +555,10 @@ Crea `graded_prices_cache` (`cache_key` `{card_id}:{company}:{grade}`, mediana U
 ### `015` — `015_sealed_radar.sql`
 
 Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count is null or packs_count > 0`. Agrega `country_code` (default `MX`), `priority` (`hot` / `normal`), `in_stock`, `last_alerted_price_mxn`, `tcgcsv_group_id` y `created_at`. Índice `(country_code, priority, updated_at desc)`. La escritura del cliente sigue cerrada: el alta admin usa la Edge Function `watch-sealed-product`.
+
+### `016` — `016_sealed_watch_queries.sql`
+
+Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
 
 ### `011` — `011_japanese_language_support.sql`
 

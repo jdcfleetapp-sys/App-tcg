@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Radar de producto cerrado por búsquedas completas
+
+- **Bloque:** Mercado, Supabase, docs.
+- **Resumen:** El radar deja de depender solo del alta publicación por publicación. El admin guarda búsquedas (`Pokemon TCG 30th`, `Pokemon Delta Reign`) y `check-sealed-deals` consulta Mercado Libre MX, descarta títulos de caja vacía, réplicas y accesorios, filtra reputación / Full / tienda oficial y el rango de precio por sobre, y hace upsert por `external_id`. Telegram incluye el badge (`FULL`, `Tienda Oficial`). La vista pública suma `Solo Full / Oficiales`, el badge de confianza y un refresco silencioso cada 60 s.
+- **Archivos:** `supabase/migrations/016_sealed_watch_queries.sql`, `supabase/functions/check-sealed-deals/index.ts`, `supabase/functions/notify-sealed-telegram/index.ts`, `supabase/functions/watch-sealed-product/index.ts`, `src/services/sealed.ts`, `src/features/market/SealedRadarPanel.tsx`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`, `docs/ROADMAP.md`.
+
 ## 2026-12-22 — Cron de precios, slabs ES-LATAM y radar de producto cerrado
 
 - **Bloque:** Precios, Ficha, Mercado, Supabase, GitHub Actions, docs.

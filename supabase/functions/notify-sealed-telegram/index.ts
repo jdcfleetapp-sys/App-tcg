@@ -16,6 +16,7 @@ type SealedRow = {
   store_name: string | null
   affiliate_url: string | null
   image_url: string | null
+  seller_badge: string | null
 }
 
 function json(body: unknown, status = 200): Response {
@@ -69,7 +70,7 @@ Deno.serve(async (req) => {
   if (!id) return json({ error: 'Falta el producto' }, 400)
 
   const response = await fetch(
-    `${url}/rest/v1/sealed_products?id=eq.${encodeURIComponent(id)}&select=id,set_name,product_name,language,packs_count,msrp_mxn,best_price_mxn,store_name,affiliate_url,image_url`,
+    `${url}/rest/v1/sealed_products?id=eq.${encodeURIComponent(id)}&select=id,set_name,product_name,language,packs_count,msrp_mxn,best_price_mxn,store_name,affiliate_url,image_url,seller_badge`,
     {
       headers: {
         apikey: serviceKey,
@@ -86,8 +87,12 @@ Deno.serve(async (req) => {
   const msrp = asMoney(product.msrp_mxn)
   const packs = product.packs_count != null && product.packs_count > 0 ? product.packs_count : null
   const perPack = price != null && packs != null ? price / packs : null
+  const badge = product.seller_badge?.trim() ?? ''
+  const heading = badge
+    ? `<b>${escapeHtml(badge === 'Full' ? 'FULL' : badge)}</b> · <b>${escapeHtml(product.product_name)}</b>`
+    : `<b>${escapeHtml(product.product_name)}</b>`
   const lines = [
-    `<b>${escapeHtml(product.product_name)}</b>`,
+    heading,
     `${escapeHtml(product.set_name)} · ${escapeHtml(product.language)}`,
     price != null ? `Precio actual: ${money(price)}` : 'Precio actual: sin dato',
     msrp != null ? `MSRP: ${money(msrp)}` : null,
