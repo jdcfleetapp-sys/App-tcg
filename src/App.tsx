@@ -22,6 +22,7 @@ import { readCardPreview, rememberCardPreview, type CardPreview } from './featur
 import { SetExplorer } from './features/sets'
 import { TradePanel, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
+import { PageTitle } from './components/PageTitle'
 import { clearCatalogCaches } from './lib/appCache'
 import { safeSetItem } from './lib/storage'
 import { supabase } from './lib/supabase'
@@ -321,8 +322,8 @@ function AppShell() {
                     </div>
                   </div>
                 ) : (
-                <div className="border-b border-line py-3">
-                  <h1 className="font-display text-3xl leading-none tracking-wide uppercase">{current.label}</h1>
+                <div className="border-b border-line py-4">
+                  <PageTitle>{current.label}</PageTitle>
                 </div>
                 )}
                 {keptTabs.has('buscar') ? (

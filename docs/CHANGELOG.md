@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Títulos unificados, precios de ficha y pulido de Carpetas y Cambios
+
+- **Bloque:** Explorar, Expansiones, Carpetas, Cambios, docs.
+- **Resumen:** `Expansiones Pokémon`, `Carpetas` y `Cambios` usan el mismo título bold con `tracking-tight`. La ficha calcula encabezado, precio por idioma y referencia con la misma base y la moneda activa. Destacadas y búsqueda reutilizan esa base híbrida. El selector `Carpeta:` de Explorar es un menú propio, legible en modo oscuro, y los `select` nativos respetan `color-scheme`. Cambios deja una sola lista de resultados con miniaturas, búsqueda con debounce y un balance visual con `Trato justo`, `+$X MXN a tu favor` o `-$X MXN en tu contra`. Las tarjetas de Carpetas muestran collage, estado vacío, badge `Activa` y acciones con ícono; el resumen agrupa KPIs y la gráfica de portafolio tiene eje Y, curva suave y variación.
+- **Archivos:** `src/components/PageTitle.tsx`, `src/App.tsx`, `src/index.css`, `src/features/sets/SetExplorer.tsx`, `src/features/search/CardSheet.tsx`, `src/features/search/searchQuotes.ts`, `src/features/search/SearchPanel.tsx`, `src/features/search/PriceHistoryCard.tsx`, `src/services/priceHistory.ts`, `src/features/binders/ActiveBinderBar.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/binders/BinderBody.tsx`, `src/features/trade/TradePanel.tsx`, `src/features/trade/TradeSources.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Miniaturas recuperadas en las cartas de Cambios
 
 - **Bloque:** Cambios, docs.

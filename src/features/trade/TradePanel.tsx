@@ -114,11 +114,10 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
   }
   const fair = isFairTrade(diff, giveValue, receiveValue)
   const gapLabel = money(Math.abs(diff))
-  const statusText = fair
-    ? 'La diferencia cabe en 5% o en $20 MXN.'
-    : diff < 0
-      ? `Faltan ${gapLabel} a tu favor para igualar`
-      : `Estás recibiendo ${gapLabel} de más`
+  const gapBase = Math.max(Math.abs(giveValue), Math.abs(receiveValue), 1)
+  const gapPercent = Math.round((Math.abs(diff) / gapBase) * 100)
+  const signedGap = `${diff > 0 ? '+' : '-'}${gapLabel}${currency === 'MXN' ? ' MXN' : ''}`
+  const statusText = fair ? 'Trato justo' : diff > 0 ? `${signedGap} a tu favor` : `${signedGap} en tu contra`
   const giveShare = shareOf(Math.max(giveValue, 0), Math.max(receiveValue, 0))
   const givePercentLabel = Math.round(giveShare)
   const receivePercentLabel = 100 - givePercentLabel
@@ -182,40 +181,49 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
         />
       ) : (
         <>
-          <div className="mt-4 rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4" aria-live="polite">
+          <div className="mt-4 rounded-2xl border border-line bg-surface px-3 py-4 sm:px-4" aria-live="polite">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-display text-sm font-semibold tracking-wide text-paper">Balance del intercambio</p>
+              <p className="font-display text-sm font-semibold tracking-tight text-paper">Balance del intercambio</p>
               <span
-                className={`rounded-full px-2.5 py-0.5 font-display text-[12px] font-bold tracking-wide uppercase ${
-                  fair
-                    ? 'bg-lime text-accent-fg'
-                    : diff > 0
-                      ? 'border border-up text-up'
-                      : 'border border-down text-down'
+                className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
+                  fair ? 'bg-lime text-accent-fg' : diff > 0 ? 'border border-up text-up' : 'border border-down text-down'
                 }`}
               >
                 {fair ? 'Trato justo' : diff > 0 ? 'A tu favor' : 'En tu contra'}
               </span>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <p className="text-xs text-muted">
-                Tú das
-                <span className="mt-0.5 block font-display text-lg text-paper tabular-nums">{money(giveValue)}</span>
-              </p>
-              <p className="text-right text-xs text-muted">
-                Recibes
-                <span className="mt-0.5 block font-display text-lg text-paper tabular-nums">{money(receiveValue)}</span>
-              </p>
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div>
+                <p className="flex items-center gap-1.5 text-xs text-muted">
+                  <span className="h-2 w-2 rounded-full bg-lime" aria-hidden="true" />
+                  Yo doy
+                </p>
+                <p className="mt-1 font-display text-2xl leading-none font-bold tracking-tight text-paper tabular-nums sm:text-3xl">
+                  {money(giveValue)}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="flex items-center justify-end gap-1.5 text-xs text-muted">
+                  Yo recibo
+                  <span className="h-2 w-2 rounded-full bg-paper" aria-hidden="true" />
+                </p>
+                <p className="mt-1 font-display text-2xl leading-none font-bold tracking-tight text-paper tabular-nums sm:text-3xl">
+                  {money(receiveValue)}
+                </p>
+              </div>
             </div>
-            <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-subtle" aria-hidden="true">
+            <div className="mt-3 flex h-3.5 overflow-hidden rounded-full bg-subtle" aria-hidden="true">
               <span className="h-full bg-lime" style={{ width: `${giveShare}%` }} />
-              <span className="h-full bg-line" style={{ width: `${100 - giveShare}%` }} />
+              <span className="h-full bg-paper/70" style={{ width: `${100 - giveShare}%` }} />
             </div>
-            <p className="mt-1 flex justify-between font-mono text-[11px] text-muted tabular-nums">
+            <p className="mt-1.5 flex justify-between text-[11px] text-muted tabular-nums">
               <span>{givePercentLabel}%</span>
+              <span>{fair ? '0%' : `${gapPercent}% de diferencia`}</span>
               <span>{receivePercentLabel}%</span>
             </p>
-            <p className={`mt-2 text-sm tabular-nums ${fair ? 'text-up' : diff > 0 ? 'text-up' : 'text-down'}`}>{statusText}</p>
+            <p className={`mt-3 font-display text-base font-semibold tabular-nums ${fair ? 'text-up' : diff > 0 ? 'text-up' : 'text-down'}`}>
+              {statusText}
+            </p>
             {fair ? null : (
               <button
                 type="button"

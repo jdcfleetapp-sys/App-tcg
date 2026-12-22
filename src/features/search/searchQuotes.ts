@@ -94,12 +94,16 @@ export async function loadSearchQuotes(
               : null
         const marketImage = images ? cardImageFromTcgcsv(asSetCard(hit), images) : null
         if (marketImage) hit.imageMarket = marketImage
-        const priceMxn = quoteFromUsd(match?.marketUsd ?? null, null, match?.rarity ?? '', language, fx)
+        const previous = quotes.get(hit.id)
+        const marketUsd = match?.marketUsd ?? previous?.tcgUsd ?? null
+        const priceMxn = quoteFromUsd(marketUsd, previous?.cmEur ?? null, match?.rarity || previous?.rarity || '', language, fx)
         if (priceMxn == null && !label) continue
         quotes.set(hit.id, {
-          priceMxn: priceMxn ?? quotes.get(hit.id)?.priceMxn ?? null,
-          rarity: match?.rarity?.trim() || quotes.get(hit.id)?.rarity || null,
+          priceMxn: priceMxn ?? previous?.priceMxn ?? null,
+          rarity: match?.rarity?.trim() || previous?.rarity || null,
           label,
+          tcgUsd: marketUsd,
+          cmEur: previous?.cmEur ?? null,
         })
       }
       onProgress(new Map(quotes))
@@ -126,6 +130,8 @@ export async function loadSearchQuotes(
         quotes.set(hit.id, {
           priceMxn,
           rarity: quotes.get(hit.id)?.rarity ?? null,
+          tcgUsd: preferred?.tcgUsd ?? null,
+          cmEur: preferred?.cmEur ?? null,
         })
       } catch {
         // La carta queda sin precio si la API no responde.

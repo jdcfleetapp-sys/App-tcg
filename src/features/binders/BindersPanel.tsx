@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
+import { Check, FolderOpen, Share2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import {
   changeCardQuantity,
@@ -209,7 +210,7 @@ export function BindersPanel({
 function FolderSkeleton() {
   return (
     <div className="rounded-2xl border border-line bg-surface p-4" aria-hidden="true">
-      <div className="h-28 animate-pulse rounded-xl bg-subtle" />
+      <div className="h-32 animate-pulse rounded-xl bg-subtle" />
       <div className="mt-3 h-6 w-2/3 animate-pulse rounded bg-line" />
       <div className="mt-3 h-8 w-1/2 animate-pulse rounded bg-line" />
       <div className="mt-2 h-4 w-1/3 animate-pulse rounded bg-line" />
@@ -246,11 +247,13 @@ function FolderCard({
   return (
     <article className="flex h-full flex-col rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-accent-text">
       <button type="button" onClick={onOpen} className="text-left">
-        <div className="grid h-28 grid-cols-4 gap-1 overflow-hidden rounded-xl bg-subtle p-2">
+        <div className="grid h-32 grid-cols-2 grid-rows-2 gap-1.5 overflow-hidden rounded-xl bg-subtle p-2">
           {!ready ? (
-            <div className="col-span-4 animate-pulse rounded-lg bg-line/60" />
+            <div className="col-span-2 row-span-2 animate-pulse rounded-lg bg-line/60" />
           ) : thumbs.length === 0 ? (
-            <div className="col-span-4 grid place-items-center text-xs text-muted">Sin cartas</div>
+            <div className="col-span-2 row-span-2 grid place-items-center">
+              <FolderOpen size={28} className="text-muted" aria-hidden="true" />
+            </div>
           ) : (
             thumbs.map((thumb) => (
               <CardImage
@@ -259,24 +262,23 @@ function FolderCard({
                 fallbackSrc={null}
                 name={thumb.name}
                 number={thumb.number}
-                className="h-24 w-full object-contain"
+                className="h-full w-full object-contain"
               />
             ))
           )}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <h2 className="min-w-0 flex-1 truncate font-display text-xl leading-none tracking-tight">{binder.name}</h2>
+          <h2 className="min-w-0 flex-1 truncate font-display text-lg leading-none font-semibold tracking-tight">{binder.name}</h2>
           {active ? (
-            <span className="rounded-full bg-lime px-2 py-0.5 text-[10px] font-semibold text-accent-fg">Activa</span>
+            <span className="rounded-full border border-lime/40 bg-lime/15 px-2 py-0.5 text-[10px] font-semibold text-accent-text">
+              Activa
+            </span>
           ) : null}
-          <span className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted">
-            {binder.is_public ? 'Pública' : 'Privada'}
-          </span>
         </div>
         {ready && preview ? (
           <>
-            <p className="mt-3 text-2xl font-bold tabular-nums tracking-tight">{money(preview.value)}</p>
-            <p className="mt-1 text-sm text-muted tabular-nums">{preview.quantity} cartas</p>
+            <p className="mt-3 font-display text-2xl leading-none font-bold tracking-tight tabular-nums">{money(preview.value)}</p>
+            <p className="mt-1.5 text-sm text-muted tabular-nums">{preview.quantity} cartas</p>
           </>
         ) : (
           <>
@@ -285,14 +287,26 @@ function FolderCard({
           </>
         )}
       </button>
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex items-center gap-2">
         {active ? null : (
-          <button type="button" onClick={onActivate} className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs">
-            Marcar como activa
+          <button
+            type="button"
+            onClick={onActivate}
+            aria-label="Marcar como activa"
+            title="Marcar como activa"
+            className="grid h-9 w-9 place-items-center rounded-full border border-line text-paper hover:bg-subtle"
+          >
+            <Check size={16} aria-hidden="true" />
           </button>
         )}
-        <button type="button" onClick={onShare} className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs">
-          {copied ? 'Link copiado' : 'Compartir'}
+        <button
+          type="button"
+          onClick={onShare}
+          aria-label={copied ? 'Link copiado' : 'Compartir'}
+          title={copied ? 'Link copiado' : 'Compartir'}
+          className="grid h-9 w-9 place-items-center rounded-full border border-line text-paper hover:bg-subtle"
+        >
+          <Share2 size={16} aria-hidden="true" />
         </button>
         {confirming ? (
           <button
@@ -312,8 +326,14 @@ function FolderCard({
             Confirmar
           </button>
         ) : (
-          <button type="button" onClick={() => setConfirming(true)} className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs">
-            Eliminar
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            aria-label="Eliminar"
+            title="Eliminar"
+            className="grid h-9 w-9 place-items-center rounded-full border border-line text-paper hover:bg-subtle"
+          >
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         )}
       </div>

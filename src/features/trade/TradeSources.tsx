@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { useMemo, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTrade, type TradeSide } from '../../context/TradeContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
@@ -41,6 +41,7 @@ export function TradeSources({
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { lines } = useBinderQuotes(cards)
+  const searchSeq = useRef(0)
   const sideLabel = side === 'give' ? 'Yo doy' : 'Yo recibo'
   const filteredLines = useMemo(() => {
     const needle = binderFilter.trim().toLowerCase()
@@ -61,24 +62,44 @@ export function TradeSources({
     setError(null)
   }
 
-  async function search() {
-    const trimmed = query.trim()
+  async function search(nextQuery = query) {
+    const trimmed = nextQuery.trim()
     if (!trimmed) return
+    const seq = searchSeq.current + 1
+    searchSeq.current = seq
     setSearching(true)
     setError(null)
     try {
       const next = sourceLang === 'JP' ? await searchJapaneseCards(trimmed) : await searchCards(trimmed, null, sourceLang)
+      if (seq !== searchSeq.current) return
       setHits(await attachTradeSearchImages(next.slice(0, 8), sourceLang))
+      if (seq !== searchSeq.current) return
       setResultsOpen(true)
       if (next.length === 0) setError('No encontré cartas con esa búsqueda.')
     } catch (reason: unknown) {
+      if (seq !== searchSeq.current) return
       setHits([])
       setResultsOpen(false)
       setError(reason instanceof Error ? reason.message : 'No pude buscar en el catálogo.')
     } finally {
-      setSearching(false)
+      if (seq === searchSeq.current) setSearching(false)
     }
   }
+
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed.length < 2) {
+      if (!trimmed) {
+        setHits([])
+        setResultsOpen(false)
+      }
+      return
+    }
+    const handle = window.setTimeout(() => {
+      void search(trimmed)
+    }, 280)
+    return () => window.clearTimeout(handle)
+  }, [query, sourceLang])
 
   async function addHit(hit: CardHit) {
     setPricingId(hit.id)

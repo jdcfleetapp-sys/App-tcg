@@ -17,6 +17,7 @@ import { expansionCatalog, expansionListPath, expansionSetId, expansionSetPath, 
 import type { CardPreview } from '../search/cardPreview'
 import { SetDetailView } from './SetDetailView'
 import { SetLogo } from './SetLogo'
+import { PageTitle } from '../../components/PageTitle'
 
 export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview) => void }) {
   const { cardLang } = usePreferences()
@@ -127,7 +128,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
     <section aria-label="Explorador de expansiones">
       <header className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-2xl tracking-wide text-paper uppercase">Expansiones Pokémon</h1>
+          <PageTitle>Expansiones Pokémon</PageTitle>
           <div className="inline-flex rounded-full border border-line bg-subtle p-0.5" role="group" aria-label="Catálogo">
             {(
               [

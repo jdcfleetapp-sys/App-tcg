@@ -8,7 +8,7 @@ import { useMarketIntent } from '../market'
 import { variantLabel } from '../../services/cardVariants'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
-import { PriceHistoryCard, type HistoryRange } from '../search/PriceHistoryCard'
+import { filterHistory, historyChange, PriceHistoryCard, type HistoryRange } from '../search/PriceHistoryCard'
 import { loadPriceDeltas, type PriceDelta } from '../../services/priceHistory'
 import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
 
@@ -32,8 +32,8 @@ function MetricCard({ label, value, tone }: { label: string; value: string; tone
   const color = tone == null ? '' : tone > 0 ? 'text-up' : tone < 0 ? 'text-down' : ''
   return (
     <div className="rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4">
-      <p className="font-mono text-[10px] tracking-wider text-muted uppercase">{label}</p>
-      <p className={`mt-2 font-display text-xl leading-none tracking-tight tabular-nums sm:text-2xl ${color}`}>{value}</p>
+      <p className="text-[11px] text-muted">{label}</p>
+      <p className={`mt-2 font-display text-xl leading-none font-bold tracking-tight tabular-nums sm:text-2xl ${color}`}>{value}</p>
     </div>
   )
 }
@@ -90,7 +90,19 @@ export function BinderPortfolio({
   const money = useFormatMoney()
   const { currency } = usePreferences()
   const month = useBinderMonthChange(lines)
+  const history = useBinderHistory(lines)
   const unique = useMemo(() => new Set(lines.map((line) => line.cardId)).size, [lines])
+  const livePoints = filterHistory(history.points ?? [], '3M')
+  const livePct = historyChange(livePoints)
+  const liveDelta =
+    livePoints.length >= 2 && livePoints[0] && livePoints[livePoints.length - 1]
+      ? livePoints[livePoints.length - 1]!.mxn - livePoints[0]!.mxn
+      : null
+  const variation = month
+    ? { deltaMxn: month.deltaMxn, deltaPct: month.deltaPct }
+    : liveDelta != null && livePct != null
+      ? { deltaMxn: liveDelta, deltaPct: livePct }
+      : null
 
   return (
     <div>
@@ -109,27 +121,29 @@ export function BinderPortfolio({
         </div>
       ) : null}
       {editing && onRename && onDelete ? <BinderActions onRename={onRename} onDelete={onDelete} /> : null}
-      <div className="py-2">
-        <p className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Valor total · {currency}</p>
-        <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight md:text-3xl">{money(totals.intercambio)}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          {month ? (
-            <p className={`tabular-nums ${month.deltaMxn > 0 ? 'text-up' : month.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
-              30 días {month.deltaMxn > 0 ? '+' : ''}
-              {money(month.deltaMxn)} ({month.deltaPct > 0 ? '+' : ''}
-              {month.deltaPct.toFixed(1)}%)
-            </p>
-          ) : null}
-          {refreshing ? <p className="text-sm text-muted">Actualizando precios...</p> : null}
-        </div>
-      </div>
       <div className="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-3">
-        <MetricCard label="Efectivo (85%)" value={money(totals.efectivo)} />
-        <MetricCard label="Cartas totales / únicas" value={`${totals.quantity} / ${unique}`} />
+        <div className="rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4">
+          <p className="text-[11px] text-muted">Valor total · {currency}</p>
+          <p className="mt-2 font-display text-xl leading-none font-bold tracking-tight tabular-nums sm:text-2xl">
+            {money(totals.intercambio)}
+          </p>
+          {variation ? (
+            <p className={`mt-2 text-xs tabular-nums ${variation.deltaMxn > 0 ? 'text-up' : variation.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
+              {variation.deltaMxn > 0 ? '+' : ''}
+              {money(variation.deltaMxn)} ({variation.deltaPct > 0 ? '+' : ''}
+              {variation.deltaPct.toFixed(1)}%)
+            </p>
+          ) : (
+            <p className="mt-2 text-xs text-muted">Sin variación todavía</p>
+          )}
+        </div>
+        <MetricCard label="Efectivo 85%" value={money(totals.efectivo)} />
+        <MetricCard label="Progreso / Cartas" value={`${totals.quantity} / ${unique}`} />
         {totals.balance != null ? (
           <MetricCard label="Ganancia / Pérdida" value={money(totals.balance)} tone={totals.balance} />
         ) : null}
       </div>
+      {refreshing ? <p className="mt-2 text-sm text-muted">Actualizando precios...</p> : null}
       <div className="mt-4 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista de la carpeta">
         {(['resumen', 'cartas'] as const).map((item) => (
           <button

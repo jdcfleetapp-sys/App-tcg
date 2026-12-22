@@ -10,9 +10,10 @@ import {
   selectActiveBinder,
   useActiveBinder,
 } from '../../context/activeBinder'
-import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
+import { usePreferences } from '../../context/PreferencesContext'
 import {
   calculateCardPrices,
+  formatDisplayAmount,
   type CardCondition,
   type CardLanguage,
   type PriceQuote,
@@ -122,7 +123,6 @@ export function CardSheet({
   const { add } = useTrade()
   const { requestBrowse, openPublish } = useMarketIntent()
   const prefs = usePreferences()
-  const money = useFormatMoney()
   const binder = useActiveBinder()
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
@@ -277,11 +277,14 @@ export function CardSheet({
     detail?.variants.find((item) => item.id === variantId) ?? preferredVariant(detail?.variants ?? [])
   const activeVariant = selected?.id ?? variantId
   const selectedUsd = selected?.tcgUsd ?? detail?.tcgUsd ?? null
+  const selectedCm = selected?.cmEur ?? detail?.cmEur ?? null
+  const marketUsd = detail?.priceSource === 'tcgcsv' ? selectedUsd : null
+  const money = (mxn: number | null | undefined) => formatDisplayAmount(mxn, prefs.currency, fx.usdToMxn)
   const quote: PriceQuote | null = detail
     ? calculateCardPrices({
         tcgUsd: selectedUsd,
-        marketUsd: selectedUsd,
-        cmEur: selected?.cmEur ?? detail.cmEur,
+        marketUsd,
+        cmEur: selectedCm,
         usdToMxn: fx.usdToMxn,
         eurToMxn: fx.eurToMxn,
         rarity: detail.rarity,
@@ -304,8 +307,8 @@ export function CardSheet({
     detail
       ? calculateCardPrices({
           tcgUsd: selectedUsd,
-          marketUsd: selectedUsd,
-          cmEur: selected?.cmEur ?? detail.cmEur,
+          marketUsd,
+          cmEur: selectedCm,
           usdToMxn: fx.usdToMxn,
           eurToMxn: fx.eurToMxn,
           rarity: detail.rarity,
@@ -317,8 +320,8 @@ export function CardSheet({
     detail
       ? calculateCardPrices({
           tcgUsd: selectedUsd,
-          marketUsd: selectedUsd,
-          cmEur: selected?.cmEur ?? detail.cmEur,
+          marketUsd,
+          cmEur: selectedCm,
           usdToMxn: fx.usdToMxn,
           eurToMxn: fx.eurToMxn,
           rarity: detail.rarity,
@@ -340,8 +343,7 @@ export function CardSheet({
   const rarityText =
     language === 'EN' || language === 'JP' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
   const pending = !detail && !error
-  const quoteReady = Boolean(detail) && fx.source !== 'fallback'
-  const headlineMxn = preview?.priceMxn != null && !quoteReady ? preview.priceMxn : (quote?.intercambio ?? preview?.priceMxn ?? null)
+  const headlineMxn = detail ? (quote?.intercambio ?? preview?.priceMxn ?? null) : (preview?.priceMxn ?? null)
   const change = historyChange(filterHistory(historyPoints ?? [], range))
   const setId = setIdFromCard(detail?.id || preview?.id || cardId)
   const stack =

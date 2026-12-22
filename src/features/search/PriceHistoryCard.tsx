@@ -78,6 +78,7 @@ export function PriceHistoryCard({
       {currentMxn != null ? (
         <p className="mt-4 font-display text-3xl leading-none font-bold text-paper tabular-nums">{format(currentMxn)}</p>
       ) : null}
+      {status === 'ready' && shown.length >= 2 ? <HistoryDelta points={shown} format={format} /> : null}
       {status === 'loading' ? <div className="mt-4 h-44 animate-pulse rounded-xl bg-line" /> : null}
       {status === 'error' ? <p className="mt-4 text-sm text-muted">No pude leer el historial.</p> : null}
       {status === 'ready' && shown.length < 2 ? (
@@ -95,6 +96,40 @@ export function PriceHistoryCard({
   )
 }
 
+function HistoryDelta({
+  points,
+  format,
+}: {
+  points: PriceHistoryPoint[]
+  format: (mxn: number | null | undefined) => string
+}) {
+  const first = points[0]?.mxn
+  const last = points[points.length - 1]?.mxn
+  if (first == null || last == null) return null
+  const delta = last - first
+  const pct = first === 0 ? 0 : (delta / first) * 100
+  return (
+    <p className={`mt-2 text-sm tabular-nums ${delta > 0 ? 'text-up' : delta < 0 ? 'text-down' : 'text-muted'}`}>
+      {delta > 0 ? '+' : ''}
+      {format(delta)} ({pct > 0 ? '+' : ''}
+      {pct.toFixed(1)}%)
+    </p>
+  )
+}
+
+function smoothPath(coords: { x: number; y: number }[]): string {
+  if (coords.length === 0) return ''
+  if (coords.length === 1) return `M ${coords[0]!.x.toFixed(1)} ${coords[0]!.y.toFixed(1)}`
+  let path = `M ${coords[0]!.x.toFixed(1)} ${coords[0]!.y.toFixed(1)}`
+  for (let index = 0; index < coords.length - 1; index += 1) {
+    const current = coords[index]!
+    const next = coords[index + 1]!
+    const midX = (current.x + next.x) / 2
+    path += ` C ${midX.toFixed(1)} ${current.y.toFixed(1)}, ${midX.toFixed(1)} ${next.y.toFixed(1)}, ${next.x.toFixed(1)} ${next.y.toFixed(1)}`
+  }
+  return path
+}
+
 function PriceChart({
   points,
   currency,
@@ -108,8 +143,8 @@ function PriceChart({
 }) {
   const [hover, setHover] = useState<number | null>(null)
   const width = 360
-  const height = 168
-  const pad = { left: 8, right: 8, top: 16, bottom: 24 }
+  const height = 188
+  const pad = { left: 78, right: 12, top: 16, bottom: 24 }
   const values = points.map((point) => amountInCurrency(point.mxn, currency, usdToMxn) ?? point.mxn)
   const min = Math.min(...values)
   const max = Math.max(...values)
@@ -119,9 +154,11 @@ function PriceChart({
     const y = pad.top + (1 - (value - min) / span) * (height - pad.top - pad.bottom)
     return { x, y, value, point: points[index]! }
   })
-  const line = coords.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
-  const area = `${coords[0]!.x.toFixed(1)},${height - pad.bottom} ${line} ${coords[coords.length - 1]!.x.toFixed(1)},${height - pad.bottom}`
+  const line = smoothPath(coords)
+  const area = `${line} L ${coords[coords.length - 1]!.x.toFixed(1)} ${height - pad.bottom} L ${coords[0]!.x.toFixed(1)} ${height - pad.bottom} Z`
   const active = hover == null ? null : coords[hover]
+  const ticks = [max, (min + max) / 2, min]
+  const gradientId = `portfolio-fill-${points[0]?.recordedAt ?? 'chart'}`
 
   function move(clientX: number, bounds: DOMRect) {
     const ratio = Math.min(1, Math.max(0, (clientX - bounds.left) / bounds.width))
@@ -133,15 +170,41 @@ function PriceChart({
     <div className="relative mt-3">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-44 w-full touch-none"
+        className="h-48 w-full touch-none"
         role="img"
         aria-label="Gráfica de precio"
         onPointerDown={(event) => move(event.clientX, event.currentTarget.getBoundingClientRect())}
         onPointerMove={(event) => move(event.clientX, event.currentTarget.getBoundingClientRect())}
         onPointerLeave={() => setHover(null)}
       >
-        <polygon points={area} className="fill-accent-text/15" />
-        <polyline points={line} fill="none" className="stroke-accent-text" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        <defs>
+          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="#A3E635" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="#A3E635" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {ticks.map((tick) => {
+          const y = pad.top + (1 - (tick - min) / span) * (height - pad.top - pad.bottom)
+          const mxn = currency === 'USD' ? tick * usdToMxn : tick
+          return (
+            <g key={tick}>
+              <line
+                x1={pad.left}
+                x2={width - pad.right}
+                y1={y}
+                y2={y}
+                className="stroke-line"
+                strokeDasharray="3 5"
+                strokeOpacity="0.7"
+              />
+              <text x={pad.left - 6} y={y + 3} textAnchor="end" className="fill-muted text-[9px] tabular-nums">
+                {format(mxn)}
+              </text>
+            </g>
+          )
+        })}
+        <path d={area} fill={`url(#${gradientId})`} />
+        <path d={line} fill="none" className="stroke-accent-text" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
         {coords.map((point, index) =>
           index === 0 || index === coords.length - 1 ? (
             <text key={point.point.recordedAt} x={point.x} y={height - 6} textAnchor={index === 0 ? 'start' : 'end'} className="fill-muted text-[10px]">

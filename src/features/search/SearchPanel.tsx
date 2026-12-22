@@ -4,7 +4,7 @@ import { useFormatMoney, usePreferences } from '../../context/PreferencesContext
 import { getFxRates, peekFxRates } from '../../services/fx'
 import { loadPriceDeltas, type CachedQuote, type PriceDelta } from '../../services/priceHistory'
 import type { CardLanguage } from '../../engine/priceEngine'
-import { getJapaneseSetCards, listJapaneseSetSeries, loadFeaturedCards, loadSetQuotes, quoteForCard, type FeaturedCard } from '../../services/sets'
+import { getJapaneseSetCards, listJapaneseSetSeries, loadFeaturedCards, loadSetQuotes, quoteForCard, setIdFromCard, type FeaturedCard } from '../../services/sets'
 import { getBilingualSets, searchCards, searchJapaneseCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
 import { calculateCardPrices } from '../../engine/priceEngine'
 import { CompactFolderSelect } from '../binders/ActiveBinderBar'
@@ -199,6 +199,41 @@ export function SearchPanel({
       active = false
     }
   }, [cardLang, exploreLang, exploreSeed])
+
+  useEffect(() => {
+    if (featured.length === 0) return
+    let active = true
+    const hits: CardHit[] = featured.map((card) => ({
+      id: card.id,
+      name: card.name,
+      nameEn: card.name,
+      nameEs: card.name,
+      localId: card.localId,
+      numberLabel: card.numberLabel,
+      setId: setIdFromCard(card.id),
+      setName: card.setName,
+      setNameEs: card.setName,
+      setNameEn: card.setName,
+      imageUrl: card.imageUrl,
+      imageFallbackUrl: card.imageFallbackUrl,
+      imageEs: card.imageUrl,
+      imageEn: card.imageFallbackUrl,
+    }))
+    void loadSearchQuotes(hits, quoteLang, (next) => {
+      if (!active) return
+      setFeatured((current) =>
+        current.map((card) => {
+          const priceMxn = next.get(card.id)?.priceMxn
+          return priceMxn == null ? card : { ...card, priceMxn }
+        }),
+      )
+    }).catch(() => {
+      // Destacadas conserva el precio del set si el lote híbrido no responde.
+    })
+    return () => {
+      active = false
+    }
+  }, [featured.length, quoteLang, exploreSeed, cardLang])
 
   const wasVisible = useRef(false)
   useEffect(() => {

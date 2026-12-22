@@ -206,6 +206,8 @@ export type CachedQuote = {
   priceMxn: number | null
   rarity: string | null
   label?: string | null
+  tcgUsd?: number | null
+  cmEur?: number | null
 }
 
 export async function loadPriceDeltas(cardIds: string[], language: CardLanguage): Promise<Map<string, PriceDelta>> {
@@ -301,7 +303,7 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
             : language === 'ES-LATAM'
               ? (latam ?? base)
               : (base ?? latam)
-        quotes.set(row.card_id, { priceMxn, rarity })
+        quotes.set(row.card_id, { priceMxn, rarity, tcgUsd, cmEur })
       }
     }
     if (!failed && quotes.size > 0) quoteMemory.set(key, quotes)
