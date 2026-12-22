@@ -2,11 +2,16 @@ import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { getFxRates, peekFxRates } from '../../services/fx'
-import { loadPriceDeltas, type CachedQuote, type PriceDelta } from '../../services/priceHistory'
+import { loadPriceDeltas, orderTopGainers, type CachedQuote, type PriceDelta } from '../../services/priceHistory'
 import type { CardLanguage } from '../../engine/priceEngine'
-import { getJapaneseSetCards, listJapaneseSetSeries, loadFeaturedCards, loadSetQuotes, quoteForCard, setIdFromCard, type FeaturedCard } from '../../services/sets'
+import {
+  loadFeaturedCards,
+  readPreviousExploreBatch,
+  setIdFromCard,
+  writeExploreBatch,
+  type FeaturedCard,
+} from '../../services/sets'
 import { getBilingualSets, searchCards, searchJapaneseCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
-import { calculateCardPrices } from '../../engine/priceEngine'
 import { CompactFolderSelect } from '../binders/ActiveBinderBar'
 import { CardGridSkeleton } from './CardGridSkeleton'
 import { CardImage } from './CardImage'
@@ -20,19 +25,17 @@ const SUGGEST_LIMIT = 10
 const SUGGEST_DELAY_MS = 220
 const EXPLORE_SEED_KEY = 'app-tcg.exploreSeed.v1'
 const EXPLORE_SCROLL_KEY = 'app-tcg.exploreScroll.v1'
-type SortKey = 'destacadas' | 'precio-desc' | 'precio-asc' | 'nombre'
+type SortKey = 'destacadas' | 'precio-desc' | 'precio-asc' | 'subidas' | 'nombre'
 type ExploreLanguage = 'western' | 'jp'
 
+function freshExploreSeed(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
 function readExploreSeed(): string {
-  try {
-    const saved = sessionStorage.getItem(EXPLORE_SEED_KEY)
-    if (saved) return saved
-    const next = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-    sessionStorage.setItem(EXPLORE_SEED_KEY, next)
-    return next
-  } catch {
-    return new Date().toISOString().slice(0, 10)
-  }
+  const next = freshExploreSeed()
+  writeExploreSeed(next)
+  return next
 }
 
 function writeExploreSeed(seed: string) {
@@ -141,6 +144,7 @@ export function SearchPanel({
   const [featured, setFeatured] = useState<FeaturedCard[]>([])
   const [featuredStatus, setFeaturedStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [exploreSeed, setExploreSeed] = useState(readExploreSeed)
+  const previousBatch = useRef<string[]>(readPreviousExploreBatch())
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [sort, setSort] = useState<SortKey>('destacadas')
   const [rarity, setRarity] = useState('todas')
@@ -180,14 +184,20 @@ export function SearchPanel({
   useEffect(() => {
     let active = true
     setFeaturedStatus('loading')
-    const load =
-      exploreLang === 'jp'
-        ? loadJapaneseFeatured()
-        : loadFeaturedCards(cardLang, exploreSeed)
-    void load
+    const language: CardLanguage = exploreLang === 'jp' ? 'JP' : cardLang
+    void loadFeaturedCards(language, exploreSeed, previousBatch.current)
       .then((rows) => {
         if (!active) return
-        setFeatured(rows)
+        const unique: FeaturedCard[] = []
+        const seen = new Set<string>()
+        for (const card of rows) {
+          if (seen.has(card.id)) continue
+          seen.add(card.id)
+          unique.push(card)
+        }
+        previousBatch.current = unique.slice(0, 24).map((card) => card.id)
+        writeExploreBatch(previousBatch.current)
+        setFeatured(unique)
         setFeaturedStatus('ready')
       })
       .catch(() => {
@@ -429,14 +439,19 @@ export function SearchPanel({
       if (maxMxn != null && (card.priceMxn == null || card.priceMxn > maxMxn)) return false
       return true
     })
-    const sorted = [...filtered]
+    const priced = sort === 'precio-asc' ? filtered.filter((card) => card.priceMxn != null && card.priceMxn > 0) : filtered
+    const sorted = [...priced]
     if (sort === 'precio-desc') sorted.sort((left, right) => (right.priceMxn ?? -1) - (left.priceMxn ?? -1))
     else if (sort === 'precio-asc') {
-      sorted.sort((left, right) => (left.priceMxn ?? Number.POSITIVE_INFINITY) - (right.priceMxn ?? Number.POSITIVE_INFINITY))
+      sorted.sort((left, right) => (left.priceMxn ?? 0) - (right.priceMxn ?? 0))
     } else if (sort === 'nombre') sorted.sort((left, right) => left.name.localeCompare(right.name, 'es'))
-    else sorted.sort((left, right) => left.rank - right.rank)
+    else if (sort === 'subidas') {
+      const gainers = orderTopGainers(sorted, deltas)
+      if (gainers) return gainers
+      sorted.sort((left, right) => left.rank - right.rank)
+    } else sorted.sort((left, right) => left.rank - right.rank)
     return sorted
-  }, [cardLang, currency, exploreLang, featured, hits, maxPrice, minPrice, quotes, quotesPending, rarity, showingResults, sort, usdToMxn])
+  }, [cardLang, currency, deltas, exploreLang, featured, hits, maxPrice, minPrice, quotes, quotesPending, rarity, showingResults, sort, usdToMxn])
   const rarities = useMemo(() => {
     const names = new Set<string>()
     for (const card of showingResults ? hits : featured) {
@@ -744,8 +759,9 @@ export function SearchPanel({
               className="mt-1 w-full rounded-lg border border-line bg-subtle px-2 py-2 text-sm text-paper"
             >
               <option value="destacadas">Destacadas</option>
-              <option value="precio-desc">Precio: mayor a menor</option>
-              <option value="precio-asc">Precio: menor a mayor</option>
+              <option value="precio-desc">Mayor precio</option>
+              <option value="precio-asc">Menor precio</option>
+              <option value="subidas">Top subidas</option>
               <option value="nombre">Nombre A-Z</option>
             </select>
           </label>
@@ -792,7 +808,7 @@ export function SearchPanel({
             <button
               type="button"
               onClick={() => {
-                const next = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+                const next = freshExploreSeed()
                 writeExploreSeed(next)
                 writeExploreScroll(0)
                 setExploreSeed(next)
@@ -886,42 +902,4 @@ function boundToMxn(raw: string, currency: 'MXN' | 'USD', usdToMxn: number): num
   const parsed = Number(raw.replace(',', '.'))
   if (!raw.trim() || !Number.isFinite(parsed) || parsed < 0) return null
   return currency === 'USD' ? parsed * usdToMxn : parsed
-}
-
-async function loadJapaneseFeatured(): Promise<FeaturedCard[]> {
-  const series = await listJapaneseSetSeries()
-  const set = series[0]?.sets[0]
-  if (!set) return []
-  const [{ cards }, quotes, fx] = await Promise.all([
-    getJapaneseSetCards(set.id),
-    loadSetQuotes(set.id, set.nameEn, 'jp'),
-    getFxRates().catch(() => ({ usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' as const })),
-  ])
-  return cards.slice(0, 24).map((card) => {
-    const quote = quoteForCard(card, quotes)
-    const priceMxn =
-      quote?.marketUsd != null
-        ? calculateCardPrices({
-            tcgUsd: quote.marketUsd,
-            marketUsd: quote.marketUsd,
-            cmEur: null,
-            usdToMxn: fx.usdToMxn,
-            eurToMxn: fx.eurToMxn,
-            rarity: quote.rarity,
-            condition: 'NM',
-            language: 'JP',
-          }).intercambio
-        : null
-    return {
-      id: card.id,
-      name: card.name,
-      localId: card.localId,
-      numberLabel: card.numberLabel,
-      setName: set.nameLatam,
-      imageUrl: card.imageEn || card.imageEs,
-      imageFallbackUrl: card.imageMarket,
-      priceMxn,
-      rarity: quote?.rarity ?? null,
-    }
-  })
 }

@@ -68,6 +68,20 @@ export type PriceDelta = {
   deltaPct: number
 }
 
+const TOP_GAINER_MIN = 8
+
+export function orderTopGainers<T extends { id: string }>(
+  cards: T[],
+  deltas: Map<string, PriceDelta>,
+): T[] | null {
+  const ranked = cards
+    .filter((card) => (deltas.get(card.id)?.deltaMxn ?? 0) > 0)
+    .sort((left, right) => (deltas.get(right.id)?.deltaMxn ?? 0) - (deltas.get(left.id)?.deltaMxn ?? 0))
+  if (ranked.length < TOP_GAINER_MIN) return null
+  const seen = new Set(ranked.map((card) => card.id))
+  return [...ranked, ...cards.filter((card) => !seen.has(card.id))]
+}
+
 export type PortfolioMonthChange = {
   deltaMxn: number
   deltaPct: number

@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-21 — Explorar variado y páginas legales
+
+- **Bloque:** Explorar, legal, docs.
+- **Resumen:** Destacadas arma un pool con cartas del caché que tienen foto y precio real del idioma activo, más una muestra rotativa de 15 expansiones recientes y clásicas. Cada recarga y cada `Mezclar` usa un seed nuevo y evita repetir de inmediato el lote anterior. El orden queda en `Destacadas`, `Mayor precio`, `Menor precio` (sin cartas sin precio) y `Top subidas`, con respaldo a Destacadas si hay pocas alzas reales. `/terminos` y `/privacidad` se abren directo, el footer enlaza ambos avisos y `@kardexiatcg`, y el acceso pide aceptar esos documentos.
+- **Archivos:** `src/services/sets.ts`, `src/services/priceHistory.ts`, `src/features/search/SearchPanel.tsx`, `src/features/search/ExploreGrid.tsx`, `src/features/legal/LegalLayout.tsx`, `src/features/legal/TermsPage.tsx`, `src/features/legal/PrivacyPage.tsx`, `src/features/legal/AppFooter.tsx`, `src/features/sets/expansionRoute.ts`, `src/App.tsx`, `src/components/AuthModal.tsx`, `docs/ROADMAP.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-21 — Collage horizontal en las tarjetas de carpeta
 
 - **Bloque:** Carpetas, docs.

@@ -57,9 +57,17 @@ export function ExploreGrid({
   cardsRef.current = cards
   const binder = useActiveBinder()
   const { cardLang } = usePreferences()
-  const listKey = useMemo(() => cards.map((card) => card.id).join(','), [cards])
-  const shown = cards.slice(0, visible)
-  const more = visible < cards.length
+  const uniqueCards = useMemo(() => {
+    const seen = new Set<string>()
+    return cards.filter((card) => {
+      if (seen.has(card.id)) return false
+      seen.add(card.id)
+      return true
+    })
+  }, [cards])
+  const listKey = useMemo(() => uniqueCards.map((card) => card.id).join(','), [uniqueCards])
+  const shown = uniqueCards.slice(0, visible)
+  const more = visible < uniqueCards.length
 
   useEffect(() => {
     setVisible(PAGE_SIZE)
@@ -124,16 +132,16 @@ export function ExploreGrid({
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible((count) => Math.min(cards.length, count + PAGE_SIZE))
+          setVisible((count) => Math.min(uniqueCards.length, count + PAGE_SIZE))
         }
       },
       { rootMargin: '480px' },
     )
     observer.observe(node)
     return () => observer.disconnect()
-  }, [cards.length, more])
+  }, [uniqueCards.length, more])
 
-  if (cards.length === 0) return null
+  if (uniqueCards.length === 0) return null
 
   return (
     <>
@@ -218,7 +226,7 @@ export function ExploreGrid({
           <div ref={sentinel} className="h-8" aria-hidden="true" />
           <button
             type="button"
-            onClick={() => setVisible((count) => Math.min(cards.length, count + PAGE_SIZE))}
+            onClick={() => setVisible((count) => Math.min(uniqueCards.length, count + PAGE_SIZE))}
             className="mt-1 min-h-10 w-full rounded-full border border-line bg-subtle py-2 text-sm text-paper hover:bg-subtle-hover"
           >
             Cargar más

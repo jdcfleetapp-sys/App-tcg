@@ -37,6 +37,15 @@ export function pathForTab(tab: AppTabId): string {
   return `/${tab}`
 }
 
+export type LegalPageId = 'terminos' | 'privacidad'
+
+export function legalFromPath(path = window.location.pathname): LegalPageId | null {
+  const clean = path.replace(/\/+$/, '') || '/'
+  if (clean === '/terminos') return 'terminos'
+  if (clean === '/privacidad') return 'privacidad'
+  return null
+}
+
 export function tabFromPath(path = window.location.pathname): AppTabId | null {
   const clean = path.replace(/\/+$/, '') || '/'
   if (clean === '/' || clean === '/explorar') return 'buscar'

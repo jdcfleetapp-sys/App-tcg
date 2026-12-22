@@ -1,0 +1,82 @@
+import { LegalLayout, LegalSection } from './LegalLayout'
+
+export function PrivacyPage() {
+  return (
+    <LegalLayout title="Aviso de Privacidad">
+      <LegalSection title="1. Responsable y contacto">
+        <p>
+          El responsable del tratamiento de datos personales es Kardexia, disponible en{' '}
+          <span className="text-paper">kardexia.app</span>. Para cualquier solicitud de privacidad, escribe a{' '}
+          <a href="mailto:privacidad@kardexia.app" className="text-accent-text hover:underline">
+            privacidad@kardexia.app
+          </a>
+          .
+        </p>
+      </LegalSection>
+
+      <LegalSection title="2. Datos que recopilamos">
+        <p>Recopilamos solo lo necesario para operar la cuenta y la colección:</p>
+        <ul className="list-disc space-y-2 pl-5">
+          <li>
+            Datos de cuenta y autenticación: correo, y el nombre y avatar que entregan Google, Apple o Microsoft al
+            iniciar sesión con OAuth en Supabase.
+          </li>
+          <li>
+            Datos de colección: carpetas, cartas, historial de intercambios, borradores, watchlist y fotos WebP que subes
+            al Mercado.
+          </li>
+          <li>
+            Preferencias guardadas en este navegador: tema, idioma, moneda y carpeta activa.
+          </li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="3. Cámara y escáner">
+        <p>
+          Si usas el escáner, la foto de la cámara se envía únicamente para identificar la carta mediante nuestra función
+          de escaneo, que hace el procesamiento de visión. Esas imágenes no se almacenan de forma permanente en nuestros
+          servidores.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="4. Proveedores y uso de los datos">
+        <p>
+          Usamos proveedores de infraestructura solo para operar el servicio: Supabase para autenticación, base de datos
+          y funciones; Vercel para publicar la aplicación; y APIs de catálogo y precios para mostrar cartas y valores de
+          referencia.
+        </p>
+        <p>No vendemos ni rentamos datos personales a terceros.</p>
+      </LegalSection>
+
+      <LegalSection title="5. Seguridad, retención y tus derechos">
+        <p>
+          El tráfico viaja por HTTPS. El acceso a carpetas, cambios y publicaciones queda aislado por usuario mediante
+          reglas de seguridad en la base de datos.
+        </p>
+        <p>
+          Conservamos los datos de la cuenta mientras la cuenta exista, y las preferencias locales hasta que borres los
+          datos del navegador.
+        </p>
+        <p>
+          Puedes solicitar acceso, rectificación, cancelación u oposición, así como una exportación de tu información o
+          la eliminación completa de tu cuenta, carpetas y fotos. Envía la solicitud desde el correo de tu cuenta a{' '}
+          <a href="mailto:privacidad@kardexia.app" className="text-accent-text hover:underline">
+            privacidad@kardexia.app
+          </a>
+          . Atenderemos la petición y eliminaremos los datos asociados cuando corresponda.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="6. Menores de edad y cambios a este aviso">
+        <p>
+          Kardexia está pensada para personas de 13 años o más. Si detectamos una cuenta de un menor sin el consentimiento
+          requerido, podremos suspenderla y eliminar sus datos.
+        </p>
+        <p>
+          Podemos actualizar este aviso. La fecha de la última actualización aparece al inicio de la página. Si el cambio
+          es relevante, lo reflejaremos aquí antes de seguir usando los datos con el nuevo alcance.
+        </p>
+      </LegalSection>
+    </LegalLayout>
+  )
+}

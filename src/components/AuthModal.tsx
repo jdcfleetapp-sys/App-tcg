@@ -188,6 +188,17 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
             </button>
           ))}
         </div>
+        <p className="mt-4 text-xs leading-5 text-muted">
+          Al continuar, aceptas los{' '}
+          <a href="/terminos" className="text-accent-text hover:underline">
+            Términos y Condiciones
+          </a>{' '}
+          y el{' '}
+          <a href="/privacidad" className="text-accent-text hover:underline">
+            Aviso de Privacidad
+          </a>{' '}
+          de Kardexia.
+        </p>
       </div>
     </div>
   )

@@ -49,7 +49,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [x] **Comparador de doble precio (`EN` vs `ES-LATAM`) en la Ficha de Carta Occidental.** Si la carta no tiene versión oficial en español, la ficha muestra solo el precio `EN` y guarda `language: 'EN'`.
 - [x] **Búsqueda JP por nombre latino y escáner de cartas japonesas:** `pikachu` / `charizard` / `umbreon` encuentran el catálogo `JA`; `scan-card` detecta `JP` y empata por código de set + número.
 - [x] **Calculadora de Cambios v2:** barra de Tú das / Recibes, `Trato justo` si la diferencia es ≤5% o ≤$20 MXN, `Igualar con efectivo` y borradores con nombre en `trade_drafts` (o `localStorage` sin sesión). Al cerrar el trato, el borrador cargado sale de la lista.
-- [ ] **Páginas legales y cumplimiento (requerido para web y tiendas móviles):** Términos y Condiciones (`/terminos`), Política de Privacidad (`/privacidad`), Disclaimer de propiedad intelectual de Pokémon TCG en footer y aceptación en onboarding/perfil.
+- [x] **Páginas legales y cumplimiento (requerido para web y tiendas móviles):** Términos y Condiciones (`/terminos`), Política de Privacidad (`/privacidad`), Disclaimer de propiedad intelectual de Pokémon TCG en footer y aceptación en onboarding/perfil.
 - [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones, Showcase LATAM y CTA directo a la app.
 - [ ] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres.
 - [ ] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**

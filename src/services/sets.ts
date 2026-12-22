@@ -8,6 +8,7 @@ import { readableJapaneseCardName } from '../data/pokemonNamesJa'
 import { readableJapaneseSerieName, readableJapaneseSetName } from '../data/japaneseSetNames'
 import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
+import { supabase } from '../lib/supabase'
 import { getFxRates } from './fx'
 
 const TTL_MS = CATALOG_TTL_MS
@@ -1059,10 +1060,11 @@ export type FeaturedCard = {
   rarity: string | null
 }
 
-const FEATURED_RECENT_IDS = ['me06', 'me05', 'me02.5', 'me02', 'me01', 'sv10', 'sv09', 'sv08.5', 'sv08', 'sv07']
-const FEATURED_CLASSIC_IDS = ['base1', 'base2', 'neo1', 'ecard1', 'ex1', 'dp1', 'bw1', 'xy1', 'sm1', 'swsh1', 'sv03.5', 'sv3.5', 'sv3pt5']
-const FEATURED_PER_SET = 10
+const FEATURED_SET_COUNT = 15
+const FEATURED_PER_SET = 8
+const FEATURED_BATCH = 24
 const featuredMemory = new Map<string, FeaturedCard[]>()
+const EXPLORE_BATCH_KEY = 'app-tcg.exploreBatch.v1'
 
 function hashSeed(value: string): number {
   let hash = 2166136261
@@ -1096,46 +1098,135 @@ function shuffleWithSeed<T>(items: T[], seed: string): T[] {
   return next
 }
 
-function pickFeaturedSets(sets: CatalogSet[]): CatalogSet[] {
-  const byId = new Map(sets.map((set) => [set.id, set]))
-  const recent = FEATURED_RECENT_IDS.map((id) => byId.get(id)).filter((set): set is CatalogSet => Boolean(set))
-  const classic = FEATURED_CLASSIC_IDS.map((id) => byId.get(id)).filter((set): set is CatalogSet => Boolean(set))
-  const dated = [...sets]
-    .filter((set) => (set.cardCountTotal ?? set.cardCountOfficial ?? 0) >= 40)
-    .sort((left, right) => (right.releaseDate ?? '').localeCompare(left.releaseDate ?? ''))
+function featuredEra(set: CatalogSet): 'recent' | 'classic' {
+  const label = `${set.serieId} ${set.serieNameEn} ${set.id}`.toLowerCase()
+  if (/(^|[^a-z])(me|sv)\d/.test(set.id.toLowerCase()) || /mega|scarlet|violet/.test(label)) return 'recent'
+  return 'classic'
+}
+
+function pickFeaturedSets(sets: CatalogSet[], seed: string): CatalogSet[] {
+  const usable = sets.filter((set) => (set.cardCountTotal ?? set.cardCountOfficial ?? 0) >= 20)
+  const recent = shuffleWithSeed(
+    usable.filter((set) => featuredEra(set) === 'recent'),
+    `${seed}:recent`,
+  )
+  const classic = shuffleWithSeed(
+    usable.filter((set) => featuredEra(set) === 'classic'),
+    `${seed}:classic`,
+  )
   const chosen: CatalogSet[] = []
   const seen = new Set<string>()
   const push = (set: CatalogSet | undefined) => {
-    if (!set || seen.has(set.id)) return
+    if (!set || seen.has(set.id) || chosen.length >= FEATURED_SET_COUNT) return
     seen.add(set.id)
     chosen.push(set)
   }
-  for (const set of recent) {
-    push(set)
-    if (chosen.length >= 3) break
-  }
-  for (const set of classic) {
-    push(set)
-    if (chosen.length >= 6) break
-  }
-  for (const set of dated) {
-    push(set)
-    if (chosen.length >= 6) break
-  }
+  const recentTake = Math.min(8, recent.length)
+  const classicTake = Math.min(FEATURED_SET_COUNT - recentTake, classic.length)
+  for (const set of recent.slice(0, recentTake)) push(set)
+  for (const set of classic.slice(0, classicTake)) push(set)
+  for (const set of shuffleWithSeed(usable, `${seed}:fill`)) push(set)
   return chosen
+}
+
+function cacheNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+function cachePriceMxn(
+  row: { tcg_usd?: unknown; cm_eur?: unknown; base_en_mxn?: unknown; latam_mxn?: unknown; rarity?: unknown },
+  language: CardLanguage,
+  fx: { usdToMxn: number; eurToMxn: number },
+): number | null {
+  const tcgUsd = cacheNumber(row.tcg_usd)
+  const cmEur = cacheNumber(row.cm_eur)
+  const rarity = typeof row.rarity === 'string' ? row.rarity : ''
+  if (tcgUsd != null || cmEur != null) {
+    const price = calculateCardPrices({
+      tcgUsd,
+      marketUsd: tcgUsd,
+      cmEur,
+      usdToMxn: fx.usdToMxn,
+      eurToMxn: fx.eurToMxn,
+      rarity,
+      condition: 'NM',
+      language,
+    }).intercambio
+    if (price != null && price > 0) return price
+  }
+  const base = cacheNumber(row.base_en_mxn)
+  const latam = cacheNumber(row.latam_mxn)
+  const stored = language === 'ES-LATAM' ? (latam ?? base) : language === 'JP' ? (base ?? latam) : (base ?? latam)
+  return stored != null && stored > 0 ? stored : null
+}
+
+async function loadCachedFeatured(
+  language: CardLanguage,
+  fx: { usdToMxn: number; eurToMxn: number },
+): Promise<FeaturedCard[]> {
+  const rows: FeaturedCard[] = []
+  for (let from = 0; from < 4000; from += 1000) {
+    const { data, error } = await supabase
+      .from('card_prices_cache')
+      .select('card_id, name_en, name_es, set_name, local_id, rarity, image_url, tcg_usd, cm_eur, base_en_mxn, latam_mxn')
+      .range(from, from + 999)
+      .abortSignal(AbortSignal.timeout(9000))
+    if (error) break
+    const page = data ?? []
+    for (const row of page) {
+      if (typeof row.card_id !== 'string' || !row.card_id.trim()) continue
+      const japanese = row.card_id.startsWith('ja:')
+      if (language === 'JP' ? !japanese : japanese) continue
+      const imageUrl = typeof row.image_url === 'string' && row.image_url.trim() ? row.image_url.trim() : null
+      if (!imageUrl) continue
+      if (language === 'ES-LATAM' && !(cacheNumber(row.latam_mxn) != null && (cacheNumber(row.latam_mxn) ?? 0) > 0)) continue
+      if (language === 'EN' && !(cacheNumber(row.base_en_mxn) != null && (cacheNumber(row.base_en_mxn) ?? 0) > 0) && !(cacheNumber(row.tcg_usd) != null && (cacheNumber(row.tcg_usd) ?? 0) > 0)) {
+        continue
+      }
+      const priceMxn = cachePriceMxn(row, language, fx)
+      if (priceMxn == null) continue
+      const nameEn = typeof row.name_en === 'string' ? row.name_en.trim() : ''
+      const nameEs = typeof row.name_es === 'string' ? row.name_es.trim() : ''
+      const name = language === 'EN' ? nameEn || nameEs : nameEs || nameEn
+      if (!name) continue
+      const localId = typeof row.local_id === 'string' && row.local_id.trim() ? row.local_id.trim() : row.card_id
+      rows.push({
+        id: row.card_id,
+        name,
+        localId,
+        numberLabel: localId,
+        setName: typeof row.set_name === 'string' && row.set_name.trim() ? row.set_name.trim() : 'Pokémon TCG',
+        imageUrl,
+        imageFallbackUrl: imageUrl,
+        priceMxn,
+        rarity: typeof row.rarity === 'string' && row.rarity.trim() ? row.rarity.trim() : null,
+      })
+    }
+    if (page.length < 1000) break
+  }
+  return rows
 }
 
 async function loadFeaturedFromSet(
   set: CatalogSet,
   language: CardLanguage,
   fx: { usdToMxn: number; eurToMxn: number },
+  seed: string,
 ): Promise<FeaturedCard[]> {
-  const [{ cards }, quotes] = await Promise.all([
-    getSetCards(set.id, { nameEn: set.nameEn, searchTerms: set.searchTerms }),
-    loadSetQuotes(set.id, set.nameEn),
+  const japanese = language === 'JP'
+  const [cards, quotes] = await Promise.all([
+    japanese
+      ? getJapaneseSetCards(set.id).then((detail) => detail.cards)
+      : getSetCards(set.id, { nameEn: set.nameEn, searchTerms: set.searchTerms }).then((detail) => detail.cards),
+    loadSetQuotes(set.id, set.nameEn, japanese ? 'jp' : 'western'),
   ])
   const setName = language === 'EN' ? set.nameEn : set.nameLatam
-  return cards
+  const priced = cards
     .filter((card) => (language === 'EN' ? Boolean(card.nameEn) : Boolean(card.name)))
     .map((card) => {
       const sources = cardImageSources(card, language)
@@ -1166,31 +1257,70 @@ async function loadFeaturedFromSet(
       }
     })
     .filter((card) => Boolean(card.imageUrl) && card.priceMxn != null && card.priceMxn > 0)
-    .sort((left, right) => (right.priceMxn ?? 0) - (left.priceMxn ?? 0))
-    .slice(0, FEATURED_PER_SET)
+  return shuffleWithSeed(priced, `${seed}:${set.id}:${language}`).slice(0, FEATURED_PER_SET)
 }
 
-export async function loadFeaturedCards(language: CardLanguage, seed = 'kardexia'): Promise<FeaturedCard[]> {
-  const memoryKey = `${language}:${seed}`
+export function readPreviousExploreBatch(): string[] {
+  try {
+    const raw = sessionStorage.getItem(EXPLORE_BATCH_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+  } catch {
+    return []
+  }
+}
+
+export function writeExploreBatch(ids: string[]) {
+  try {
+    sessionStorage.setItem(EXPLORE_BATCH_KEY, JSON.stringify(ids.slice(0, FEATURED_BATCH)))
+  } catch {
+    // El navegador puede bloquear sessionStorage.
+  }
+}
+
+function avoidPreviousBatch(cards: FeaturedCard[], previousIds: string[]): FeaturedCard[] {
+  if (previousIds.length === 0) return cards
+  const previous = new Set(previousIds)
+  const fresh = cards.filter((card) => !previous.has(card.id))
+  const repeated = cards.filter((card) => previous.has(card.id))
+  if (fresh.length < Math.min(FEATURED_BATCH, cards.length)) return cards
+  return [...fresh, ...repeated]
+}
+
+export async function loadFeaturedCards(
+  language: CardLanguage,
+  seed = 'kardexia',
+  previousIds: string[] = [],
+): Promise<FeaturedCard[]> {
+  const memoryKey = `${language}:${seed}:${previousIds.join(',')}`
   const cached = featuredMemory.get(memoryKey)
   if (cached) return cached
 
-  const series = await listSetSeries()
-  const sets = pickFeaturedSets(series.flatMap((serie) => serie.sets))
-  if (sets.length === 0) return []
+  const series = language === 'JP' ? await listJapaneseSetSeries() : await listSetSeries()
+  const sets = pickFeaturedSets(
+    series.flatMap((serie) => serie.sets),
+    `${seed}:${language}`,
+  )
   const fx = await getFxRates()
-  const batches = await Promise.allSettled(sets.map((set) => loadFeaturedFromSet(set, language, fx)))
+  const [cachedCards, batches] = await Promise.all([
+    loadCachedFeatured(language, fx).catch(() => [] as FeaturedCard[]),
+    Promise.allSettled(sets.map((set) => loadFeaturedFromSet(set, language, fx, seed))),
+  ])
   const mixed: FeaturedCard[] = []
   const seen = new Set<string>()
+  const push = (card: FeaturedCard) => {
+    if (seen.has(card.id)) return
+    seen.add(card.id)
+    mixed.push(card)
+  }
+  for (const card of shuffleWithSeed(cachedCards, `${seed}:${language}:cache`)) push(card)
   for (const batch of batches) {
     if (batch.status !== 'fulfilled') continue
-    for (const card of batch.value) {
-      if (seen.has(card.id)) continue
-      seen.add(card.id)
-      mixed.push(card)
-    }
+    for (const card of batch.value) push(card)
   }
-  const shuffled = shuffleWithSeed(mixed, `${seed}:${language}`)
+  const shuffled = avoidPreviousBatch(shuffleWithSeed(mixed, `${seed}:${language}`), previousIds)
   featuredMemory.set(memoryKey, shuffled)
   return shuffled
 }

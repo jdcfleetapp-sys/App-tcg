@@ -12,7 +12,10 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { AuthDialogProvider, useAuthDialog } from './context/authDialog'
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext'
-import { tabFromPath, writeTabPath, type AppTabId } from './features/sets/expansionRoute'
+import { legalFromPath, tabFromPath, writeTabPath, type AppTabId, type LegalPageId } from './features/sets/expansionRoute'
+import { AppFooter } from './features/legal/AppFooter'
+import { PrivacyPage } from './features/legal/PrivacyPage'
+import { TermsPage } from './features/legal/TermsPage'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersPanel, PublicBinder } from './features/binders'
 import { MarketIntentProvider, MarketPanel } from './features/market'
@@ -69,6 +72,7 @@ export default function App() {
 
 function AppShell() {
   const [tab, setTab] = useState<TabId>(() => tabFromPath() ?? 'buscar')
+  const [legalPage, setLegalPage] = useState<LegalPageId | null>(() => legalFromPath())
   const [keptTabs, setKeptTabs] = useState<ReadonlySet<TabId>>(() => new Set([tabFromPath() ?? 'buscar']))
   const tabBeforeScan = useRef<TabId>('buscar')
   const [session, setSession] = useState<Session | null>(null)
@@ -117,6 +121,7 @@ function AppShell() {
 
   useEffect(() => {
     function syncRoute() {
+      setLegalPage(legalFromPath())
       if (history.state?.kardexia !== 'card') {
         setCardId(null)
         setCardPreview(null)
@@ -200,6 +205,9 @@ function AppShell() {
       ? 'Elige una carta para Yo doy.'
       : 'Elige una carta para Yo recibo.'
     : null
+
+  if (legalPage === 'terminos') return <TermsPage />
+  if (legalPage === 'privacidad') return <PrivacyPage />
 
   return (
     <MarketIntentProvider
@@ -365,7 +373,7 @@ function AppShell() {
       </main>
 
       {shareSlug || session ? null : (
-        <p className="mx-auto w-full max-w-[1440px] px-4 pb-24 text-center sm:px-6 md:pb-6 lg:px-8">
+        <p className="mx-auto w-full max-w-[1440px] px-4 pt-2 text-center sm:px-6 lg:px-8">
           <button
             type="button"
             onClick={() => {
@@ -378,6 +386,8 @@ function AppShell() {
           </button>
         </p>
       )}
+
+      {shareSlug || tab === 'escanear' ? null : <AppFooter />}
 
       {!shareSlug && tab === 'escanear' ? (
         <ScannerPanel
