@@ -144,8 +144,29 @@ function groupPrefix(name: string): string {
   return match?.[1]?.toLowerCase() ?? ''
 }
 
+/** TCGdex usa `swshp` / `xyp`; TCGCSV nombra esos grupos distinto y a veces comparte la abreviatura `PR`. */
+const PROMO_GROUP_NAMES: Record<string, string> = {
+  swshp: 'SWSH: Sword & Shield Promo Cards',
+  xyp: 'XY Promos',
+  bwp: 'Black and White Promos',
+  hgssp: 'HGSS Promos',
+  dpp: 'Diamond and Pearl Promos',
+  basep: 'WoTC Promo',
+  np: 'Nintendo Promos',
+}
+
+function groupByPromoAlias(setId: string, groups: TcgcsvGroup[]): TcgcsvGroup | null {
+  const wanted = PROMO_GROUP_NAMES[setId.trim().toLowerCase()]
+  if (!wanted) return null
+  const folded = foldName(wanted)
+  return groups.find((group) => foldName(group.name) === folded) ?? null
+}
+
 /** Grupo de TCGCSV por código (`me06`, `mep`) o por palabras (`30th` + `classic`, `delta` + `reign`). */
 export function matchImageGroup(setId: string, setNameEn: string, aliases: string[], groups: TcgcsvGroup[]): TcgcsvGroup | null {
+  const promo = groupByPromoAlias(setId, groups)
+  if (promo) return promo
+
   const exact = matchGroups(setId, setNameEn, groups)
   if (exact.length === 1) return exact[0]
 
@@ -178,6 +199,9 @@ export function matchImageGroup(setId: string, setNameEn: string, aliases: strin
 
 /** Grupo para portada o fotos: abreviatura o código, y después palabras del nombre. */
 export function matchMediaGroup(setCode: string, setNameEn: string, groups: TcgcsvGroup[]): TcgcsvGroup | null {
+  const promo = groupByPromoAlias(setCode, groups)
+  if (promo) return promo
+
   const code = setCode.trim().toLowerCase()
   const compact = code.replace(/[^a-z0-9]/g, '')
   const byCode = groups.filter((group) => {

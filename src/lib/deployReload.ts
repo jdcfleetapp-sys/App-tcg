@@ -1,5 +1,9 @@
 const PRELOAD_RELOAD_KEY = 'kardexia.preload-reload'
 const SW_RELOAD_KEY = 'kardexia.sw-reload'
+const UPDATE_CHECK_MS = 60_000
+
+let watchingUpdates = false
+let activeRegistration: ServiceWorkerRegistration | null = null
 
 function readFlag(key: string): boolean {
   try {
@@ -31,18 +35,39 @@ export function reloadOnce(key: string) {
   window.location.reload()
 }
 
+function currentRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  if (activeRegistration) return Promise.resolve(activeRegistration)
+  return navigator.serviceWorker.getRegistration()
+}
+
+function pingServiceWorkerUpdate() {
+  if (!('serviceWorker' in navigator)) return
+  if (document.visibilityState === 'hidden') return
+  void currentRegistration()
+    .then((registration) => registration?.update())
+    .catch(() => undefined)
+}
+
 function watchServiceWorkerUpdates(registration?: ServiceWorkerRegistration | null) {
   if (!('serviceWorker' in navigator)) return
-  const ping = () => {
-    const ready = registration
-      ? Promise.resolve(registration)
-      : navigator.serviceWorker.getRegistration()
-    void ready.then((reg) => reg?.update()).catch(() => undefined)
+  if (registration) activeRegistration = registration
+  if (watchingUpdates) {
+    pingServiceWorkerUpdate()
+    return
   }
+  watchingUpdates = true
+
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') ping()
+    if (document.visibilityState === 'visible') pingServiceWorkerUpdate()
   })
-  window.addEventListener('focus', ping)
+  window.addEventListener('focus', pingServiceWorkerUpdate)
+  window.addEventListener('online', pingServiceWorkerUpdate)
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) pingServiceWorkerUpdate()
+  })
+
+  window.setInterval(pingServiceWorkerUpdate, UPDATE_CHECK_MS)
+  pingServiceWorkerUpdate()
 }
 
 export function listenForDeployReloads() {

@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Recarga automática tras un deploy
+
+- **Bloque:** PWA, docs.
+- **Resumen:** El Service Worker sigue en `autoUpdate` con `skipWaiting`, `clientsClaim` y `cleanupOutdatedCaches`. Cuando un deploy nuevo toma el control, `controllerchange` recarga la página una sola vez. La app también busca `sw.js` al volver a la pestaña, al recuperar foco, al reconectar y cada minuto, para que nadie se quede en el código anterior sin F5.
+- **Archivos:** `vite.config.ts`, `src/main.tsx`, `src/lib/deployReload.ts`, `docs/CHANGELOG.md`.
+
+## 2026-12-22 — Miniatura de promos SWSH sin arte en TCGdex
+
+- **Bloque:** Cambios, Expansiones, Supabase, docs.
+- **Resumen:** Lugia V `SWSH301` y el resto de promos `swshp`, `xyp`, `bwp`, `hgssp`, `dpp`, `basep` y `np` no empataban el grupo de TCGCSV, así que la búsqueda mostraba el recuadro vacío cuando TCGdex no trae foto. Esos sets ahora usan el grupo correcto (`SWSD`, `XY Promos`, etc.) y la miniatura carga el arte de TCGCSV.
+- **Archivos:** `supabase/functions/tcgcsv-prices/match.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Fotos de Cambios, Mew RGB, PWA y Destacadas
 
 - **Bloque:** Cambios, Expansiones, Explorar, Carpetas, PWA, Supabase, docs.
