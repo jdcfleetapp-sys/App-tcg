@@ -1,4 +1,5 @@
 import type { CardCondition, CardLanguage, DisplayCurrency } from '../engine/priceEngine'
+import { isDisplayCurrency } from './fx'
 import { supabase } from '../lib/supabase'
 import {
   addBinderCard,
@@ -139,7 +140,7 @@ function mapTrade(row: Record<string, unknown>): ClosedTrade {
     giveTotalMxn: asNumber(row.give_total_mxn) ?? 0,
     receiveTotalMxn: asNumber(row.receive_total_mxn) ?? 0,
     cashDiffMxn: asNumber(row.cash_diff_mxn) ?? 0,
-    currencyDisplay: row.currency_display === 'USD' ? 'USD' : 'MXN',
+    currencyDisplay: isDisplayCurrency(row.currency_display) ? row.currency_display : 'MXN',
     notes: typeof row.notes === 'string' ? row.notes : null,
     syncedBinderId: typeof row.synced_binder_id === 'string' ? row.synced_binder_id : null,
     createdAt: String(row.created_at),

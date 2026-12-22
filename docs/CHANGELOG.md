@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Multi-moneda LATAM y cartas gradeadas
+
+- **Bloque:** Precios, Ficha, Carpetas, Cambios, Supabase, docs.
+- **Resumen:** La barra y la ficha permiten elegir `MXN`, `USD`, `ARS`, `CLP`, `COP` o `PEN`. Las tasas salen de `open.er-api.com` contra USD, con caché de 24 h y respaldo si falla la red. Los montos internos siguen en MXN y se muestran con `tabular-nums` y símbolos `MX$`, `US$`, `AR$`, `CL$`, `CO$` y `S/`. La ficha suma el panel `Gradeadas` debajo de la referencia de precios: certificadora, grado, y `Sin dato` en precio y pop porque TCGCSV solo cotiza raw. Una copia gradeada se guarda aparte de la raw, la carpeta muestra el badge (`PSA 10`) y el portafolio usa `graded_value_mxn` cuando existe.
+- **Archivos:** `src/services/fx.ts`, `src/engine/priceEngine.ts`, `src/context/PreferencesContext.tsx`, `src/App.tsx`, `src/features/search/CardSheet.tsx`, `src/features/binders/BinderBody.tsx`, `src/features/binders/AddToBinderDialog.tsx`, `src/services/binders.ts`, `src/context/activeBinder.tsx`, `supabase/migrations/013_graded_cards.sql`, `docs/ROADMAP.md`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Recarga automática tras un deploy
 
 - **Bloque:** PWA, docs.

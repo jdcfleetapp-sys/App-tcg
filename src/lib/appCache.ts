@@ -23,6 +23,7 @@ export const CATALOG_CACHE_KEYS = [
   'app-tcg.sets.v1',
   'app-tcg.variants.v1',
   'app-tcg.fx.v1',
+  'app-tcg.fx.v2',
 ] as const
 
 function storage(): Storage | null {

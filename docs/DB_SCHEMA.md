@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `011_japanese_language_support.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `013_graded_cards.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 La cuenta de Supabase conectada al MCP no tiene permiso sobre el proyecto de la app (`ouvqxykjvgbqqvdwcvcq` en `.env`). `list_migrations` respondió *permission denied*, así que este documento no confirma qué versión está aplicada en el servidor remoto. La única organización visible en esa cuenta es otro proyecto, inactivo y distinto.
 
@@ -90,6 +90,10 @@ Cartas dentro de una carpeta. `card_id` es el id de TCGdex (texto); las cartas j
 | `price_paid_mxn` | `numeric` | — | Precio pagado, opcional |
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` |
 | `variant` | `text` | `'normal'` | `NOT NULL` (`003`). Check `binder_cards_variant_check`: `char_length(btrim(variant)) > 0` |
+| `grading_company` | `text` | — | `013`. Null si la copia es raw. Check: null o `PSA`, `BGS`, `CGC`, `TAG`, `ACE` |
+| `grade` | `text` | — | `013`. Obligatorio si hay certificadora. Ejemplos: `10`, `9.5`, `Pristine 10`, `Black Label 10` |
+| `cert_number` | `text` | — | `013`. Número de certificado opcional |
+| `graded_value_mxn` | `numeric` | — | `013`. Valor manual o de mercado del slab en MXN. Null o `>= 0` |
 
 **Índices:** PK en `id`; `binder_cards_binder_id_idx` en `binder_id`. No hay unique de carta+variante+idioma: la misma carta puede repetirse en filas distintas.
 
@@ -275,7 +279,7 @@ Historial de intercambios cerrados (`007`). `cash_diff_mxn` > 0: el usuario reci
 | `give_total_mxn` | `numeric` | `0` | `NOT NULL`. Total de Yo doy ya con el porcentaje |
 | `receive_total_mxn` | `numeric` | `0` | `NOT NULL`. Total de Yo recibo ya con el porcentaje, sin el efectivo |
 | `cash_diff_mxn` | `numeric` | `0` | `NOT NULL` |
-| `currency_display` | `text` | `'MXN'` | `NOT NULL`. Check: `'MXN'` o `'USD'` |
+| `currency_display` | `text` | `'MXN'` | `NOT NULL`. Check `trades_currency_display_check` (`013`): `'MXN'`, `'USD'`, `'ARS'`, `'CLP'`, `'COP'` o `'PEN'` |
 | `notes` | `text` | — | |
 | `synced_binder_id` | `uuid` | — | FK → `binders(id)` `ON DELETE SET NULL`. Carpeta tocada al cerrar, si el usuario lo pidió |
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` |
@@ -476,6 +480,10 @@ Función `enforce_free_binder_cap()` y trigger `binders_free_cap` (`BEFORE INSER
 ### `012` — `012_trade_drafts.sql`
 
 Tabla `trade_drafts` (`id`, `user_id`, `name`, `payload jsonb`, `created_at`, `updated_at`). El `payload` guarda el borrador de la calculadora: lados `give` y `receive`, porcentajes, `giveCashMxn`, `receiveCashMxn` y `cashDiffMxn` (recibes menos das). Los borradores viejos que solo traen `cashDiffMxn` se leen igual. Índice `trade_drafts_user_updated_idx` en `(user_id, updated_at desc)`. RLS de dueño para `SELECT`, `INSERT`, `UPDATE` y `DELETE`. `authenticated` tiene esas cuatro operaciones; `anon` no.
+
+### `013` — `013_graded_cards.sql`
+
+Agrega a `binder_cards` las columnas opcionales `grading_company`, `grade`, `cert_number` y `graded_value_mxn`. Si hay certificadora, el grado es obligatorio. Amplía `trades_currency_display_check` a `MXN`, `USD`, `ARS`, `CLP`, `COP` y `PEN`.
 
 ### `011` — `011_japanese_language_support.sql`
 

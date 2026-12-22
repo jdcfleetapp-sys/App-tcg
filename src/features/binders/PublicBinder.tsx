@@ -86,7 +86,7 @@ export function PublicBinder({ slug }: { slug: string }) {
             editable={false}
             copied={copied}
             refreshing={refreshing}
-            usdToMxn={fx.usdToMxn}
+            fx={fx}
             onCopy={() => void copy()}
           />
         </>

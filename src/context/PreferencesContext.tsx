@@ -1,12 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import {
-  DEFAULT_USD_TO_MXN,
-  formatDisplayAmount,
-  type DisplayCurrency,
-  type WesternLanguage,
-} from '../engine/priceEngine'
+import { formatDisplayAmount, type DisplayCurrency, type WesternLanguage } from '../engine/priceEngine'
 import { safeGetItem, safeSetItem } from '../lib/storage'
-import { getFxRates } from '../services/fx'
+import { getFxRates, isDisplayCurrency, peekFxRates, type FxRates } from '../services/fx'
 
 const STORAGE_KEY = 'app-tcg.preferences'
 
@@ -31,7 +26,7 @@ function readPreferences(): Preferences {
     const parsed = JSON.parse(raw) as Partial<Preferences>
     return {
       cardLang: parsed.cardLang === 'EN' ? 'EN' : 'ES-LATAM',
-      currency: parsed.currency === 'USD' ? 'USD' : 'MXN',
+      currency: isDisplayCurrency(parsed.currency) ? parsed.currency : 'MXN',
     }
   } catch {
     return DEFAULTS
@@ -63,19 +58,24 @@ export function usePreferences(): PreferencesValue {
   return value
 }
 
-export function useFormatMoney() {
-  const { currency } = usePreferences()
-  const [usdToMxn, setUsdToMxn] = useState(DEFAULT_USD_TO_MXN)
+export function useFxRates(): FxRates {
+  const [rates, setRates] = useState<FxRates>(peekFxRates)
 
   useEffect(() => {
     let active = true
-    void getFxRates().then((rates) => {
-      if (active) setUsdToMxn(rates.usdToMxn)
+    void getFxRates().then((next) => {
+      if (active) setRates(next)
     })
     return () => {
       active = false
     }
   }, [])
 
-  return (mxn: number | null | undefined) => formatDisplayAmount(mxn, currency, usdToMxn)
+  return rates
+}
+
+export function useFormatMoney() {
+  const { currency } = usePreferences()
+  const rates = useFxRates()
+  return (mxn: number | null | undefined) => formatDisplayAmount(mxn, currency, rates)
 }

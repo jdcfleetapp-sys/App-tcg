@@ -475,7 +475,7 @@ function AppShell() {
   )
 }
 
-const CURRENCIES = ['MXN', 'USD'] as const satisfies readonly DisplayCurrency[]
+const CURRENCIES = ['MXN', 'USD', 'ARS', 'CLP', 'COP', 'PEN'] as const satisfies readonly DisplayCurrency[]
 
 function CurrencySelect({
   value,
@@ -520,7 +520,7 @@ function CurrencySelect({
         <ul
           role="listbox"
           aria-label="Moneda"
-          className="absolute right-0 z-50 mt-1 min-w-[5.5rem] rounded-lg border border-line bg-subtle py-1 shadow-lg"
+          className="absolute right-0 z-50 mt-1 min-w-[6.5rem] rounded-lg border border-line bg-subtle py-1 shadow-lg"
         >
           {CURRENCIES.map((option) => {
             const active = option === value
@@ -535,7 +535,7 @@ function CurrencySelect({
                     setOpen(false)
                   }}
                   className={`block w-full px-3 py-1.5 text-left font-display text-[12px] tracking-wide uppercase ${
-                    active ? 'text-lime' : 'text-paper hover:text-lime'
+                    active ? 'text-accent-text' : 'text-paper hover:text-accent-text'
                   }`}
                 >
                   {option}

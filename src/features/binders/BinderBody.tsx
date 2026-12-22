@@ -2,7 +2,9 @@ import { LayoutGrid, List, MoreVertical, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { languageBadge } from '../../lib/cardLanguage'
-import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
+import { useFormatMoney, useFxRates, usePreferences } from '../../context/PreferencesContext'
+import { currencyToMxn } from '../../services/fx'
+import { GRADING_COMPANIES, gradeBadge, gradesFor, type GradingCompany } from '../../lib/grading'
 import { useTrade } from '../trade'
 import { useMarketIntent } from '../market'
 import { variantLabel } from '../../services/cardVariants'
@@ -41,6 +43,24 @@ function MetricCard({ label, value, tone }: { label: string; value: string; tone
   )
 }
 
+function GradeBadge({
+  company,
+  grade,
+  className = '',
+}: {
+  company: string | null
+  grade: string | null
+  className?: string
+}) {
+  const label = gradeBadge(company, grade)
+  if (!label) return null
+  return (
+    <span className={`inline-flex rounded-full border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-paper ${className}`}>
+      {label}
+    </span>
+  )
+}
+
 function parseBound(value: string): number | null {
   const trimmed = value.trim().replace(',', '.')
   if (!trimmed) return null
@@ -54,7 +74,7 @@ export function BinderPortfolio({
   editable,
   copied,
   refreshing,
-  usdToMxn,
+  fx,
   onOpenCard,
   onCopy,
   onRename,
@@ -67,7 +87,7 @@ export function BinderPortfolio({
   editable: boolean
   copied: boolean
   refreshing?: boolean
-  usdToMxn?: number
+  fx?: import('../../services/fx').FxRates
   onOpenCard?: (preview: CardPreview) => void
   onCopy: () => void
   onRename?: (name: string) => Promise<void>
@@ -81,6 +101,10 @@ export function BinderPortfolio({
       variant: string
       quantity: number
       pricePaidMxn: number | null
+      gradingCompany: GradingCompany | null
+      grade: string | null
+      certNumber: string | null
+      gradedValueMxn: number | null
     },
   ) => Promise<void>
 }) {
@@ -160,7 +184,7 @@ export function BinderPortfolio({
         ))}
       </div>
       {tab === 'resumen' ? (
-        <BinderOverview lines={lines} totals={totals} usdToMxn={usdToMxn ?? 20} onOpenCard={onOpenCard} />
+        <BinderOverview lines={lines} totals={totals} fx={fx} onOpenCard={onOpenCard} />
       ) : (
         <BinderCardsTab lines={lines} editable={editable} onOpenCard={onOpenCard} onQuantity={onQuantity} onSave={onSave} />
       )}
@@ -171,16 +195,18 @@ export function BinderPortfolio({
 function BinderOverview({
   lines,
   totals,
-  usdToMxn,
+  fx,
   onOpenCard,
 }: {
   lines: PricedBinderLine[]
   totals: BinderTotals
-  usdToMxn: number
+  fx?: import('../../services/fx').FxRates
   onOpenCard?: (preview: CardPreview) => void
 }) {
   const money = useFormatMoney()
   const { currency } = usePreferences()
+  const liveFx = useFxRates()
+  const rates = fx ?? liveFx
   const history = useBinderHistory(lines)
   const [range, setRange] = useState<HistoryRange>('3M')
   const top = useMemo(
@@ -200,7 +226,7 @@ function BinderOverview({
         range={range}
         onRange={setRange}
         currency={currency}
-        usdToMxn={usdToMxn}
+        fx={rates}
         currentMxn={totals.intercambio}
         format={money}
         title="Evolución del portafolio"
@@ -241,6 +267,7 @@ function BinderOverview({
                   />
                   <div className="min-w-0 flex-1">
                     <p className="line-clamp-1 font-display text-base leading-none tracking-wide uppercase sm:text-lg">{line.name}</p>
+                    <GradeBadge company={line.gradingCompany} grade={line.grade} className="mt-1" />
                     <p className="mt-1 font-mono text-[11px] text-muted">
                       {variantLabel(line.variant)} · {line.condition}
                     </p>
@@ -348,6 +375,10 @@ function BinderCardsTab({
       variant: string
       quantity: number
       pricePaidMxn: number | null
+      gradingCompany: GradingCompany | null
+      grade: string | null
+      certNumber: string | null
+      gradedValueMxn: number | null
     },
   ) => Promise<void>
 }) {
@@ -359,7 +390,8 @@ function BinderCardsTab({
   const [sort, setSort] = useState<SortKey>('price-desc')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [view, setView] = useState<CardsView>('grid')
-  const { cardLang } = usePreferences()
+  const { cardLang, currency } = usePreferences()
+  const fx = useFxRates()
   const [deltas, setDeltas] = useState<Map<string, PriceDelta>>(new Map())
   const deltaKey = lines.map((line) => line.cardId).join('|')
 
@@ -383,8 +415,10 @@ function BinderCardsTab({
   }, [deltaKey, cardLang, lines])
 
   const shown = useMemo(() => {
-    const min = parseBound(minPrice)
-    const max = parseBound(maxPrice)
+    const minRaw = parseBound(minPrice)
+    const maxRaw = parseBound(maxPrice)
+    const min = minRaw == null ? null : currencyToMxn(minRaw, currency, fx)
+    const max = maxRaw == null ? null : currencyToMxn(maxRaw, currency, fx)
     const next = lines.filter((line) => {
       if (query.trim() && !matchesSearchQuery(query, [line.name, line.numberLabel, line.setName])) return false
       if (language !== 'all' && line.language !== language) return false
@@ -403,7 +437,7 @@ function BinderCardsTab({
       return sort === 'price-asc' ? left - right : right - left
     })
     return next
-  }, [lines, query, language, condition, minPrice, maxPrice, sort])
+  }, [lines, query, language, condition, minPrice, maxPrice, sort, currency, fx])
 
   return (
     <div>
@@ -512,16 +546,16 @@ function BinderCardsTab({
                 inputMode="decimal"
                 value={minPrice}
                 onChange={(event) => setMinPrice(event.target.value)}
-                placeholder="Min MXN"
-                aria-label="Precio mínimo MXN"
+                placeholder={`Min ${currency}`}
+                aria-label={`Precio mínimo ${currency}`}
                 className="min-h-10 rounded-xl border border-line bg-ink px-3 py-2 text-base text-paper outline-none tabular-nums"
               />
               <input
                 inputMode="decimal"
                 value={maxPrice}
                 onChange={(event) => setMaxPrice(event.target.value)}
-                placeholder="Max MXN"
-                aria-label="Precio máximo MXN"
+                placeholder={`Max ${currency}`}
+                aria-label={`Precio máximo ${currency}`}
                 className="min-h-10 rounded-xl border border-line bg-ink px-3 py-2 text-base text-paper outline-none tabular-nums"
               />
             </div>
@@ -570,6 +604,10 @@ export function BinderCardList({
       variant: string
       quantity: number
       pricePaidMxn: number | null
+      gradingCompany: GradingCompany | null
+      grade: string | null
+      certNumber: string | null
+      gradedValueMxn: number | null
     },
   ) => Promise<void>
 }) {
@@ -661,7 +699,7 @@ export function BinderCardList({
             className="relative overflow-visible rounded-xl border border-line bg-surface"
           >
             <button type="button" onClick={() => openLine(line)} className="block w-full touch-manipulation text-left">
-              <span className="grid place-items-center bg-surface px-2 pt-2">
+              <span className="relative grid place-items-center bg-surface px-2 pt-2">
                 <CardImage
                   src={line.imageUrl}
                   fallbackSrc={null}
@@ -669,6 +707,7 @@ export function BinderCardList({
                   number={line.numberLabel}
                   className="aspect-[2.5/3.5] w-full object-contain"
                 />
+                <GradeBadge company={line.gradingCompany} grade={line.grade} className="absolute top-3 left-3" />
               </span>
               <div className="px-2.5 pt-2">
                 <p className="line-clamp-1 font-semibold text-paper">{line.name}</p>
@@ -761,6 +800,7 @@ export function BinderCardList({
             <div className="min-w-0 flex-1">
               <button type="button" onClick={() => openLine(line)} className="block w-full text-left">
                 <p className="line-clamp-1 font-display text-lg leading-none tracking-wide uppercase">{line.name}</p>
+                <GradeBadge company={line.gradingCompany} grade={line.grade} className="mt-1" />
                 <p className="mt-1 font-mono text-[11px] text-lime">
                   {line.numberLabel || '—'} · {line.language} · {line.condition} · {variantLabel(line.variant)}
                 </p>
@@ -876,6 +916,10 @@ function CardEditor({
     variant: string
     quantity: number
     pricePaidMxn: number | null
+    gradingCompany: GradingCompany | null
+    grade: string | null
+    certNumber: string | null
+    gradedValueMxn: number | null
   }) => Promise<void>
   onClose: () => void
 }) {
@@ -884,6 +928,10 @@ function CardEditor({
   const [variant, setVariant] = useState(line.variant)
   const [quantity, setQuantity] = useState(String(line.quantity))
   const [paid, setPaid] = useState(line.pricePaid == null ? '' : String(line.pricePaid))
+  const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(line.gradingCompany)
+  const [grade, setGrade] = useState(line.grade ?? '')
+  const [certNumber, setCertNumber] = useState(line.certNumber ?? '')
+  const [gradedValue, setGradedValue] = useState(line.gradedValueMxn == null ? '' : String(line.gradedValueMxn))
   const [notes, setNotes] = useState(() => readBinderCardNote(line.id))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -922,6 +970,20 @@ function CardEditor({
             }
             pricePaidMxn = numeric
           }
+          if (gradingCompany && !grade.trim()) {
+            setError('Elige el grado del slab.')
+            return
+          }
+          const gradedTrim = gradedValue.trim().replace(',', '.')
+          let gradedValueMxn: number | null = null
+          if (gradingCompany && gradedTrim) {
+            const numeric = Number(gradedTrim)
+            if (!Number.isFinite(numeric) || numeric < 0) {
+              setError('El valor estimado no es válido.')
+              return
+            }
+            gradedValueMxn = numeric
+          }
           setBusy(true)
           setError(null)
           writeBinderCardNote(line.id, notes)
@@ -931,6 +993,10 @@ function CardEditor({
             variant: variant || 'normal',
             quantity: count,
             pricePaidMxn,
+            gradingCompany,
+            grade: gradingCompany ? grade.trim() : null,
+            certNumber: gradingCompany ? certNumber.trim() || null : null,
+            gradedValueMxn,
           })
             .catch((reason: unknown) => {
               setError(reason instanceof Error ? reason.message : 'No pude guardar la carta.')
@@ -1041,6 +1107,79 @@ function CardEditor({
                 className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums outline-none"
               />
             </label>
+            <div>
+              <p className="text-xs text-muted">Certificación</p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  aria-pressed={gradingCompany == null}
+                  onClick={() => {
+                    setGradingCompany(null)
+                    setGrade('')
+                  }}
+                  className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                    gradingCompany == null ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+                  }`}
+                >
+                  Raw
+                </button>
+                {GRADING_COMPANIES.map((company) => (
+                  <button
+                    key={company}
+                    type="button"
+                    aria-pressed={gradingCompany === company}
+                    onClick={() => {
+                      setGradingCompany(company)
+                      setGrade((current) => current || gradesFor(company)[0] || '10')
+                    }}
+                    className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                      gradingCompany === company ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+                    }`}
+                  >
+                    {company}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {gradingCompany ? (
+              <>
+                <label className="text-xs text-muted">
+                  Grado
+                  <select
+                    aria-label="Grado"
+                    value={grade}
+                    onChange={(event) => setGrade(event.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+                  >
+                    {gradesFor(gradingCompany).map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs text-muted">
+                  N.º de certificado
+                  <input
+                    value={certNumber}
+                    onChange={(event) => setCertNumber(event.target.value)}
+                    aria-label="Número de certificado"
+                    className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper outline-none"
+                  />
+                </label>
+                <label className="text-xs text-muted">
+                  Valor estimado
+                  <input
+                    inputMode="decimal"
+                    value={gradedValue}
+                    onChange={(event) => setGradedValue(event.target.value)}
+                    placeholder="MXN"
+                    aria-label="Valor estimado"
+                    className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums outline-none"
+                  />
+                </label>
+              </>
+            ) : null}
             <label className="text-xs text-muted">
               Notas
               <textarea

@@ -1,9 +1,9 @@
 import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
-import { getFxRates, peekFxRates } from '../../services/fx'
+import { currencyToMxn, getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { loadPriceDeltas, orderTopGainers, type CachedQuote, type PriceDelta } from '../../services/priceHistory'
-import type { CardLanguage } from '../../engine/priceEngine'
+import type { CardLanguage, DisplayCurrency } from '../../engine/priceEngine'
 import {
   loadFeaturedCards,
   readPreviousExploreBatch,
@@ -154,7 +154,7 @@ export function SearchPanel({
   const [quotes, setQuotes] = useState<Map<string, CachedQuote>>(new Map())
   const [quotesPending, setQuotesPending] = useState(false)
   const [deltas, setDeltas] = useState<Map<string, PriceDelta>>(new Map())
-  const [usdToMxn, setUsdToMxn] = useState(() => peekFxRates().usdToMxn)
+  const [fx, setFx] = useState(() => peekFxRates())
   const [menuOpen, setMenuOpen] = useState(false)
   const [committed, setCommitted] = useState(initialQuery.trim())
   const [suggestions, setSuggestions] = useState<CardHit[]>([])
@@ -275,7 +275,7 @@ export function SearchPanel({
   useEffect(() => {
     let active = true
     void getFxRates().then((rates) => {
-      if (active) setUsdToMxn(rates.usdToMxn)
+      if (active) setFx(rates)
     })
     return () => {
       active = false
@@ -431,8 +431,8 @@ export function SearchPanel({
             rank: index,
           }
         })
-    const minMxn = boundToMxn(minPrice, currency, usdToMxn)
-    const maxMxn = boundToMxn(maxPrice, currency, usdToMxn)
+    const minMxn = boundToMxn(minPrice, currency, fx)
+    const maxMxn = boundToMxn(maxPrice, currency, fx)
     const wanted = fold(rarity)
     const filtered = source.filter((card) => {
       if (wanted !== 'todas' && fold(card.rarity ?? '') !== wanted) return false
@@ -452,7 +452,7 @@ export function SearchPanel({
       sorted.sort((left, right) => left.rank - right.rank)
     } else sorted.sort((left, right) => left.rank - right.rank)
     return sorted
-  }, [cardLang, currency, deltas, exploreLang, featured, hits, maxPrice, minPrice, quotes, quotesPending, rarity, showingResults, sort, usdToMxn])
+  }, [cardLang, currency, deltas, exploreLang, featured, fx, hits, maxPrice, minPrice, quotes, quotesPending, rarity, showingResults, sort])
   const rarities = useMemo(() => {
     const names = new Set<string>()
     for (const card of showingResults ? hits : featured) {
@@ -899,8 +899,8 @@ async function fetchCardHits(
     : searchCards(catalogQuery, resolved.setId, cardLang)
 }
 
-function boundToMxn(raw: string, currency: 'MXN' | 'USD', usdToMxn: number): number | null {
+function boundToMxn(raw: string, currency: DisplayCurrency, fx: FxRates): number | null {
   const parsed = Number(raw.replace(',', '.'))
   if (!raw.trim() || !Number.isFinite(parsed) || parsed < 0) return null
-  return currency === 'USD' ? parsed * usdToMxn : parsed
+  return currencyToMxn(parsed, currency, fx)
 }

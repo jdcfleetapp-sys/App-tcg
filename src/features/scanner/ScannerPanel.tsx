@@ -3,7 +3,7 @@ import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
 import { persistResolvedCardImage } from '../binders/binderCatalog'
 import { usePreferences } from '../../context/PreferencesContext'
-import { calculateCardPrices, formatDisplayAmount, type CardCondition, type CardLanguage } from '../../engine/priceEngine'
+import { calculateCardPrices, formatDisplayAmount, type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { supabase } from '../../lib/supabase'
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
@@ -96,8 +96,8 @@ export function ScannerPanel({
   const tone = hold > 0 ? '#3dbe7a' : '#ffffff'
 
   const totalLabel = useMemo(
-    () => formatDisplayAmount(totalMxn > 0 ? totalMxn : null, currency, fx.usdToMxn),
-    [currency, fx.usdToMxn, totalMxn],
+    () => formatDisplayAmount(totalMxn > 0 ? totalMxn : null, currency, fx),
+    [currency, fx, totalMxn],
   )
   const detailModal = detail ? (
     <ScanDetail
@@ -576,7 +576,7 @@ export function ScannerPanel({
         {items.length ? (
           <div ref={trayRef} className="mb-3 flex gap-2 overflow-x-auto pb-1">
             {items.map((item) => (
-              <TrayCard key={item.id} item={item} currency={currency} usdToMxn={fx.usdToMxn} onOpen={() => setDetailId(item.id)} onRemove={() => dropItem(item.id)} />
+              <TrayCard key={item.id} item={item} currency={currency} fx={fx} onOpen={() => setDetailId(item.id)} onRemove={() => dropItem(item.id)} />
             ))}
           </div>
         ) : null}
@@ -641,13 +641,13 @@ export function ScannerPanel({
 function TrayCard({
   item,
   currency,
-  usdToMxn,
+  fx,
   onOpen,
   onRemove,
 }: {
   item: ScanItem
-  currency: 'MXN' | 'USD'
-  usdToMxn: number
+  currency: DisplayCurrency
+  fx: FxRates
   onOpen: () => void
   onRemove: () => void
 }) {
@@ -679,7 +679,7 @@ function TrayCard({
             <>
               <span className="line-clamp-2 text-sm leading-tight">{number ? `${name} • ${number}` : name}</span>
               {hit?.setName ? <span className="mt-0.5 block truncate text-[10px] text-white/70">{hit.setName}</span> : null}
-              <span className="mt-1 block font-mono text-[11px] text-lime">{formatDisplayAmount(item.priceMxn, currency, usdToMxn)}</span>
+              <span className="mt-1 block font-mono text-[11px] text-lime">{formatDisplayAmount(item.priceMxn, currency, fx)}</span>
             </>
           )}
           {item.status === 'ready' ? <LanguageBadge language={item.language} tone="tray" /> : null}

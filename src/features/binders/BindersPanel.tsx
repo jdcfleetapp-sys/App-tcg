@@ -511,7 +511,7 @@ function OpenedBinder({
           editable
           copied={copied}
           refreshing={refreshing}
-          usdToMxn={fx.usdToMxn}
+          fx={fx}
           onOpenCard={onOpenCard}
           onCopy={onCopy}
           onRename={onRenamed}

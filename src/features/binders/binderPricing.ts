@@ -4,7 +4,7 @@ import {
   type CardLanguage,
 } from '../../engine/priceEngine'
 import { parseStoredVariants, type CardVariantPrice } from '../../services/cardVariants'
-import { getFxRates, type FxRates } from '../../services/fx'
+import { FX_FALLBACK, getFxRates, type FxRates } from '../../services/fx'
 import { loadPriceCache, type BinderCardRow, type CachePrice } from '../../services/binders'
 import { supabase } from '../../lib/supabase'
 import { getCardVariantPrices } from '../../services/tcgdex'
@@ -18,7 +18,7 @@ import {
   type CatalogIdentity,
 } from './binderCatalog'
 
-export const FALLBACK_FX: FxRates = { usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' }
+export const FALLBACK_FX: FxRates = { ...FX_FALLBACK, source: 'fallback' }
 
 export type PricedBinderLine = {
   id: string
@@ -32,6 +32,10 @@ export type PricedBinderLine = {
   variant: string
   quantity: number
   pricePaid: number | null
+  gradingCompany: BinderCardRow['grading_company']
+  grade: string | null
+  certNumber: string | null
+  gradedValueMxn: number | null
   intercambio: number | null
   efectivo: number | null
 }
@@ -119,6 +123,9 @@ export function lineFrom(
     condition,
     language,
   })
+  const graded = card.grading_company && card.graded_value_mxn != null ? card.graded_value_mxn : null
+  const intercambio = graded ?? quote.intercambio
+  const efectivo = graded == null ? quote.efectivo : Math.round(graded * 0.85)
   return {
     id: card.id,
     cardId: card.card_id,
@@ -131,8 +138,12 @@ export function lineFrom(
     variant: card.variant,
     quantity: card.quantity,
     pricePaid: card.price_paid_mxn,
-    intercambio: quote.intercambio,
-    efectivo: quote.efectivo,
+    gradingCompany: card.grading_company,
+    grade: card.grade,
+    certNumber: card.cert_number,
+    gradedValueMxn: card.graded_value_mxn,
+    intercambio,
+    efectivo,
   }
 }
 

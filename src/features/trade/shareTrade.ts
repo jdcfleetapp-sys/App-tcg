@@ -1,9 +1,12 @@
-import { formatDisplayAmount } from '../../engine/priceEngine'
+import { formatDisplayAmount, type DisplayCurrency } from '../../engine/priceEngine'
 import { variantLabel } from '../../services/cardVariants'
+import { peekFxRates, type FxRates } from '../../services/fx'
 import type { ClosedTrade, ClosedTradeItem } from '../../services/trades'
 
-function bothCurrencies(mxn: number, usdToMxn: number): string {
-  return `${formatDisplayAmount(mxn, 'MXN', usdToMxn)} / ${formatDisplayAmount(mxn, 'USD', usdToMxn)}`
+function bothCurrencies(mxn: number, currency: DisplayCurrency, fx: FxRates): string {
+  const active = formatDisplayAmount(mxn, currency, fx)
+  if (currency === 'MXN') return `${active} / ${formatDisplayAmount(mxn, 'USD', fx)}`
+  return `${active} / ${formatDisplayAmount(mxn, 'MXN', fx)}`
 }
 
 function itemLine(item: ClosedTradeItem): string {
@@ -11,13 +14,16 @@ function itemLine(item: ClosedTradeItem): string {
   return `• ${item.quantity}× ${item.cardName}${setName} · ${item.condition} · ${item.language} · ${variantLabel(item.variant)}`
 }
 
-function cashLine(mxn: number, usdToMxn: number): string {
+function cashLine(mxn: number, currency: DisplayCurrency, fx: FxRates): string {
   if (mxn === 0) return 'Efectivo: sin diferencia'
-  if (mxn > 0) return `Efectivo: yo recibo ${bothCurrencies(mxn, usdToMxn)}`
-  return `Efectivo: yo doy ${bothCurrencies(Math.abs(mxn), usdToMxn)}`
+  if (mxn > 0) return `Efectivo: yo recibo ${bothCurrencies(mxn, currency, fx)}`
+  return `Efectivo: yo doy ${bothCurrencies(Math.abs(mxn), currency, fx)}`
 }
 
 export function tradeShareLines(trade: ClosedTrade, usdToMxn: number): string[] {
+  const base = peekFxRates()
+  const fx = { ...base, usdToMxn, usdRates: { ...base.usdRates, MXN: usdToMxn } }
+  const currency = trade.currencyDisplay
   const when = new Date(trade.createdAt)
   const date = Number.isNaN(when.getTime())
     ? ''
@@ -34,9 +40,9 @@ export function tradeShareLines(trade: ClosedTrade, usdToMxn: number): string[] 
     `Yo recibí (${trade.receivePercent}%):`,
     ...(got.length > 0 ? got.map(itemLine) : ['• Nada']),
     '',
-    cashLine(trade.cashDiffMxn, usdToMxn),
-    `Total que di: ${bothCurrencies(trade.giveTotalMxn, usdToMxn)}`,
-    `Total que recibí: ${bothCurrencies(trade.receiveTotalMxn, usdToMxn)}`,
+    cashLine(trade.cashDiffMxn, currency, fx),
+    `Total que di: ${bothCurrencies(trade.giveTotalMxn, currency, fx)}`,
+    `Total que recibí: ${bothCurrencies(trade.receiveTotalMxn, currency, fx)}`,
   ]
   if (trade.notes?.trim()) lines.push('', `Nota: ${trade.notes.trim()}`)
   return lines

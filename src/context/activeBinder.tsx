@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
+import { sameSlab, type GradingCompany } from '../lib/grading'
 import { patchBinderCard } from '../features/binders/binderEdits'
 import {
   addBinderCard,
@@ -296,17 +297,24 @@ export async function addToActiveBinder(input: {
   variant: string
   quantity?: number
   pricePaidMxn?: number | null
+  gradingCompany?: GradingCompany | null
+  grade?: string | null
+  certNumber?: string | null
+  gradedValueMxn?: number | null
 }) {
   await whenReady()
   const binder = await ensureActiveBinder()
   const variant = input.variant.trim() || 'normal'
+  const gradingCompany = input.gradingCompany ?? null
+  const grade = gradingCompany ? input.grade?.trim() || null : null
   const existing = snapshot.cards.find(
     (card) =>
       card.binder_id === binder.id &&
       card.card_id === input.cardId &&
       card.language === input.language &&
       card.condition === input.condition &&
-      card.variant === variant,
+      card.variant === variant &&
+      sameSlab(card, { gradingCompany, grade }),
   )
   if (existing) {
     await changeCardQuantity(existing.id, existing.quantity + (input.quantity ?? 1))
@@ -320,6 +328,10 @@ export async function addToActiveBinder(input: {
     variant,
     quantity: input.quantity ?? 1,
     pricePaidMxn: input.pricePaidMxn ?? null,
+    gradingCompany,
+    grade,
+    certNumber: input.certNumber ?? null,
+    gradedValueMxn: input.gradedValueMxn ?? null,
   })
   await reloadCards()
   return binder
@@ -342,6 +354,10 @@ export async function saveBinderCard(
     variant: string
     quantity: number
     pricePaidMxn: number | null
+    gradingCompany: GradingCompany | null
+    grade: string | null
+    certNumber: string | null
+    gradedValueMxn: number | null
   },
 ) {
   if (patch.quantity < 1) {
@@ -359,6 +375,10 @@ export async function saveBinderCard(
             variant: patch.variant.trim() || 'normal',
             quantity: patch.quantity,
             price_paid_mxn: patch.pricePaidMxn,
+            grading_company: patch.gradingCompany,
+            grade: patch.gradingCompany ? patch.grade : null,
+            cert_number: patch.certNumber,
+            graded_value_mxn: patch.gradedValueMxn,
           }
         : card,
     ),
@@ -371,6 +391,10 @@ export async function saveBinderCard(
       variant: patch.variant.trim() || 'normal',
       quantity: patch.quantity,
       price_paid_mxn: patch.pricePaidMxn,
+      grading_company: patch.gradingCompany,
+      grade: patch.gradingCompany ? patch.grade : null,
+      cert_number: patch.certNumber,
+      graded_value_mxn: patch.gradedValueMxn,
     })
   } catch (reason: unknown) {
     snapshot = previous

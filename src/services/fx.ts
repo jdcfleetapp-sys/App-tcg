@@ -1,24 +1,53 @@
-import { CATALOG_TTL_MS } from '../lib/appCache'
 import { safeGetItem, safeSetItem } from '../lib/storage'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
+import type { DisplayCurrency } from '../engine/priceEngine'
 
-export const FX_TTL_MS = CATALOG_TTL_MS
-export const FX_FALLBACK = { usdToMxn: 20, eurToMxn: 21.5 }
+export const FX_TTL_MS = 24 * 60 * 60 * 1000
 
-const STORAGE_KEY = 'app-tcg.fx.v1'
+export const DISPLAY_CURRENCIES = ['MXN', 'USD', 'ARS', 'CLP', 'COP', 'PEN'] as const satisfies readonly DisplayCurrency[]
+
+export type UsdRates = Record<DisplayCurrency, number>
+
+export const FX_FALLBACK_RATES: UsdRates = {
+  USD: 1,
+  MXN: 20,
+  ARS: 1630,
+  CLP: 1010,
+  COP: 3420,
+  PEN: 3.47,
+}
+
+export const FX_FALLBACK = {
+  usdToMxn: FX_FALLBACK_RATES.MXN,
+  eurToMxn: 21.5,
+  usdRates: FX_FALLBACK_RATES,
+}
+
+const STORAGE_KEY = 'app-tcg.fx.v2'
 const USD_URL = 'https://open.er-api.com/v6/latest/USD'
 const EUR_URL = 'https://open.er-api.com/v6/latest/EUR'
+
+const SYMBOL: Record<DisplayCurrency, string> = {
+  MXN: 'MX$',
+  USD: 'US$',
+  ARS: 'AR$',
+  CLP: 'CL$',
+  COP: 'CO$',
+  PEN: 'S/',
+}
 
 export type FxRates = {
   usdToMxn: number
   eurToMxn: number
+  usdRates: UsdRates
   source: 'live' | 'cache' | 'fallback'
 }
 
 type StoredFx = {
   usdToMxn: number
   eurToMxn: number
+  usdRates: UsdRates
   savedAt: number
 }
 
@@ -34,14 +63,32 @@ function positive(value: unknown): number | null {
   return value
 }
 
+export function isDisplayCurrency(value: unknown): value is DisplayCurrency {
+  return typeof value === 'string' && (DISPLAY_CURRENCIES as readonly string[]).includes(value)
+}
+
+function readUsdRates(value: unknown): UsdRates | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  const next = { ...FX_FALLBACK_RATES }
+  for (const currency of DISPLAY_CURRENCIES) {
+    const rate = positive(row[currency])
+    if (rate == null) return null
+    next[currency] = rate
+  }
+  next.USD = 1
+  return next
+}
+
 function readStorage(): StoredFx | null {
   try {
     const raw = safeGetItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredFx
-    if (positive(parsed.usdToMxn) == null || positive(parsed.eurToMxn) == null) return null
+    const usdRates = readUsdRates(parsed.usdRates)
+    if (!usdRates || positive(parsed.usdToMxn) == null || positive(parsed.eurToMxn) == null) return null
     if (!Number.isFinite(parsed.savedAt)) return null
-    return parsed
+    return { usdToMxn: parsed.usdToMxn, eurToMxn: parsed.eurToMxn, usdRates, savedAt: parsed.savedAt }
   } catch {
     return null
   }
@@ -56,7 +103,64 @@ function fresh(value: StoredFx | null): value is StoredFx {
 }
 
 function asRates(value: StoredFx, source: FxRates['source']): FxRates {
-  return { usdToMxn: value.usdToMxn, eurToMxn: value.eurToMxn, source }
+  return { usdToMxn: value.usdToMxn, eurToMxn: value.eurToMxn, usdRates: value.usdRates, source }
+}
+
+function rateOf(rates: Pick<FxRates, 'usdToMxn' | 'usdRates'> | null | undefined, currency: DisplayCurrency): number {
+  if (currency === 'USD') return 1
+  const live = rates?.usdRates?.[currency]
+  if (live != null && Number.isFinite(live) && live > 0) return live
+  if (currency === 'MXN' && rates?.usdToMxn && rates.usdToMxn > 0) return rates.usdToMxn
+  return FX_FALLBACK_RATES[currency]
+}
+
+export function mxnToCurrency(
+  mxn: number,
+  currency: DisplayCurrency,
+  rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
+): number {
+  const usdToMxn = rateOf(rates, 'MXN')
+  const usd = mxn / usdToMxn
+  if (currency === 'USD') return usd
+  return usd * rateOf(rates, currency)
+}
+
+export function currencyToMxn(
+  amount: number,
+  currency: DisplayCurrency,
+  rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
+): number {
+  if (currency === 'MXN') return amount
+  const usd = currency === 'USD' ? amount : amount / rateOf(rates, currency)
+  return usd * rateOf(rates, 'MXN')
+}
+
+function fractionDigits(currency: DisplayCurrency, amount: number): number {
+  if (currency === 'USD' || currency === 'PEN') return 2
+  if (currency === 'MXN' && !Number.isInteger(amount)) return 2
+  return 0
+}
+
+function roundForCurrency(amount: number, currency: DisplayCurrency): number {
+  const digits = currency === 'USD' || currency === 'PEN' ? 2 : currency === 'MXN' && !Number.isInteger(amount) ? 2 : 0
+  const factor = 10 ** digits
+  return Math.round(amount * factor) / factor
+}
+
+/** Convierte un monto interno en MXN a la moneda activa y lo formatea. */
+export function formatCurrency(
+  amountMxn: number | null | undefined,
+  currency: DisplayCurrency,
+  rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
+): string {
+  if (amountMxn == null || !Number.isFinite(amountMxn)) return '—'
+  const converted = roundForCurrency(mxnToCurrency(amountMxn, currency, rates), currency)
+  const digits = fractionDigits(currency, converted)
+  const formatted = new Intl.NumberFormat('es-MX', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(converted)
+  return `${SYMBOL[currency]} ${formatted}`
 }
 
 async function readRates(url: string): Promise<Record<string, number>> {
@@ -69,12 +173,24 @@ async function readRates(url: string): Promise<Record<string, number>> {
   return body.rates
 }
 
-async function fetchLive(): Promise<Pick<StoredFx, 'usdToMxn' | 'eurToMxn'>> {
-  const usdRates = await readRates(USD_URL)
-  const usdToMxn = positive(usdRates.MXN)
-  if (usdToMxn == null) throw new Error('La respuesta USD no trae MXN')
+function pickUsdRates(usdRates: Record<string, number>): UsdRates {
+  const next = { ...FX_FALLBACK_RATES }
+  for (const currency of DISPLAY_CURRENCIES) {
+    if (currency === 'USD') continue
+    const rate = positive(usdRates[currency])
+    if (rate == null) throw new Error(`La respuesta USD no trae ${currency}`)
+    next[currency] = rate
+  }
+  next.USD = 1
+  return next
+}
 
-  const eurPerUsd = positive(usdRates.EUR)
+async function fetchLive(): Promise<Pick<StoredFx, 'usdToMxn' | 'eurToMxn' | 'usdRates'>> {
+  const usdRatesRaw = await readRates(USD_URL)
+  const usdRates = pickUsdRates(usdRatesRaw)
+  const usdToMxn = usdRates.MXN
+
+  const eurPerUsd = positive(usdRatesRaw.EUR)
   let eurToMxn = eurPerUsd == null ? null : usdToMxn / eurPerUsd
   if (eurToMxn == null) {
     const eurRates = await readRates(EUR_URL)
@@ -82,7 +198,7 @@ async function fetchLive(): Promise<Pick<StoredFx, 'usdToMxn' | 'eurToMxn'>> {
   }
   if (eurToMxn == null) throw new Error('No pude derivar EUR/MXN')
 
-  return { usdToMxn, eurToMxn }
+  return { usdToMxn, eurToMxn, usdRates }
 }
 
 async function refreshFx(): Promise<FxRates> {

@@ -11,11 +11,14 @@ import {
   useActiveBinder,
 } from '../../context/activeBinder'
 import { usePreferences } from '../../context/PreferencesContext'
+import { DISPLAY_CURRENCIES } from '../../services/fx'
+import { GRADING_COMPANIES, gradesFor, sameSlab, type GradingCompany } from '../../lib/grading'
 import {
   calculateCardPrices,
   formatDisplayAmount,
   type CardCondition,
   type CardLanguage,
+  type DisplayCurrency,
   type PriceQuote,
 } from '../../engine/priceEngine'
 import { preferredVariant, variantLabel } from '../../services/cardVariants'
@@ -133,6 +136,8 @@ export function CardSheet({
   const [spanishAvailable, setSpanishAvailable] = useState(true)
   const [condition, setCondition] = useState<CardCondition>('NM')
   const [variantId, setVariantId] = useState('normal')
+  const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(null)
+  const [grade, setGrade] = useState<string | null>(null)
   const [binderOpen, setBinderOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [savingCopy, setSavingCopy] = useState(false)
@@ -188,6 +193,8 @@ export function CardSheet({
     setLanguage(isJapaneseCardId(cardId) ? 'JP' : (initialLanguage ?? prefsRef.current.cardLang))
     setCondition('NM')
     setVariantId('normal')
+    setGradingCompany(null)
+    setGrade(null)
     setNotice(null)
     setBinderOpen(false)
     setPlay(null)
@@ -279,7 +286,7 @@ export function CardSheet({
   const selectedUsd = selected?.tcgUsd ?? detail?.tcgUsd ?? null
   const selectedCm = selected?.cmEur ?? detail?.cmEur ?? null
   const marketUsd = detail?.priceSource === 'tcgcsv' ? selectedUsd : null
-  const money = (mxn: number | null | undefined) => formatDisplayAmount(mxn, prefs.currency, fx.usdToMxn)
+  const money = (mxn: number | null | undefined) => formatDisplayAmount(mxn, prefs.currency, fx)
   const quote: PriceQuote | null = detail
     ? calculateCardPrices({
         tcgUsd: selectedUsd,
@@ -352,7 +359,8 @@ export function CardSheet({
         card.card_id === cardId &&
         card.language === language &&
         card.condition === condition &&
-        card.variant === activeVariant,
+        card.variant === activeVariant &&
+        sameSlab(card, { gradingCompany, grade }),
     ) ?? null
 
   async function toggleWatch() {
@@ -393,6 +401,8 @@ export function CardSheet({
           condition,
           variant: activeVariant,
           quantity: next,
+          gradingCompany,
+          grade,
         })
         setNotice(`Sumada a ${saved.name}.`)
         return
@@ -502,6 +512,7 @@ export function CardSheet({
                 <p className="mt-1 text-xs text-muted">{prefs.currency}</p>
               )}
             </div>
+            <SheetCurrencySelect value={prefs.currency} onChange={prefs.setCurrency} />
             <button
               type="button"
               aria-pressed={watched}
@@ -723,6 +734,60 @@ export function CardSheet({
             ) : null}
           </Panel>
 
+          <Panel title="Gradeadas">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Certificadora">
+              <button
+                type="button"
+                aria-pressed={gradingCompany == null}
+                onClick={() => {
+                  setGradingCompany(null)
+                  setGrade(null)
+                }}
+                className={`rounded-full border px-2.5 py-1 font-mono text-[11px] ${choiceClass(gradingCompany == null)}`}
+              >
+                Raw
+              </button>
+              {GRADING_COMPANIES.map((company) => (
+                <button
+                  key={company}
+                  type="button"
+                  aria-pressed={gradingCompany === company}
+                  onClick={() => {
+                    setGradingCompany(company)
+                    setGrade((current) => (gradingCompany === company && current ? current : gradesFor(company)[0] ?? '10'))
+                  }}
+                  className={`rounded-full border px-2.5 py-1 font-mono text-[11px] ${choiceClass(gradingCompany === company)}`}
+                >
+                  {company}
+                </button>
+              ))}
+            </div>
+            {gradingCompany ? (
+              <label className="mt-3 block text-xs text-muted">
+                Grado
+                <select
+                  aria-label="Grado"
+                  value={grade ?? ''}
+                  onChange={(event) => setGrade(event.target.value)}
+                  className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
+                >
+                  {gradesFor(gradingCompany).map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <dl className="mt-3">
+              <PriceLine label="Precio de mercado" value={gradingCompany && grade ? 'Sin dato' : '—'} />
+              <PriceLine label="Pop" value={gradingCompany && grade ? 'Sin dato' : '—'} />
+            </dl>
+            {gradingCompany && grade ? (
+              <p className="mt-2 text-xs text-muted">TCGCSV cotiza cartas raw. Sin una fuente verificable, el slab no tiene precio.</p>
+            ) : null}
+          </Panel>
+
           <Panel title="Acciones">
             <div className="grid gap-2">
               <button
@@ -757,7 +822,7 @@ export function CardSheet({
             range={range}
             onRange={setRange}
             currency={prefs.currency}
-            usdToMxn={fx.usdToMxn}
+            fx={fx}
             currentMxn={headlineMxn}
             format={money}
           />
@@ -802,9 +867,37 @@ export function CardSheet({
           initialLanguage={language}
           initialCondition={condition}
           initialVariant={activeVariant}
+          initialGradingCompany={gradingCompany}
+          initialGrade={grade}
         />
       ) : null}
     </section>
+  )
+}
+
+function SheetCurrencySelect({
+  value,
+  onChange,
+}: {
+  value: DisplayCurrency
+  onChange: (value: DisplayCurrency) => void
+}) {
+  return (
+    <label className="text-xs text-muted">
+      Moneda
+      <select
+        aria-label="Moneda de la ficha"
+        value={value}
+        onChange={(event) => onChange(event.target.value as DisplayCurrency)}
+        className="mt-1 block min-h-10 rounded-lg border border-line bg-subtle px-2 py-1 font-display text-[12px] tracking-wide text-paper uppercase"
+      >
+        {DISPLAY_CURRENCIES.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 

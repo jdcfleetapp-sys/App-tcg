@@ -1,6 +1,6 @@
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
 import { preferredVariant } from '../../services/cardVariants'
-import { getFxRates } from '../../services/fx'
+import { getFxRates, peekFxRates } from '../../services/fx'
 import { loadCachedQuotes, type CachedQuote } from '../../services/priceHistory'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { cleanMarketCardName, hasJapaneseScript, readableJapaneseCardName } from '../../data/pokemonNamesJa'
@@ -69,7 +69,7 @@ export async function loadSearchQuotes(
   )
   onProgress(new Map(quotes))
 
-  const fx = await getFxRates().catch(() => ({ usdToMxn: 20, eurToMxn: 21.5, source: 'fallback' as const }))
+  const fx = await getFxRates().catch(() => peekFxRates())
   const bySet = new Map<string, CardHit[]>()
   for (const hit of hits) {
     const list = bySet.get(hit.setId) ?? []

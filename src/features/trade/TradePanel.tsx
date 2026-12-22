@@ -3,12 +3,13 @@ import { useEffect, useRef, useState } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
 import { useTrade, type TradeLine, type TradeSide } from '../../context/TradeContext'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
-import { amountInCurrency, type CardCondition } from '../../engine/priceEngine'
+import { amountInCurrency, type CardCondition, type DisplayCurrency } from '../../engine/priceEngine'
+import { currencyToMxn, type FxRates } from '../../services/fx'
 import { CONDITIONS } from '../../lib/conditions'
 import { pillStyle } from '../../lib/pillStyle'
 import { listMyBinders, type BinderRow } from '../../services/binders'
 import { closeTrade, type CloseTradeResult } from '../../services/trades'
-import { getFxRates } from '../../services/fx'
+import { getFxRates, peekFxRates } from '../../services/fx'
 import { deleteTradeDraft, listTradeDrafts, saveTradeDraft } from '../../services/tradeDrafts'
 import { TradeDrafts } from './TradeDrafts'
 import { TradeHistory } from './TradeHistory'
@@ -51,13 +52,13 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
   const [mobileSide, setMobileSide] = useState<TradeSide>('give')
   const [guideOpen, setGuideOpen] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
-  const [usdToMxn, setUsdToMxn] = useState(20)
+  const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
     void getFxRates().then((rates) => {
-      if (live) setUsdToMxn(rates.usdToMxn)
+      if (live) setFx(rates)
     })
     return () => {
       live = false
@@ -298,7 +299,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               cashMxn={trade.giveCashMxn}
               total={giveValue}
               currency={currency}
-              usdToMxn={usdToMxn}
+              fx={fx}
               onCash={(value) => trade.setCash('give', value)}
               onAdd={() => pointSearchAt('give')}
               onPercent={(value) => trade.setPercent('give', value)}
@@ -316,7 +317,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               cashMxn={trade.receiveCashMxn}
               total={receiveValue}
               currency={currency}
-              usdToMxn={usdToMxn}
+              fx={fx}
               onCash={(value) => trade.setCash('receive', value)}
               onAdd={() => pointSearchAt('receive')}
               onPercent={(value) => trade.setPercent('receive', value)}
@@ -453,12 +454,12 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
 function SideCashField({
   cashMxn,
   currency,
-  usdToMxn,
+  fx,
   onChange,
 }: {
   cashMxn: number
-  currency: 'MXN' | 'USD'
-  usdToMxn: number
+  currency: DisplayCurrency
+  fx: FxRates
   onChange: (mxn: number) => void
 }) {
   const [text, setText] = useState('')
@@ -470,9 +471,9 @@ function SideCashField({
       setText('')
       return
     }
-    const shown = amountInCurrency(cashMxn, currency, usdToMxn) ?? 0
+    const shown = amountInCurrency(cashMxn, currency, fx) ?? 0
     setText(String(shown))
-  }, [cashMxn, currency, usdToMxn, focused])
+  }, [cashMxn, currency, fx, focused])
 
   return (
     <label className="block px-3 py-2">
@@ -496,7 +497,7 @@ function SideCashField({
           }
           const numeric = Number(next)
           if (!Number.isFinite(numeric) || numeric < 0) return
-          onChange(currency === 'USD' ? numeric * usdToMxn : numeric)
+          onChange(currencyToMxn(numeric, currency, fx))
         }}
         className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-3 text-sm text-paper tabular-nums outline-none"
       />
@@ -513,7 +514,7 @@ function TradeColumn({
   cashMxn,
   total,
   currency,
-  usdToMxn,
+  fx,
   onCash,
   onAdd,
   onPercent,
@@ -529,8 +530,8 @@ function TradeColumn({
   percent: number
   cashMxn: number
   total: number
-  currency: 'MXN' | 'USD'
-  usdToMxn: number
+  currency: DisplayCurrency
+  fx: FxRates
   onCash: (mxn: number) => void
   onAdd: () => void
   onPercent: (value: number) => void
@@ -558,7 +559,7 @@ function TradeColumn({
         </button>
         {active ? <span className="text-[11px] text-accent-text">Recibe cartas</span> : null}
       </div>
-      <SideCashField cashMxn={cashMxn} currency={currency} usdToMxn={usdToMxn} onChange={onCash} />
+      <SideCashField cashMxn={cashMxn} currency={currency} fx={fx} onChange={onCash} />
       <PercentPicker value={percent} onChange={onPercent} />
       {lines.length === 0 ? <p className="px-3 py-4 text-sm text-muted">Sin cartas.</p> : null}
       <ul className="divide-y divide-line">

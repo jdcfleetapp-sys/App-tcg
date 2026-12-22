@@ -1,10 +1,5 @@
-const money = new Intl.NumberFormat('es-MX', {
-  style: 'currency',
-  currency: 'MXN',
-  maximumFractionDigits: 0,
-})
+import { formatCurrency, FX_FALLBACK } from '../services/fx'
 
 export function formatMxn(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return '—'
-  return money.format(value)
+  return formatCurrency(value, 'MXN', FX_FALLBACK)
 }

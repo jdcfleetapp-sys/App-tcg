@@ -1,10 +1,12 @@
+import { formatCurrency, mxnToCurrency, type FxRates } from '../services/fx'
+
 export type CardCondition = 'NM' | 'LP' | 'MP' | 'HP' | 'DMG'
 
 export type WesternLanguage = 'ES-LATAM' | 'EN'
 
 export type CardLanguage = WesternLanguage | 'JP'
 
-export type DisplayCurrency = 'MXN' | 'USD'
+export type DisplayCurrency = 'MXN' | 'USD' | 'ARS' | 'CLP' | 'COP' | 'PEN'
 
 export type PriceConfidence = 'Mercado LATAM' | 'Referencia Híbrida' | 'Estimado ES'
 
@@ -129,48 +131,44 @@ export function calculateCardPrices(input: PriceEngineInput): PriceQuote {
   }
 }
 
-const mxnFormat = new Intl.NumberFormat('es-MX', {
-  style: 'currency',
-  currency: 'MXN',
-  maximumFractionDigits: 0,
-})
+type FxLike = Pick<FxRates, 'usdToMxn' | 'usdRates'>
 
-const usdFormat = new Intl.NumberFormat('es-MX', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
+function asFx(rates: FxLike | number): FxLike {
+  if (typeof rates === 'number') {
+    const usdToMxn = rates > 0 && Number.isFinite(rates) ? rates : DEFAULT_USD_TO_MXN
+    return {
+      usdToMxn,
+      usdRates: { USD: 1, MXN: usdToMxn, ARS: 1630, CLP: 1010, COP: 3420, PEN: 3.47 },
+    }
+  }
+  return rates
+}
 
 export function amountInCurrency(
   mxn: number | null | undefined,
   currency: DisplayCurrency,
-  usdToMxn: number,
+  rates: FxLike | number,
 ): number | null {
   if (mxn == null || !Number.isFinite(mxn)) return null
-  if (currency === 'MXN') return mxn
-  const rate = usdToMxn > 0 && Number.isFinite(usdToMxn) ? usdToMxn : DEFAULT_USD_TO_MXN
-  return Math.round((mxn / rate) * 100) / 100
+  return mxnToCurrency(mxn, currency, asFx(rates))
 }
 
 export function presentLevels(
   levels: { intercambio: number | null; efectivo: number | null; tienda: number | null },
   currency: DisplayCurrency,
-  usdToMxn: number,
+  rates: FxLike | number,
 ) {
   return {
-    intercambio: amountInCurrency(levels.intercambio, currency, usdToMxn),
-    efectivo: amountInCurrency(levels.efectivo, currency, usdToMxn),
-    tienda: amountInCurrency(levels.tienda, currency, usdToMxn),
+    intercambio: amountInCurrency(levels.intercambio, currency, rates),
+    efectivo: amountInCurrency(levels.efectivo, currency, rates),
+    tienda: amountInCurrency(levels.tienda, currency, rates),
   }
 }
 
 export function formatDisplayAmount(
   mxn: number | null | undefined,
   currency: DisplayCurrency,
-  usdToMxn: number,
+  rates: FxLike | number,
 ): string {
-  const amount = amountInCurrency(mxn, currency, usdToMxn)
-  if (amount == null) return '—'
-  return (currency === 'USD' ? usdFormat : mxnFormat).format(amount)
+  return formatCurrency(mxn, currency, asFx(rates))
 }

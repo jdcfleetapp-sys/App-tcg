@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { amountInCurrency, type DisplayCurrency } from '../../engine/priceEngine'
+import { currencyToMxn, type FxRates } from '../../services/fx'
 import type { PriceHistoryPoint } from '../../services/priceHistory'
 
 export const HISTORY_RANGES = [
@@ -33,7 +34,7 @@ export function PriceHistoryCard({
   range,
   onRange,
   currency,
-  usdToMxn,
+  fx,
   currentMxn,
   format,
   title = 'Historial de precios',
@@ -45,7 +46,7 @@ export function PriceHistoryCard({
   range: HistoryRange
   onRange: (range: HistoryRange) => void
   currency: DisplayCurrency
-  usdToMxn: number
+  fx: FxRates
   currentMxn: number | null
   format: (mxn: number | null | undefined) => string
   title?: string
@@ -53,7 +54,7 @@ export function PriceHistoryCard({
   label?: string
 }) {
   const shown = useMemo(() => withLiveToday(filterHistory(points ?? [], range), currentMxn), [points, range, currentMxn])
-  const current = amountInCurrency(currentMxn, currency, usdToMxn)
+  const current = amountInCurrency(currentMxn, currency, fx)
 
   return (
     <section aria-label={label} className="w-full rounded-2xl border border-line bg-surface p-4">
@@ -87,7 +88,7 @@ export function PriceHistoryCard({
         </div>
       ) : null}
       {status === 'ready' && shown.length >= 2 ? (
-        <PriceChart points={shown} currency={currency} usdToMxn={usdToMxn} format={format} />
+        <PriceChart points={shown} currency={currency} fx={fx} format={format} />
       ) : null}
       {status === 'ready' && current != null && shown.length >= 2 ? (
         <p className="mt-2 text-right font-mono text-[11px] text-muted tabular-nums">Hoy {format(currentMxn)}</p>
@@ -147,12 +148,12 @@ function smoothPath(coords: { x: number; y: number }[]): string {
 function PriceChart({
   points,
   currency,
-  usdToMxn,
+  fx,
   format,
 }: {
   points: PriceHistoryPoint[]
   currency: DisplayCurrency
-  usdToMxn: number
+  fx: FxRates
   format: (mxn: number | null | undefined) => string
 }) {
   const [hover, setHover] = useState<number | null>(null)
@@ -173,7 +174,7 @@ function PriceChart({
     return () => observer.disconnect()
   }, [])
   const pad = { left: 78, right: 12, top: 16, bottom: 24 }
-  const values = points.map((point) => amountInCurrency(point.mxn, currency, usdToMxn) ?? point.mxn)
+  const values = points.map((point) => amountInCurrency(point.mxn, currency, fx) ?? point.mxn)
   const min = Math.min(...values)
   const max = Math.max(...values)
   const span = max - min || Math.max(Math.abs(max), 1)
@@ -214,7 +215,7 @@ function PriceChart({
         </defs>
         {ticks.map((tick) => {
           const y = pad.top + (1 - (tick - min) / span) * (height - pad.top - pad.bottom)
-          const mxn = currency === 'USD' ? tick * usdToMxn : tick
+          const mxn = currencyToMxn(tick, currency, fx)
           return (
             <g key={tick}>
               <line

@@ -1,4 +1,5 @@
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
+import type { GradingCompany } from '../../lib/grading'
 import { supabase } from '../../lib/supabase'
 
 export type BinderCardPatch = {
@@ -7,6 +8,10 @@ export type BinderCardPatch = {
   variant?: string
   quantity?: number
   price_paid_mxn?: number | null
+  grading_company?: GradingCompany | null
+  grade?: string | null
+  cert_number?: string | null
+  graded_value_mxn?: number | null
 }
 
 function failure(error: { message: string; code?: string }): Error {

@@ -1,4 +1,5 @@
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
+import { isGradingCompany, type GradingCompany } from '../lib/grading'
 import { supabase } from '../lib/supabase'
 
 export const FREE_BINDER_LIMIT = 5
@@ -21,6 +22,10 @@ export type BinderCardRow = {
   variant: string
   quantity: number
   price_paid_mxn: number | null
+  grading_company: GradingCompany | null
+  grade: string | null
+  cert_number: string | null
+  graded_value_mxn: number | null
 }
 
 export type NewBinderCard = {
@@ -31,6 +36,10 @@ export type NewBinderCard = {
   variant: string
   quantity: number
   pricePaidMxn: number | null
+  gradingCompany?: GradingCompany | null
+  grade?: string | null
+  certNumber?: string | null
+  gradedValueMxn?: number | null
 }
 
 export type CachePrice = {
@@ -95,8 +104,15 @@ function mapCard(row: Record<string, unknown>): BinderCardRow {
     variant: typeof row.variant === 'string' && row.variant.trim() ? row.variant : 'normal',
     quantity: Math.max(1, Math.trunc(asNumber(row.quantity) ?? 1)),
     price_paid_mxn: asNumber(row.price_paid_mxn),
+    grading_company: isGradingCompany(row.grading_company) ? row.grading_company : null,
+    grade: typeof row.grade === 'string' && row.grade.trim() ? row.grade.trim() : null,
+    cert_number: typeof row.cert_number === 'string' && row.cert_number.trim() ? row.cert_number.trim() : null,
+    graded_value_mxn: asNumber(row.graded_value_mxn),
   }
 }
+
+const BINDER_CARD_SELECT =
+  'id,binder_id,card_id,language,condition,variant,quantity,price_paid_mxn,grading_company,grade,cert_number,graded_value_mxn'
 
 function failure(error: { message: string; code?: string }): Error {
   if (error.code === '42501') return new Error('No tienes permiso para hacer eso.')
@@ -181,7 +197,7 @@ export async function getBinderBySlug(slug: string): Promise<BinderRow | null> {
 export async function listBinderCards(binderId: string): Promise<BinderCardRow[]> {
   const { data, error } = await supabase
     .from('binder_cards')
-    .select('id,binder_id,card_id,language,condition,variant,quantity,price_paid_mxn')
+    .select(BINDER_CARD_SELECT)
     .eq('binder_id', binderId)
     .order('created_at', { ascending: true })
   if (error) throw failure(error)
@@ -198,7 +214,7 @@ export async function listBinderCardsForBinders(binderIds: string[]): Promise<Bi
     for (;;) {
       const { data, error } = await supabase
         .from('binder_cards')
-        .select('id,binder_id,card_id,language,condition,variant,quantity,price_paid_mxn')
+        .select(BINDER_CARD_SELECT)
         .in('binder_id', slice)
         .order('created_at', { ascending: true })
         .range(from, from + 999)
@@ -221,6 +237,10 @@ export async function addBinderCard(input: NewBinderCard): Promise<void> {
     variant: input.variant.trim() || 'normal',
     quantity: input.quantity,
     price_paid_mxn: input.pricePaidMxn,
+    grading_company: input.gradingCompany ?? null,
+    grade: input.gradingCompany ? input.grade?.trim() || null : null,
+    cert_number: input.certNumber?.trim() || null,
+    graded_value_mxn: input.gradedValueMxn ?? null,
   })
   if (error) throw failure(error)
 }
@@ -240,6 +260,10 @@ export async function insertBinderCards(
       variant: input.variant.trim() || 'normal',
       quantity: input.quantity,
       price_paid_mxn: input.pricePaidMxn,
+      grading_company: input.gradingCompany ?? null,
+      grade: input.gradingCompany ? input.grade?.trim() || null : null,
+      cert_number: input.certNumber?.trim() || null,
+      graded_value_mxn: input.gradedValueMxn ?? null,
     }))
     const { error } = await supabase.from('binder_cards').insert(batch)
     if (error) throw failure(error)
@@ -255,7 +279,7 @@ export async function removeBinderCard(id: string): Promise<void> {
 export async function getBinderCard(id: string): Promise<BinderCardRow | null> {
   const { data, error } = await supabase
     .from('binder_cards')
-    .select('id,binder_id,card_id,language,condition,variant,quantity,price_paid_mxn')
+    .select(BINDER_CARD_SELECT)
     .eq('id', id)
     .maybeSingle()
   if (error) throw failure(error)
@@ -275,16 +299,27 @@ export async function setBinderCardQuantity(id: string, quantity: number): Promi
 
 export async function listBinderCardsMatching(
   binderId: string,
-  match: { cardId: string; language: CardLanguage; condition: CardCondition; variant: string },
+  match: {
+    cardId: string
+    language: CardLanguage
+    condition: CardCondition
+    variant: string
+    gradingCompany?: GradingCompany | null
+    grade?: string | null
+  },
 ): Promise<BinderCardRow[]> {
-  const { data, error } = await supabase
+  let query = supabase
     .from('binder_cards')
-    .select('id,binder_id,card_id,language,condition,variant,quantity,price_paid_mxn')
+    .select(BINDER_CARD_SELECT)
     .eq('binder_id', binderId)
     .eq('card_id', match.cardId)
     .eq('language', match.language)
     .eq('condition', match.condition)
     .eq('variant', match.variant)
+  query = match.gradingCompany
+    ? query.eq('grading_company', match.gradingCompany).eq('grade', match.grade ?? '')
+    : query.is('grading_company', null)
+  const { data, error } = await query
   if (error) throw failure(error)
   return (data ?? []).map((row) => mapCard(row as Record<string, unknown>))
 }

@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
+import { GRADING_COMPANIES, gradesFor, type GradingCompany } from '../../lib/grading'
 import { variantLabel } from '../../services/cardVariants'
 import {
   addBinderCard,
@@ -25,6 +26,8 @@ export function AddToBinderDialog({
   initialLanguage,
   initialCondition,
   initialVariant,
+  initialGradingCompany = null,
+  initialGrade = null,
 }: {
   open: boolean
   session: Session | null
@@ -37,6 +40,8 @@ export function AddToBinderDialog({
   initialLanguage: CardLanguage
   initialCondition: CardCondition
   initialVariant: string
+  initialGradingCompany?: GradingCompany | null
+  initialGrade?: string | null
 }) {
   const [binders, setBinders] = useState<BinderRow[]>([])
   const [binderId, setBinderId] = useState('')
@@ -44,6 +49,9 @@ export function AddToBinderDialog({
   const [language, setLanguage] = useState<CardLanguage>(initialLanguage)
   const [condition, setCondition] = useState<CardCondition>(initialCondition)
   const [variant, setVariant] = useState(initialVariant)
+  const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(initialGradingCompany)
+  const [grade, setGrade] = useState(initialGrade ?? '')
+  const [certNumber, setCertNumber] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [paid, setPaid] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -55,11 +63,14 @@ export function AddToBinderDialog({
     setLanguage(initialLanguage)
     setCondition(initialCondition)
     setVariant(initialVariant || 'normal')
+    setGradingCompany(initialGradingCompany)
+    setGrade(initialGrade ?? '')
+    setCertNumber('')
     setQuantity('1')
     setPaid('')
     setNewName('')
     setError(null)
-  }, [open, cardId, initialLanguage, initialCondition, initialVariant])
+  }, [open, cardId, initialLanguage, initialCondition, initialVariant, initialGradingCompany, initialGrade])
 
   useEffect(() => {
     if (!open || !session) return
@@ -97,6 +108,10 @@ export function AddToBinderDialog({
       setError('El precio pagado no es válido.')
       return
     }
+    if (gradingCompany && !grade.trim()) {
+      setError('Elige el grado del slab.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -123,6 +138,9 @@ export function AddToBinderDialog({
         variant: variant || 'normal',
         quantity: count,
         pricePaidMxn: pricePaid,
+        gradingCompany,
+        grade: gradingCompany ? grade.trim() || null : null,
+        certNumber: gradingCompany ? certNumber.trim() || null : null,
       })
       onSaved(targetName)
       onClose()
@@ -232,6 +250,67 @@ export function AddToBinderDialog({
                 </button>
               ))}
             </div>
+
+            <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Certificación</p>
+            <div className="mt-2 flex flex-wrap gap-1">
+              <button
+                type="button"
+                aria-pressed={gradingCompany == null}
+                onClick={() => {
+                  setGradingCompany(null)
+                  setGrade('')
+                }}
+                className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                  gradingCompany == null ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+                }`}
+              >
+                Raw
+              </button>
+              {GRADING_COMPANIES.map((company) => (
+                <button
+                  key={company}
+                  type="button"
+                  aria-pressed={gradingCompany === company}
+                  onClick={() => {
+                    setGradingCompany(company)
+                    setGrade((current) => current || gradesFor(company)[0] || '10')
+                  }}
+                  className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                    gradingCompany === company ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
+                  }`}
+                >
+                  {company}
+                </button>
+              ))}
+            </div>
+            {gradingCompany ? (
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <label className="block font-mono text-[10px] tracking-[0.16em] text-muted uppercase">
+                  Grado
+                  <select
+                    aria-label="Grado"
+                    value={grade}
+                    onChange={(event) => setGrade(event.target.value)}
+                    className="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper"
+                  >
+                    {gradesFor(gradingCompany).map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block font-mono text-[10px] tracking-[0.16em] text-muted uppercase">
+                  Certificado
+                  <input
+                    value={certNumber}
+                    onChange={(event) => setCertNumber(event.target.value)}
+                    aria-label="Número de certificado"
+                    className="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper outline-none"
+                  />
+                </label>
+              </div>
+            ) : null}
 
             <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Variante</p>
             {variants.length > 1 ? (
