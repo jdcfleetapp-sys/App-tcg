@@ -11,6 +11,7 @@ import {
   listMyBinders,
   removeBinderCard,
   renameBinder,
+  setBinderVisibility,
   type BinderCardRow,
   type BinderRow,
 } from '../services/binders'
@@ -220,12 +221,17 @@ export async function selectActiveBinder(id: string) {
   await loadCards(id, loadToken)
 }
 
-export async function createNamedBinder(name: string, isPublic = true): Promise<BinderRow> {
+export async function createNamedBinder(name: string, isPublic = false): Promise<BinderRow> {
   const created = await createBinder(name, isPublic)
   const binders = [created, ...snapshot.binders.filter((binder) => binder.id !== created.id)]
   remember(created.id)
   commit({ binders, activeId: created.id, cards: [], cardsReady: true, error: null })
   return created
+}
+
+export async function changeBinderVisibility(id: string, isPublic: boolean) {
+  await setBinderVisibility(id, isPublic)
+  commit({ binders: snapshot.binders.map((binder) => (binder.id === id ? { ...binder, is_public: isPublic } : binder)) })
 }
 
 export async function refreshActiveBinderCards() {
@@ -297,6 +303,32 @@ async function whenReady(): Promise<void> {
   })
 }
 
+/** Fila que ya guarda esta misma copia: a esa se le suma la cantidad en lugar de crear otra. */
+export function findSameCopy(
+  cards: BinderCardRow[],
+  binderId: string,
+  copy: {
+    cardId: string
+    language: CardLanguage
+    condition: CardCondition
+    variant: string
+    gradingCompany: GradingCompany | null
+    grade: string | null
+  },
+): BinderCardRow | null {
+  return (
+    cards.find(
+      (card) =>
+        card.binder_id === binderId &&
+        card.card_id === copy.cardId &&
+        card.language === copy.language &&
+        card.condition === copy.condition &&
+        card.variant === copy.variant &&
+        sameSlab(card, copy),
+    ) ?? null
+  )
+}
+
 export async function addToActiveBinder(input: {
   cardId: string
   language: CardLanguage
@@ -314,15 +346,7 @@ export async function addToActiveBinder(input: {
   const variant = input.variant.trim() || 'normal'
   const gradingCompany = input.gradingCompany ?? null
   const grade = gradingCompany ? input.grade?.trim() || null : null
-  const existing = snapshot.cards.find(
-    (card) =>
-      card.binder_id === binder.id &&
-      card.card_id === input.cardId &&
-      card.language === input.language &&
-      card.condition === input.condition &&
-      card.variant === variant &&
-      sameSlab(card, { gradingCompany, grade }),
-  )
+  const existing = findSameCopy(snapshot.cards, binder.id, { ...input, variant, gradingCompany, grade })
   if (existing) {
     await changeCardQuantity(existing.id, existing.quantity + (input.quantity ?? 1))
     return binder

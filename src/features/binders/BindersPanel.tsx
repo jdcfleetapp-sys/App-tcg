@@ -20,6 +20,7 @@ import {
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { BinderPortfolio } from './BinderBody'
+import { BinderVisibility, ShareBinderDialog } from './BinderVisibility'
 import { CreateBinderModal } from './CreateBinderModal'
 import {
   folderPreviewKey,
@@ -49,6 +50,7 @@ export function BindersPanel({
   const store = useActiveBinder()
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [sharingId, setSharingId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const binderKey = folderPreviewKey(store.binders.map((binder) => binder.id))
@@ -58,6 +60,7 @@ export function BindersPanel({
   if (openedFromStore) openedRef.current = openedFromStore
   if (!openedId) openedRef.current = null
   const opened = openedFromStore ?? (openedId && openedRef.current?.id === openedId ? openedRef.current : null)
+  const sharing = store.binders.find((binder) => binder.id === sharingId) ?? null
   const atCap = store.binders.length >= FREE_BINDER_LIMIT
   const quotaError = /QuotaExceededError|exceeded the quota/i.test(store.error ?? '')
 
@@ -125,13 +128,12 @@ export function BindersPanel({
           binder={opened}
           cardsReady={store.activeId === opened.id && store.cardsReady}
           cards={store.activeId === opened.id ? store.cards : []}
-          copied={copiedId === opened.id}
           onOpenCard={onOpenCard}
           onBack={() => {
             setCopiedId(null)
             setOpenedId(null)
           }}
-          onCopy={() => void copy(opened)}
+          onShare={() => setSharingId(opened.id)}
           onRenamed={async (next) => {
             await renameActiveBinder(opened.id, next)
           }}
@@ -188,7 +190,7 @@ export function BindersPanel({
                     void selectActiveBinder(binder.id)
                   }}
                   onActivate={() => void selectActiveBinder(binder.id)}
-                  onShare={() => void copy(binder)}
+                  onShare={() => (binder.is_public ? void copy(binder) : setSharingId(binder.id))}
                   onDelete={async () => {
                     await removeActiveBinder(binder.id)
                   }}
@@ -198,6 +200,7 @@ export function BindersPanel({
           </ul>
         </>
       )}
+      {sharing ? <ShareBinderDialog binder={sharing} onClose={() => setSharingId(null)} /> : null}
       <CreateBinderModal
         open={creating}
         binderCount={store.binders.length}
@@ -274,6 +277,9 @@ function FolderCard({
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <h2 className="min-w-0 flex-1 truncate font-display text-lg leading-none font-semibold tracking-tight">{binder.name}</h2>
+          {binder.is_public ? (
+            <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-semibold text-muted">Pública</span>
+          ) : null}
           {active ? (
             <span className="rounded-full border border-lime/40 bg-lime/15 px-2 py-0.5 text-[10px] font-semibold text-accent-text">
               Activa
@@ -436,20 +442,18 @@ function OpenedBinder({
   binder,
   cards,
   cardsReady,
-  copied,
   onOpenCard,
   onBack,
-  onCopy,
+  onShare,
   onRenamed,
   onDeleted,
 }: {
   binder: BinderRow
   cards: ReturnType<typeof useActiveBinder>['cards']
   cardsReady: boolean
-  copied: boolean
   onOpenCard?: (preview: CardPreview) => void
   onBack: () => void
-  onCopy: () => void
+  onShare: () => void
   onRenamed: (name: string) => Promise<void>
   onDeleted: () => Promise<void>
 }) {
@@ -493,6 +497,7 @@ function OpenedBinder({
         </button>
         <h2 className="min-w-0 flex-1 truncate font-display text-2xl leading-none tracking-tight md:text-3xl">{binder.name}</h2>
       </div>
+      <BinderVisibility binder={binder} onShare={onShare} />
       {actionError ? <p className="py-3 font-mono text-xs text-alert">{actionError}</p> : null}
       {error ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
       {!ready ? (
@@ -509,11 +514,9 @@ function OpenedBinder({
           lines={lines}
           totals={totals}
           editable
-          copied={copied}
           refreshing={refreshing}
           fx={fx}
           onOpenCard={onOpenCard}
-          onCopy={onCopy}
           onRename={onRenamed}
           onDelete={onDeleted}
           onQuantity={async (id, quantity) => {

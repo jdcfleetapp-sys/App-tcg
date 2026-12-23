@@ -215,18 +215,11 @@ export async function listMarketListings(filter: MarketBrowseFilter): Promise<Ma
   return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
 }
 
-/** Catálogo público de una tienda: cartas y sellado, activas y vigentes. */
-export async function listStoreListings(sellerId: string): Promise<MarketListing[]> {
-  const { data, error } = await supabase
-    .from('market_listings')
-    .select(LISTING_COLUMNS)
-    .eq('user_id', sellerId)
-    .eq('status', 'active')
-    .gt('expires_at', new Date().toISOString())
-    .order('created_at', { ascending: false })
-    .limit(200)
+/** Catálogo público de una tienda verificada: cartas y sellado, activas y vigentes. Funciona sin sesión. */
+export async function listStoreListings(slug: string): Promise<MarketListing[]> {
+  const { data, error } = await supabase.rpc('get_store_listings', { p_slug: slug })
   if (error) throw failure(error)
-  return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
+  return ((data ?? []) as Record<string, unknown>[]).map(mapListing)
 }
 
 /** Todas las del vendedor, también pausadas y vencidas. */

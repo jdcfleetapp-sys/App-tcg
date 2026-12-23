@@ -135,7 +135,7 @@ function StoreView({ store }: { store: PublicStore }) {
         </div>
       </header>
 
-      <Catalog sellerId={store.sellerId} />
+      <Catalog slug={store.slug} />
 
       <section id="resenas" aria-labelledby="store-reviews-title" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -159,7 +159,7 @@ const TABS: [Tab, string][] = [
   ['sealed', 'Producto sellado'],
 ]
 
-function Catalog({ sellerId }: { sellerId: string }) {
+function Catalog({ slug }: { slug: string }) {
   const [rows, setRows] = useState<MarketListing[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('all')
@@ -169,10 +169,9 @@ function Catalog({ sellerId }: { sellerId: string }) {
 
   useEffect(() => {
     let live = true
-    void listStoreListings(sellerId)
+    void listStoreListings(slug)
       .then((next) => {
-        // Ya estamos en su tienda: el nombre no necesita enlazar a esta misma página.
-        if (live) setRows(next.map((row) => ({ ...row, storeSlug: null })))
+        if (live) setRows(next)
       })
       .catch(() => {
         if (live) setError('No pude cargar el catálogo. Intenta otra vez.')
@@ -180,7 +179,7 @@ function Catalog({ sellerId }: { sellerId: string }) {
     return () => {
       live = false
     }
-  }, [sellerId])
+  }, [slug])
 
   const total = (id: Tab) => (rows ?? []).filter((row) => id === 'all' || row.category === id).length
 

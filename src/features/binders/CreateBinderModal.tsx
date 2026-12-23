@@ -6,6 +6,7 @@ import { usePreferences } from '../../context/PreferencesContext'
 import { FREE_BINDER_LIMIT, insertBinderCards } from '../../services/binders'
 import { listSetSeries, type CatalogSet } from '../../services/sets'
 import { matchesSearchQuery } from '../../services/tcgdex'
+import { PUBLIC_BINDER_NOTE } from './BinderVisibility'
 import { buildSetBinderCards, suggestedSetBinderName, type SetBinderMode } from './binderFromSet'
 
 type CreateMode = 'empty' | SetBinderMode
@@ -25,7 +26,7 @@ export function CreateBinderModal({
   const [mode, setMode] = useState<CreateMode>('empty')
   const [name, setName] = useState('')
   const [nameTouched, setNameTouched] = useState(false)
-  const [isPublic, setIsPublic] = useState(true)
+  const [isPublic, setIsPublic] = useState(false)
   const [language, setLanguage] = useState<CardLanguage>(cardLang)
   const [condition, setCondition] = useState<CardCondition>('NM')
   const [query, setQuery] = useState('')
@@ -44,7 +45,7 @@ export function CreateBinderModal({
     setMode('empty')
     setName('')
     setNameTouched(false)
-    setIsPublic(true)
+    setIsPublic(false)
     setLanguage(cardLang)
     setCondition('NM')
     setQuery('')
@@ -257,14 +258,21 @@ export function CreateBinderModal({
             />
 
             <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
-              <span className="text-sm">{isPublic ? 'Pública' : 'Privada'}</span>
+              <span className="min-w-0">
+                <span className="block text-sm">{isPublic ? 'Pública (compartible)' : 'Privada'}</span>
+                <span id="binder-visibility-hint" className="mt-0.5 block text-xs text-muted">
+                  {isPublic ? PUBLIC_BINDER_NOTE : 'Solo tú la ves. Puedes cambiarlo después.'}
+                </span>
+              </span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={isPublic}
+                aria-label="Carpeta pública"
+                aria-describedby="binder-visibility-hint"
                 disabled={busy}
                 onClick={() => setIsPublic((current) => !current)}
-                className={`relative h-7 w-12 rounded-full ${isPublic ? 'bg-lime' : 'bg-line'}`}
+                className={`relative h-7 w-12 shrink-0 rounded-full ${isPublic ? 'bg-lime' : 'bg-line'}`}
               >
                 <span
                   className={`absolute top-0.5 h-6 w-6 rounded-full bg-surface shadow ${isPublic ? 'right-0.5' : 'left-0.5'}`}

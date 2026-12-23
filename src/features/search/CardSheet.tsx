@@ -145,6 +145,7 @@ export function CardSheet({
   const [grade, setGrade] = useState<string | null>(null)
   const [gradedQuote, setGradedQuote] = useState<GradedPriceResult | null>(null)
   const [gradedPending, setGradedPending] = useState(false)
+  const signedIn = session != null
   const [binderOpen, setBinderOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [savingCopy, setSavingCopy] = useState(false)
@@ -298,7 +299,7 @@ export function CardSheet({
   }, [cardId, session])
 
   useEffect(() => {
-    if (!gradingCompany || !grade || !detail) {
+    if (!gradingCompany || !grade || !detail || !signedIn) {
       setGradedQuote(null)
       setGradedPending(false)
       return
@@ -309,10 +310,6 @@ export function CardSheet({
       cardId: detail.id,
       company: gradingCompany,
       grade,
-      cardName: detail.nameEn || detail.nameEs || '',
-      setName: detail.setNameEn || detail.setName,
-      localId: detail.localId,
-      language,
     })
       .then((next) => {
         if (active) setGradedQuote(next)
@@ -326,7 +323,7 @@ export function CardSheet({
     return () => {
       active = false
     }
-  }, [detail, gradingCompany, grade, language])
+  }, [detail, gradingCompany, grade, signedIn])
 
   const selected =
     detail?.variants.find((item) => item.id === variantId) ?? preferredVariant(detail?.variants ?? [])
@@ -837,7 +834,11 @@ export function CardSheet({
               </label>
             ) : null}
             {gradingCompany && grade ? (
-              gradedPending ? (
+              !signedIn ? (
+                <button type="button" onClick={onSignIn} className="mt-3 min-h-10 text-left text-sm text-accent-text hover:underline">
+                  Inicia sesión para ver ventas de este grado
+                </button>
+              ) : gradedPending ? (
                 <p className="mt-3 text-xs text-muted">Buscando referencia de ventas…</p>
               ) : gradedQuote?.medianUsd != null && gradedQuote.medianUsd > 0 ? (
                 <div className="mt-3">
@@ -852,7 +853,9 @@ export function CardSheet({
                 </div>
               ) : (
                 <p className="mt-3 text-xs text-muted">
-                  Sin referencia automática para este grado — puedes registrarla manualmente en tu carpeta
+                  {gradedQuote?.reason === 'daily_limit'
+                    ? 'Llegaste al límite de consultas de hoy. Mañana puedes buscar más grados.'
+                    : 'Sin referencia automática para este grado. Puedes registrarla en tu carpeta.'}
                 </p>
               )
             ) : null}

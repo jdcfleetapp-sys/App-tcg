@@ -48,15 +48,10 @@ export async function attachTradeSearchImages(hits: CardHit[], language: CardLan
         for (const hit of setHits) {
           const found = cardImageFromTcgcsv(
             {
-              id: hit.id,
               localId: hit.localId,
               name: hit.name,
               nameEn: hit.nameEn,
               numberLabel: hit.numberLabel,
-              imageEs: hit.imageEs,
-              imageEn: hit.imageEn,
-              imageMarket: hit.imageMarket ?? null,
-              imageFromApi: Boolean(hit.imageUrl),
             },
             images,
           )

@@ -8,7 +8,7 @@ import {
 import { preferredVariant, type CardVariantPrice } from '../../services/cardVariants'
 import { getSetCards, loadSetQuotes, quoteForCard, type CatalogSet, type SetCard } from '../../services/sets'
 import type { NewBinderCard } from '../../services/binders'
-import { persistSetCatalog } from './binderCatalog'
+import { requestPriceRefresh } from '../../services/refreshPrices'
 
 export type SetBinderMode = 'base' | 'master'
 
@@ -73,10 +73,7 @@ export async function buildSetBinderCards(input: {
   const selected =
     input.mode === 'base' ? cards.filter((card) => isOfficialSetCard(card, input.set.cardCountOfficial)) : cards
   if (selected.length === 0) throw new Error('Esta expansión no tiene cartas para precargar.')
-  const setName = input.language === 'EN' ? input.set.nameEn || input.set.nameLatam : input.set.nameLatam || input.set.nameEn
-  input.onProgress('Guardando catálogo', 0, 1)
-  await persistSetCatalog(setName, selected)
-  input.onProgress('Guardando catálogo', 1, 1)
+  requestPriceRefresh(selected.map((card) => card.id))
 
   const quotes = await loadSetQuotes(input.set.id, input.set.nameEn)
   const real = new Map(selected.map((card) => [card.id, quoteForCard(card, quotes)?.variants ?? []]))

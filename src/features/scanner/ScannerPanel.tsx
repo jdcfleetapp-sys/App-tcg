@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
-import { persistResolvedCardImage } from '../binders/binderCatalog'
 import { usePreferences } from '../../context/PreferencesContext'
 import { formatDisplayAmount, type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { supabase } from '../../lib/supabase'
 import { preferredVariant, variantLabel, type CardVariantPrice } from '../../services/cardVariants'
+import { requestPriceRefresh } from '../../services/refreshPrices'
 import { quoteVariant } from '../../services/variantPrices'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardDetail, type CardHit } from '../../services/tcgdex'
@@ -423,7 +423,6 @@ export function ScannerPanel({
     setNotice('')
     try {
       for (const item of batch) {
-        const hit = selectedHit(item)
         await addToActiveBinder({
           cardId: item.selectedId!,
           language: item.language,
@@ -431,17 +430,8 @@ export function ScannerPanel({
           variant: item.variant,
           quantity: item.quantity,
         })
-        if (hit?.imageUrl) {
-          await persistResolvedCardImage({
-            cardId: hit.id,
-            nameEn: hit.nameEn || hit.name,
-            nameEs: hit.nameEs,
-            setName: hit.setName,
-            localId: hit.localId,
-            imageUrl: hit.imageUrl,
-          }).catch(() => undefined)
-        }
       }
+      requestPriceRefresh(batch.map((item) => item.selectedId!))
       batch.forEach((item) => URL.revokeObjectURL(item.previewUrl))
       const saved = new Set(batch.map((item) => item.id))
       setItems((current) => current.filter((item) => !saved.has(item.id)))

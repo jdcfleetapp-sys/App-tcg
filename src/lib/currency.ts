@@ -2,7 +2,7 @@
  * Tipos y conversiones de moneda sin red, almacenamiento ni cliente de Supabase.
  * Los usa `priceEngine`, que también corre en Node (`scripts/daily-price-snapshot.ts`).
  */
-import type { DisplayCurrency } from '../engine/priceEngine'
+import type { DisplayCurrency } from '../engine/priceEngine.ts'
 
 export const DISPLAY_CURRENCIES = ['MXN', 'USD', 'ARS', 'CLP', 'COP', 'PEN'] as const satisfies readonly DisplayCurrency[]
 

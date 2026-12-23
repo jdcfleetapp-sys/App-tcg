@@ -86,8 +86,8 @@ function mapBinder(row: Record<string, unknown>): BinderRow {
   }
 }
 
-function mapCard(row: Record<string, unknown>): BinderCardRow {
-  const language = row.language === 'ES-LATAM' || row.language === 'EN' ? row.language : null
+export function mapCard(row: Record<string, unknown>): BinderCardRow {
+  const language = row.language === 'ES-LATAM' || row.language === 'EN' || row.language === 'JP' ? row.language : null
   const condition =
     row.condition === 'NM' ||
     row.condition === 'LP' ||
@@ -145,7 +145,7 @@ export async function listMyBinders(): Promise<BinderRow[]> {
   return (data ?? []).map((row) => mapBinder(row as Record<string, unknown>))
 }
 
-export async function createBinder(name: string, isPublic = true): Promise<BinderRow> {
+export async function createBinder(name: string, isPublic = false): Promise<BinderRow> {
   const trimmed = name.trim()
   if (!trimmed) throw new Error('Escribe un nombre para la carpeta.')
   const { data: userData, error: userError } = await supabase.auth.getUser()
@@ -184,15 +184,28 @@ export async function deleteBinder(id: string): Promise<void> {
   if (error) throw failure(error)
 }
 
-export async function getBinderBySlug(slug: string): Promise<BinderRow | null> {
-  const { data, error } = await supabase
-    .from('binders')
-    .select('id,name,share_slug,is_public,created_at')
-    .eq('share_slug', slug)
-    .maybeSingle()
+export async function setBinderVisibility(id: string, isPublic: boolean): Promise<void> {
+  const { error } = await supabase.from('binders').update({ is_public: isPublic }).eq('id', id)
+  if (error) throw failure(error)
+}
+
+export type PublicBinderData = { name: string; share_slug: string; cards: BinderCardRow[] }
+
+/**
+ * Carpeta compartida por su enlace; null si es privada o no existe. La base nunca manda lo que se pagó,
+ * el certificado ni el valor gradeado, así que esos campos quedan en null.
+ */
+export async function getPublicBinder(slug: string): Promise<PublicBinderData | null> {
+  const { data, error } = await supabase.rpc('get_public_binder', { p_share_slug: slug })
   if (error) throw failure(error)
   if (!data) return null
-  return mapBinder(data as Record<string, unknown>)
+  const row = data as { name?: unknown; share_slug?: unknown; cards?: unknown }
+  const cards = Array.isArray(row.cards) ? (row.cards as Record<string, unknown>[]) : []
+  return {
+    name: String(row.name ?? ''),
+    share_slug: String(row.share_slug ?? slug),
+    cards: cards.map((card) => mapCard({ ...card, binder_id: '' })),
+  }
 }
 
 export async function listBinderCards(binderId: string): Promise<BinderCardRow[]> {

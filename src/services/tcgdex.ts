@@ -1,11 +1,10 @@
-import { calculateCardPrices, type CardLanguage, type PriceConfidence } from '../engine/priceEngine'
+import type { CardLanguage, PriceConfidence } from '../engine/priceEngine'
 import {
   declaredVariantIds,
   extractVariantPrices,
   mergeMarketPrices,
   parseStoredVariants,
   preferredVariant,
-  variantLabel,
   type CardVariantPrice,
   type VariantSource,
 } from './cardVariants'
@@ -13,9 +12,10 @@ import { CATALOG_TTL_MS } from '../lib/appCache'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout'
 import { invokeFunction } from '../lib/invokeFunction'
 import { dedupe } from '../lib/inflight'
-import { getFxRates } from './fx'
+import { requestPriceRefresh } from './refreshPrices'
 import { cardImageFromTcgcsv, listJapaneseSetSeries, listDatedSetSeries, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
 import { supabase } from '../lib/supabase'
+import { foldText, isPocketCard, needsMarketArt, setIdOf } from '../lib/cardIdentity'
 import { cardAssetUrl, resolveCardImageCandidates } from '../lib/cardImages'
 import { catalogCardId, isJapaneseCardId, toJapaneseCardId } from '../lib/cardLanguage'
 import { hasJapaneseScript, readableJapaneseCardName, translateLatinPokemonQuery } from '../data/pokemonNamesJa'
@@ -215,54 +215,6 @@ function assetPair(
   const english = sizedAsset(enBase, size) ?? (spanish ? withAssetLang(spanish, 'en') : null)
   const fallback = english && english !== spanish ? english : null
   return { imageUrl: spanish, imageFallbackUrl: fallback }
-}
-
-function foldText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function isPocketRarity(rarity: string | null | undefined): boolean {
-  if (!rarity) return false
-  const text = foldText(rarity)
-  if (!text) return false
-  if (/\b(?:one|two|three|four|un|uno|dos|tres|cuatro|1|2|3|4)\s+diamonds?\b/.test(text)) return true
-  if (/\b(?:un|uno|dos|tres|cuatro)\s+diamantes?\b/.test(text)) return true
-  if (/\bcrown\b/.test(text) || /\bcorona\b/.test(text)) return true
-  return false
-}
-
-function isPocketCard(card: {
-  id: string
-  localId?: string | null
-  image?: string | null
-  rarity?: string | null
-}): boolean {
-  if (/^P-A(?:-|$)/i.test(card.id) || /^A[123](?:-|$)/i.test(card.id)) return true
-  if (card.image && /\/tcgp\//i.test(card.image)) return true
-  const setId = setIdOf(card.id, card.localId ?? '')
-  if (/^(?:tcgp|a[123]|p-a)$/i.test(setId)) return true
-  return isPocketRarity(card.rarity)
-}
-
-function setIdOf(cardId: string, localId: string): string {
-  const raw = catalogCardId(cardId)
-  const suffix = `-${localId}`
-  if (localId && raw.endsWith(suffix)) return raw.slice(0, -suffix.length)
-  const dash = raw.lastIndexOf('-')
-  return dash > 0 ? raw.slice(0, dash) : raw
-}
-
-function needsMarketArt(setId: string, localId: string, imageUrl: string | null): boolean {
-  if (!imageUrl || setId === '30th-c') return true
-  if (setId !== '30th') return false
-  if (!/^\d+$/.test(localId.trim())) return true
-  const numeric = Number(localId)
-  return Number.isFinite(numeric) && numeric > 161
 }
 
 function sameLocalId(cardLocalId: string, wanted: string): boolean {
@@ -704,15 +656,10 @@ async function quoteFromSetMarket(
     const quotes = await loadSetQuotes(setId, setNameEn, japanese ? 'jp' : 'western')
     const match = quoteForCard(
       {
-        id: cardId,
         localId,
         name: nameEn,
         nameEn,
         numberLabel: localId,
-        imageEs: null,
-        imageEn: null,
-        imageMarket: null,
-        imageFromApi: false,
       },
       quotes,
     )
@@ -868,58 +815,6 @@ async function cacheToDetail(
   }
 }
 
-function variantPricingPayload(
-  variants: CardVariantPrice[],
-  declared: string[],
-  rarity: string,
-  fx: { usdToMxn: number; eurToMxn: number },
-  source: PriceSource,
-) {
-  const priced: Record<string, {
-    label: string
-    tcgUsd: number | null
-    cmEur: number | null
-    baseEnMxn: number | null
-    latamMxn: number | null
-    intercambio: number | null
-    efectivo: number | null
-    tienda: number | null
-  }> = {}
-  for (const variant of variants) {
-    const quote = calculateCardPrices({
-      tcgUsd: variant.tcgUsd,
-      marketUsd: source === 'tcgcsv' ? variant.tcgUsd : null,
-      cmEur: variant.cmEur,
-      usdToMxn: fx.usdToMxn,
-      eurToMxn: fx.eurToMxn,
-      rarity,
-      condition: 'NM',
-      language: 'ES-LATAM',
-    })
-    priced[variant.id] = {
-      label: variantLabel(variant.id),
-      tcgUsd: variant.tcgUsd,
-      cmEur: variant.cmEur,
-      baseEnMxn: quote.baseEnMxn,
-      latamMxn: quote.latamMxn,
-      intercambio: quote.intercambio,
-      efectivo: quote.efectivo,
-      tienda: quote.tienda,
-    }
-  }
-  return { source, declared, variants: priced }
-}
-
-function persistedImageUrl(detail: CardDetail): string | null {
-  const url = detail.imageUrl ?? detail.imageFallbackUrl
-  if (!url) return null
-  if (setIdOf(detail.id, detail.localId) === '30th-c' && /assets\.tcgdex\.net/i.test(url) && detail.imageFallbackUrl && !/assets\.tcgdex\.net/i.test(detail.imageFallbackUrl)) {
-    return detail.imageFallbackUrl
-  }
-  if (setIdOf(detail.id, detail.localId) === '30th-c' && /assets\.tcgdex\.net/i.test(url)) return null
-  return url
-}
-
 async function marketImageForCard(
   cardId: string,
   localId: string,
@@ -931,58 +826,15 @@ async function marketImageForCard(
     const maps = await loadSetCardImages(setId, setNameEn, isJapaneseCardId(cardId) ? 'jp' : 'western')
     return cardImageFromTcgcsv(
       {
-        id: cardId,
         localId,
         name: nameEn,
         nameEn,
         numberLabel: localId,
-        imageEs: null,
-        imageEn: null,
-        imageMarket: null,
-        imageFromApi: false,
       },
       maps,
     )
   } catch {
     return null
-  }
-}
-
-async function persistCache(
-  detail: CardDetail,
-  confidence: PriceConfidence | null,
-  baseEnMxn: number | null,
-  latamMxn: number | null,
-  variantsPricing: unknown,
-) {
-  const { data } = await supabase.auth.getSession()
-  if (!data.session) return
-
-  if (detail.tcgUsd == null && detail.cmEur == null && detail.variants.length === 0) return
-
-  const imageUrl = persistedImageUrl(detail)
-  const { error } = await supabase.from('card_prices_cache').upsert(
-    {
-      card_id: detail.id,
-      name_en: detail.nameEn,
-      name_es: detail.nameEs,
-      set_name: detail.setName,
-      local_id: detail.localId,
-      rarity: detail.rarity || null,
-      ...(imageUrl ? { image_url: imageUrl } : {}),
-      tcg_usd: detail.tcgUsd,
-      cm_eur: detail.cmEur,
-      base_en_mxn: baseEnMxn,
-      latam_mxn: latamMxn,
-      confidence,
-      variants_pricing: variantsPricing,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'card_id' },
-  )
-
-  if (error && error.code !== '42501') {
-    throw new Error(error.message)
   }
 }
 
@@ -1062,7 +914,7 @@ async function loadJapaneseCardDetail(cardId: string): Promise<CardDetail> {
   }
   const cacheIsFresh = cached != null && isFresh(cached.updated_at)
   if (priceSource === 'tcgcsv' || !cacheIsFresh || !stored) {
-    await saveDetailPrices(detail)
+    requestPriceRefresh([cardId])
   }
   return detail
 }
@@ -1072,23 +924,6 @@ async function fetchCardPair(cardId: string): Promise<[TcgdexCard | null, Tcgdex
     fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/es/cards/${encodeURIComponent(cardId)}`),
     fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`),
   ])
-}
-
-async function writeVariantPricing(
-  cardId: string,
-  variants: CardVariantPrice[],
-  declared: string[],
-  rarity: string,
-) {
-  const { data } = await supabase.auth.getSession()
-  if (!data.session) return
-  if (variants.length === 0) return
-  const fx = await getFxRates()
-  const { error } = await supabase
-    .from('card_prices_cache')
-    .update({ variants_pricing: variantPricingPayload(variants, declared, rarity, fx, 'tcgdex') })
-    .eq('card_id', cardId)
-  if (error && error.code !== '42501') throw new Error(error.message)
 }
 
 export async function getCardVariantPrices(cardId: string): Promise<CardVariantPrice[]> {
@@ -1110,49 +945,11 @@ async function loadCardVariantPrices(cardId: string): Promise<CardVariantPrice[]
   try {
     const [spanish, english] = await fetchCardPair(cardId)
     const variants = extractVariantPrices(english, spanish)
-    const declared = declaredVariantIds(english, spanish)
     writeVariantMemory(cardId, variants)
-    if (cached && !stored) {
-      try {
-        await writeVariantPricing(cardId, variants, declared, cached.rarity ?? '')
-      } catch {
-        // La carpeta sigue con el precio en vivo si el caché viejo no se pudo actualizar.
-      }
-    }
+    if (cached && !stored) requestPriceRefresh([cardId])
     return variants
   } catch {
     return stored?.variants ?? readVariantMemory(cardId) ?? []
-  }
-}
-
-async function saveDetailPrices(detail: CardDetail) {
-  try {
-    const fx = await getFxRates()
-    const quote = calculateCardPrices({
-      tcgUsd: detail.tcgUsd,
-      marketUsd: detail.priceSource === 'tcgcsv' ? detail.tcgUsd : null,
-      cmEur: detail.cmEur,
-      usdToMxn: fx.usdToMxn,
-      eurToMxn: fx.eurToMxn,
-      rarity: detail.rarity,
-      condition: 'NM',
-      language: 'ES-LATAM',
-    })
-    await persistCache(
-      detail,
-      quote.confidence,
-      quote.baseEnMxn,
-      quote.latamMxn,
-      variantPricingPayload(
-        detail.variants,
-        detail.declaredVariants,
-        detail.rarity,
-        fx,
-        detail.priceSource,
-      ),
-    )
-  } catch {
-    // La ficha sigue con el cálculo en vivo si el caché no se pudo escribir.
   }
 }
 
@@ -1200,7 +997,7 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
         const variants = applyTcgcsv(csv.variants, stored.variants)
         writeVariantMemory(cardId, variants)
         const detail = await cacheToDetail(cachedUsable, variants, stored.declared, 'tcgcsv')
-        await saveDetailPrices(detail)
+        requestPriceRefresh([cardId])
         return detail
       }
       const quoted = await quoteFromSetMarket(
@@ -1215,7 +1012,7 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
       if (quoted) {
         writeVariantMemory(cardId, quoted)
         const detail = await cacheToDetail(cachedUsable, quoted, stored.declared, 'tcgcsv')
-        await saveDetailPrices(detail)
+        requestPriceRefresh([cardId])
         return detail
       }
     }
@@ -1320,7 +1117,7 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
 
   const cacheIsFresh = cachedUsable != null && isFresh(cachedUsable.updated_at)
   if (priceSource === 'tcgcsv' || !cacheIsFresh || !stored) {
-    await saveDetailPrices(detail)
+    requestPriceRefresh([cardId])
   }
 
   return detail

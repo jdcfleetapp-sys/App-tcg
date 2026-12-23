@@ -1,4 +1,4 @@
-import type { CardLanguage } from '../engine/priceEngine'
+import type { CardLanguage } from '../engine/priceEngine.ts'
 
 export const JP_CARD_PREFIX = 'ja:'
 

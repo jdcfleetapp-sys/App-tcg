@@ -1,8 +1,13 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import { authUser, BodyTooLarge, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
 
 const MODELS = ['gemini-3.5-flash-lite']
 const MAX_IMAGE_CHARS = 1_500_000
+/** Dos imágenes al máximo y el resto del JSON. */
+const MAX_BODY = 2 * MAX_IMAGE_CHARS + 4096
 const DAILY_LIMIT = 40
+/** Llamadas a Gemini por día entre todas las cuentas. Se cambia con SCAN_GLOBAL_DAILY_LIMIT. */
+const GLOBAL_DAILY_LIMIT = 1000
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -83,14 +88,25 @@ Deno.serve(async (req) => {
     )
   }
 
+  const service = serviceConfig()
+  if (!service) return json({ error: 'No pude comprobar tu sesión. Intenta más tarde.' }, 503)
+  let user: AuthUser | null
+  try {
+    user = await authUser(req, service)
+  } catch {
+    return json({ error: 'No pude comprobar tu sesión. Intenta más tarde.' }, 503)
+  }
+  if (!user) return json({ error: 'Inicia sesión para escanear cartas.' }, 401)
+
   let cardImage = ''
   let cornerImage = ''
   try {
-    const body = await req.json()
-    const card = typeof body?.cardImageBase64 === 'string' ? body.cardImageBase64 : body?.image
+    const body = await readJsonLimited(req, MAX_BODY)
+    const card = typeof body.cardImageBase64 === 'string' ? body.cardImageBase64 : body.image
     cardImage = typeof card === 'string' ? card : ''
-    cornerImage = typeof body?.cornerImageBase64 === 'string' ? body.cornerImageBase64 : ''
-  } catch {
+    cornerImage = typeof body.cornerImageBase64 === 'string' ? body.cornerImageBase64 : ''
+  } catch (error) {
+    if (error instanceof BodyTooLarge) return json({ error: 'La foto pesa demasiado. Inténtalo otra vez.' }, 413)
     return json({ error: 'No recibí la foto de la carta.' }, 400)
   }
 
@@ -100,12 +116,10 @@ Deno.serve(async (req) => {
     return json({ error: 'La foto no es válida. Acerca la carta al marco e inténtalo otra vez.' }, 400)
   }
 
-  const unlimited = isUnlimitedAccount(req)
+  const unlimited = user.email != null && unlimitedEmails().has(user.email)
   let remaining: number | null = null
-  if (unlimited) {
-    console.error('scan-card quota skipped')
-  } else {
-    const quota = await reserveScan(req)
+  if (!unlimited) {
+    const quota = await reserveScan(service, user.id)
     if (quota === 'limited') {
       return json(
         {
@@ -121,13 +135,18 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const payload = await askGemini(key, cardImage, cornerImage)
+    const payload = await askGemini(key, service, cardImage, cornerImage)
     const text = extractText(payload)
     const parsed = parseScan(text)
     console.error('scan-card extracted', JSON.stringify(parsed ?? { raw: text.slice(0, 500) }))
     if (!parsed) return json({ error: 'No pude reconocer la carta. Intenta otra vez.' }, 422)
     return json({ ...parsed, unlimited, remaining })
   } catch (error) {
+    if (error instanceof GlobalLimit) {
+      console.error('scan-card global limit', error.message)
+      if (error.message === 'unavailable') return json({ error: 'No pude comprobar el límite de lecturas. Intenta más tarde.' }, 503)
+      return json({ error: 'El escáner llegó a su límite de hoy. Mañana vuelve a estar disponible.' }, 429)
+    }
     const status = error instanceof VisionError ? error.status : 0
     console.error('scan-card', error instanceof Error ? error.message : 'unknown', status || '')
     if (status === 429) return json({ error: 'Límite diario de escaneos alcanzado' }, 429)
@@ -154,21 +173,20 @@ class VisionError extends Error {
   }
 }
 
-async function reserveScan(req: Request): Promise<number | 'limited' | 'unavailable'> {
-  const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
-  if (!url || !serviceKey) return 'unavailable'
+class GlobalLimit extends Error {}
 
-  const subject = await scanSubject(req)
+function serviceConfig(): Service | null {
+  const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
+  return url && key ? { url, key } : null
+}
+
+async function reserveScan(service: Service, userId: string): Promise<number | 'limited' | 'unavailable'> {
   try {
-    const response = await fetch(`${url}/rest/v1/rpc/consume_scan_quota`, {
+    const response = await fetch(`${service.url}/rest/v1/rpc/consume_scan_quota`, {
       method: 'POST',
-      headers: {
-        apikey: serviceKey,
-        Authorization: `Bearer ${serviceKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ p_subject: subject }),
+      headers: serviceHeaders(service),
+      body: JSON.stringify({ p_subject: `user:${userId}` }),
     })
     if (!response.ok) {
       console.error('scan-card quota', response.status)
@@ -182,10 +200,11 @@ async function reserveScan(req: Request): Promise<number | 'limited' | 'unavaila
   }
 }
 
-function isUnlimitedAccount(req: Request): boolean {
-  const email = emailFromAuthorization(req.headers.get('Authorization'))
-  if (!email) return false
-  return unlimitedEmails().has(email)
+/** Fusible de gasto: cuenta cada llamada a Gemini, también los reintentos y las cuentas sin límite. */
+async function reserveGemini(service: Service): Promise<void> {
+  const limit = limitFrom(Deno.env.get('SCAN_GLOBAL_DAILY_LIMIT'), GLOBAL_DAILY_LIMIT)
+  const count = await reserveQuota(service, 'global:scan', limit)
+  if (typeof count === 'string') throw new GlobalLimit(count)
 }
 
 function unlimitedEmails(): Set<string> {
@@ -198,53 +217,10 @@ function unlimitedEmails(): Set<string> {
   )
 }
 
-async function scanSubject(req: Request): Promise<string> {
-  const userId = userIdFromAuthorization(req.headers.get('Authorization'))
-  if (userId) return `user:${userId}`
-  const ip = clientIp(req)
-  const hash = await sha256(ip)
-  return `ip:${hash.slice(0, 32)}`
-}
-
-function emailFromAuthorization(header: string | null): string | null {
-  const claims = authClaims(header)
-  return claims?.email ?? null
-}
-
-function userIdFromAuthorization(header: string | null): string | null {
-  return authClaims(header)?.userId ?? null
-}
-
-function authClaims(header: string | null): { userId: string; email: string | null } | null {
-  if (!header?.toLowerCase().startsWith('bearer ')) return null
-  const payload = header.slice(7).trim().split('.')[1]
-  if (!payload) return null
-  try {
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
-    const json = JSON.parse(atob(padded)) as { role?: unknown; sub?: unknown; email?: unknown }
-    if (json.role !== 'authenticated' || typeof json.sub !== 'string') return null
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(json.sub)) return null
-    const email = typeof json.email === 'string' ? json.email.trim().toLowerCase() : null
-    return { userId: json.sub, email }
-  } catch {
-    return null
-  }
-}
-
-function clientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-  return forwarded || req.headers.get('cf-connecting-ip')?.trim() || req.headers.get('x-real-ip')?.trim() || 'unknown'
-}
-
-async function sha256(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
-async function askGemini(key: string, cardImage: string, cornerImage: string): Promise<unknown> {
+async function askGemini(key: string, service: Service, cardImage: string, cornerImage: string): Promise<unknown> {
   let lastStatus = 0
   for (const model of MODELS) {
+    await reserveGemini(service)
     const first = await callGemini(key, model, cardImage, cornerImage, true)
     console.error('scan-card gemini', JSON.stringify({ model, status: first.status, corner: Boolean(cornerImage) }))
     if (first.ok) return readGeminiPayload(first.text)
@@ -252,6 +228,7 @@ async function askGemini(key: string, cardImage: string, cornerImage: string): P
     if (first.status === 400) console.error(first.text)
     if (first.status === 404) continue
     if (first.status === 503) {
+      await reserveGemini(service)
       const retry = await callGemini(key, model, cardImage, cornerImage, true)
       console.error('scan-card gemini', JSON.stringify({ model, status: retry.status, retry: true }))
       if (retry.ok) return readGeminiPayload(retry.text)
@@ -259,6 +236,7 @@ async function askGemini(key: string, cardImage: string, cornerImage: string): P
       break
     }
     if (first.status !== 400) break
+    await reserveGemini(service)
     const second = await callGemini(key, model, cardImage, cornerImage, false)
     console.error('scan-card gemini', JSON.stringify({ model, status: second.status, schema: false }))
     if (second.ok) return readGeminiPayload(second.text)

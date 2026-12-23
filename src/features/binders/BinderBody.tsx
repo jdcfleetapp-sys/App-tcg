@@ -65,11 +65,9 @@ export function BinderPortfolio({
   lines,
   totals,
   editable,
-  copied,
   refreshing,
   fx,
   onOpenCard,
-  onCopy,
   onRename,
   onDelete,
   onQuantity,
@@ -78,11 +76,9 @@ export function BinderPortfolio({
   lines: PricedBinderLine[]
   totals: BinderTotals
   editable: boolean
-  copied: boolean
   refreshing?: boolean
   fx?: import('../../services/fx').FxRates
   onOpenCard?: (preview: CardPreview) => void
-  onCopy: () => void
   onRename?: (name: string) => Promise<void>
   onDelete?: () => Promise<void>
   onQuantity?: (id: string, quantity: number) => Promise<void>
@@ -124,9 +120,6 @@ export function BinderPortfolio({
     <div>
       {editable ? (
         <div className="flex flex-wrap items-center justify-end gap-2 py-3">
-          <button type="button" onClick={onCopy} className="min-h-9 rounded-full border border-line px-3 py-1.5 text-sm">
-            {copied ? 'Link copiado' : 'Compartir link'}
-          </button>
           <button
             type="button"
             onClick={() => setEditing((current) => !current)}

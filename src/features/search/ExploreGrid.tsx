@@ -122,15 +122,10 @@ export function ExploreGrid({
         for (const card of setCards) {
           const url = cardImageFromTcgcsv(
             {
-              id: card.id,
               localId: card.localId || card.numberLabel.split('/')[0] || card.id,
               name: card.name,
               nameEn: card.nameEn || card.name,
               numberLabel: card.numberLabel,
-              imageEs: null,
-              imageEn: null,
-              imageMarket: null,
-              imageFromApi: false,
             },
             maps,
           )

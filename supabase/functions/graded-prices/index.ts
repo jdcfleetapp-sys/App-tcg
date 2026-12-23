@@ -1,7 +1,11 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import { authUser, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
+import { isCardId, resolveCard } from '../_shared/cardSource.ts'
 
 const CACHE_TTL_MS = 72 * 60 * 60 * 1000
 const API_URL = 'https://www.pokemonpricetracker.com/api/v2/cards'
+/** Consultas nuevas a PokemonPriceTracker por cuenta y día. Lo guardado no cuenta. */
+const DAILY_LIMIT = 30
 const COMPANIES = ['PSA', 'BGS', 'CGC', 'TAG', 'ACE', 'SGC'] as const
 
 const cors = {
@@ -32,6 +36,9 @@ type TrackerCard = {
   tcgPlayerId?: unknown
   ebay?: { salesByGrade?: Record<string, GradeSale> }
 }
+
+/** Los grados que ofrece la app: `9.5`, `10`, `Pristine 10`, `Black Label 10`. */
+const GRADE = /^(?:(?:Pristine|Black Label) 10|10|[1-9](?:\.5)?)$/
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -64,19 +71,11 @@ function fresh(updatedAt: string): boolean {
   return Number.isFinite(stamp) && Date.now() - stamp < CACHE_TTL_MS
 }
 
-function serviceConfig(): { url: string; key: string } | null {
+function serviceConfig(): Service | null {
   const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
   if (!url || !key) return null
   return { url, key }
-}
-
-function serviceHeaders(key: string): HeadersInit {
-  return {
-    apikey: key,
-    Authorization: `Bearer ${key}`,
-    'Content-Type': 'application/json',
-  }
 }
 
 async function readCache(cardId: string): Promise<CacheRow[]> {
@@ -84,7 +83,7 @@ async function readCache(cardId: string): Promise<CacheRow[]> {
   if (!service) return []
   const response = await fetch(
     `${service.url}/rest/v1/graded_prices_cache?card_id=eq.${encodeURIComponent(cardId)}&select=cache_key,card_id,grading_company,grade,median_usd,sample_count,source,updated_at`,
-    { headers: serviceHeaders(service.key) },
+    { headers: serviceHeaders(service) },
   )
   if (!response.ok) return []
   const rows = (await response.json()) as CacheRow[]
@@ -97,7 +96,7 @@ async function writeCache(rows: CacheRow[]): Promise<void> {
   await fetch(`${service.url}/rest/v1/graded_prices_cache?on_conflict=cache_key`, {
     method: 'POST',
     headers: {
-      ...serviceHeaders(service.key),
+      ...serviceHeaders(service),
       Prefer: 'resolution=merge-duplicates,return=minimal',
     },
     body: JSON.stringify(rows),
@@ -208,23 +207,28 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ available: false, reason: 'method' }, 405)
 
-  let body: Record<string, unknown> = {}
+  const service = serviceConfig()
+  if (!service) return json({ available: false, reason: 'not_configured' }, 503)
+  let user: AuthUser | null
   try {
-    body = (await req.json()) as Record<string, unknown>
+    user = await authUser(req, service)
+  } catch {
+    return json({ available: false, reason: 'upstream' }, 503)
+  }
+  if (!user) return json({ available: false, reason: 'unauthorized' }, 401)
+
+  let body: Record<string, unknown>
+  try {
+    body = await readJsonLimited(req, 4096)
   } catch {
     return json({ available: false, reason: 'bad_request' }, 400)
   }
 
-  const cardId = clip(body.cardId, 80)
+  // Del navegador solo se usan el id y el grado: nombre, expansión y número se leen de TCGdex.
+  const cardId = body.cardId
   const company = clip(body.company, 8).toUpperCase()
   const grade = clip(body.grade, 40)
-  const cardName = clip(body.cardName, 80)
-  const setName = clip(body.setName, 80)
-  const localId = clip(body.localId, 24)
-  const tcgPlayerId = clip(body.tcgPlayerId, 24)
-  const language = clip(body.language, 16).toLowerCase()
-
-  if (!cardId || !(COMPANIES as readonly string[]).includes(company) || !grade) {
+  if (!isCardId(cardId) || !(COMPANIES as readonly string[]).includes(company) || !GRADE.test(grade)) {
     return json({ available: false, reason: 'bad_request' }, 400)
   }
 
@@ -241,23 +245,21 @@ Deno.serve(async (req) => {
   if (!apiKey) return json({ available: false, reason: 'not_configured' })
 
   try {
-    const params = new URLSearchParams({ includeEbay: 'true', limit: '1' })
-    if (language === 'jp' || language === 'ja' || language === 'japanese' || cardId.startsWith('ja:')) {
-      params.set('language', 'japanese')
-    }
-    if (tcgPlayerId) {
-      params.set('tcgPlayerId', tcgPlayerId)
-    } else {
-      const search = [cardName, localId, setName].filter(Boolean).join(' ')
-      if (!search) return json({ available: true, medianUsd: null, sampleCount: 0, source: 'pokemonpricetracker', cached: false })
-      params.set('search', search)
-      params.set('limit', '5')
-    }
+    const quota = await reserveQuota(service, `graded:${user.id}`, limitFrom(Deno.env.get('GRADED_DAILY_LIMIT'), DAILY_LIMIT))
+    if (quota === 'limited') return json({ available: false, reason: 'daily_limit' }, 429)
+    if (quota === 'unavailable') return json({ available: false, reason: 'upstream' }, 503)
+
+    const source = await resolveCard(cardId)
+    if (!source) return json({ available: false, reason: 'unknown_card' }, 404)
+
+    const { nameEn: name, setNameEn: setName, localId } = source
+    const params = new URLSearchParams({ includeEbay: 'true', limit: '5', search: [name, localId, setName].filter(Boolean).join(' ') })
+    if (source.japanese) params.set('language', 'japanese')
 
     const result = await fetchTracker(`${API_URL}?${params.toString()}`, apiKey)
     if (result.status === 429) return json({ available: false, reason: 'rate_limited' })
 
-    const card = tcgPlayerId ? (result.cards[0] ?? null) : pickCard(result.cards, { name: cardName, setName, localId })
+    const card = pickCard(result.cards, { name, setName, localId })
     const rows = card
       ? rowsFromCard(cardId, card, company, grade)
       : [

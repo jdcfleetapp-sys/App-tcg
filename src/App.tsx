@@ -21,7 +21,7 @@ import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersPanel, PublicBinder } from './features/binders'
 import { MarketGate, MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
 import { ProfilePanel } from './features/profile'
-import { ScannerPanel } from './features/scanner'
+import { ScannerGate, ScannerPanel } from './features/scanner'
 import { StorePage } from './features/store'
 import { CardSheet, SearchPanel } from './features/search'
 import { readCardPreview, rememberCardPreview, type CardPreview } from './features/search/cardPreview'
@@ -488,7 +488,10 @@ function AppShell() {
 
       {shareSlug || tab === 'escanear' ? null : <AppFooter />}
 
-      {!shareSlug && tab === 'escanear' ? (
+      {!shareSlug && tab === 'escanear' && !session && sessionReady ? (
+        <ScannerGate onSignIn={openAuth} onClose={() => navigateTab(tabBeforeScan.current, false)} />
+      ) : null}
+      {!shareSlug && tab === 'escanear' && session ? (
         <ScannerPanel
           onClose={() => navigateTab(tabBeforeScan.current, false)}
           onOpenCard={(id, language, preview) => openCard(id, language, preview)}

@@ -29,7 +29,7 @@ export function CopyLinkButton({ url, label, className }: { url: string; label: 
           readOnly
           autoFocus
           value={url}
-          aria-label="Enlace de la tienda"
+          aria-label="Enlace para copiar"
           onFocus={(event) => event.target.select()}
           className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper"
         />

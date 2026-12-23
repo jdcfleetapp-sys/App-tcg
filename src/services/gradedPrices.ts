@@ -9,18 +9,16 @@ export type GradedPriceResult = {
   cached?: boolean
 }
 
+/** Requiere sesión. El servidor identifica la carta por su id. */
 export async function loadGradedPrice(input: {
   cardId: string
   company: string
   grade: string
-  cardName: string
-  setName: string
-  localId: string
-  language: string
 }): Promise<GradedPriceResult> {
   const { data, error } = await invokeFunction<GradedPriceResult>('graded-prices', input)
   if (error || !data) {
-    return { available: false, reason: 'upstream', medianUsd: null, sampleCount: 0 }
+    const status = (error as { context?: { status?: number } } | null)?.context?.status
+    return { available: false, reason: status === 429 ? 'daily_limit' : 'upstream', medianUsd: null, sampleCount: 0 }
   }
   const median = typeof data.medianUsd === 'number' && Number.isFinite(data.medianUsd) ? data.medianUsd : null
   return {

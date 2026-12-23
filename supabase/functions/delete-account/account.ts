@@ -57,6 +57,9 @@ export async function deleteAccount(client: AdminClient, userId: string): Promis
     }
   }
   check('borrar publicaciones', (await client.from('market_listings').delete().eq('user_id', userId)).error)
-  check('borrar cuota', (await client.from('scan_quota').delete().eq('subject', `user:${userId}`)).error)
+  // Un contador por función: escáner, precios gradeados y actualización de precios.
+  for (const kind of ['user', 'graded', 'prices']) {
+    check('borrar cuota', (await client.from('scan_quota').delete().eq('subject', `${kind}:${userId}`)).error)
+  }
   check('borrar usuario', (await client.auth.admin.deleteUser(userId)).error)
 }

@@ -81,8 +81,8 @@ export function TermsPage() {
         </p>
         <p>
           Estos términos se rigen por las leyes de México. Para dudas, escribe a{' '}
-          <a href="mailto:hola@kardexia.app" className="text-accent-text hover:underline">
-            hola@kardexia.app
+          <a href="mailto:soporte@kardexia.app" className="text-accent-text hover:underline">
+            soporte@kardexia.app
           </a>
           .
         </p>

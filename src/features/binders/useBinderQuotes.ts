@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getFxRates, type FxRates } from '../../services/fx'
 import type { CardVariantPrice } from '../../services/cardVariants'
+import { requestPriceRefresh } from '../../services/refreshPrices'
 import { type BinderCardRow, type CachePrice } from '../../services/binders'
 import {
   loadPortfolioHistory,
@@ -11,6 +12,7 @@ import {
 import type { CatalogIdentity } from './binderCatalog'
 import {
   FALLBACK_FX,
+  isStalePrice,
   loadBinderQuoteState,
   needsPrice,
   priceBinderCards,
@@ -72,6 +74,7 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
         setVariants(state.variants)
         setFx(state.fx)
         setLoading(false)
+        requestPriceRefresh(cardIds.filter((id) => isStalePrice(state.cache.get(id))))
 
         const missing = cardsRef.current.some((card) =>
           needsPrice(card, state.cache.get(card.card_id), state.variants.get(card.card_id) ?? []),

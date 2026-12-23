@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react'
 import {
   binderShareUrl,
-  getBinderBySlug,
-  listBinderCards,
+  getPublicBinder,
   type BinderCardRow,
-  type BinderRow,
+  type PublicBinderData,
 } from '../../services/binders'
 import { BinderPortfolio } from './BinderBody'
 import { useBinderQuotes } from './useBinderQuotes'
 
 export function PublicBinder({ slug }: { slug: string }) {
-  const [binder, setBinder] = useState<BinderRow | null>(null)
+  const [binder, setBinder] = useState<PublicBinderData | null>(null)
   const [cards, setCards] = useState<BinderCardRow[]>([])
   const [missing, setMissing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -23,8 +22,8 @@ export function PublicBinder({ slug }: { slug: string }) {
     setLoading(true)
     setMissing(false)
     setError(null)
-    void getBinderBySlug(slug)
-      .then(async (row) => {
+    void getPublicBinder(slug)
+      .then((row) => {
         if (!active) return
         if (!row) {
           setMissing(true)
@@ -33,8 +32,7 @@ export function PublicBinder({ slug }: { slug: string }) {
           return
         }
         setBinder(row)
-        const next = await listBinderCards(row.id)
-        if (active) setCards(next)
+        setCards(row.cards)
       })
       .catch((reason: unknown) => {
         if (!active) return
@@ -84,10 +82,8 @@ export function PublicBinder({ slug }: { slug: string }) {
             lines={lines}
             totals={totals}
             editable={false}
-            copied={copied}
             refreshing={refreshing}
             fx={fx}
-            onCopy={() => void copy()}
           />
         </>
       ) : null}

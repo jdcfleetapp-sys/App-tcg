@@ -56,7 +56,13 @@ describe('deleteAccount', () => {
     })
     await deleteAccount(client, ME)
     assert.deepEqual(files, { avatars: ['otra/a.webp', `${ME}-2/a.webp`], 'listing-photos': ['otra/pub/foto.webp'], 'seller-photos': [] })
-    assert.deepEqual(log.slice(-3), [`market_listings user_id=${ME}`, `scan_quota subject=user:${ME}`, `user ${ME}`])
+    assert.deepEqual(log.slice(-5), [
+      `market_listings user_id=${ME}`,
+      `scan_quota subject=user:${ME}`,
+      `scan_quota subject=graded:${ME}`,
+      `scan_quota subject=prices:${ME}`,
+      `user ${ME}`,
+    ])
   })
 
   it('no borra el usuario si falla un paso anterior', async () => {

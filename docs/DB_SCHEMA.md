@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `017_sealed_expiration_purge.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `026_security_wave1.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
@@ -44,14 +44,14 @@ Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_u
 
 ## `binders`
 
-Carpetas del usuario. El slug público alimenta `/c/:share_slug`.
+Carpetas del usuario. El slug público alimenta `/c/:share_slug`, que lee `get_public_binder(slug)` (`026`): cartas sin precio pagado, certificado ni valor gradeado. La lectura directa de carpetas públicas sigue abierta hasta la `027`.
 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
 | `id` | `uuid` | `gen_random_uuid()` | **PK** |
 | `user_id` | `uuid` | — | `NOT NULL`. FK → `profiles(id)` `ON DELETE CASCADE` |
 | `name` | `text` | — | `NOT NULL` |
-| `is_public` | `boolean` | `true` | `NOT NULL` |
+| `is_public` | `boolean` | `false` | `NOT NULL`. Las carpetas nacen privadas (`026`); el dueño las hace públicas desde la app |
 | `share_slug` | `text` | — | `NOT NULL`, **único** |
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` |
 
@@ -142,6 +142,8 @@ Una fila por carta. El comentario de `003` fija que este caché guarda el precio
 - `card_prices_cache_snapshot_history` — `AFTER INSERT OR UPDATE`, por fila, ejecuta `public.record_card_price_snapshot()`.
 - La función es `SECURITY INVOKER`, `search_path = ''`. Inserta en `card_price_history` con `variant = 'normal'`, `base_en_mxn`, `latam_mxn` y `recorded_at = current_date`. Si ya existe la fila del día, actualiza los dos precios (`ON CONFLICT (card_id, variant, recorded_at)`).
 - `EXECUTE` revocado a `public` y `anon`; concedido a `authenticated` y `service_role`.
+
+**Escritura:** la app ya no escribe esta tabla. Manda los ids a la Edge Function `refresh-prices`, que lee TCGdex y TCGCSV, calcula los precios y guarda con `service_role`. Una fila con menos de 24 h no se vuelve a calcular. Los permisos de escritura de `authenticated` siguen vigentes hasta la `027`, para no romper clientes con la versión anterior.
 
 **RLS:** activa.
 
@@ -266,7 +268,16 @@ Búsquedas completas que el radar escanea (`016`). Comentario: términos como `P
 
 ## `scan_quota`
 
-Cuota diaria del escáner (`005`). Comentario: lecturas por usuario o por IP anónima, un contador por día. El tope de 40 vive en `consume_scan_quota`, no en un check de la tabla.
+Contadores diarios de las Edge Functions (`005`, ampliada en `026`). Todas exigen sesión.
+
+| `subject` | Función | Tope por día | Secreto para cambiarlo |
+| --- | --- | --- | --- |
+| `user:{id}` | `scan-card` | 40 lecturas | Vive en `consume_scan_quota` |
+| `global:scan` | `scan-card` | 1000 llamadas a Gemini entre todas las cuentas | `SCAN_GLOBAL_DAILY_LIMIT` |
+| `graded:{id}` | `graded-prices` | 30 consultas nuevas; el caché no cuenta | `GRADED_DAILY_LIMIT` |
+| `prices:{id}` | `refresh-prices` | 1500 cartas | `PRICES_DAILY_LIMIT` |
+
+Los tres últimos usan `consume_daily_quota(p_subject, p_limit, p_amount)`, que devuelve el conteo o `NULL` si se pasa del tope. Solo la ejecuta `service_role`.
 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
@@ -415,8 +426,8 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 
 **Triggers:**
 
-- `market_listings_apply_rules` — `BEFORE INSERT OR UPDATE`, `apply_listing_rules()`. Limita `expires_at` a 14 días, comprueba que las fotos sean de esa publicación y copia `store_name`, ciudad, estado y WhatsApp de la solicitud aprobada (`contact_whatsapp` queda null si hay `purchase_url`).
-- `market_listings_free_cap` — `BEFORE INSERT OR UPDATE`, `enforce_free_listing_cap()`. Tope de **15** activas y vigentes por usuario (`free_active_limit`); los administradores quedan exentos (`025`). Sube ese número para Plan PRO.
+- `market_listings_apply_rules` — `BEFORE INSERT OR UPDATE`, `apply_listing_rules()`. Limita `expires_at` a 14 días, comprueba que las fotos sean de esa publicación y que `binder_card_id` pertenezca a una carpeta del vendedor (`026`), y copia `store_name`, ciudad, estado y WhatsApp de la solicitud aprobada (`contact_whatsapp` queda null si hay `purchase_url`).
+- `market_listings_free_cap` — `BEFORE INSERT OR UPDATE`, `enforce_free_listing_cap()`. Tope de **15** activas y vigentes por usuario (`free_active_limit`); los administradores quedan exentos (`025`) y un cambio que no toca `status` ni `expires_at` no se valida (`026`). Sube ese número para Plan PRO.
 - `market_listings_set_updated_at` — `BEFORE UPDATE`, pone `updated_at = now()`.
 
 **RLS:** activa.
@@ -500,7 +511,7 @@ La Edge Function `delete-account` borra solo la cuenta del token que la llama, e
 
 1. Archivos bajo `{userId}/` en `avatars`, `listing-photos` y `seller-photos`.
 2. `market_listings` del usuario. Va antes para que el `ON DELETE SET NULL` de `binder_card_id` no pase por `enforce_free_listing_cap()`, que exige la sesión del dueño.
-3. `scan_quota` con `subject = 'user:{id}'`, que no tiene llave foránea.
+3. `scan_quota` con `subject` `user:{id}`, `graded:{id}` y `prices:{id}`, que no tiene llave foránea.
 4. `auth.admin.deleteUser`. Lo demás cae por `ON DELETE CASCADE` desde `profiles`: `binders`, `binder_cards`, `trades`, `trade_items`, `trade_drafts`, `user_watchlist`, `seller_applications`, `seller_reviews` (escritas y recibidas) y `app_admins`. `seller_applications.reviewed_by` queda en `null`.
 
 Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DELETE CASCADE`; un bucket nuevo se agrega a `USER_BUCKETS`.
@@ -515,6 +526,9 @@ Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DEL
 | `record_card_price_snapshot()` | función + trigger `card_prices_cache_snapshot_history` | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
 | `snapshot_cached_prices()` | función (sin trigger) | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute solo `service_role`. Copia los precios reales del caché al día actual (`ON CONFLICT` por carta, variante y fecha). La llama la Edge Function `snapshot-prices`. |
 | `consume_scan_quota(text)` | función (sin trigger) | `scan_quota` | `SECURITY INVOKER`; execute solo `service_role` |
+| `consume_daily_quota(text, integer, integer)` | función | `scan_quota` | Execute solo `service_role` (`026`) |
+| `get_store_listings(text)` | función | `market_listings` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. Publicaciones activas y vigentes de una tienda, máximo 200, sin `binder_card_id` (`026`) |
+| `get_public_binder(text)` | función | `binders` + `binder_cards` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. JSON con la carpeta pública o `NULL` si es privada o no existe (`026`) |
 | `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas, salvo `is_admin()` (`025`) |
 | `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
 | `get_card_market_summary(text)` | función | `market_listings` | `SECURITY INVOKER`; execute `anon`, `authenticated`, `service_role`. Devuelve `active_count`, `min_price_mxn` |
@@ -589,6 +603,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `026` — `026_security_wave1.sql`
+
+Ola 1 de la auditoría, solo cambios aditivos. `apply_listing_rules()` rechaza un `binder_card_id` ajeno; `enforce_free_listing_cap()` ignora cambios que no tocan `status` ni `expires_at`; `binders.is_public` pasa a `false` por defecto; crea `get_store_listings`, `get_public_binder` y `consume_daily_quota`. No revoca permisos: eso queda para la `027`, con el cliente nuevo ya publicado.
 
 ### `025` — `025_admin_listing_cap.sql`
 
