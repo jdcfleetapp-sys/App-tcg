@@ -282,7 +282,7 @@ export function SetDetailView({
         <p className="mt-3 text-xs text-muted">La fuente de precios no detalla variantes para esta expansión.</p>
       ) : null}
       <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5 xl:grid-cols-6">
-        {shown.slice(0, visible).map((entry) => {
+        {shown.slice(0, visible).map((entry, index) => {
           const { card, variantId, priceMxn: price } = entry
           const rows = rowsOfVariant(rowsByCard.get(card.id) ?? [], entry)
           const stack = rows.find((row) => row.condition === 'NM') ?? rows[0] ?? null
@@ -309,6 +309,7 @@ export function SetDetailView({
                 className="block w-full text-left"
               >
                 <CardImage
+                  priority={index < 6}
                   src={sources[0] ?? null}
                   fallbackSrc={null}
                   sources={sources}

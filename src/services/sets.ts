@@ -147,6 +147,7 @@ export const ERA_FILTERS: { id: string; label: string; series: string[] }[] = [
 ]
 
 let memory: StoredCatalog | null = null
+let pendingCatalogDates: Promise<void> = Promise.resolve()
 const cardMemory = new Map<string, { cards: SetCard[]; releaseDate: string | null }>()
 const catalogListeners = new Set<(series: SetSerie[]) => void>()
 
@@ -188,6 +189,13 @@ export async function listSetSeries(): Promise<SetSerie[]> {
     return stored.series
   }
   return refreshCatalog()
+}
+
+/** Catálogo con las fechas de lanzamiento ya puestas, para ordenar por ellas. */
+export async function listDatedSetSeries(): Promise<SetSerie[]> {
+  await listSetSeries()
+  await pendingCatalogDates
+  return listSetSeries()
 }
 
 let spanishSetMemory: { savedAt: number; ids: string[] } | null = null
@@ -396,7 +404,7 @@ async function loadJapaneseCatalog(): Promise<SetSerie[]> {
       searchTerms: unique([name, id]),
       logoUrls: logoChain(logo, logo),
       logoPtcg: null,
-      symbolUrl: asset(row.symbol) || asset(home?.brief?.symbol),
+      symbolUrl: symbolAsset(row.symbol || home?.brief?.symbol),
       releaseDate: clean(row.releaseDate) || clean(home?.brief?.releaseDate) || null,
       cardCountOfficial: positive(row.cardCount?.official) ?? positive(home?.brief?.cardCount?.official),
       cardCountTotal: positive(row.cardCount?.total) ?? positive(home?.brief?.cardCount?.total),
@@ -501,13 +509,18 @@ export function cardImageSources(card: SetCard, language: CardLanguage): string[
   const english = language === 'EN' ? null : card.imageEn
   push(active, 'webp')
   push(english, 'webp')
+  pushMarket()
   push(active, 'png')
   push(english, 'png')
-  pushMarket()
   return urls
 }
 
 async function loadCatalog(): Promise<SetSerie[]> {
+  let marketDates: Map<string, string> | null = null
+  const pendingDates = loadMarketDates().then((dates) => {
+    marketDates = dates
+    return dates
+  })
   const [english, spanish, latam, seriesEn] = await Promise.all([
     fetchJson<RawBrief[]>(`${API}/en/sets`),
     fetchOptional<RawBrief[]>(`${API}/es/sets`),
@@ -519,7 +532,33 @@ async function loadCatalog(): Promise<SetSerie[]> {
   const esById = new Map((spanish ?? []).filter((set) => set.id).map((set) => [set.id as string, set]))
   const mxById = new Map((latam ?? []).filter((set) => set.id).map((set) => [set.id as string, set]))
   const membership = await serieMembership(seriesEn ?? [])
-  const marketDates = await loadMarketDates()
+  const build = (dates: Map<string, string>) => buildCatalog(english, spanish ?? [], esById, mxById, membership, dates)
+  if (marketDates) return build(marketDates)
+  // Las fechas vienen de otra API, a veces lenta: el catálogo se muestra sin ellas y se completa al llegar.
+  pendingCatalogDates = pendingDates.then(
+    (dates) =>
+      new Promise<void>((resolve) => {
+        // En otro turno: `refreshCatalog` guarda antes la versión sin fechas.
+        window.setTimeout(() => {
+          if (dates.size > 0) {
+            memory = { savedAt: Date.now(), series: build(dates) }
+            notifyCatalog(memory.series)
+          }
+          resolve()
+        }, 0)
+      }),
+  )
+  return build(new Map())
+}
+
+function buildCatalog(
+  english: RawBrief[],
+  spanish: RawBrief[],
+  esById: Map<string, RawBrief>,
+  mxById: Map<string, RawBrief>,
+  membership: Map<string, SerieHome>,
+  marketDates: Map<string, string>,
+): SetSerie[] {
   const seen = new Set<string>()
   const grouped = new Map<string, CatalogSet[]>()
 
@@ -537,7 +576,7 @@ async function loadCatalog(): Promise<SetSerie[]> {
   }
 
   for (const row of english) pushSet(row, row.id?.trim() ?? '')
-  for (const row of spanish ?? []) pushSet(row, row.id?.trim() ?? '')
+  for (const row of spanish) pushSet(row, row.id?.trim() ?? '')
   for (const [id, home] of membership) pushSet(home.brief, id)
 
   return [...grouped.entries()]
@@ -563,9 +602,9 @@ function toCatalogSet(
   const resolved = resolveSetNames(id, enName, esName)
   const dictionary = SET_NAMES_LATAM[id]
   const nameLatam = dictionary ? resolved.primaryLatam : clean(mx?.name) || resolved.primaryLatam
-  const serieId = home.serieId === 'misc' ? guessSerie(id) ?? 'misc' : home.serieId
-  const apiEnLogo = asset(en?.logo) || asset(home.brief?.logo) || synthesizedLogo('en', serieId, id)
-  const apiEsLogo = asset(es?.logo) || asset(mx?.logo) || synthesizedLogo('es', serieId, id)
+  // Solo logos que el catálogo declara: las rutas adivinadas dan 404 y retrasan la portada.
+  const apiEnLogo = asset(en?.logo) || asset(home.brief?.logo)
+  const apiEsLogo = asset(es?.logo) || asset(mx?.logo)
   return {
     id,
     serieId: home.serieId,
@@ -582,7 +621,7 @@ function toCatalogSet(
       marketDates.get(`logo-name:${foldDateName(enName)}`) ||
       marketDates.get(`logo-name:${foldDateName(enName).replace(/\bcelebration\b/g, '').replace(/\s+/g, ' ').trim()}`) ||
       null,
-    symbolUrl: asset(en?.symbol || es?.symbol || mx?.symbol || home.brief?.symbol || null),
+    symbolUrl: symbolAsset(en?.symbol || es?.symbol || mx?.symbol || home.brief?.symbol),
     releaseDate:
       clean(en?.releaseDate) ||
       clean(es?.releaseDate) ||
@@ -597,10 +636,10 @@ function toCatalogSet(
 
 /** Archivos en `public/logos/`. Van antes que cualquier API. */
 export const LOCAL_SET_LOGOS: Record<string, { es?: string; en?: string }> = {
-  me06: { es: '/logos/me06-es.png', en: '/logos/me06-en.png' },
-  '30th-c': { es: '/logos/30th-c-es.png', en: '/logos/30th-c-en.png' },
-  mep: { es: '/logos/mep.png', en: '/logos/mep.png' },
-  mee: { es: '/logos/mee.png', en: '/logos/mee.png' },
+  me06: { es: '/logos/me06-es.webp', en: '/logos/me06-en.webp' },
+  '30th-c': { es: '/logos/30th-c-es.webp', en: '/logos/30th-c-en.webp' },
+  mep: { es: '/logos/mep.webp', en: '/logos/mep.webp' },
+  mee: { es: '/logos/mee.webp', en: '/logos/mee.webp' },
 }
 
 export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): string[] {
@@ -627,13 +666,7 @@ export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): strin
   }
   const pushLocal = (dexLang: 'es' | 'en') => {
     push(dexLang === 'en' ? local?.en : local?.es)
-    push(localLogoUrl(`${set.id}-${dexLang}.png`))
-  }
-  const pushDex = (dexLang: 'es' | 'en') => {
-    if (!set.serieId || set.serieId === 'misc') return
-    const base = `https://assets.tcgdex.net/${dexLang}/${set.serieId}/${set.id}/logo`
-    push(`${base}.webp`)
-    push(`${base}.png`)
+    push(localLogoUrl(`${set.id}-${dexLang}.webp`))
   }
   const pushCatalogLogos = (targetLang: 'es' | 'en') => {
     for (const url of set.logoUrls ?? []) {
@@ -644,11 +677,10 @@ export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): strin
   const pushApi = (dexLang: 'es' | 'en') => {
     push(dexLang === 'en' ? override?.en : override?.es)
     pushCatalogLogos(dexLang)
-    pushDex(dexLang)
   }
   // 1. Local del idioma activo y genérico. 2. API activa. 3. El otro idioma. 4. Logo oficial.
   pushLocal(active)
-  push(localLogoUrl(`${set.id}.png`))
+  push(localLogoUrl(`${set.id}.webp`))
   pushApi(active)
   pushLocal(other)
   pushApi(other)
@@ -689,11 +721,6 @@ function expandLogo(base: string | null): string[] {
   if (!base) return []
   if (/\.(webp|png|jpe?g)$/i.test(base)) return [base]
   return [`${base}.webp`, `${base}.png`]
-}
-
-function synthesizedLogo(lang: 'en' | 'es', serieId: string, setId: string): string | null {
-  if (!serieId || serieId === 'misc') return null
-  return `https://assets.tcgdex.net/${lang}/${serieId}/${setId}/logo`
 }
 
 function guessSerie(setId: string): string | null {
@@ -1545,6 +1572,12 @@ function asset(base: string | null | undefined): string | null {
   const trimmed = clean(base)
   if (!trimmed) return null
   return trimmed.replace(/\/+$/, '')
+}
+
+/** TCGdex entrega la ruta del símbolo sin extensión. */
+function symbolAsset(base: string | null | undefined): string | null {
+  const url = asset(base)
+  return url && !/\.(?:webp|png|jpe?g|svg)$/i.test(url) ? `${url}.webp` : url
 }
 
 function positive(value: unknown): number | null {

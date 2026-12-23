@@ -18,11 +18,14 @@ export function SetLogo({
   lang,
   name,
   size = 'grid',
+  priority = size === 'hero',
 }: {
   set: CatalogSet
   lang: CardLanguage
   name: string
   size?: 'grid' | 'hero'
+  /** Primeras portadas a la vista: se piden antes que el resto. */
+  priority?: boolean
 }) {
   const chain = getSetLogoCandidates(set, lang)
   const remembered = logoMemory.get(logoKey(set.id, lang))
@@ -52,10 +55,17 @@ export function SetLogo({
       ? 'h-14 w-auto max-w-[260px] object-contain sm:h-16 md:h-20'
       : 'max-h-full max-w-[85%] object-contain drop-shadow-sm'
 
+  const loadProps = {
+    loading: priority ? 'eager' : 'lazy',
+    decoding: 'async',
+    fetchPriority: priority ? 'high' : undefined,
+  } as const
+
   if (current) {
     return (
       <img
         key={`${set.id}-${lang}-${current}`}
+        {...loadProps}
         src={current}
         alt=""
         className={imageClass}
@@ -77,6 +87,7 @@ export function SetLogo({
   if (coverSrc) {
     return (
       <img
+        {...loadProps}
         src={coverSrc}
         alt=""
         className={imageClass}
@@ -102,6 +113,8 @@ function SetCodeBadge({ name, code, symbol }: { name: string; code: string; symb
     <span className="flex h-20 w-24 flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2 text-center" title={name}>
       {symbol ? (
         <img
+          loading="lazy"
+          decoding="async"
           src={symbol}
           alt=""
           className="h-7 w-7 object-contain"

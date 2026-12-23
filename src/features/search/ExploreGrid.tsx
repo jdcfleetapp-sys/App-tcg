@@ -173,7 +173,7 @@ export function ExploreGrid({
   return (
     <>
       <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5 xl:grid-cols-6">
-        {shown.map((card) => {
+        {shown.map((card, index) => {
           const delta = deltas.get(card.id)
           const marketUrl = marketImages.get(card.id) ?? card.imageMarket ?? card.imageFallbackUrl ?? null
           const imageLang = card.language ?? (isJapaneseCardId(card.id) ? 'JP' : cardLang)
@@ -213,7 +213,8 @@ export function ExploreGrid({
               >
                 <span className="block overflow-hidden">
                   <CardImage
-                    key={`${card.id}-${imageLang}-${settledIds.has(card.id) ? 'market' : 'pending'}`}
+                    key={`${card.id}-${imageLang}`}
+                    priority={index < 6}
                     src={imageUrl}
                     fallbackSrc={fallback}
                     sources={sources}
@@ -222,15 +223,9 @@ export function ExploreGrid({
                     name={card.name}
                     number={card.numberLabel}
                     className="aspect-[2.5/3.5] w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-                    onExhausted={() => {
-                      if (!settledIds.has(card.id)) return
-                      setFailedImages((current) => {
-                        if (current.has(card.id)) return current
-                        const next = new Set(current)
-                        next.add(card.id)
-                        return next
-                      })
-                    }}
+                    onExhausted={
+                      settledIds.has(card.id) ? () => setFailedImages((current) => new Set(current).add(card.id)) : undefined
+                    }
                   />
                 </span>
                 <div className="p-3">

@@ -15,17 +15,6 @@ const OBSOLETE_KEYS = [
   'app_tcg_sets_v7',
 ]
 
-export const CATALOG_CACHE_KEYS = [
-  'app_tcg_sets_v8',
-  'app_tcg_set_quotes_v1',
-  'app_tcg_tcgcsv_covers_v1',
-  'app_tcg_tcgcsv_cards_v2',
-  'app-tcg.sets.v1',
-  'app-tcg.variants.v1',
-  'app-tcg.fx.v1',
-  'app-tcg.fx.v2',
-] as const
-
 function storage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
@@ -50,15 +39,5 @@ export function purgeObsoleteCaches() {
     safeSetItem(CACHE_VERSION_KEY, CACHE_VERSION)
   } catch {
     // El arranque sigue aunque el navegador bloquee el almacenamiento.
-  }
-}
-
-export function clearCatalogCaches() {
-  try {
-    for (const key of CATALOG_CACHE_KEYS) safeRemoveItem(key)
-    purgeHeavyCaches()
-    purgeObsoleteCaches()
-  } catch {
-    // La recarga pide los datos de nuevo aunque no se haya podido borrar el disco.
   }
 }

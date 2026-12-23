@@ -17,7 +17,7 @@ export function isTcgplayerImage(url: string | null | undefined): boolean {
 
 export function upgradeTcgplayerImage(url: string, size: 'grid' | 'high'): string {
   if (!url || !TCGPLAYER_CDN.test(url) || !TCGPLAYER_FILE.test(url)) return url
-  const target = size === 'high' ? '_in_1000x1000.jpg' : '_400w.jpg'
+  const target = size === 'high' ? '_in_1000x1000.jpg' : '_200w.jpg'
   return url.replace(TCGPLAYER_FILE, `${target}$3`)
 }
 
@@ -90,9 +90,12 @@ function collectBases(card: CardImageSource): { es: string | null; en: string | 
 }
 
 function pushLang(urls: string[], base: string | null) {
-  if (!base) return
-  pushUrl(urls, sizedLow(base, 'webp'))
-  pushUrl(urls, sizedLow(base, 'png'))
+  if (base) pushUrl(urls, sizedLow(base, 'webp'))
+}
+
+/** Si falta el webp casi siempre falta también el png, así que se prueba al final. */
+function pushPng(urls: string[], ...bases: (string | null)[]) {
+  for (const base of bases) if (base) pushUrl(urls, sizedLow(base, 'png'))
 }
 
 export function resolveCardImageCandidates(card: CardImageSource, activeLang: CardLanguage): string[] {
@@ -101,16 +104,19 @@ export function resolveCardImageCandidates(card: CardImageSource, activeLang: Ca
   if (activeLang === 'JP') {
     pushLang(urls, ja)
     pushMarket(urls, market)
+    pushPng(urls, ja)
     return urls
   }
   if (activeLang === 'EN') {
     pushLang(urls, en)
     pushMarket(urls, market)
     pushLang(urls, es)
+    pushPng(urls, en, es)
   } else {
     pushLang(urls, es)
     pushLang(urls, en)
     pushMarket(urls, market)
+    pushPng(urls, es, en)
   }
   return urls
 }

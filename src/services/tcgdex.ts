@@ -13,7 +13,7 @@ import { CATALOG_TTL_MS } from '../lib/appCache'
 import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
 import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
-import { cardImageFromTcgcsv, listJapaneseSetSeries, listSetSeries, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
+import { cardImageFromTcgcsv, listJapaneseSetSeries, listDatedSetSeries, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
 import { supabase } from '../lib/supabase'
 import { cardAssetUrl, resolveCardImageCandidates } from '../lib/cardImages'
 import { catalogCardId, isJapaneseCardId, toJapaneseCardId } from '../lib/cardLanguage'
@@ -389,7 +389,7 @@ async function japaneseCatalogIndex(): Promise<{ id: string; name: string; cardC
 
 async function westernReleaseDates(): Promise<Map<string, string>> {
   try {
-    const series = await listSetSeries()
+    const series = await listDatedSetSeries()
     return new Map(series.flatMap((serie) => serie.sets.map((set) => [set.id, set.releaseDate ?? ''] as const)))
   } catch {
     return new Map()

@@ -1,5 +1,6 @@
 import { ImageOff, RectangleVertical } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { confirmBroken, isBroken } from '../../lib/brokenImages'
 import type { CardLanguage } from '../../engine/priceEngine'
 import {
   resolveCardImageCandidates,
@@ -18,6 +19,7 @@ export function CardImage({
   imageMarket,
   size = 'grid',
   compact = false,
+  priority = false,
   onExhausted,
 }: {
   src: string | null
@@ -31,6 +33,8 @@ export function CardImage({
   size?: 'grid' | 'high'
   /** Miniaturas donde no cabe el nombre: sin imagen, solo un ícono de carta. */
   compact?: boolean
+  /** Primeras imágenes a la vista: se piden antes que el resto. */
+  priority?: boolean
   onExhausted?: () => void
 }) {
   const base =
@@ -41,20 +45,15 @@ export function CardImage({
         : imageCandidates(src, fallbackSrc)
   const withMarket = imageMarket && !base.includes(imageMarket) ? [...base, imageMarket] : base
   const candidates = expandImageCandidates(withMarket, size)
-  const [step, setStep] = useState(0)
-  const sourceKey = `${lang ?? ''}|${size}|${candidates.join('|')}`
-  const exhaustedFor = useRef('')
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
+  const sourceKey = candidates.join('|')
+  const exhaustedFor = useRef<string | null>(null)
 
+  const current = candidates.find((url) => !failed.has(url) && !isBroken(url))
   useEffect(() => {
-    setStep(0)
-    exhaustedFor.current = ''
-  }, [src, fallbackSrc, sourceKey, lang])
-
-  const current = candidates[step]
-  useEffect(() => {
-    if (current || exhaustedFor.current === sourceKey) return
+    if (current || !onExhausted || exhaustedFor.current === sourceKey) return
     exhaustedFor.current = sourceKey
-    onExhausted?.()
+    onExhausted()
   }, [current, onExhausted, sourceKey])
   if (!current && compact) {
     return (
@@ -77,13 +76,15 @@ export function CardImage({
 
   return (
     <img
-      key={sourceKey}
-      loading={size === 'high' ? 'eager' : 'lazy'}
+      key={current}
+      loading={priority || size === 'high' ? 'eager' : 'lazy'}
+      fetchPriority={priority ? 'high' : undefined}
       decoding="async"
       src={current}
       alt={name}
       className={`bg-subtle ${className}`}
-      onError={() => setStep((value) => value + 1)}
+      onLoad={() => confirmBroken(failed)}
+      onError={() => setFailed((value) => new Set(value).add(current))}
     />
   )
 }

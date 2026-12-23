@@ -95,6 +95,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
       }),
     }))
     .filter((serie) => serie.sets.length > 0)
+  const firstSets = new Set(visible.flatMap((serie) => serie.sets.map((set) => set.id)).slice(0, 8))
 
   function chooseCatalog(next: ExpansionCatalog) {
     setCatalog(next)
@@ -207,7 +208,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
                         </span>
                       ) : null}
                       <span className="flex h-full w-full items-center justify-center transition-transform duration-300 ease-out group-hover:scale-105">
-                        <SetLogo set={set} lang={viewLang} name={title} />
+                        <SetLogo set={set} lang={viewLang} name={title} priority={firstSets.has(set.id)} />
                       </span>
                     </span>
                     <span className="mt-2.5 flex w-full flex-col gap-1 px-1 pb-0.5">
@@ -237,7 +238,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
 
 function SetSkeleton() {
   return (
-    <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6" aria-hidden>
+    <ul className="mt-5 grid min-h-dvh grid-cols-2 content-start gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6" aria-hidden>
       {Array.from({ length: 12 }, (_, index) => (
         <li key={index} className="h-48 animate-pulse rounded-xl border border-line bg-subtle" />
       ))}

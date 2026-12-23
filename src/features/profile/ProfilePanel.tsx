@@ -26,7 +26,6 @@ export function ProfilePanel({
   pending,
   onSignIn,
   onSignOut,
-  onRefreshData,
   onGo,
   onSellerChange,
   onAvatar,
@@ -39,7 +38,6 @@ export function ProfilePanel({
   pending: number | null
   onSignIn: () => void
   onSignOut: () => void
-  onRefreshData: () => void
   onGo: (tab: 'carpetas' | 'cambios' | 'mercado') => void
   onSellerChange: () => void
   onAvatar: (url: string | null) => void
@@ -224,7 +222,6 @@ export function ProfilePanel({
             userId={userId}
             username={profile?.username ?? null}
             onSaved={() => void loadAccount()}
-            onRefreshData={onRefreshData}
             onSignOut={onSignOut}
           />
         ) : null}
@@ -352,13 +349,11 @@ function Settings({
   userId,
   username,
   onSaved,
-  onRefreshData,
   onSignOut,
 }: {
   userId: string
   username: string | null
   onSaved: () => void
-  onRefreshData: () => void
   onSignOut: () => void
 }) {
   const { country, setCountry } = usePreferences()
@@ -439,16 +434,10 @@ function Settings({
             ))}
           </select>
         </label>
+        <p className="mt-2 text-xs text-muted">Mercado está disponible solo en México por ahora.</p>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={onRefreshData}
-          className="min-h-11 rounded-full border border-line px-4 py-2 text-sm text-paper hover:bg-subtle"
-        >
-          Actualizar datos
-        </button>
         <button
           type="button"
           onClick={onSignOut}

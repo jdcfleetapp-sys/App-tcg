@@ -30,7 +30,6 @@ import { TradePanel, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
 import { PageTitle } from './components/PageTitle'
 import { UpdateNotice } from './components/UpdateNotice'
-import { clearCatalogCaches } from './lib/appCache'
 import { safeSetItem } from './lib/storage'
 import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
@@ -312,13 +311,7 @@ function AppShell() {
               name={displayName}
               email={session.user.email ?? ''}
               pending={pendingSellers ?? 0}
-              country={country}
-              onCountry={setCountry}
               onProfile={() => navigateTab('perfil')}
-              onRefresh={() => {
-                clearCatalogCaches()
-                window.location.reload()
-              }}
               onSignOut={() => void signOut()}
             />
           ) : (
@@ -463,21 +456,6 @@ function AppShell() {
         )}
       </main>
 
-      {shareSlug || session ? null : (
-        <p className="mx-auto w-full max-w-[1440px] px-4 pt-2 text-center sm:px-6 lg:px-8">
-          <button
-            type="button"
-            onClick={() => {
-              clearCatalogCaches()
-              window.location.reload()
-            }}
-            className="min-h-10 text-xs text-muted hover:text-paper"
-          >
-            Actualizar datos
-          </button>
-        </p>
-      )}
-
       {shareSlug || tab === 'escanear' ? null : <AppFooter />}
 
       {!shareSlug && tab === 'escanear' ? (
@@ -593,10 +571,6 @@ function ProfileTab({
   return (
     <ProfilePanel
       {...props}
-      onRefreshData={() => {
-        clearCatalogCaches()
-        window.location.reload()
-      }}
       onSellerChange={() => {
         onPending()
         refreshSeller()
@@ -775,10 +749,7 @@ function UserMenu({
   name,
   email,
   pending,
-  country,
-  onCountry,
   onProfile,
-  onRefresh,
   onSignOut,
 }: {
   avatar?: string
@@ -786,10 +757,7 @@ function UserMenu({
   name: string
   email: string
   pending: number
-  country: string
-  onCountry: (country: string) => void
   onProfile: () => void
-  onRefresh: () => void
   onSignOut: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -842,8 +810,8 @@ function UserMenu({
           className="absolute right-0 z-50 mt-2 w-56 rounded-xl border border-line bg-surface p-2 shadow-lg"
         >
           <div className="border-b border-line px-2 py-2">
-            <p className="truncate text-sm font-semibold text-paper">{name}</p>
-            {email ? <p className="truncate text-xs text-muted">{email}</p> : null}
+            <p className="truncate text-sm font-semibold text-paper" title={name}>{name}</p>
+            {email ? <p className="truncate text-xs text-muted" title={email}>{email}</p> : null}
           </div>
           <button
             type="button"
@@ -860,32 +828,6 @@ function UserMenu({
                 {pending} {pending === 1 ? 'solicitud' : 'solicitudes'}
               </span>
             ) : null}
-          </button>
-          <label className="mt-2 block px-2 text-xs text-muted">
-            País
-            <select
-              aria-label="País"
-              value={COUNTRY_OPTIONS.some((item) => item.code === country) ? country : 'MX'}
-              onChange={(event) => onCountry(event.target.value)}
-              className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
-            >
-              {COUNTRY_OPTIONS.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false)
-              onRefresh()
-            }}
-            className="mt-1 flex min-h-10 w-full touch-manipulation items-center rounded-lg px-2 text-left text-sm text-paper hover:bg-subtle"
-          >
-            Actualizar datos
           </button>
           <button
             type="button"

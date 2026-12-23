@@ -52,7 +52,7 @@ async function worker() {
     const current = index
     index += 1
     const set = sets[current]
-    const local = ['png'].some((ext) =>
+    const local = ['webp', 'png'].some((ext) =>
       [`${set.id}-es.${ext}`, `${set.id}-en.${ext}`, `${set.id}.${ext}`].some((file) => existsSync(resolve(root, 'public/logos', file))),
     )
     if (local) continue
@@ -66,7 +66,7 @@ async function worker() {
       const ptcg = ptcgByName.get(fold(set.name ?? ''))
       if (ptcg) remote = (await statusOf(ptcg)).ok
     }
-    if (!remote) missing.push({ id: set.id, name: set.name ?? set.id, file: `public/logos/${set.id}.png` })
+    if (!remote) missing.push({ id: set.id, name: set.name ?? set.id, file: `public/logos/${set.id}.webp` })
   }
 }
 await Promise.all(Array.from({ length: 8 }, () => worker()))

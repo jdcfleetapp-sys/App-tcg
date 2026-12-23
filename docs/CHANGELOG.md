@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Imágenes más rápidas y menú de cuenta limpio
+
+- **Bloque:** Expansiones, Explorar, PWA, Vercel, Perfil, docs.
+- **Resumen:** Expansiones descargaba todos los logos de golpe (224 imágenes, 23.5 MB) y probaba unas 280 rutas que fallaban. Los logos de `public/logos/` pasan de PNG a WebP de hasta 640×320 (21.4 MB a 1.4 MB) y el ícono del header usa `kardexia-mark.webp` (2 KB en vez de 735 KB). Solo se piden logos que el catálogo declara, las primeras imágenes visibles tienen prioridad y el resto carga al acercarse. Los grids usan la miniatura `_200w` de TCGplayer; la ficha sigue en alta. El Service Worker guarda cartas y logos con CORS (800 y 250 entradas, 30 días) y las listas de expansiones; el HTML y `version.json` siguen saliendo de la red. El catálogo ya no espera las fechas de `api.pokemontcg.io`. Una imagen que no existe se recuerda durante la sesión y las tarjetas ya no recrean su `<img>`. El menú del avatar queda con `Mi perfil` y `Cerrar sesión`; `País` vive en `Mi perfil → Ajustes`. Se quita `Actualizar datos` de toda la app: solo recargaba la página.
+- **Archivos:** `public/logos/*.webp`, `public/brand/kardexia-mark.webp`, `index.html`, `vite.config.ts`, `vercel.json`, `src/services/sets.ts`, `src/services/tcgdex.ts`, `src/data/localLogoFiles.ts`, `src/lib/cardImages.ts`, `src/lib/brokenImages.ts`, `src/lib/appCache.ts`, `src/features/search/CardImage.tsx`, `src/features/search/ExploreGrid.tsx`, `src/features/sets/SetLogo.tsx`, `src/features/sets/SetExplorer.tsx`, `src/features/sets/SetDetailView.tsx`, `src/features/sets/checklistPdf.ts`, `src/components/KardexiaLogo.tsx`, `src/App.tsx`, `src/features/profile/ProfilePanel.tsx`, `scripts/check-missing-logos.mjs`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — Variantes con su propio precio y Master Set
 
 - **Bloque:** Explorar, Expansiones, Carpetas, Cambios, Mercado, Escanear, PDF, Edge Function, docs.

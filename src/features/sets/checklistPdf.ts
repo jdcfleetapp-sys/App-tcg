@@ -210,7 +210,7 @@ function baseChecks(entry: SetEntry, info: ChecklistVariantMeta | undefined, off
 
 async function loadBrandMark(): Promise<string | null> {
   try {
-    const bitmap = await loadBitmap('/brand/kardexia-icon.png')
+    const bitmap = await loadBitmap('/brand/kardexia-mark.webp')
     if (!bitmap) return null
     const size = 256
     const canvas = document.createElement('canvas')

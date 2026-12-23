@@ -6,7 +6,7 @@ type KardexiaLogoProps = {
 function Mark({ alt, className }: { alt: string; className: string }) {
   return (
     <span className={`inline-flex shrink-0 overflow-hidden rounded-lg bg-[#101410] ${className}`}>
-      <img src="/brand/kardexia-icon.png" alt={alt} className="h-full w-full object-cover" />
+      <img src="/brand/kardexia-mark.webp" width={192} height={192} decoding="async" alt={alt} className="h-full w-full object-cover" />
     </span>
   )
 }

@@ -36,7 +36,7 @@ export default defineConfig({
         'manifest.webmanifest',
         'icons/icon-192.png',
         'icons/icon-512.png',
-        'brand/kardexia-icon.png',
+        'brand/kardexia-mark.webp',
       ],
       manifest: false,
       workbox: {
@@ -52,6 +52,40 @@ export default defineConfig({
             urlPattern: ({ request, url }) => request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
             handler: 'NetworkOnly',
             options: { precacheFallback: { fallbackURL: 'index.html' } },
+          },
+          // Imágenes de cartas y logos. Se piden con CORS: sin él, el navegador cuenta unos 7 MB de cuota por imagen
+          // y no se distingue un 404 de una imagen buena.
+          {
+            urlPattern: ({ request, url }) =>
+              request.destination === 'image' &&
+              (url.hostname === 'assets.tcgdex.net' || url.hostname === 'tcgplayer-cdn.tcgplayer.com'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'kardexia-card-images',
+              fetchOptions: { mode: 'cors', credentials: 'omit' },
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 800, maxAgeSeconds: 60 * 60 * 24 * 30, purgeOnQuotaError: true },
+            },
+          },
+          {
+            urlPattern: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith('/logos/'),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'kardexia-logos',
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 250, maxAgeSeconds: 60 * 60 * 24 * 30, purgeOnQuotaError: true },
+            },
+          },
+          // Listas de expansiones, sin precios: se muestran al instante y se actualizan por detrás.
+          {
+            urlPattern: ({ url }) =>
+              url.hostname === 'api.tcgdex.net' && /^\/v2\/[a-z-]+\/(?:sets\/?$|series(?:\/|$))/.test(url.pathname),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'kardexia-set-lists',
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 7, purgeOnQuotaError: true },
+            },
           },
           {
             urlPattern: ({ url }) =>
