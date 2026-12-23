@@ -1,4 +1,5 @@
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
+import { suggestedPacks } from '../../lib/sealedPacks'
 import type { ListingCategory, MarketListing } from '../../services/market'
 import type { ListingPhotoAsset } from '../../services/mediaStorage'
 import type { ListingSeed } from './types'
@@ -20,6 +21,9 @@ export type ListingDraft = {
   card: DraftCard | null
   title: string
   sealedType: string
+  /** Vacío o 0: no se muestra. */
+  packs: string
+  description: string
   language: CardLanguage
   condition: CardCondition
   isGraded: boolean
@@ -40,6 +44,8 @@ export function emptyDraft(): ListingDraft {
     card: null,
     title: '',
     sealedType: 'ETB',
+    packs: suggestedPacks('ETB', 'ES-LATAM'),
+    description: '',
     language: 'ES-LATAM',
     condition: 'NM',
     isGraded: false,
@@ -92,6 +98,8 @@ export function draftFromListing(listing: MarketListing, mode: 'edit' | 'duplica
       : null,
     title: listing.category === 'sealed' ? listing.title : '',
     sealedType: listing.sealedType ?? base.sealedType,
+    packs: listing.packCount == null ? '' : String(listing.packCount),
+    description: listing.description ?? '',
     language: listing.language,
     condition: listing.condition ?? base.condition,
     isGraded: listing.isGraded,

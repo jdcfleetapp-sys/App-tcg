@@ -3,8 +3,10 @@ import { ConditionGuideButton, ConditionGuideModal } from '../../components/Cond
 import type { CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
+import { suggestedPacks } from '../../lib/sealedPacks'
 import {
   createListing,
+  DESCRIPTION_MAX,
   LISTING_DAYS,
   LISTING_GRADERS,
   LISTING_GRADES,
@@ -19,7 +21,8 @@ import { CatalogPicker } from './CatalogPicker'
 import type { ListingDraft } from './listingDraft'
 import { SealedTypeArt } from './SealedTypeArt'
 
-const CARD_PHOTOS = { min: 3, max: 4 }
+const CARD_PHOTOS_MIN = 3
+const PHOTOS_MAX = 4
 const LANGUAGES: CardLanguage[] = ['ES-LATAM', 'EN', 'JP']
 
 type Photo = { key: string; url: string; asset: ListingPhotoAsset | null; file: File | null }
@@ -46,7 +49,7 @@ export function ProductForm({
   const [error, setError] = useState<string | null>(null)
   const localUrls = useRef<string[]>([])
   const isCard = form.category === 'card'
-  const maxPhotos = isCard ? CARD_PHOTOS.max : 1
+  const showsArt = !isCard && photos.length === 0
 
   useEffect(() => {
     const urls = localUrls.current
@@ -68,11 +71,16 @@ export function ProductForm({
   function setLanguage(language: CardLanguage) {
     // Las cartas japonesas son otro catálogo: al cruzar hay que elegir de nuevo.
     const crosses = (form.language === 'JP') !== (language === 'JP')
-    set({ language, ...(crosses ? { card: null } : {}) })
+    set({ language, packs: nextPacks(form.sealedType, language), ...(crosses ? { card: null } : {}) })
+  }
+
+  /** Cambia la sugerencia solo si el vendedor no la había tocado. */
+  function nextPacks(type: string, language: CardLanguage): string {
+    return form.packs === suggestedPacks(form.sealedType, form.language) ? suggestedPacks(type, language) : form.packs
   }
 
   function addPhotos(list: FileList | null) {
-    const added = [...(list ?? [])].slice(0, maxPhotos - photos.length).map((file) => {
+    const added = [...(list ?? [])].slice(0, PHOTOS_MAX - photos.length).map((file) => {
       const url = URL.createObjectURL(file)
       localUrls.current.push(url)
       return { key: crypto.randomUUID(), url, asset: null, file }
@@ -84,7 +92,9 @@ export function ProductForm({
   function read(): Omit<ListingInput, 'id' | 'photos'> | string {
     if (isCard && !form.card) return 'Busca y elige la carta.'
     if (!isCard && form.title.trim().length < 2) return 'Escribe el título del producto.'
-    if (isCard && photos.length < CARD_PHOTOS.min) return `Agrega al menos ${CARD_PHOTOS.min} fotos reales de la carta.`
+    if (isCard && photos.length < CARD_PHOTOS_MIN) return `Agrega al menos ${CARD_PHOTOS_MIN} fotos reales de la carta.`
+    const packs = Number(form.packs || 0)
+    if (!isCard && (!Number.isInteger(packs) || packs < 0 || packs > 999)) return 'La cantidad de sobres va de 0 a 999.'
     const price = Number(form.price.replace(/[^0-9.]/g, ''))
     if (!(price > 0) || price > 10_000_000) return 'Escribe un precio en MXN mayor que cero.'
     const stock = Number(form.stock)
@@ -109,6 +119,8 @@ export function ProductForm({
       gradingCompany: graded ? form.gradingCompany : null,
       grade: graded ? form.grade : null,
       sealedType: isCard ? null : form.sealedType,
+      packCount: isCard || packs === 0 ? null : packs,
+      description: isCard ? null : form.description.trim() || null,
       priceMxn: Math.round(price * 100) / 100,
       stock,
       purchaseUrl: link,
@@ -184,10 +196,7 @@ export function ProductForm({
                 ['card', 'Carta suelta'],
                 ['sealed', 'Producto sellado'],
               ]}
-              onChange={(category) => {
-                set({ category })
-                if (category === 'sealed') setPhotos((current) => current.slice(0, 1))
-              }}
+              onChange={(category) => set({ category })}
             />
           )}
 
@@ -264,7 +273,7 @@ export function ProductForm({
               )}
             </>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+            <>
               <label className="block text-xs text-muted">
                 Título corto
                 <input
@@ -275,13 +284,48 @@ export function ProductForm({
                   className={`${CONTROL} h-11`}
                 />
               </label>
-              <Select label="Tipo" value={form.sealedType} options={SEALED_TYPES} onChange={(sealedType) => set({ sealedType })} />
-            </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Select
+                  label="Tipo"
+                  value={form.sealedType}
+                  options={SEALED_TYPES}
+                  onChange={(sealedType) => set({ sealedType, packs: nextPacks(sealedType, form.language) })}
+                />
+                <label className="block text-xs text-muted">
+                  Cantidad de sobres
+                  <input
+                    type="number"
+                    min={0}
+                    max={999}
+                    value={form.packs}
+                    onChange={(event) => set({ packs: event.target.value })}
+                    placeholder="Opcional"
+                    className={`${CONTROL} h-11 tabular-nums`}
+                  />
+                </label>
+              </div>
+              <label className="block text-xs text-muted">
+                <span className="flex justify-between gap-3">
+                  Descripción (opcional)
+                  <span className="tabular-nums">
+                    {form.description.length}/{DESCRIPTION_MAX}
+                  </span>
+                </span>
+                <textarea
+                  rows={3}
+                  value={form.description}
+                  maxLength={DESCRIPTION_MAX}
+                  onChange={(event) => set({ description: event.target.value })}
+                  placeholder="Qué incluye, estado de la caja o notas de envío."
+                  className={`${CONTROL} py-2`}
+                />
+              </label>
+            </>
           )}
 
           <div>
             <p className="text-xs text-muted">
-              {isCard ? `Fotos reales (${photos.length}/${CARD_PHOTOS.max}). Mínimo ${CARD_PHOTOS.min}: frente, reverso y detalle.` : 'Foto opcional. Sin foto se usa la imagen del tipo de producto.'}
+              {isCard ? `Fotos reales (${photos.length}/${PHOTOS_MAX}). Mínimo ${CARD_PHOTOS_MIN}: frente, reverso y detalle.` : `Fotos opcionales (${photos.length}/${PHOTOS_MAX}). Sin fotos se usa la imagen del tipo de producto.`}
             </p>
             <ul className="mt-1.5 grid grid-cols-4 gap-2">
               {photos.map((photo, index) => (
@@ -297,19 +341,19 @@ export function ProductForm({
                   </button>
                 </li>
               ))}
-              {!isCard && photos.length === 0 ? (
+              {showsArt ? (
                 <li>
                   <SealedTypeArt type={form.sealedType} className="aspect-square w-full rounded-lg" />
                 </li>
               ) : null}
-              {Array.from({ length: Math.max(0, maxPhotos - photos.length) }, (_, index) => (
+              {Array.from({ length: PHOTOS_MAX - photos.length - (showsArt ? 1 : 0) }, (_, index) => (
                 <li key={`slot-${index}`} aria-hidden={index > 0}>
                   <label className="grid aspect-square w-full cursor-pointer place-items-center rounded-lg border border-dashed border-muted/60 text-center text-xs text-muted transition-colors hover:border-accent-text hover:text-accent-text">
                     {index === 0 ? '+ Agregar' : '+'}
                     <input
                       type="file"
                       accept="image/*"
-                      multiple={isCard}
+                      multiple
                       tabIndex={index === 0 ? undefined : -1}
                       className="sr-only"
                       onChange={(event) => {

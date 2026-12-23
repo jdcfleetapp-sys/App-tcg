@@ -6,6 +6,7 @@ import { ProductForm } from './ProductForm'
 import type { ListingSeed, MarketCardFilter } from './types'
 
 type MarketIntentValue = {
+  userId: string | null
   filter: MarketCardFilter | null
   clearFilter: () => void
   requestBrowse: (filter: MarketCardFilter) => void
@@ -82,8 +83,8 @@ export function MarketIntentProvider({
   const closeForm = useCallback(() => setDraft(null), [])
 
   const value = useMemo<MarketIntentValue>(
-    () => ({ filter, clearFilter, requestBrowse, openPublish, openForm, revision, published, canPublish, refreshSeller }),
-    [filter, clearFilter, requestBrowse, openPublish, openForm, revision, published, canPublish, refreshSeller],
+    () => ({ userId, filter, clearFilter, requestBrowse, openPublish, openForm, revision, published, canPublish, refreshSeller }),
+    [userId, filter, clearFilter, requestBrowse, openPublish, openForm, revision, published, canPublish, refreshSeller],
   )
 
   return (

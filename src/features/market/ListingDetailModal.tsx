@@ -5,20 +5,27 @@ import { calculateCardPrices } from '../../engine/priceEngine'
 import { loadPriceCache } from '../../services/binders'
 import { variantLabel } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
-import { getSellerSnippet, type MarketListing, type SellerSnippet } from '../../services/market'
+import type { MarketListing } from '../../services/market'
 import { getCardVariantPrices } from '../../services/tcgdex'
 import { listingAction, listingGrade } from './listingContact'
+import { SealedTypeArt } from './SealedTypeArt'
+import { SellerBlock } from './SellerBlock'
 
-/** Ficha pública de una carta en venta. */
+/** Ficha pública de una publicación: carta o producto sellado. */
 export function ListingDetailModal({ listing, onClose }: { listing: MarketListing; onClose: () => void }) {
   const money = useFormatMoney()
   const [index, setIndex] = useState(0)
   const [zoom, setZoom] = useState(false)
-  const [seller, setSeller] = useState<SellerSnippet | null>(null)
   const [official, setOfficial] = useState<number | null>(null)
   const photos = listing.photos.map((photo) => photo.fullUrl)
   const hero = photos[index] ?? listing.officialImageUrl
-  const place = [listing.city, listing.state].filter(Boolean).join(', ')
+  const sealed = listing.category === 'sealed'
+  const facts = [
+    ...(sealed
+      ? [listing.packCount ? `${listing.packCount} ${listing.packCount === 1 ? 'sobre' : 'sobres'}` : null]
+      : [listing.variant === 'normal' ? null : variantLabel(listing.variant)]),
+    `${listing.stock} ${listing.stock === 1 ? 'disponible' : 'disponibles'}`,
+  ].filter(Boolean)
   const action = listingAction(listing)
 
   useEffect(() => {
@@ -31,13 +38,6 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
 
   useEffect(() => {
     let live = true
-    void getSellerSnippet(listing.userId)
-      .then((next) => {
-        if (live) setSeller(next)
-      })
-      .catch(() => {
-        if (live) setSeller(null)
-      })
     void (async () => {
       // El precio oficial es de cartas sin gradear: compararlo con una gradeada confundiría.
       if (!listing.cardId || !listing.condition) return
@@ -76,14 +76,16 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
         role="dialog"
         aria-modal="true"
         aria-labelledby="listing-detail-title"
-        className="relative z-10 max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-line bg-surface p-4 sm:mx-4 sm:rounded-2xl"
+        className="relative z-10 flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl border border-line bg-surface sm:mx-4 sm:rounded-2xl"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
           <div className="min-w-0">
             <h2 id="listing-detail-title" className="font-display text-xl font-bold tracking-tight text-paper">
               {listing.title}
             </h2>
-            <p className="mt-0.5 text-sm text-muted">{[listing.localId, listing.setName].filter(Boolean).join(' · ')}</p>
+            {sealed ? null : (
+              <p className="mt-0.5 text-sm text-muted">{[listing.localId, listing.setName].filter(Boolean).join(' · ')}</p>
+            )}
           </div>
           <button
             type="button"
@@ -95,67 +97,78 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
           </button>
         </div>
 
-        {hero ? (
-          <button
-            type="button"
-            aria-label="Ampliar foto"
-            disabled={photos.length === 0}
-            onClick={() => setZoom(true)}
-            className="mt-3 block w-full rounded-xl bg-subtle"
-          >
-            <img src={hero} alt={listing.title} className="mx-auto h-72 max-w-full object-contain" />
-          </button>
-        ) : null}
-        {photos.length > 1 ? (
-          <div className="mt-2 flex justify-center gap-2">
-            {listing.photos.map((photo, photoIndex) => (
-              <button
-                key={photo.fullPath}
-                type="button"
-                aria-label={`Foto ${photoIndex + 1}`}
-                aria-pressed={photoIndex === index}
-                onClick={() => setIndex(photoIndex)}
-                className={`overflow-hidden rounded-lg border ${photoIndex === index ? 'border-accent-text' : 'border-line'}`}
-              >
-                <img src={photo.thumbUrl} alt="" className="h-14 w-11 object-cover" />
-              </button>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          {hero ? (
+            <button
+              type="button"
+              aria-label="Ampliar foto"
+              disabled={photos.length === 0}
+              onClick={() => setZoom(true)}
+              className="block w-full rounded-xl bg-subtle"
+            >
+              <img src={hero} alt={listing.title} className="mx-auto h-72 max-w-full object-contain" />
+            </button>
+          ) : sealed ? (
+            <SealedTypeArt type={listing.sealedType} className="h-48 w-full rounded-xl" />
+          ) : null}
+          {photos.length > 1 ? (
+            <div className="mt-2 flex justify-center gap-2">
+              {listing.photos.map((photo, photoIndex) => (
+                <button
+                  key={photo.fullPath}
+                  type="button"
+                  aria-label={`Foto ${photoIndex + 1}`}
+                  aria-pressed={photoIndex === index}
+                  onClick={() => setIndex(photoIndex)}
+                  className={`overflow-hidden rounded-lg border ${photoIndex === index ? 'border-accent-text' : 'border-line'}`}
+                >
+                  <img src={photo.thumbUrl} alt="" className="h-14 w-11 object-cover" />
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <ul className="mt-4 flex flex-wrap gap-1.5">
+            {[listing.language, sealed ? listing.sealedType : listingGrade(listing)].filter(Boolean).map((badge) => (
+              <li key={badge} className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">
+                {badge}
+              </li>
             ))}
-          </div>
-        ) : null}
-
-        <p className="mt-4 font-display text-3xl leading-none font-bold tracking-tight text-paper tabular-nums">
-          {listing.priceMxn == null ? 'Sin precio' : money(listing.priceMxn)}
-        </p>
-        <p className="mt-2 text-sm text-muted">
-          {[
-            listing.language,
-            listingGrade(listing),
-            listing.variant === 'normal' ? null : variantLabel(listing.variant),
-            listing.stock > 1 ? `${listing.stock} disponibles` : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
-        {official != null ? (
-          <p className="mt-1 text-xs text-muted tabular-nums">Referencia Kardexia · Intercambio {money(official)}</p>
-        ) : null}
-
-        <div className="mt-4 border-t border-line pt-3">
-          <p className="text-sm font-semibold text-paper">{listing.storeName}</p>
-          <p className="mt-0.5 text-xs text-muted">
-            {['Vendedor verificado', place, seller ? `${seller.tradeCount} intercambios` : null].filter(Boolean).join(' · ')}
+          </ul>
+          <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-paper tabular-nums">
+            <span className="font-display text-3xl leading-none font-bold tracking-tight">
+              {listing.priceMxn == null ? 'Sin precio' : money(listing.priceMxn)}
+            </span>
+            {listing.packCount && listing.priceMxn != null ? (
+              <span className="text-sm text-muted">{money(Math.round(listing.priceMxn / listing.packCount))} / sobre</span>
+            ) : null}
           </p>
+          <p className="mt-2 text-sm text-muted tabular-nums">{facts.join(' · ')}</p>
+          {official != null ? (
+            <p className="mt-1 text-xs text-muted tabular-nums">Referencia Kardexia · Intercambio {money(official)}</p>
+          ) : null}
+
+          {listing.description ? (
+            <div className="mt-4 border-t border-line pt-4">
+              <h3 className="text-xs text-muted">Descripción</h3>
+              <p className="mt-1 text-sm break-words whitespace-pre-line text-paper">{listing.description}</p>
+            </div>
+          ) : null}
+
+          <SellerBlock listing={listing} onLeave={onClose} />
         </div>
 
         {action ? (
-          <a
-            href={action.href}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-            className="mt-4 flex min-h-11 w-full items-center justify-center rounded-full bg-lime px-4 text-sm font-semibold text-accent-fg"
-          >
-            {action.label}
-          </a>
+          <div className="border-t border-line px-4 py-3">
+            <a
+              href={action.href}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              className="flex min-h-11 w-full items-center justify-center rounded-full bg-lime px-4 text-sm font-semibold text-accent-fg"
+            >
+              {action.label}
+            </a>
+          </div>
         ) : null}
       </div>
       {zoom ? <PhotoLightbox urls={photos} index={index} onIndex={setIndex} onClose={() => setZoom(false)} /> : null}

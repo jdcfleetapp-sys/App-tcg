@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Ficha de producto sellado y calificaciones de tienda
+
+- **Bloque:** Mercado, Perfil, Legal, Supabase, docs.
+- **Resumen:** El producto sellado suma el tipo `Mystery Box`, cantidad de sobres editable (con sugerencia por tipo), descripción y hasta 4 fotos opcionales. Las tarjetas de tiendas verificadas en Producto Cerrado abren una ficha con galería, datos, descripción y tienda; el botón del pie sigue siendo directo. Cada usuario puede calificar una tienda una vez, con comentario, y editar o borrar su reseña. La ficha de Cartas usa el mismo bloque de tienda. El Aviso de Privacidad menciona las reseñas.
+- **Archivos:** `supabase/migrations/022_sealed_details_and_reviews.sql`, `src/services/market.ts`, `src/services/reviews.ts`, `src/lib/sealedPacks.ts`, `src/features/market/SellerBlock.tsx`, `src/features/market/ListingDetailModal.tsx`, `src/features/market/ProductForm.tsx`, `src/features/market/SealedRadarPanel.tsx`, `src/features/market/SealedTypeArt.tsx`, `src/features/market/listingDraft.ts`, `src/features/market/marketIntent.tsx`, `src/features/legal/PrivacyPage.tsx`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Panel de Vendedor, producto sellado de tiendas y solicitudes a dos columnas
 
 - **Bloque:** Perfil, Mercado, Legal, Supabase, docs.

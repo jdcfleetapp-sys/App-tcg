@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
 import { isAdminEmail } from '../../lib/admin'
 import { inferSealedMeta } from '../../lib/sealedMeta'
@@ -19,6 +19,7 @@ import {
   type SealedWatchQuery,
 } from '../../services/sealed'
 import { listingAction } from './listingContact'
+import { ListingDetailModal } from './ListingDetailModal'
 import { SealedTypeArt } from './SealedTypeArt'
 
 type SealedOffer = SealedProduct & { listing?: MarketListing }
@@ -31,6 +32,7 @@ const TYPE_FILTERS = [
   ['UPC', 'UPC'],
   ['tin', 'Tin / Colección'],
   ['Blister', 'Blister'],
+  ['Mystery Box', 'Mystery Box'],
 ] as const
 
 /** Cuándo una oferta merece el badge HOT. Precios en MXN por sobre. */
@@ -98,7 +100,7 @@ function pricePerPack(product: SealedProduct): number | null {
 }
 
 function isHotDeal(product: SealedOffer): boolean {
-  // Los sobres de un vendedor se deducen de su título, así que no alcanza para destacarlo.
+  // Los sobres los declara el propio vendedor, así que no alcanza para destacarlo.
   if (product.listing) return false
   const perPack = pricePerPack(product)
   if (perPack == null || !product.inStock) return false
@@ -140,6 +142,7 @@ export function SealedRadarPanel({
   const [typeFilter, setTypeFilter] = useState<(typeof TYPE_FILTERS)[number][0]>('all')
   const [langFilter, setLangFilter] = useState<(typeof LANG_FILTERS)[number][0]>('all')
   const [rows, setRows] = useState<SealedOffer[] | null>(null)
+  const [selected, setSelected] = useState<MarketListing | null>(null)
   const [scanning, setScanning] = useState(false)
   const [scanNote, setScanNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -175,6 +178,8 @@ export function SealedRadarPanel({
       window.clearInterval(timer)
     }
   }, [country, reload, revision])
+
+  const closeDetail = useCallback(() => setSelected(null), [])
 
   async function onScan() {
     setScanning(true)
@@ -263,11 +268,12 @@ export function SealedRadarPanel({
       <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {visible.map((product) => (
           <li key={product.id} className="min-w-0">
-            <SealedCard product={product} />
+            <SealedCard product={product} onOpen={setSelected} />
           </li>
         ))}
       </ul>
 
+      {selected ? <ListingDetailModal listing={selected} onClose={closeDetail} /> : null}
       {watchOpen ? (
         <WatchProductModal
           onClose={() => setWatchOpen(false)}
@@ -306,17 +312,13 @@ function FilterToggle({ label, checked, onChange }: { label: string; checked: bo
 
 /** Producto de un vendedor verificado con la misma forma que una oferta del radar. */
 function fromListing(listing: MarketListing): SealedOffer {
-  const type = listing.sealedType ?? 'Otro'
-  const packs =
-    inferSealedMeta(listing.title, listing.language).packsCount ??
-    (['ETB', 'Booster Box', 'Booster Bundle'].includes(type) ? inferSealedMeta(type, listing.language).packsCount : null)
   return {
     id: listing.id,
     setName: '',
     productName: listing.title,
-    productType: type,
+    productType: listing.sealedType ?? 'Otro',
     language: listing.language,
-    packsCount: packs,
+    packsCount: listing.packCount,
     msrpMxn: null,
     bestPriceMxn: listing.priceMxn,
     storeName: null,
@@ -334,7 +336,8 @@ function fromListing(listing: MarketListing): SealedOffer {
   }
 }
 
-function SealedCard({ product }: { product: SealedOffer }) {
+/** Las de tiendas verificadas abren su ficha; las de Amazon solo llevan al enlace. */
+function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: (listing: MarketListing) => void }) {
   const { listing } = product
   const action = listing
     ? listingAction(listing)
@@ -352,7 +355,7 @@ function SealedCard({ product }: { product: SealedOffer }) {
       : null
 
   return (
-    <article className="flex h-full flex-col rounded-xl border border-line bg-surface px-3 py-2.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-accent-text hover:shadow-sm motion-reduce:transform-none">
+    <article className="relative flex h-full flex-col rounded-xl border border-line bg-surface px-3 py-2.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-accent-text hover:shadow-sm motion-reduce:transform-none">
       <div className="flex flex-1 flex-col">
         <div className="flex gap-3">
           {listing && !product.imageUrl ? (
@@ -396,7 +399,14 @@ function SealedCard({ product }: { product: SealedOffer }) {
               title={title}
               className="mt-1 line-clamp-2 font-display text-base leading-tight tracking-tight text-paper"
             >
-              {title}
+              {listing ? (
+                // El área del botón cubre la tarjeta; el enlace del pie queda por encima.
+                <button type="button" onClick={() => onOpen(listing)} className="text-left after:absolute after:inset-0 after:rounded-xl">
+                  {title}
+                </button>
+              ) : (
+                title
+              )}
             </h3>
             {setName && !title.includes(setName) ? <p className="mt-0.5 truncate text-xs text-muted">{setName}</p> : null}
             {presale ? <p className="mt-0.5 text-xs text-muted">Preventa · {presale}</p> : null}
@@ -433,7 +443,7 @@ function SealedCard({ product }: { product: SealedOffer }) {
               href={action.href}
               target="_blank"
               rel="noopener noreferrer nofollow"
-              className="flex min-h-10 w-full items-center justify-center rounded-full border border-line px-3 text-sm font-medium text-paper transition-colors hover:border-accent-text hover:text-accent-text"
+              className="relative z-10 flex min-h-10 w-full items-center justify-center rounded-full border border-line px-3 text-sm font-medium text-paper transition-colors hover:border-accent-text hover:text-accent-text"
             >
               {action.label}
             </a>

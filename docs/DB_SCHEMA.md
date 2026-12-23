@@ -393,7 +393,10 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 | `city` | `text` | — | |
 | `state` | `text` | — | |
 | `category` | `text` | `'card'` | `NOT NULL`. `'card'` exige `card_id`; `'sealed'` exige `sealed_type` y no lleva condición |
-| `sealed_type` | `text` | — | `ETB`, `Booster Box`, `Booster Bundle`, `UPC`, `Tin / Colección`, `Blister`, `Otro` |
+| `sealed_type` | `text` | — | `ETB`, `Booster Box`, `Booster Bundle`, `UPC`, `Tin / Colección`, `Blister`, `Mystery Box`, `Otro` |
+| `pack_count` | `integer` | — | Solo sellado, de 1 a 999. Null: no se muestra cantidad ni precio por sobre |
+| `description` | `text` | — | Hasta 400 caracteres |
+| `ships`, `meets_in_person` | `boolean` | `false` | Los escribe el trigger desde la solicitud aprobada |
 | `is_graded`, `grading_company`, `grade` | `boolean`, `text`, `text` | `false` | Gradeada: empresa y nota, sin `condition`. `10 Black Label` solo con `BGS` |
 | `stock` | `integer` | `1` | `NOT NULL`. De 1 a 999 |
 | `purchase_url` | `text` | — | Link `http(s)`. Sin link, el botón abre WhatsApp |
@@ -573,6 +576,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `022` — `022_sealed_details_and_reviews.sql`
+
+Agrega a `market_listings` `pack_count`, `description`, `ships`, `meets_in_person` y el tipo `Mystery Box`. Crea `seller_reviews` (`seller_id`, `reviewer_id`, `rating` 1–5, `comment` hasta 240, `created_at`), única por persona y tienda. RLS: lectura pública; cada quien escribe solo la suya, nunca sobre sí mismo, y solo se crea para un vendedor verificado. Los permisos son por columna: una reseña no cambia de tienda ni de fecha. `get_seller_rating(p_seller_id)` devuelve promedio y total.
 
 ### `021` — `021_seller_listings.sql`
 

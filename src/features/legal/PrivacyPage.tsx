@@ -28,10 +28,11 @@ export function PrivacyPage() {
           <li>
             Datos de vendedor, solo si te registras como tal: tipo y nombre de tienda, WhatsApp, ciudad, estado, dirección
             del local, links, fotos y la descripción que escribas. Los usamos para revisar tu solicitud. Si publicas en
-            Mercado, cualquiera puede ver el nombre de tu tienda, tu ciudad y estado y, cuando no pones link de compra, tu
-            WhatsApp. La dirección, los links y las fotos de tu solicitud no se muestran a otros usuarios.
+            Mercado, cualquiera puede ver el nombre de tu tienda, tu ciudad y estado, cómo entregas y, cuando no pones link
+            de compra, tu WhatsApp. La dirección, los links y las fotos de tu solicitud no se muestran a otros usuarios.
           </li>
-          <li>Foto de perfil y nombre de usuario, si los agregas. Son públicos junto a tus publicaciones.</li>
+          <li>Foto de perfil y nombre de usuario, si los agregas. Son públicos junto a tus publicaciones y reseñas.</li>
+          <li>Reseñas de tiendas: calificación, comentario y fecha. Son públicas y puedes editarlas o borrarlas.</li>
           <li>
             Preferencias guardadas en este navegador: tema, idioma, moneda y carpeta activa.
           </li>

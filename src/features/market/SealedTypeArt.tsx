@@ -35,6 +35,12 @@ const ART: Record<string, ReactNode> = {
       <circle cx="32" cy="39" r="6" />
     </>
   ),
+  'Mystery Box': (
+    <>
+      <rect x="12" y="16" width="40" height="38" rx="2" />
+      <path d="M12 25h40M27 35a5 5 0 1 1 7 4.6c-1.6.8-2 1.6-2 3.4M32 47.5v.1" />
+    </>
+  ),
   Blister: (
     <>
       <rect x="10" y="8" width="44" height="48" rx="2" />
