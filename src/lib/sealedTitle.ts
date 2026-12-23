@@ -1,7 +1,7 @@
 /** Las filas viejas del radar guardaron la búsqueda (`pokemon tcg`) como expansión: esas no se muestran. */
 export function sealedSetName(value: string): string {
   const name = value.trim()
-  return /^pok[eé]mon\b/i.test(name) ? '' : name
+  return /^pok[eé]mon\b(?!\s+card\s+151\b)/i.test(name) ? '' : name
 }
 
 /**
@@ -10,7 +10,7 @@ export function sealedSetName(value: string): string {
  */
 export function sealedTitle(value: string, setName: string): string {
   const title = value
-    .replace(/^\s*pok[eé]mon\b(?!\s+cent(?:er|ro)\b),?(?:\s+(?:tcg|jcc)\b)?\s*[:\-–—|]?\s*/i, '')
+    .replace(/^\s*pok[eé]mon\b(?!\s+(?:cent(?:er|ro)|card\s+151)\b),?(?:\s+(?:tcg|jcc)\b)?\s*[:\-–—|]?\s*/i, '')
     .replace(/(\bsobres?)\s+de\s+refuerzo\b/gi, '$1')
     .trim()
   const at = setName.length > 3 ? title.toLowerCase().indexOf(setName.toLowerCase()) : -1

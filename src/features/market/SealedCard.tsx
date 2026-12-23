@@ -95,7 +95,7 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
           {listing && !product.imageUrl ? (
             <SealedTypeArt type={product.productType} className="h-24 w-[4.5rem] shrink-0 rounded-lg" />
           ) : product.imageUrl ? (
-            <img src={product.imageUrl} alt="" className="h-24 w-[4.5rem] shrink-0 rounded-lg object-contain bg-subtle" />
+            <img src={product.imageUrl} alt={title} className="h-24 w-[4.5rem] shrink-0 rounded-lg object-contain bg-subtle" />
           ) : (
             <span className="grid h-24 w-[4.5rem] shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">
               Sin foto

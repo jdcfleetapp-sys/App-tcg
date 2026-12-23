@@ -12,7 +12,7 @@ export function ListingCard({ listing, onOpen }: { listing: MarketListing; onOpe
   return (
     <article className="relative flex h-full gap-3 rounded-xl border border-line bg-surface p-3 transition-all duration-150 hover:-translate-y-0.5 hover:border-accent-text hover:shadow-sm motion-reduce:transform-none">
       {thumb ? (
-        <img src={thumb} alt="" loading="lazy" className="h-24 w-[4.3rem] shrink-0 rounded-lg bg-subtle object-cover" />
+        <img src={thumb} alt={listing.title} loading="lazy" className="h-24 w-[4.3rem] shrink-0 rounded-lg bg-subtle object-cover" />
       ) : (
         <span className="grid h-24 w-[4.3rem] shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">Sin foto</span>
       )}

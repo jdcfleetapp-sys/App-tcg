@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { FilterSelect } from '../../components/FilterSelect'
 import { isAdminEmail } from '../../lib/admin'
 import { inferSealedMeta } from '../../lib/sealedMeta'
+import { sealedSetName, sealedTitle } from '../../lib/sealedTitle'
+import { matchesSearch } from '../../lib/searchText'
 import { listMarketListings, type MarketListing } from '../../services/market'
 import {
   createSealedWatchQuery,
@@ -58,6 +60,22 @@ function matchesType(productType: string, filter: string): boolean {
   return productType === filter
 }
 
+/** Tienda verificada o fuente del radar. null si la oferta no dice de dónde viene. */
+function offerStore(product: SealedOffer): { id: string; name: string } | null {
+  if (product.listing) return { id: `vendedor:${product.listing.userId}`, name: product.listing.storeName }
+  return product.storeName ? { id: `fuente:${product.storeName}`, name: product.storeName } : null
+}
+
+function matchesQuery(product: SealedOffer, query: string): boolean {
+  const setName = sealedSetName(product.setName)
+  return matchesSearch(query, product.language, [
+    sealedTitle(product.productName, setName),
+    setName,
+    product.productType,
+    offerStore(product)?.name,
+  ])
+}
+
 function isTrustedOffer(product: SealedProduct): boolean {
   if (
     product.fulfillmentType === 'full' ||
@@ -101,6 +119,8 @@ export function SealedRadarPanel({
   const admin = isAdminEmail(session?.user.email)
   const [typeFilter, setTypeFilter] = useState<(typeof TYPE_FILTERS)[number][0]>('all')
   const [langFilter, setLangFilter] = useState<(typeof LANG_FILTERS)[number][0]>('all')
+  const [storeFilter, setStoreFilter] = useState('all')
+  const [query, setQuery] = useState('')
   const [rows, setRows] = useState<SealedOffer[] | null>(null)
   const [selected, setSelected] = useState<MarketListing | null>(null)
   const [scanning, setScanning] = useState(false)
@@ -155,12 +175,25 @@ export function SealedRadarPanel({
     }
   }
 
+  const available = useMemo(() => (rows ?? []).filter((row) => row.inStock || (admin && showSoldOut)), [rows, admin, showSoldOut])
+
+  const stores = useMemo(() => {
+    const names = new Map<string, string>()
+    for (const row of available) {
+      const store = offerStore(row)
+      if (store) names.set(store.id, store.name)
+    }
+    const sorted = [...names].sort((left, right) => left[1].localeCompare(right[1], 'es'))
+    return [['all', 'Todas las tiendas'] as [string, string], ...sorted]
+  }, [available])
+  // Si la tienda elegida se queda sin ofertas al recargar, se vuelve a mostrar todo.
+  const activeStore = stores.some(([id]) => id === storeFilter) ? storeFilter : 'all'
+
   const visible = useMemo(() => {
-    return (rows ?? [])
+    return available
       .filter((row) => {
-        if (!admin || !showSoldOut) {
-          if (!row.inStock) return false
-        }
+        if (activeStore !== 'all' && offerStore(row)?.id !== activeStore) return false
+        if (!matchesQuery(row, query)) return false
         if (!matchesType(row.productType, typeFilter)) return false
         if (langFilter !== 'all' && row.language !== langFilter) return false
         if (trustedOnly && !isTrustedOffer(row)) return false
@@ -168,7 +201,7 @@ export function SealedRadarPanel({
       })
       .slice()
       .sort((left, right) => compareProducts(left, right, sort))
-  }, [rows, typeFilter, langFilter, trustedOnly, admin, showSoldOut, sort])
+  }, [available, activeStore, query, typeFilter, langFilter, trustedOnly, sort])
 
   return (
     <div>
@@ -195,6 +228,15 @@ export function SealedRadarPanel({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar producto, expansión o tienda..."
+          aria-label="Buscar producto, expansión o tienda"
+          className="h-10 w-full rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80"
+        />
+        <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
         <FilterSelect label="Tipo" value={typeFilter} options={TYPE_FILTERS} onChange={setTypeFilter} />
         <FilterSelect label="Idioma" value={langFilter} options={LANG_FILTERS} onChange={setLangFilter} />
         <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />

@@ -206,6 +206,7 @@ export function ProfilePanel({
               key={`${application?.status ?? 'none'}:${application?.submittedAt ?? ''}`}
               userId={userId}
               verified={profile.isVerifiedSeller || isAdmin}
+              isAdmin={isAdmin}
               storeSlug={profile.storeSlug}
               application={application}
               onChanged={() => {

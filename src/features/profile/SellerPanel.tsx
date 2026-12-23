@@ -33,6 +33,7 @@ export function SellerPanel({
   userId,
   storeSlug,
   hasDetails,
+  isAdmin,
   onEditStore,
 }: {
   userId: string
@@ -40,6 +41,7 @@ export function SellerPanel({
   storeSlug: string | null
   /** Falso si se verificó sin solicitud: sin WhatsApp solo puede publicar con link. */
   hasDetails: boolean
+  isAdmin: boolean
   onEditStore: () => void
 }) {
   const { openForm, revision } = useMarketIntent()
@@ -63,6 +65,10 @@ export function SellerPanel({
   const states = (rows ?? []).map((row) => listingState(row).state)
   const count = (...wanted: ListingState[]) => (rows ? states.filter((state) => wanted.includes(state)).length : null)
 
+  const active = count('active', 'soon') ?? 0
+  // La base sigue aplicando el tope a todas las cuentas, también a la del administrador.
+  const blocked = active >= FREE_ACTIVE_LISTING_LIMIT && !isAdmin
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-2xl border border-line bg-surface p-4">
@@ -72,7 +78,13 @@ export function SellerPanel({
           <Kpi label="Pausadas / Vencidas" value={count('paused', 'expired')} />
         </dl>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => openForm(emptyDraft())} className={PRIMARY_BUTTON}>
+          <button
+            type="button"
+            disabled={blocked}
+            aria-describedby={blocked ? 'listing-limit' : undefined}
+            onClick={() => openForm(emptyDraft())}
+            className={PRIMARY_BUTTON}
+          >
             + Nuevo producto
           </button>
           <button type="button" onClick={onEditStore} className={SECONDARY_BUTTON}>
@@ -92,6 +104,11 @@ export function SellerPanel({
             </>
           ) : null}
         </div>
+        {blocked ? (
+          <p id="listing-limit" role="status" className="w-full border-t border-line pt-3 text-sm text-muted tabular-nums">
+            Límite gratuito alcanzado: {active} de {FREE_ACTIVE_LISTING_LIMIT} activas. Pausa o elimina una para publicar otra.
+          </p>
+        ) : null}
       </div>
 
       {hasDetails ? null : (
@@ -122,6 +139,7 @@ export function SellerPanel({
             <li key={row.id}>
               <ListingRow
                 listing={row}
+                canDuplicate={!blocked}
                 onEdit={() => openForm(draftFromListing(row, 'edit'))}
                 onDuplicate={() => openForm(draftFromListing(row, 'duplicate'))}
                 onDone={(message) => {
@@ -151,11 +169,14 @@ function Kpi({ label, value, hint }: { label: string; value: number | null; hint
 
 function ListingRow({
   listing,
+  canDuplicate,
   onEdit,
   onDuplicate,
   onDone,
 }: {
   listing: MarketListing
+  /** Falso en el tope: el duplicado sería una publicación activa más. */
+  canDuplicate: boolean
   onEdit: () => void
   onDuplicate: () => void
   onDone: (message: string) => Promise<void>
@@ -185,7 +206,7 @@ function ListingRow({
       {sealed && !thumb ? (
         <SealedTypeArt type={listing.sealedType} className="h-16 w-12 shrink-0 rounded-lg" />
       ) : (
-        <CardImage src={thumb} fallbackSrc={thumb} name={listing.title} number="" compact className="h-16 w-12 shrink-0 rounded-lg object-cover" />
+        <CardImage src={thumb} fallbackSrc={thumb} name={listing.title} number="" compact className={`h-16 w-12 shrink-0 rounded-lg ${sealed ? 'object-contain' : 'object-cover'}`} />
       )}
       <div className="min-w-0 flex-1 basis-32">
         <p className="truncate text-sm font-semibold text-paper">{listing.title}</p>
@@ -237,7 +258,7 @@ function ListingRow({
                 {state === 'paused' ? 'Activar' : 'Pausar'}
               </RowButton>
             )}
-            <RowButton disabled={busy} onClick={onDuplicate}>
+            <RowButton disabled={busy || !canDuplicate} onClick={onDuplicate}>
               Duplicar
             </RowButton>
             <RowButton disabled={busy} onClick={onEdit}>

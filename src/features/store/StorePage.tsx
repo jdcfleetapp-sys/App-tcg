@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CopyLinkButton } from '../../components/CopyLinkButton'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
+import { matchesSearch } from '../../lib/searchText'
 import { storeUrl } from '../../lib/storePath'
 import { whatsappHref } from '../../lib/whatsapp'
 import { listStoreListings, MARKET_AVAILABILITY, type ListingCategory, type MarketListing } from '../../services/market'
@@ -158,13 +159,6 @@ const TABS: [Tab, string][] = [
   ['sealed', 'Producto sellado'],
 ]
 
-function fold(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-}
-
 function Catalog({ sellerId }: { sellerId: string }) {
   const [rows, setRows] = useState<MarketListing[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -189,11 +183,16 @@ function Catalog({ sellerId }: { sellerId: string }) {
   }, [sellerId])
 
   const visible = useMemo(() => {
-    const words = fold(query).split(/\s+/).filter(Boolean)
     return (rows ?? []).filter((row) => {
       if (tab !== 'all' && row.category !== tab) return false
-      const text = fold([row.title, row.setName, row.localId, row.sealedType].filter(Boolean).join(' '))
-      return words.every((word) => text.includes(word))
+      return matchesSearch(query, row.language, [
+        row.title,
+        row.setName,
+        row.localId,
+        row.sealedType,
+        row.description,
+        ...(row.isGraded ? [row.gradingCompany, row.grade] : [row.condition]),
+      ])
     })
   }, [rows, tab, query])
 
@@ -236,7 +235,7 @@ function Catalog({ sellerId }: { sellerId: string }) {
       {rows == null && !error ? <p className="py-4 text-sm text-muted">Cargando catálogo…</p> : null}
       {rows && visible.length === 0 ? (
         <div className="mt-3 rounded-2xl border border-dashed border-line bg-surface px-4 py-10 text-center text-sm text-muted">
-          {rows.length === 0 ? 'Esta tienda no tiene publicaciones activas por ahora.' : 'No hay publicaciones con ese filtro.'}
+          {rows.length === 0 ? 'Esta tienda no tiene publicaciones activas por ahora.' : 'No hay publicaciones con esa búsqueda.'}
         </div>
       ) : null}
       <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

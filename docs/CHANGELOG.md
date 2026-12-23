@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Buscador y tiendas en Producto Cerrado, tope visible y ajustes de Tienda y Vendedor
+
+- **Bloque:** Mercado, Tienda, Perfil, tema, radar de Amazon, docs.
+- **Resumen:** `Producto Cerrado` suma un buscador por título, expansión, tipo, idioma y tienda, y el filtro `Todas las tiendas`, con las fuentes que tienen ofertas en ese momento. El buscador de `/tienda/:slug` también encuentra por idioma, descripción, condición, certificadora y calificación; `EN` y `JP` se comparan con el idioma de la publicación, no con letras sueltas del título. Con 15 publicaciones activas, el panel de vendedor avisa y deshabilita `+ Nuevo producto` y `Duplicar`, salvo al administrador; la validación de la base no cambia y sigue aplicando a todas las cuentas. `Pokemon Card 151` conserva su nombre completo en la app y en el radar. La cantidad de sobres se autocompleta solo si está vacía o no se ha editado. Las miniaturas de sellado en el panel se ven completas, las imágenes de las tarjetas llevan el título en `alt` y el cambio de tema se aplica de golpe, sin transiciones desfasadas.
+- **Archivos:** `src/lib/searchText.ts`, `src/lib/marketText.test.ts`, `src/lib/sealedTitle.ts`, `src/features/market/SealedRadarPanel.tsx`, `src/features/market/SealedCard.tsx`, `src/features/market/ListingCard.tsx`, `src/features/market/ProductForm.tsx`, `src/features/store/StorePage.tsx`, `src/features/profile/SellerPanel.tsx`, `src/features/profile/SellerSection.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/App.tsx`, `src/index.css`, `scripts/amazon_radar.py`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — El snapshot diario de precios ya no depende del cliente web
 
 - **Bloque:** scripts, motor de precios, build, docs.

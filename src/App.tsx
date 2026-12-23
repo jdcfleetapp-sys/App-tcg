@@ -660,7 +660,12 @@ function ThemeToggle() {
 
   function toggle() {
     const next = theme === 'dark' ? 'light' : 'dark'
-    document.documentElement.dataset.theme = next
+    const root = document.documentElement
+    // Sin transiciones durante el cambio: cada elemento tiene la suya y los colores llegarían desfasados.
+    root.dataset.themeSwitching = ''
+    root.dataset.theme = next
+    void getComputedStyle(root).color
+    delete root.dataset.themeSwitching
     try {
       safeSetItem('app-tcg.theme', next)
     } catch {

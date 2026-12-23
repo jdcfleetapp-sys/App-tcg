@@ -189,8 +189,8 @@ FILLER_PATTERNS = (
 )
 
 
-# `Pokémon`, `Pokémon TCG:`, `Pokémon JCC`… al inicio. `Pokémon Center` sí dice algo del producto.
-BRAND_PREFIX = re.compile(r"^\s*pok[eé]mon\b(?!\s+cent(?:er|ro)\b),?(?:\s+(?:tcg|jcc)\b)?\s*[:\-–—|]?\s*", re.IGNORECASE)
+# `Pokémon`, `Pokémon TCG:`, `Pokémon JCC`… al inicio. `Pokémon Center` y `Pokémon Card 151` sí dicen algo del producto.
+BRAND_PREFIX = re.compile(r"^\s*pok[eé]mon\b(?!\s+(?:cent(?:er|ro)|card\s+151)\b),?(?:\s+(?:tcg|jcc)\b)?\s*[:\-–—|]?\s*", re.IGNORECASE)
 TITLE_EDGES = " -–—|,:;"
 
 

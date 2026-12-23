@@ -48,6 +48,8 @@ export function ProductForm({
   const [photos, setPhotos] = useState<Photo[]>(() =>
     draft.photos.map((asset) => ({ key: asset.fullPath, url: asset.thumbUrl || asset.fullUrl, asset, file: null })),
   )
+  // Lo ya guardado también cuenta como escrito por el vendedor.
+  const [packsEdited, setPacksEdited] = useState(draft.title !== '' && draft.packs !== '')
   const [guideOpen, setGuideOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -98,12 +100,12 @@ export function ProductForm({
   function setLanguage(language: CardLanguage) {
     // Las cartas japonesas son otro catálogo: al cruzar hay que elegir de nuevo.
     const crosses = (form.language === 'JP') !== (language === 'JP')
-    set({ language, packs: nextPacks(form.sealedType, language), ...(crosses ? { card: null } : {}) })
+    set({ language, packs: form.packs === '' ? '' : nextPacks(form.sealedType, language), ...(crosses ? { card: null } : {}) })
   }
 
-  /** Cambia la sugerencia solo si el vendedor no la había tocado. */
+  /** La cantidad sugerida, salvo que el vendedor haya escrito la suya. */
   function nextPacks(type: string, language: CardLanguage): string {
-    return form.packs === suggestedPacks(form.sealedType, form.language) ? suggestedPacks(type, language) : form.packs
+    return packsEdited ? form.packs : suggestedPacks(type, language)
   }
 
   function addPhotos(list: FileList | null) {
@@ -332,7 +334,10 @@ export function ProductForm({
                     min={0}
                     max={999}
                     value={form.packs}
-                    onChange={(event) => set({ packs: event.target.value })}
+                    onChange={(event) => {
+                      setPacksEdited(event.target.value.trim() !== '')
+                      set({ packs: event.target.value })
+                    }}
                     placeholder="Opcional"
                     className={`${CONTROL} h-11 tabular-nums`}
                   />

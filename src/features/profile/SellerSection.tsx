@@ -24,12 +24,14 @@ const PHOTO_SLOT = 'aspect-square w-full rounded-lg sm:aspect-[4/3]'
 export function SellerSection({
   userId,
   verified,
+  isAdmin,
   storeSlug,
   application,
   onChanged,
 }: {
   userId: string
   verified: boolean
+  isAdmin: boolean
   storeSlug: string | null
   application: SellerApplication | null
   onChanged: () => void
@@ -46,6 +48,7 @@ export function SellerSection({
         userId={userId}
         storeSlug={storeSlug}
         hasDetails={application?.status === 'approved'}
+        isAdmin={isAdmin}
         onEditStore={() => setEditing(true)}
       />
     )
