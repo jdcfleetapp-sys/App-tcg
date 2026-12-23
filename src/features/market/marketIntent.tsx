@@ -13,6 +13,8 @@ type MarketIntentValue = {
   revision: number
   /** Vendedor verificado o admin. La base lo vuelve a comprobar al guardar. */
   canPublish: boolean
+  /** Vuelve a consultar la verificación, por ejemplo tras una aprobación. */
+  refreshSeller: () => void
 }
 
 const MarketIntentContext = createContext<MarketIntentValue | null>(null)
@@ -32,6 +34,7 @@ export function MarketIntentProvider({
   const [seed, setSeed] = useState<ListingSeed | null>(null)
   const [revision, setRevision] = useState(0)
   const [verifiedId, setVerifiedId] = useState<string | null>(null)
+  const [sellerTick, setSellerTick] = useState(0)
   const userId = session?.user.id ?? null
   const canPublish = Boolean(userId) && (isAdminEmail(session?.user.email) || verifiedId === userId)
 
@@ -44,7 +47,9 @@ export function MarketIntentProvider({
     return () => {
       live = false
     }
-  }, [userId])
+  }, [userId, sellerTick])
+
+  const refreshSeller = useCallback(() => setSellerTick((current) => current + 1), [])
 
   const requestBrowse = useCallback(
     (next: MarketCardFilter) => {
@@ -64,8 +69,8 @@ export function MarketIntentProvider({
   )
 
   const value = useMemo<MarketIntentValue>(
-    () => ({ filter, clearFilter, requestBrowse, openPublish, revision, canPublish }),
-    [filter, clearFilter, requestBrowse, openPublish, revision, canPublish],
+    () => ({ filter, clearFilter, requestBrowse, openPublish, revision, canPublish, refreshSeller }),
+    [filter, clearFilter, requestBrowse, openPublish, revision, canPublish, refreshSeller],
   )
 
   return (

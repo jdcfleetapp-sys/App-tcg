@@ -1,4 +1,4 @@
-export type AppTabId = 'buscar' | 'expansiones' | 'carpetas' | 'escanear' | 'cambios' | 'mercado'
+export type AppTabId = 'buscar' | 'expansiones' | 'carpetas' | 'escanear' | 'cambios' | 'mercado' | 'perfil'
 
 export type ExpansionCatalog = 'western' | 'jp'
 
@@ -54,6 +54,7 @@ export function tabFromPath(path = window.location.pathname): AppTabId | null {
   if (clean === '/escanear') return 'escanear'
   if (clean === '/cambios') return 'cambios'
   if (clean === '/mercado') return 'mercado'
+  if (clean === '/perfil') return 'perfil'
   return null
 }
 

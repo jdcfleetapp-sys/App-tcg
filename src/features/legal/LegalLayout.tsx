@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { KardexiaLogo } from '../../components/KardexiaLogo'
 
-export const LEGAL_UPDATED = '21 de diciembre de 2026'
+export const LEGAL_UPDATED = '22 de diciembre de 2026'
 
 export function LegalLayout({
   title,

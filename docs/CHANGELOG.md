@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Perfil y solicitudes de vendedor
+
+- **Bloque:** Perfil, Mercado, Cambios, Legal, Supabase, docs.
+- **Resumen:** Nueva pantalla `/perfil`, desde el menú de la cuenta: resumen de la colección (valor, cartas, gradeadas, intercambios, rendimiento y carpetas), registro como vendedor y ajustes. Quien está en `app_admins` ve además `Solicitudes`, donde aprueba, rechaza o quita la verificación, y un contador en su avatar. La solicitud pide tipo de vendedor, links, entregas y fotos de la tienda, que solo ven su dueño y los admins. La foto de perfil se puede cambiar. El Historial de Cambios muestra a color si cada trato quedó a favor o en contra y el balance total. El Aviso de Privacidad menciona los datos nuevos.
+- **Archivos:** `src/features/profile/*`, `src/services/profile.ts`, `src/App.tsx`, `src/lib/imageCompression.ts`, `src/features/trade/TradeHistory.tsx`, `src/features/sets/expansionRoute.ts`, `src/features/market/marketIntent.tsx`, `src/features/market/MarketPanel.tsx`, `src/features/legal/PrivacyPage.tsx`, `src/features/legal/LegalLayout.tsx`, `supabase/migrations/020_seller_applications.sql`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Explorar más rápido, vendedores verificados y orden en Producto Cerrado
 
 - **Bloque:** Explorar, Cambios, Mercado, scripts, Supabase, docs.

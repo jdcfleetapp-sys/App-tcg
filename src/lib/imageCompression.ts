@@ -33,14 +33,21 @@ function scaledSize(width: number, height: number, maxSide: number): { width: nu
   }
 }
 
-function renderBlob(bitmap: ImageBitmap, maxSide: number, quality: number): Promise<Blob> {
-  const size = scaledSize(bitmap.width, bitmap.height, maxSide)
+function renderBlob(bitmap: ImageBitmap, maxSide: number, quality: number, square = false): Promise<Blob> {
+  const crop = Math.min(bitmap.width, bitmap.height)
+  const size = square ? scaledSize(crop, crop, maxSide) : scaledSize(bitmap.width, bitmap.height, maxSide)
   const canvas = document.createElement('canvas')
   canvas.width = size.width
   canvas.height = size.height
   const context = canvas.getContext('2d')
   if (!context) return Promise.reject(new Error('No pude preparar la imagen.'))
-  context.drawImage(bitmap, 0, 0, size.width, size.height)
+  if (square) {
+    const left = (bitmap.width - crop) / 2
+    const top = (bitmap.height - crop) / 2
+    context.drawImage(bitmap, left, top, crop, crop, 0, 0, size.width, size.height)
+  } else {
+    context.drawImage(bitmap, 0, 0, size.width, size.height)
+  }
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
@@ -60,12 +67,7 @@ function renderBlob(bitmap: ImageBitmap, maxSide: number, quality: number): Prom
   })
 }
 
-/**
- * Genera la foto de ficha (lado largo 1200, calidad 0.78) y la miniatura
- * (lado largo 400, calidad 0.75). Si el archivo grande no cabe en el bucket
- * de 512 KB, baja la calidad solo en ese caso.
- */
-export async function compressListingImage(file: File): Promise<CompressedListingImage> {
+async function openImage(file: File): Promise<ImageBitmap> {
   if (!(file instanceof File) || file.size <= 0) {
     throw new Error('Elige una imagen.')
   }
@@ -78,13 +80,44 @@ export async function compressListingImage(file: File): Promise<CompressedListin
   if (!supportsWebp()) {
     throw new Error('Este navegador no puede generar WebP. Prueba con Chrome, Edge o Safari reciente.')
   }
-
-  let bitmap: ImageBitmap
   try {
-    bitmap = await createImageBitmap(file)
+    return await createImageBitmap(file)
   } catch {
     throw new Error('No pude leer esa foto. Prueba con JPG, PNG o WebP.')
   }
+}
+
+/** Prueba cada combinación de tamaño y calidad hasta que la foto quepa en `limit` bytes. */
+async function compressWithin(file: File, steps: [number, number][], limit: number, square = false): Promise<Blob> {
+  const bitmap = await openImage(file)
+  try {
+    for (const [maxSide, quality] of steps) {
+      const blob = await renderBlob(bitmap, maxSide, quality, square)
+      if (blob.size <= limit) return blob
+    }
+    throw new Error('No pude reducir esa foto lo suficiente. Prueba con otra imagen.')
+  } finally {
+    bitmap.close()
+  }
+}
+
+/** Foto de la tienda para revisar una solicitud: hasta 400 KB, normalmente cerca de 150. */
+export function compressStorePhoto(file: File): Promise<Blob> {
+  return compressWithin(file, [[1200, 0.72], [1200, 0.55], [1000, 0.45], [800, 0.4]], 409600)
+}
+
+/** Foto de perfil cuadrada, recortada al centro: hasta 100 KB. */
+export function compressAvatar(file: File): Promise<Blob> {
+  return compressWithin(file, [[320, 0.8], [320, 0.6], [256, 0.5]], 102400, true)
+}
+
+/**
+ * Genera la foto de ficha (lado largo 1200, calidad 0.78) y la miniatura
+ * (lado largo 400, calidad 0.75). Si el archivo grande no cabe en el bucket
+ * de 512 KB, baja la calidad solo en ese caso.
+ */
+export async function compressListingImage(file: File): Promise<CompressedListingImage> {
+  const bitmap = await openImage(file)
 
   try {
     const fullSize = scaledSize(bitmap.width, bitmap.height, FULL_MAX)

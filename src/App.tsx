@@ -9,7 +9,7 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AuthDialogProvider, useAuthDialog } from './context/authDialog'
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext'
 import { COUNTRY_OPTIONS } from './lib/geo'
@@ -19,7 +19,8 @@ import { PrivacyPage } from './features/legal/PrivacyPage'
 import { TermsPage } from './features/legal/TermsPage'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersPanel, PublicBinder } from './features/binders'
-import { MarketIntentProvider, MarketPanel } from './features/market'
+import { MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
+import { ProfilePanel } from './features/profile'
 import { ScannerPanel } from './features/scanner'
 import { CardSheet, SearchPanel } from './features/search'
 import { readCardPreview, rememberCardPreview, type CardPreview } from './features/search/cardPreview'
@@ -30,6 +31,7 @@ import { PageTitle } from './components/PageTitle'
 import { clearCatalogCaches } from './lib/appCache'
 import { safeSetItem } from './lib/storage'
 import { supabase } from './lib/supabase'
+import { countPendingApplications, getMyProfile } from './services/profile'
 
 type TabId = AppTabId
 
@@ -84,6 +86,9 @@ function AppShell() {
   const [cardLanguage, setCardLanguage] = useState<CardLanguage | null>(null)
   const [openToken, setOpenToken] = useState(0)
   const [catalogQuery, setCatalogQuery] = useState('')
+  const [ownAvatar, setOwnAvatar] = useState<string | null>(null)
+  const [sellerRequest, setSellerRequest] = useState(0)
+  const [pendingSellers, setPendingSellers] = useState<number | null>(null)
   const { picking, pendingSide, cardCount } = useTrade()
   const { cardLang, currency, country, marketEnabled, setCardLang, setCurrency, setCountry } = usePreferences()
   const visibleDesktopTabs = desktopTabs.filter((item) => item.id !== 'mercado' || marketEnabled)
@@ -116,6 +121,35 @@ function AppShell() {
     if (!session?.user.id) return
     void supabase.from('profiles').update({ country_code: country }).eq('id', session.user.id)
   }, [session?.user.id, country])
+
+  const userId = session?.user.id ?? null
+  const refreshPending = useCallback(() => {
+    if (!userId) {
+      setPendingSellers(null)
+      return
+    }
+    void countPendingApplications().then(setPendingSellers)
+  }, [userId])
+
+  useEffect(() => {
+    refreshPending()
+  }, [refreshPending])
+
+  useEffect(() => {
+    setOwnAvatar(null)
+    if (!userId) return
+    let active = true
+    void getMyProfile(userId)
+      .then((profile) => {
+        if (active) setOwnAvatar(profile.avatarUrl)
+      })
+      .catch(() => {
+        // Se queda la foto de la cuenta.
+      })
+    return () => {
+      active = false
+    }
+  }, [userId])
 
   useEffect(() => {
     if (tab === 'escanear') return
@@ -201,11 +235,11 @@ function AppShell() {
     navigateTab('expansiones')
   }
 
-  const current = tabs.find((item) => item.id === tab) ?? tabs[0]
+  const pageLabel = tab === 'perfil' ? 'Perfil' : (tabs.find((item) => item.id === tab) ?? tabs[0]).label
   const metadata = session?.user.user_metadata as
     | { avatar_url?: string; picture?: string; full_name?: string; name?: string }
     | undefined
-  const avatar = metadata?.avatar_url ?? metadata?.picture
+  const avatar = ownAvatar ?? metadata?.avatar_url ?? metadata?.picture
   const displayName = metadata?.full_name || metadata?.name || session?.user.email || 'Cuenta'
   const initial = (displayName || session?.user.email || '?').slice(0, 1).toUpperCase()
   const tradeHint = picking
@@ -271,8 +305,10 @@ function AppShell() {
               initial={initial}
               name={displayName}
               email={session.user.email ?? ''}
+              pending={pendingSellers ?? 0}
               country={country}
               onCountry={setCountry}
+              onProfile={() => navigateTab('perfil')}
               onRefresh={() => {
                 clearCatalogCaches()
                 window.location.reload()
@@ -356,7 +392,7 @@ function AppShell() {
                   </div>
                 ) : (
                 <div className="border-b border-line py-4">
-                  <PageTitle>{current.label}</PageTitle>
+                  <PageTitle>{pageLabel}</PageTitle>
                 </div>
                 )}
                 {keptTabs.has('buscar') ? (
@@ -389,7 +425,28 @@ function AppShell() {
                   <MarketUnavailable country={country} onCountry={setCountry} />
                 ) : keptTabs.has('mercado') ? (
                   <div hidden={tab !== 'mercado'}>
-                    <MarketPanel session={session} />
+                    <MarketPanel
+                      session={session}
+                      onBecomeSeller={() => {
+                        setSellerRequest((value) => value + 1)
+                        navigateTab('perfil')
+                      }}
+                    />
+                  </div>
+                ) : null}
+                {keptTabs.has('perfil') ? (
+                  <div hidden={tab !== 'perfil'}>
+                    <ProfileTab
+                      session={session}
+                      visible={tab === 'perfil' && !cardId}
+                      sellerRequest={sellerRequest}
+                      pending={pendingSellers}
+                      onPending={refreshPending}
+                      onAvatar={setOwnAvatar}
+                      onSignIn={openAuth}
+                      onSignOut={() => void signOut()}
+                      onGo={(next) => navigateTab(next)}
+                    />
                   </div>
                 ) : null}
               </div>
@@ -498,6 +555,45 @@ function AppShell() {
 
     </div>
     </MarketIntentProvider>
+  )
+}
+
+/** Vive aparte para poder usar el contexto de Mercado, que AppShell provee. */
+function ProfileTab({
+  onPending,
+  ...props
+}: {
+  session: Session | null
+  visible: boolean
+  sellerRequest: number
+  pending: number | null
+  onPending: () => void
+  onAvatar: (url: string | null) => void
+  onSignIn: () => void
+  onSignOut: () => void
+  onGo: (tab: 'carpetas' | 'cambios' | 'mercado') => void
+}) {
+  const { refreshSeller } = useMarketIntent()
+  const { visible } = props
+
+  useEffect(() => {
+    if (!visible) return
+    onPending()
+    refreshSeller()
+  }, [visible, onPending, refreshSeller])
+
+  return (
+    <ProfilePanel
+      {...props}
+      onRefreshData={() => {
+        clearCatalogCaches()
+        window.location.reload()
+      }}
+      onSellerChange={() => {
+        onPending()
+        refreshSeller()
+      }}
+    />
   )
 }
 
@@ -670,8 +766,10 @@ function UserMenu({
   initial,
   name,
   email,
+  pending,
   country,
   onCountry,
+  onProfile,
   onRefresh,
   onSignOut,
 }: {
@@ -679,8 +777,10 @@ function UserMenu({
   initial: string
   name: string
   email: string
+  pending: number
   country: string
   onCountry: (country: string) => void
+  onProfile: () => void
   onRefresh: () => void
   onSignOut: () => void
 }) {
@@ -709,7 +809,7 @@ function UserMenu({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Cuenta"
+        aria-label={pending > 0 ? `Cuenta, ${pending} solicitudes por revisar` : 'Cuenta'}
         onClick={() => setOpen((current) => !current)}
         className="grid h-10 w-10 touch-manipulation place-items-center overflow-hidden rounded-full border border-line bg-subtle"
       >
@@ -719,6 +819,14 @@ function UserMenu({
           <span className="font-mono text-xs text-accent-text">{initial}</span>
         )}
       </button>
+      {pending > 0 ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-1 -right-1 min-w-4 rounded-full bg-lime px-1 text-center font-mono text-[10px] leading-4 font-bold text-accent-fg"
+        >
+          {pending > 9 ? '9+' : pending}
+        </span>
+      ) : null}
       {open ? (
         <div
           role="menu"
@@ -729,6 +837,22 @@ function UserMenu({
             <p className="truncate text-sm font-semibold text-paper">{name}</p>
             {email ? <p className="truncate text-xs text-muted">{email}</p> : null}
           </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              onProfile()
+            }}
+            className="mt-1 flex min-h-10 w-full touch-manipulation items-center justify-between rounded-lg px-2 text-left text-sm font-semibold text-paper hover:bg-subtle"
+          >
+            Mi perfil
+            {pending > 0 ? (
+              <span className="text-xs font-normal text-accent-text">
+                {pending} {pending === 1 ? 'solicitud' : 'solicitudes'}
+              </span>
+            ) : null}
+          </button>
           <label className="mt-2 block px-2 text-xs text-muted">
             País
             <select

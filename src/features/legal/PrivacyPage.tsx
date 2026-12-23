@@ -26,6 +26,12 @@ export function PrivacyPage() {
             al Mercado.
           </li>
           <li>
+            Datos de vendedor, solo si te registras como tal: tipo y nombre de tienda, WhatsApp, ciudad, estado, dirección
+            del local, links, fotos y la descripción que escribas. Los usamos para revisar tu solicitud y no se muestran a
+            otros usuarios.
+          </li>
+          <li>Foto de perfil y nombre de usuario, si los agregas. Son públicos junto a tus publicaciones.</li>
+          <li>
             Preferencias guardadas en este navegador: tema, idioma, moneda y carpeta activa.
           </li>
         </ul>

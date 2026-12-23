@@ -12,7 +12,7 @@ import { useMarketIntent } from './marketIntent'
 const TYPE_LABEL = { sale: 'Venta', trade: 'Cambio', both: 'Ambos' } as const
 const STATUS_LABEL = { active: 'Activa', sold: 'Vendida', expired: 'Vencida', paused: 'Pausada' } as const
 
-export function MarketPanel({ session }: { session: Session | null }) {
+export function MarketPanel({ session, onBecomeSeller }: { session: Session | null; onBecomeSeller: () => void }) {
   const { filter, clearFilter, revision, canPublish } = useMarketIntent()
   const { country } = usePreferences()
   const [section, setSection] = useState<'p2p' | 'sealed'>(filter ? 'p2p' : 'sealed')
@@ -94,6 +94,7 @@ export function MarketPanel({ session }: { session: Session | null }) {
         <P2pMarket
           session={session}
           canPublish={canPublish}
+          onBecomeSeller={onBecomeSeller}
           mine={mine}
           setMine={setMine}
           draft={draft}
@@ -122,6 +123,7 @@ export function MarketPanel({ session }: { session: Session | null }) {
 function P2pMarket({
   session,
   canPublish,
+  onBecomeSeller,
   mine,
   setMine,
   draft,
@@ -144,6 +146,7 @@ function P2pMarket({
 }: {
   session: Session | null
   canPublish: boolean
+  onBecomeSeller: () => void
   mine: boolean
   setMine: (value: boolean) => void
   draft: string
@@ -195,7 +198,12 @@ function P2pMarket({
           </button>
         </div>
       ) : (
-        <p className="mt-2 text-xs text-muted">La publicación está habilitada solo para vendedores verificados.</p>
+        <p className="mt-2 text-xs text-muted">
+          La publicación está habilitada solo para vendedores verificados.{' '}
+          <button type="button" onClick={onBecomeSeller} className="min-h-8 text-accent-text hover:underline">
+            Registrarme como vendedor
+          </button>
+        </p>
       )}
 
       {filter ? (

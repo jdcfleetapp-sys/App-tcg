@@ -567,6 +567,17 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
 
+### `020` — `020_seller_applications.sql`
+
+- `app_admins (user_id)`: administradores. Sin acceso desde el cliente; se consulta con `is_admin()`.
+- `seller_applications`: una solicitud por cuenta (`status` `pending` / `approved` / `rejected`, tipo de vendedor, tienda, contacto, dirección, entregas, links, hasta 4 fotos, descripción y nota de revisión). Los checks exigen link a las tiendas y dirección y foto a las que tienen local. El dueño solo la lee; se escribe con funciones.
+- `submit_seller_application(p_data jsonb)`: crea o reenvía la propia, siempre como `pending`. Comprueba que las fotos existan y sean propias.
+- Buckets: `seller-photos` (privado, 400 KB, máximo 8 archivos por persona) y `avatars` (público, 100 KB, máximo 3). Solo WebP.
+- `list_seller_applications()` y `review_seller_application(user_id, approve, note)`: solo admin. Aprobar activa `is_verified_seller`; rechazar lo quita y pausa sus publicaciones activas.
+- `pending_seller_applications()`: cuántas faltan por revisar, o `null` si no es admin.
+- `can_publish_listings()` usa `is_admin()` en lugar de `app_metadata.role`.
+- `profiles.username` acepta `^[a-z0-9_]{3,20}$`.
+
 ### `019` — `019_verified_sellers_and_restock.sql`
 
 Agrega `profiles.is_verified_seller` y limita por columna lo que el usuario edita de su perfil. `can_publish_listings()` (verificado o `app_metadata.role = 'admin'`) entra en las políticas de `INSERT` y `UPDATE` de `market_listings`. Agrega `sealed_products.restocked_at`.
