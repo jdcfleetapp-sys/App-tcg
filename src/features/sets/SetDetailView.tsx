@@ -1,5 +1,5 @@
 import { FileText } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   addToActiveBinder,
   changeCardQuantity,
@@ -7,9 +7,11 @@ import {
 } from '../../context/activeBinder'
 import { useAuthDialog } from '../../context/authDialog'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
-import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
+import type { CardLanguage } from '../../engine/priceEngine'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import type { BinderCardRow } from '../../services/binders'
+import { variantLabel } from '../../services/cardVariants'
+import { safeGetItem, safeSetItem } from '../../lib/storage'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import {
   cardImageFromTcgcsv,
@@ -19,7 +21,6 @@ import {
   getSetCards,
   loadSetCardImages,
   loadSetQuotes,
-  quoteForCard,
   setIdFromCard,
   type CatalogSet,
   type SetCard,
@@ -34,6 +35,10 @@ import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { SetChecklistModal } from './SetChecklistModal'
 import { SetLogo } from './SetLogo'
+import { buildSetEntries, rowsOfVariant } from './setEntries'
+
+const MASTER_KEY = 'app-tcg.masterSet'
+const PAGE_SIZE = 120
 
 type OwnFilter = 'todas' | 'tengo' | 'faltan'
 type SortKey = 'numero' | 'precio-desc' | 'precio-asc'
@@ -65,7 +70,9 @@ export function SetDetailView({
   const [quotesBySet, setQuotesBySet] = useState<SetQuote[]>([])
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [checklistOpen, setChecklistOpen] = useState(false)
-  const ownedIds = useMemo(() => ownedSet(binder.cards, set.id, viewLang, catalog), [binder.cards, catalog, set.id, viewLang])
+  const [masterSet, setMasterSet] = useState(() => safeGetItem(MASTER_KEY) === '1')
+  const [visible, setVisible] = useState(PAGE_SIZE)
+  const sentinel = useRef<HTMLDivElement>(null)
   const title = catalog === 'jp' ? set.nameLatam : cardLang === 'EN' ? set.nameEn : set.nameLatam
   const target = collectionTarget(set)
   const owned = useMemo(
@@ -100,10 +107,42 @@ export function SetDetailView({
     }
   }, [catalog, market, set.id, set.nameEn, set.searchTerms])
 
-  const shown = cards
-    .filter((card) => {
-      if (viewLang === 'EN' && !card.nameEn) return false
-      const has = ownedIds.has(card.id)
+  const entries = useMemo(
+    () =>
+      buildSetEntries(
+        viewLang === 'EN' ? cards.filter((card) => card.nameEn) : cards,
+        quotesBySet,
+        masterSet,
+        viewLang,
+        fx,
+      ),
+    [cards, fx, masterSet, quotesBySet, viewLang],
+  )
+  const hasVariantData = useMemo(() => quotesBySet.some((quote) => quote.variants), [quotesBySet])
+  const rowsByCard = useMemo(() => {
+    const map = new Map<string, BinderCardRow[]>()
+    for (const row of binder.cards) {
+      if (row.language !== viewLang) continue
+      map.set(row.card_id, [...(map.get(row.card_id) ?? []), row])
+    }
+    return map
+  }, [binder.cards, viewLang])
+  // En vista base cuenta tener la carta en cualquier acabado; en Master Set, esa variante.
+  const ownedKeys = useMemo(
+    () =>
+      new Set(
+        entries
+          .filter((entry) => {
+            const rows = rowsByCard.get(entry.card.id) ?? []
+            return (masterSet ? rowsOfVariant(rows, entry) : rows).length > 0
+          })
+          .map((entry) => entry.key),
+      ),
+    [entries, masterSet, rowsByCard],
+  )
+  const shown = entries
+    .filter(({ key, card }) => {
+      const has = ownedKeys.has(key)
       if (own === 'tengo' && !has) return false
       if (own === 'faltan' && has) return false
       if (!query.trim()) return true
@@ -112,13 +151,34 @@ export function SetDetailView({
     })
     .sort((left, right) => {
       if (sort === 'numero') return 0
-      const leftPrice = priceMxn(left, quotesBySet, viewLang, fx)
-      const rightPrice = priceMxn(right, quotesBySet, viewLang, fx)
-      if (leftPrice == null && rightPrice == null) return 0
-      if (leftPrice == null) return 1
-      if (rightPrice == null) return -1
-      return sort === 'precio-desc' ? rightPrice - leftPrice : leftPrice - rightPrice
+      if (left.priceMxn == null && right.priceMxn == null) return 0
+      if (left.priceMxn == null) return 1
+      if (right.priceMxn == null) return -1
+      return sort === 'precio-desc' ? right.priceMxn - left.priceMxn : left.priceMxn - right.priceMxn
     })
+  const more = visible < shown.length
+
+  useEffect(() => {
+    setVisible(PAGE_SIZE)
+  }, [masterSet, own, query, sort, set.id])
+
+  useEffect(() => {
+    const node = sentinel.current
+    if (!node || !more) return
+    const observer = new IntersectionObserver(
+      (items) => {
+        if (items.some((item) => item.isIntersecting)) setVisible((count) => count + PAGE_SIZE)
+      },
+      { rootMargin: '900px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [more, visible])
+
+  function toggleMasterSet() {
+    setMasterSet(!masterSet)
+    safeSetItem(MASTER_KEY, masterSet ? '0' : '1')
+  }
 
   return (
     <section aria-label={title}>
@@ -139,7 +199,7 @@ export function SetDetailView({
             {[releaseDate ? formatRelease(releaseDate, viewLang) : null, set.id.toUpperCase(), catalog === 'jp' ? 'JP' : null].filter(Boolean).join(' · ')}
           </p>
           <p className="mt-1 text-xs text-paper">
-            {owned.unique} / {target ?? '—'}
+            {masterSet ? `${ownedKeys.size} / ${entries.length} variantes` : `${owned.unique} / ${target ?? '—'}`}
             <span className="ml-2 text-accent-text">{value}</span>
           </p>
         </div>
@@ -157,9 +217,9 @@ export function SetDetailView({
         open={checklistOpen}
         set={set}
         title={title}
-        cards={cards}
-        quotes={quotesBySet}
-        ownedIds={ownedIds}
+        entries={entries}
+        masterSet={masterSet}
+        ownedKeys={ownedKeys}
         language={viewLang}
         canSync={Boolean(binder.session && binder.active)}
         onClose={() => setChecklistOpen(false)}
@@ -177,6 +237,23 @@ export function SetDetailView({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={masterSet}
+          onClick={toggleMasterSet}
+          className="inline-flex items-center gap-2 self-start rounded-full py-1 text-[11px] text-muted hover:text-paper sm:ml-2 sm:self-auto"
+        >
+          <span
+            aria-hidden="true"
+            className={`relative h-4 w-7 rounded-full border transition-colors ${masterSet ? 'border-lime bg-lime' : 'border-line bg-subtle'}`}
+          >
+            <span
+              className={`absolute top-0.5 h-2.5 w-2.5 rounded-full transition-[left] ${masterSet ? 'left-3.5 bg-accent-fg' : 'left-0.5 bg-muted'}`}
+            />
+          </span>
+          Ver variantes (Master Set)
+        </button>
         <div className="flex gap-2 sm:ml-auto">
           <select
             value={sort}
@@ -201,30 +278,34 @@ export function SetDetailView({
       {status === 'loading' ? <CardGridSkeleton /> : null}
       {status === 'error' ? <p className="py-4 font-mono text-xs text-alert">{error}</p> : null}
       {status === 'ready' && shown.length === 0 ? <p className="py-4 text-sm text-muted">No hay cartas en este filtro.</p> : null}
+      {status === 'ready' && masterSet && cards.length > 0 && !hasVariantData ? (
+        <p className="mt-3 text-xs text-muted">La fuente de precios no detalla variantes para esta expansión.</p>
+      ) : null}
       <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 md:gap-4 lg:grid-cols-5 xl:grid-cols-6">
-        {shown.map((card) => {
-          const stack = stackFor(binder.cards, card.id, viewLang)
+        {shown.slice(0, visible).map((entry) => {
+          const { card, variantId, priceMxn: price } = entry
+          const rows = rowsOfVariant(rowsByCard.get(card.id) ?? [], entry)
+          const stack = rows.find((row) => row.condition === 'NM') ?? rows[0] ?? null
           const displayName = viewLang === 'EN' ? card.nameEn : card.name
           const sources = cardImageSources(card, viewLang)
-          const quote = quoteForCard(card, quotesBySet)
-          const price = priceMxn(card, quotesBySet, viewLang, fx)
           const quantity = stack?.quantity ?? 0
+          const open = () =>
+            onOpenCard({
+              id: card.id,
+              name: displayName,
+              imageUrl: sources[0] ?? null,
+              imageFallbackUrl: sources[1] ?? null,
+              setName: title,
+              numberLabel: card.numberLabel,
+              rarity: entry.rarity || null,
+              priceMxn: price,
+              variantId,
+            })
           return (
-            <li key={card.id} className={`flex flex-col overflow-hidden rounded-xl border bg-surface ${quantity > 0 ? 'border-accent-text' : 'border-line'}`}>
+            <li key={entry.key} className={`flex flex-col overflow-hidden rounded-xl border bg-surface ${ownedKeys.has(entry.key) ? 'border-accent-text' : 'border-line'}`}>
               <button
                 type="button"
-                onClick={() =>
-                  onOpenCard({
-                    id: card.id,
-                    name: displayName,
-                    imageUrl: sources[0] ?? null,
-                    imageFallbackUrl: sources[1] ?? null,
-                    setName: title,
-                    numberLabel: card.numberLabel,
-                    rarity: quote?.rarity ?? null,
-                    priceMxn: price,
-                  })
-                }
+                onClick={open}
                 className="block w-full text-left"
               >
                 <CardImage
@@ -249,30 +330,28 @@ export function SetDetailView({
               <div className="flex flex-col gap-1.5 p-3">
                 <button
                   type="button"
-                  onClick={() =>
-                    onOpenCard({
-                      id: card.id,
-                      name: displayName,
-                      imageUrl: sources[0] ?? null,
-                      imageFallbackUrl: sources[1] ?? null,
-                      setName: title,
-                      numberLabel: card.numberLabel,
-                      rarity: quote?.rarity ?? null,
-                      priceMxn: price,
-                    })
-                  }
+                  onClick={open}
                   className="min-w-0 text-left"
                 >
                   <p className="truncate text-sm font-semibold text-paper">{displayName}</p>
                   <p className="mt-0.5 truncate text-[11px] text-muted">
                     {numberLine(card, target)}
-                    {quote?.rarity ? ` · ${rarityLabel(quote.rarity, viewLang)}` : ''}
+                    {entry.rarity ? ` · ${rarityLabel(entry.rarity, viewLang)}` : ''}
                   </p>
+                  {masterSet && variantId ? (
+                    <p className="mt-0.5 truncate text-[11px] font-medium text-accent-text">{variantLabel(variantId)}</p>
+                  ) : null}
                 </button>
-                <div className="flex items-center justify-between gap-2">
-                  <p className={`text-sm font-bold tabular-nums ${price == null ? 'text-muted' : 'text-paper'}`}>{money(price)}</p>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                  <p className="text-sm font-bold whitespace-nowrap text-paper tabular-nums">
+                    {price == null ? <span className="text-xs font-normal text-muted">Sin precio</span> : money(price)}
+                    {!masterSet && price != null && variantId && variantId !== 'normal' ? (
+                      <span className="block truncate text-[10px] font-normal text-muted">{variantLabel(variantId)}</span>
+                    ) : null}
+                  </p>
                   <CopyStepper
                     cardId={card.id}
+                    variant={variantId ?? 'normal'}
                     signedIn={Boolean(binder.session)}
                     language={viewLang}
                     quantity={quantity}
@@ -284,18 +363,21 @@ export function SetDetailView({
           )
         })}
       </ul>
+      {more ? <div ref={sentinel} className="h-8" aria-hidden="true" /> : null}
     </section>
   )
 }
 
 function CopyStepper({
   cardId,
+  variant,
   signedIn,
   language,
   quantity,
   rowId,
 }: {
   cardId: string
+  variant: string
   signedIn: boolean
   language: CardLanguage
   quantity: number
@@ -318,7 +400,7 @@ function CopyStepper({
         return
       }
       if (!rowId) {
-        await addToActiveBinder({ cardId, language, condition: 'NM', variant: 'normal', quantity: next })
+        await addToActiveBinder({ cardId, language, condition: 'NM', variant, quantity: next })
         return
       }
       await changeCardQuantity(rowId, next)
@@ -352,21 +434,6 @@ function CopyStepper({
       {error ? <p className="mt-1 max-w-24 font-mono text-[10px] text-alert">{error}</p> : null}
     </div>
   )
-}
-
-function priceMxn(card: SetCard, quotes: SetQuote[], language: CardLanguage, fx: FxRates): number | null {
-  const quote = quoteForCard(card, quotes)
-  if (!quote?.marketUsd) return null
-  return calculateCardPrices({
-    tcgUsd: quote.marketUsd,
-    marketUsd: quote.marketUsd,
-    cmEur: null,
-    usdToMxn: fx.usdToMxn,
-    eurToMxn: fx.eurToMxn,
-    rarity: quote.rarity,
-    condition: 'NM',
-    language,
-  }).intercambio
 }
 
 function numberLine(card: SetCard, total: number | null): string {
@@ -421,14 +488,6 @@ function ownedValue(
     valueMxn += (line.intercambio ?? 0) * line.quantity
   }
   return { unique, valueMxn }
-}
-
-function stackFor(cards: BinderCardRow[], cardId: string, language: CardLanguage): BinderCardRow | null {
-  return (
-    cards.find((card) => card.card_id === cardId && card.language === language && card.variant === 'normal' && card.condition === 'NM') ??
-    cards.find((card) => card.card_id === cardId && card.language === language) ??
-    null
-  )
 }
 
 function formatRelease(value: string, language: CardLanguage): string {

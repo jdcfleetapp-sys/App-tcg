@@ -7,7 +7,9 @@ import { currencyToMxn } from '../../services/fx'
 import { GRADING_COMPANIES, gradeBadge, gradesFor, type GradingCompany } from '../../lib/grading'
 import { useTrade } from '../trade'
 import { useMarketIntent } from '../market'
-import { variantLabel } from '../../services/cardVariants'
+import { VariantPicker } from '../../components/VariantPicker'
+import { resolveVariantId, variantLabel, type CardVariantPrice } from '../../services/cardVariants'
+import { quoteVariant, useCardVariants } from '../../services/variantPrices'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { PriceDeltaPill } from '../search/PriceDeltaPill'
@@ -18,15 +20,6 @@ import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedB
 import { readBinderCardNote, writeBinderCardNote } from './binderNotes'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
-const VARIANTS = [
-  'normal',
-  'holofoil',
-  'reverse-holofoil',
-  '1stEdition',
-  '1stEditionHolofoil',
-  'shadowless',
-  'shadowlessHolofoil',
-]
 
 type LanguageFilter = 'all' | CardLanguage
 type ConditionFilter = 'all' | CardCondition
@@ -253,6 +246,7 @@ function BinderOverview({
                       numberLabel: line.numberLabel,
                       rarity: null,
                       priceMxn: line.intercambio,
+                      variantId: line.variant,
                     })
                   }
                   className="flex min-h-10 w-full items-center gap-3 py-2 text-left"
@@ -633,6 +627,7 @@ export function BinderCardList({
       numberLabel: line.numberLabel,
       rarity: null,
       priceMxn: line.intercambio,
+      variantId: line.variant,
     })
   }
 
@@ -693,7 +688,7 @@ export function BinderCardList({
       <>
       <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {lines.map((line) => {
-          const delta = deltas?.get(line.cardId)
+          const delta = line.isBaseVariant ? deltas?.get(line.cardId) : undefined
           return (
           <li
             key={line.id}
@@ -721,7 +716,12 @@ export function BinderCardList({
                   </span>
                   <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px]">{line.condition}</span>
                 </p>
-                <p className="mt-1 text-sm font-bold text-paper tabular-nums">{money(line.intercambio)}</p>
+                <p className="mt-1 truncate text-sm font-bold text-paper tabular-nums">
+                  {line.intercambio == null ? 'Sin precio' : money(line.intercambio)}
+                  {line.variant !== 'normal' ? (
+                    <span className="ml-1.5 text-[11px] font-normal text-muted">{variantLabel(line.variant)}</span>
+                  ) : null}
+                </p>
                 {delta ? <PriceDeltaPill delta={delta} money={money} /> : null}
               </div>
             </button>
@@ -940,7 +940,13 @@ function CardEditor({
   const [notes, setNotes] = useState(() => readBinderCardNote(line.id))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const options = VARIANTS.includes(variant) ? VARIANTS : [variant, ...VARIANTS]
+  const known = useCardVariants(line.cardId)
+  const fx = useFxRates()
+  const money = useFormatMoney()
+  const priceOf = (item: CardVariantPrice) => {
+    const mxn = quoteVariant(item, { rarity: known?.rarity ?? '', condition, language, fx }).intercambio
+    return mxn == null ? 'sin precio' : money(mxn)
+  }
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -995,7 +1001,7 @@ function CardEditor({
           void onSave({
             language,
             condition,
-            variant: variant || 'normal',
+            variant: resolveVariantId(variant, known?.variants ?? []),
             quantity: count,
             pricePaidMxn,
             gradingCompany,
@@ -1086,21 +1092,10 @@ function CardEditor({
                 ))}
               </div>
             </div>
-            <label className="text-xs text-muted">
-              Variante
-              <select
-                aria-label="Variante"
-                value={variant}
-                onChange={(event) => setVariant(event.target.value)}
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
-              >
-                {options.map((item) => (
-                  <option key={item} value={item}>
-                    {variantLabel(item)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div>
+              <p className="text-xs text-muted">Variante</p>
+              <VariantPicker variants={known?.variants ?? []} value={variant} onChange={setVariant} detail={priceOf} />
+            </div>
             <label className="text-xs text-muted">
               Precio de compra
               <input

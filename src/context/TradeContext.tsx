@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
+import { variantLabel } from '../services/cardVariants'
 import { safeGetItem, safeSetItem } from '../lib/storage'
 import type { ListingPhotoAsset } from '../services/mediaStorage'
 
@@ -52,6 +53,7 @@ type TradeApi = {
   add: (side: TradeSide, line: TradeDraft) => void
   setQuantity: (side: TradeSide, key: string, quantity: number) => void
   setCondition: (side: TradeSide, key: string, condition: CardCondition) => void
+  setVariant: (side: TradeSide, key: string, variantId: string, intercambio: number | null) => void
   fillImages: (cardId: string, imageUrl: string, imageFallbackUrl: string | null) => void
   setPercent: (side: TradeSide, percent: number) => void
   setCashDiff: (mxn: number) => void
@@ -312,6 +314,18 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     }))
   }, [])
 
+  const setVariant = useCallback((side: TradeSide, key: string, variantId: string, intercambio: number | null) => {
+    setSides((current) => ({
+      ...current,
+      // La copia enlazada de la carpeta es de otra variante: al cambiar se suelta el enlace.
+      [side]: current[side].map((line) =>
+        line.key === key
+          ? { ...line, variantId, variantLabel: variantLabel(variantId), intercambio, binderCardId: null }
+          : line,
+      ),
+    }))
+  }, [])
+
   const setPercent = useCallback((side: TradeSide, percent: number) => {
     const next = clampPercent(percent)
     if (side === 'give') setGivePercent(next)
@@ -388,6 +402,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       add,
       setQuantity,
       setCondition,
+      setVariant,
       fillImages,
       setPercent,
       setCashDiff,
@@ -410,6 +425,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
       add,
       setQuantity,
       setCondition,
+      setVariant,
       fillImages,
       setPercent,
       setCashDiff,

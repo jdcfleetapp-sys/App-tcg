@@ -6,14 +6,15 @@ import {
   cardImageSources,
   collectionTarget,
   getSetLogoCandidates,
-  quoteForCard,
   type CatalogSet,
   type SetCard,
-  type SetQuote,
 } from '../../services/sets'
+import { variantLabel } from '../../services/cardVariants'
+import type { SetEntry } from './setEntries'
 import { getChecklistVariants, loadChecklistVariantMeta } from './checklistVariants'
 
 export { getChecklistVariants, loadChecklistVariantMeta }
+import type { ChecklistVariantMeta } from './checklistVariants'
 export type { ChecklistVariantCard, ChecklistVariantMeta } from './checklistVariants'
 
 export type ChecklistTemplate = 'checklist' | 'binder'
@@ -23,9 +24,11 @@ export type ChecklistFilter = 'todas' | 'faltantes'
 export type ChecklistPdfInput = {
   set: CatalogSet
   title: string
-  cards: SetCard[]
-  quotes: SetQuote[]
-  ownedIds: Set<string>
+  /** Una entrada por carta, o por variante si `masterSet`. */
+  entries: SetEntry[]
+  masterSet: boolean
+  ownedKeys: Set<string>
+  money: (mxn: number) => string
   language: CardLanguage
   template: ChecklistTemplate
   mode: ChecklistMode
@@ -36,6 +39,9 @@ export type ChecklistPdfInput = {
 type PreparedCard = {
   number: string
   name: string
+  /** `Reverse Holo`; vacío en Normal o si la fuente no la dice. */
+  variant: string
+  price: string
   owned: boolean
   image: string | null
   checks: string[]
@@ -52,11 +58,11 @@ const CONCURRENCY = 7
 
 export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<void> {
   const synced = input.mode === 'synced'
-  const cards = input.cards.filter((card) => {
+  const entries = input.entries.filter((entry) => {
     if (!synced || input.filter !== 'faltantes') return true
-    return !input.ownedIds.has(card.id)
+    return !input.ownedKeys.has(entry.key)
   })
-  const prepared = await prepareCards(cards, input, collectionTarget(input.set))
+  const prepared = await prepareCards(entries, input, collectionTarget(input.set))
   const logo = await loadFirstImage(getSetLogoCandidates(input.set, input.language), false)
   const brand = await loadBrandMark()
   const qr = await QRCode.toDataURL(
@@ -71,8 +77,10 @@ export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<vo
   const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' })
   const perPage = input.template === 'binder' ? 9 : 20
   const pages = Math.max(1, Math.ceil(prepared.length / perPage))
-  const ownedCount = input.cards.filter((card) => input.ownedIds.has(card.id)).length
-  const progress = synced ? `${ownedCount} / ${input.cards.length}` : `${input.cards.length} cartas`
+  const unit = input.masterSet ? 'variantes' : 'cartas'
+  const ownedCount = input.entries.filter((entry) => input.ownedKeys.has(entry.key)).length
+  const count = synced ? `${ownedCount} / ${input.entries.length} ${unit}` : `${input.entries.length} ${unit}`
+  const progress = input.masterSet ? `Master Set  ·  ${count}` : count
   const date = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date())
 
   for (let page = 0; page < pages; page += 1) {
@@ -92,7 +100,7 @@ export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<vo
   }
 
   const kind = input.template === 'binder' ? 'binder' : 'checklist'
-  doc.save(`kardexia-checklist-${input.set.id}-${kind}.pdf`)
+  doc.save(`kardexia-checklist-${input.set.id}-${kind}${input.masterSet ? '-master' : ''}.pdf`)
 }
 
 export function sanitizePdfText(text: string): string {
@@ -130,48 +138,74 @@ export function sanitizePdfText(text: string): string {
   return out
 }
 
-async function prepareCards(cards: SetCard[], input: ChecklistPdfInput, total: number | null): Promise<PreparedCard[]> {
-  const prepared: PreparedCard[] = new Array(cards.length)
-  const meta = await loadChecklistVariantMeta(cards)
+async function prepareCards(entries: SetEntry[], input: ChecklistPdfInput, total: number | null): Promise<PreparedCard[]> {
+  const prepared: PreparedCard[] = new Array(entries.length)
+  const meta = await loadChecklistVariantMeta(entries.filter((entry) => entry.variants.length === 0).map((entry) => entry.card))
+  const priced = entries.some((entry) => entry.priceMxn != null)
+  // Las variantes de una carta comparten foto: se descarga una sola vez por tono.
+  const images = new Map<string, Promise<string | null>>()
+  const imageOf = (card: SetCard, gray: boolean) => {
+    const key = `${card.id}:${gray}`
+    const pending = images.get(key) ?? loadFirstImage(cardImageSources(card, input.language), gray)
+    images.set(key, pending)
+    return pending
+  }
   let done = 0
-  input.onProgress(0, cards.length)
+  input.onProgress(0, entries.length)
 
-  for (let start = 0; start < cards.length; start += CONCURRENCY) {
-    const batch = cards.slice(start, start + CONCURRENCY)
+  for (let start = 0; start < entries.length; start += CONCURRENCY) {
+    const batch = entries.slice(start, start + CONCURRENCY)
     await Promise.all(
-      batch.map(async (card, offset) => {
-        const owned = input.ownedIds.has(card.id)
-        const gray = input.mode === 'synced' && !owned
-        const image = await loadFirstImage(cardImageSources(card, input.language), gray)
-        const quote = quoteForCard(card, input.quotes)
-        const info = meta.get(card.id)
+      batch.map(async (entry, offset) => {
+        const { card, variantId } = entry
+        const owned = input.ownedKeys.has(entry.key)
         prepared[start + offset] = {
           number: collectorNumber(card, total),
           name: sanitizePdfText(input.language === 'EN' ? card.nameEn || card.name : card.name),
+          variant: variantId && (input.masterSet || variantId !== 'normal') ? sanitizePdfText(variantLabel(variantId)) : '',
+          price: entry.priceMxn != null ? input.money(entry.priceMxn) : priced ? 'Sin precio' : '',
           owned,
-          image,
-          checks: getChecklistVariants(
-            {
-              localId: card.localId,
-              name: card.name,
-              nameEn: card.nameEn,
-              rarity: info?.rarity || quote?.rarity || null,
-              reverse: info?.reverse ?? null,
-              holo: info?.holo ?? null,
-              normal: info?.normal ?? null,
-              variantIds: info?.variantIds ?? null,
-            },
-            input.set.cardCountOfficial,
-          ),
+          image: await imageOf(card, input.mode === 'synced' && !owned),
+          checks: input.masterSet && variantId ? ['Tengo'] : baseChecks(entry, meta.get(card.id), input.set.cardCountOfficial),
         }
       }),
     )
-    done = Math.min(cards.length, start + batch.length)
-    input.onProgress(done, cards.length)
+    done = Math.min(entries.length, start + batch.length)
+    input.onProgress(done, entries.length)
     await pause()
   }
 
   return prepared
+}
+
+const SHORT_VARIANT: Record<string, string> = {
+  'reverse-holofoil': 'Reverse',
+  unlimited: 'Ilim.',
+  unlimitedHolofoil: 'Ilim.',
+  shadowless: 'Shadowless',
+  shadowlessHolofoil: 'Shadowless',
+  '1stEdition': '1ª Ed.',
+  '1stEditionHolofoil': '1ª Ed.',
+}
+
+/** Casillas de la vista base: los acabados reales, o las reglas por rareza si la fuente no los lista. */
+function baseChecks(entry: SetEntry, info: ChecklistVariantMeta | undefined, officialCount: number | null): string[] {
+  const { card, variants } = entry
+  if (variants.length === 1) return ['Tengo']
+  if (variants.length > 1) return variants.map(({ id }) => SHORT_VARIANT[id] ?? variantLabel(id))
+  return getChecklistVariants(
+    {
+      localId: card.localId,
+      name: card.name,
+      nameEn: card.nameEn,
+      rarity: info?.rarity || entry.rarity || null,
+      reverse: info?.reverse ?? null,
+      holo: info?.holo ?? null,
+      normal: info?.normal ?? null,
+      variantIds: info?.variantIds ?? null,
+    },
+    officialCount,
+  )
 }
 
 async function loadBrandMark(): Promise<string | null> {
@@ -399,12 +433,14 @@ function drawCardSlot(
   doc.setTextColor(synced && !card.owned ? MUTED : INK)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(compact ? 7 : 8)
-  drawText(doc, card.number, x + 5, y + height - (compact ? 26 : 16))
+  const numberY = y + height - (compact ? 26 : 16)
+  drawText(doc, card.number, x + 5, numberY)
   doc.setFont('helvetica', 'normal')
+  if (card.price) drawText(doc, card.price, x + width - 5, numberY, { align: 'right' })
   doc.setFontSize(compact ? 6.5 : 7.5)
-  drawText(doc, clipToWidth(doc, card.name, width - 10), x + 5, y + height - (compact ? 16 : 7))
+  drawText(doc, fitName(doc, card.name, card.variant, width - 10), x + 5, y + height - (compact ? 16 : 7))
 
-  if (compact) drawPrintChecks(doc, card.checks, x + width - 5, y + height - 6)
+  if (compact) drawPrintChecks(doc, card.checks, x + width - 5, y + height - 6, width - 10)
 }
 
 function drawPlaceholder(doc: jsPDF, card: PreparedCard, x: number, y: number, w: number, h: number) {
@@ -441,7 +477,14 @@ function collectorNumber(card: SetCard, total: number | null): string {
   return total ? `${number}/${total}` : number
 }
 
-function drawPrintChecks(doc: jsPDF, labels: string[], right: number, baseline: number) {
+/** `Squirtle · Reverse Holo`: si no cabe se recorta el nombre, nunca la variante. */
+export function fitName(doc: jsPDF, name: string, variant: string, maxWidth: number): string {
+  if (!variant) return clipToWidth(doc, name, maxWidth)
+  const suffix = ` · ${variant}`
+  return `${clipToWidth(doc, name, maxWidth - doc.getTextWidth(suffix))}${suffix}`
+}
+
+function drawPrintChecks(doc: jsPDF, variants: string[], right: number, baseline: number, maxWidth: number) {
   const box = 5.5
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(6)
@@ -449,6 +492,8 @@ function drawPrintChecks(doc: jsPDF, labels: string[], right: number, baseline: 
   doc.setDrawColor(INK)
   doc.setLineWidth(0.6)
 
+  const needed = variants.reduce((sum, label) => sum + doc.getTextWidth(sanitizePdfText(label)) + box + 9, -7)
+  const labels = needed <= maxWidth ? variants : ['Tengo']
   let cursor = right
   for (let index = labels.length - 1; index >= 0; index -= 1) {
     const label = sanitizePdfText(labels[index] ?? '')

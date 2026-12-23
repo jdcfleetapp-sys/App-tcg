@@ -2,6 +2,7 @@ import { japaneseLocalLogo, localLogoUrl } from '../data/localLogoFiles'
 import { upgradeTcgplayerImage } from '../lib/cardImages'
 import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
+import { preferredVariant, sortVariants, variantOfPrice, type CardVariantPrice } from './cardVariants'
 import { CATALOG_TTL_MS } from '../lib/appCache'
 import { toJapaneseCardId } from '../lib/cardLanguage'
 import { readableJapaneseCardName } from '../data/pokemonNamesJa'
@@ -12,7 +13,7 @@ import { supabase } from '../lib/supabase'
 import { getFxRates } from './fx'
 
 const TTL_MS = CATALOG_TTL_MS
-const QUOTE_KEY = 'app_tcg_set_quotes_v2'
+const QUOTE_KEY = 'app_tcg_set_quotes_v3'
 const COVER_KEY = 'app_tcg_tcgcsv_covers_v1'
 const CARD_MEDIA_KEY = 'app_tcg_tcgcsv_cards_v2'
 const API = 'https://api.tcgdex.net/v2'
@@ -1019,6 +1020,26 @@ export type SetQuote = {
   label?: string
   marketUsd: number | null
   rarity: string
+  /** Acabados reales de la carta. Falta si la función todavía responde sin el detalle. */
+  variants?: CardVariantPrice[]
+}
+
+function readQuoteVariants(value: unknown): CardVariantPrice[] {
+  if (!Array.isArray(value)) return []
+  return sortVariants(
+    value.flatMap((row) => {
+      const item = row as { key?: unknown; marketUsd?: unknown } | null
+      if (typeof item?.key !== 'string' || !item.key.trim()) return []
+      const usd = item.marketUsd
+      return [{ id: item.key.trim(), tcgUsd: typeof usd === 'number' && Number.isFinite(usd) && usd > 0 ? usd : null, cmEur: null }]
+    }),
+  )
+}
+
+/** Variante de referencia de una carta del set y su precio en USD. */
+export function baseQuote(quote: SetQuote | null): { variantId: string | null; tcgUsd: number | null } {
+  const base = preferredVariant(quote?.variants ?? [])
+  return base ? { variantId: base.id, tcgUsd: base.tcgUsd } : { variantId: null, tcgUsd: quote?.marketUsd ?? null }
 }
 
 const quoteMemory = new Map<string, SetQuote[]>()
@@ -1052,13 +1073,23 @@ export async function loadSetQuotes(
       if (!Array.isArray(rows)) return []
       const quotes = rows.flatMap((row) => {
         if (!row || typeof row !== 'object') return []
-        const item = row as { number?: unknown; name?: unknown; label?: unknown; marketUsd?: unknown; rarity?: unknown }
+        const item = row as { number?: unknown; name?: unknown; label?: unknown; marketUsd?: unknown; rarity?: unknown; variants?: unknown }
         const number = typeof item.number === 'string' ? item.number : ''
         const name = typeof item.name === 'string' ? item.name : ''
         if (!number && !name) return []
         const marketUsd = typeof item.marketUsd === 'number' && Number.isFinite(item.marketUsd) && item.marketUsd > 0 ? item.marketUsd : null
         const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : undefined
-        return [{ number, name, label, marketUsd, rarity: typeof item.rarity === 'string' ? item.rarity : '' }]
+        const variants = readQuoteVariants(item.variants)
+        return [
+          {
+            number,
+            name,
+            label,
+            marketUsd,
+            rarity: typeof item.rarity === 'string' ? item.rarity : '',
+            ...(variants.length > 0 ? { variants } : {}),
+          },
+        ]
       })
       if (quotes.length > 0) {
         quoteMemory.set(key, quotes)
@@ -1081,6 +1112,8 @@ export type FeaturedCard = {
   imageFallbackUrl: string | null
   priceMxn: number | null
   rarity: string | null
+  /** Variante del precio mostrado; null si la fuente no la dice. */
+  variantId?: string | null
 }
 
 const FEATURED_SET_COUNT = 15
@@ -1204,7 +1237,7 @@ async function loadCachedFeatured(
   for (let from = 0; from < 4000; from += 1000) {
     const { data, error } = await supabase
       .from('card_prices_cache')
-      .select('card_id, name_en, name_es, set_name, local_id, rarity, image_url, tcg_usd, cm_eur, base_en_mxn, latam_mxn')
+      .select('card_id, name_en, name_es, set_name, local_id, rarity, image_url, tcg_usd, cm_eur, base_en_mxn, latam_mxn, variants_pricing')
       .range(from, from + 999)
       .abortSignal(AbortSignal.timeout(9000))
     if (error) break
@@ -1236,6 +1269,7 @@ async function loadCachedFeatured(
         imageFallbackUrl: imageUrl,
         priceMxn,
         rarity: typeof row.rarity === 'string' && row.rarity.trim() ? row.rarity.trim() : null,
+        variantId: variantOfPrice(row.variants_pricing, cacheNumber(row.tcg_usd), cacheNumber(row.cm_eur)),
       })
     }
     if (page.length < 1000) break
@@ -1262,11 +1296,12 @@ async function loadFeaturedFromSet(
     .map((card) => {
       const sources = cardImageSources(card, language)
       const quote = quoteForCard(card, quotes)
+      const base = baseQuote(quote)
       const priceMxn =
-        quote?.marketUsd != null
+        quote && base.tcgUsd != null
           ? calculateCardPrices({
-              tcgUsd: quote.marketUsd,
-              marketUsd: quote.marketUsd,
+              tcgUsd: base.tcgUsd,
+              marketUsd: base.tcgUsd,
               cmEur: null,
               usdToMxn: fx.usdToMxn,
               eurToMxn: fx.eurToMxn,
@@ -1285,6 +1320,7 @@ async function loadFeaturedFromSet(
         imageFallbackUrl: usableImageUrl(sources[1]) ?? usableImageUrl(card.imageMarket),
         priceMxn,
         rarity: quote?.rarity ?? null,
+        variantId: base.variantId,
       }
     })
     .filter((card) => Boolean(card.imageUrl) && card.priceMxn != null && card.priceMxn > 0)
@@ -1380,7 +1416,9 @@ export function quoteForCard(card: SetCard, quotes: SetQuote[]): SetQuote | null
   const number = normalizeCollector(card.localId)
   const name = marketNameKey(card.nameEn || card.name)
   const byNumber = quotes.filter((quote) => quote.number === number)
-  const named = byNumber.find((quote) => quote.name === name || quote.name.startsWith(`${name} `))
+  const sameName = byNumber.filter((quote) => quote.name === name || quote.name.startsWith(`${name} `))
+  // `Squirtle (Poke Ball Pattern)` comparte número con `Squirtle`: gana el producto sin paréntesis.
+  const named = sameName.find((quote) => !quote.label?.includes('(')) ?? sameName[0]
   if (named) return named
   if (byNumber.length === 1) return byNumber[0]
   const byName = quotes.filter((quote) => quote.name === name || quote.name.replace(/\s+\d{1,3}[a-z]?$/, '') === name)

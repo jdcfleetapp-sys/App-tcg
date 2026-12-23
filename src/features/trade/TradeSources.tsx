@@ -430,7 +430,7 @@ export function TradeSources({
                         />
                         <p className="mt-2 line-clamp-1 text-sm font-semibold text-paper">{line.name}</p>
                         <p className="mt-0.5 text-[11px] text-muted">
-                          {line.language} · x{line.quantity}
+                          {line.language} · {variantLabel(line.variant)} · x{line.quantity}
                         </p>
                         <p className="mt-0.5 text-sm font-semibold text-paper tabular-nums">{money(line.intercambio)}</p>
                       </button>

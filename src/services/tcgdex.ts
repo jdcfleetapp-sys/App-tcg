@@ -2,6 +2,7 @@ import { calculateCardPrices, type CardLanguage, type PriceConfidence } from '..
 import {
   declaredVariantIds,
   extractVariantPrices,
+  mergeMarketPrices,
   parseStoredVariants,
   preferredVariant,
   variantLabel,
@@ -676,61 +677,16 @@ type TcgcsvVariant = {
   marketUsd: number | null
 }
 
-const VARIANT_RANK = [
-  'normal',
-  'holofoil',
-  'reverse-holofoil',
-  'unlimited',
-  'unlimitedHolofoil',
-  'shadowlessHolofoil',
-  'shadowless',
-  '1stEdition',
-  '1stEditionHolofoil',
-  'wPromo',
-]
-
-function variantRank(id: string): number {
-  const index = VARIANT_RANK.indexOf(id)
-  return index === -1 ? VARIANT_RANK.length : index
-}
-
-function sortVariants(variants: CardVariantPrice[]): CardVariantPrice[] {
-  return [...variants].sort((a, b) => variantRank(a.id) - variantRank(b.id) || a.id.localeCompare(b.id))
-}
-
 function cachePricingSource(value: unknown): PriceSource | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const source = (value as { source?: unknown }).source
   return source === 'tcgcsv' || source === 'tcgdex' ? source : null
 }
 
-function cmEurForVariant(id: string, fallback: CardVariantPrice[]): number | null {
-  const direct = fallback.find((variant) => variant.id === id)?.cmEur
-  if (direct != null) return direct
-  const holo =
-    id === 'holofoil' ||
-    id === 'unlimitedHolofoil' ||
-    id === 'shadowlessHolofoil' ||
-    id === '1stEditionHolofoil' ||
-    id === 'reverse-holofoil'
-  if (holo) {
-    return (
-      fallback.find((variant) => variant.id === 'holofoil' && variant.cmEur != null)?.cmEur ??
-      fallback.find((variant) => variant.id === '1stEditionHolofoil' && variant.cmEur != null)?.cmEur ??
-      fallback.find((variant) => variant.cmEur != null && variant.id !== 'normal')?.cmEur ??
-      null
-    )
-  }
-  return fallback.find((variant) => variant.id === 'normal')?.cmEur ?? null
-}
-
 function applyTcgcsv(rows: TcgcsvVariant[], fallback: CardVariantPrice[]): CardVariantPrice[] {
-  return sortVariants(
-    rows.map((row) => ({
-      id: row.key,
-      tcgUsd: row.marketUsd,
-      cmEur: cmEurForVariant(row.key, fallback),
-    })),
+  return mergeMarketPrices(
+    rows.map((row) => ({ id: row.key, tcgUsd: row.marketUsd })),
+    fallback,
   )
 }
 
@@ -759,9 +715,10 @@ async function quoteFromSetMarket(
       },
       quotes,
     )
-    if (match?.marketUsd == null) return null
-    const preferred = preferredVariant(fallback)
-    return applyTcgcsv([{ key: preferred?.id ?? 'holo', label: preferred?.id ?? 'holo', marketUsd: match.marketUsd }], fallback)
+    if (match?.variants?.length) return mergeMarketPrices(match.variants, fallback)
+    // Un precio sin acabado solo sirve cuando la carta tiene una única variante.
+    if (match?.marketUsd == null || fallback.length > 1) return null
+    return mergeMarketPrices([{ id: fallback[0]?.id ?? 'normal', tcgUsd: match.marketUsd }], fallback)
   } catch {
     return null
   }
@@ -902,8 +859,8 @@ async function cacheToDetail(
     rarity: row.rarity ?? '',
     imageUrl: preferMarket ? marketImage : images.imageUrl,
     imageFallbackUrl: preferMarket ? images.imageUrl ?? images.imageFallbackUrl : images.imageFallbackUrl ?? marketImage,
-    tcgUsd: preferredVariant(variants)?.tcgUsd ?? positive(row.tcg_usd),
-    cmEur: preferredVariant(variants)?.cmEur ?? positive(row.cm_eur),
+    tcgUsd: variants.length > 0 ? (preferredVariant(variants)?.tcgUsd ?? null) : positive(row.tcg_usd),
+    cmEur: variants.length > 0 ? (preferredVariant(variants)?.cmEur ?? null) : positive(row.cm_eur),
     variants,
     declaredVariants: declared,
     priceSource,

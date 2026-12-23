@@ -180,7 +180,14 @@ export function useActiveBinder() {
   return { ...current, active }
 }
 
-export function stackForCard(cards: BinderCardRow[], cardId: string): BinderCardRow | null {
+/** Copias de la variante base si se conoce; `normal` es el valor de los registros viejos. */
+export function stackForCard(cards: BinderCardRow[], cardId: string, baseVariant?: string | null): BinderCardRow | null {
+  if (baseVariant) {
+    const rows = cards.filter(
+      (card) => card.card_id === cardId && (card.variant === baseVariant || card.variant === 'normal'),
+    )
+    return rows.find((card) => card.condition === 'NM') ?? rows[0] ?? null
+  }
   return (
     cards.find(
       (card) =>
@@ -337,12 +344,12 @@ export async function addToActiveBinder(input: {
   return binder
 }
 
-export async function addDefaultCopy(cardId: string, language: CardLanguage = 'ES-LATAM') {
+export async function addDefaultCopy(cardId: string, language: CardLanguage = 'ES-LATAM', variant = 'normal') {
   return addToActiveBinder({
     cardId,
     language,
     condition: 'NM',
-    variant: 'normal',
+    variant,
   })
 }
 

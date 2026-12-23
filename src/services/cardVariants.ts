@@ -96,8 +96,95 @@ export function variantLabel(id: string): string {
   return LABELS[id] ?? id
 }
 
+function hasPrice(variant: CardVariantPrice): boolean {
+  return variant.tcgUsd != null || variant.cmEur != null
+}
+
+/** Variante base: Normal si tiene precio, después la primera con precio. */
 export function preferredVariant(variants: CardVariantPrice[]): CardVariantPrice | null {
-  return variants.find((variant) => variant.id === 'normal') ?? variants[0] ?? null
+  return (
+    variants.find((variant) => variant.id === 'normal' && hasPrice(variant)) ??
+    variants.find(hasPrice) ??
+    variants.find((variant) => variant.id === 'normal') ??
+    variants[0] ??
+    null
+  )
+}
+
+/** La misma impresión según la fuente: TCGdex dice Holo donde TCGplayer dice Ilimitada Holo. */
+const TWIN: Record<string, string> = {
+  holofoil: 'unlimitedHolofoil',
+  unlimitedHolofoil: 'holofoil',
+  normal: 'unlimited',
+  unlimited: 'normal',
+}
+
+/**
+ * Variante real de un registro guardado. `normal` era el valor por defecto, así que en una carta sin
+ * Normal apunta a su variante base. Cualquier otra que no exista devuelve null: queda sin precio.
+ */
+export function resolveVariant(stored: string, variants: CardVariantPrice[]): CardVariantPrice | null {
+  const id = stored.trim() || 'normal'
+  return (
+    variants.find((variant) => variant.id === id) ??
+    variants.find((variant) => variant.id === TWIN[id]) ??
+    (id === 'normal' ? preferredVariant(variants) : null)
+  )
+}
+
+export function resolveVariantId(stored: string, variants: CardVariantPrice[]): string {
+  return resolveVariant(stored, variants)?.id ?? (stored.trim() || 'normal')
+}
+
+/** `Squirtle · Reverse Holo`. Los registros sin variante explícita (`normal`) dejan solo el nombre. */
+export function nameWithVariant(name: string, variantId: string | null | undefined): string {
+  return variantId && variantId !== 'normal' ? `${name} · ${variantLabel(variantId)}` : name
+}
+
+/**
+ * Cardmarket publica dos series por carta: la impresión principal y la foil. Cada una va a una sola
+ * variante; las demás quedan sin EUR en lugar de repetir el de otra.
+ */
+function splitEur(ids: string[], standard: number | null, foil: number | null): Map<string, number> {
+  const foils = ids.filter((id) => HOLO_IDS.has(id))
+  const plain = ids.find((id) => !HOLO_IDS.has(id))
+  const foilId = foils.includes('reverse-holofoil') ? 'reverse-holofoil' : foils[0]
+  const mainId = plain ?? foils.find((id) => id !== foilId) ?? (foil == null ? foilId : undefined)
+  const out = new Map<string, number>()
+  if (foilId && foil != null) out.set(foilId, foil)
+  if (mainId && standard != null) out.set(mainId, standard)
+  return out
+}
+
+/** Une los USD de TCGplayer con los EUR ya leídos de Cardmarket, sin repetir un EUR en dos variantes. */
+export function mergeMarketPrices(
+  rows: { id: string; tcgUsd: number | null }[],
+  european: CardVariantPrice[],
+): CardVariantPrice[] {
+  const eur = (id: string) => european.find((variant) => variant.id === id)?.cmEur ?? null
+  const has = (id: string) => rows.some((row) => row.id === id)
+  const onlyRow = rows.length === 1
+  // Carta sin Normal cuyas dos series llegaron como Normal y Holo: son la Holo y su Reverse.
+  const shifted =
+    !has('normal') && has('holofoil') && has('reverse-holofoil') && eur('normal') != null && eur('reverse-holofoil') == null
+  return sortVariants(
+    rows.map(({ id, tcgUsd }) => {
+      const twin = TWIN[id]
+      if (shifted && id === 'holofoil') return { id, tcgUsd, cmEur: eur('normal') }
+      if (shifted && id === 'reverse-holofoil') return { id, tcgUsd, cmEur: eur('holofoil') }
+      let cmEur = eur(id) ?? (twin && !has(twin) ? eur(twin) : null)
+      // Sin acabado declarado, la serie foil de Cardmarket llega como Holo y puede ser la Reverse.
+      if (cmEur == null && id === 'reverse-holofoil' && !has('holofoil') && !has('unlimitedHolofoil')) {
+        cmEur = eur('holofoil')
+      }
+      if (cmEur == null && onlyRow && european.length === 1) cmEur = european[0].cmEur
+      return { id, tcgUsd, cmEur }
+    }),
+  )
+}
+
+export function sortVariants(variants: CardVariantPrice[]): CardVariantPrice[] {
+  return [...variants].sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id))
 }
 
 function rank(id: string): number {
@@ -166,9 +253,6 @@ function fromCard(card: VariantSource | null | undefined): CardVariantPrice[] {
     }
   }
 
-  const eurFor = (id: string): number | null =>
-    namedEur.get(id) ?? (HOLO_IDS.has(id) ? (holo ?? standard) : standard)
-
   if (tcg.size === 0 && namedEur.size === 0) {
     const rows: CardVariantPrice[] = []
     if (standard != null) rows.push({ id: 'normal', tcgUsd: null, cmEur: standard })
@@ -176,15 +260,15 @@ function fromCard(card: VariantSource | null | undefined): CardVariantPrice[] {
     return rows
   }
 
-  const ids = new Set<string>([...tcg.keys(), ...namedEur.keys()])
-  return [...ids]
-    .map((id) => ({
+  const ids = [...new Set<string>([...tcg.keys(), ...namedEur.keys()])].sort((a, b) => rank(a) - rank(b))
+  const eur = splitEur(ids, standard, holo)
+  return sortVariants(
+    ids.map((id) => ({
       id,
       tcgUsd: tcg.get(id) ?? null,
-      cmEur: eurFor(id),
-    }))
-    .filter((row) => row.tcgUsd != null || row.cmEur != null)
-    .sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id))
+      cmEur: namedEur.get(id) ?? eur.get(id) ?? null,
+    })),
+  )
 }
 
 export function extractVariantPrices(
@@ -211,6 +295,15 @@ export function declaredVariantIds(
   return [...ids].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
 }
 
+/** Variante a la que pertenece el precio suelto del caché, si coincide con alguna guardada. */
+export function variantOfPrice(stored: unknown, tcgUsd: number | null, cmEur: number | null): string | null {
+  const variants = parseStoredVariants(stored)?.variants ?? []
+  const same = (variant: CardVariantPrice) => (tcgUsd != null ? variant.tcgUsd === tcgUsd : variant.cmEur === cmEur)
+  if (tcgUsd == null && cmEur == null) return null
+  const base = preferredVariant(variants)
+  return base && same(base) ? base.id : (variants.find(same)?.id ?? null)
+}
+
 export function parseStoredVariants(value: unknown): { variants: CardVariantPrice[]; declared: string[] } | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as { variants?: unknown; declared?: unknown }
@@ -231,6 +324,5 @@ export function parseStoredVariants(value: unknown): { variants: CardVariantPric
     ? record.declared.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
     : []
 
-  variants.sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id))
-  return { variants, declared }
+  return { variants: sortVariants(variants), declared }
 }

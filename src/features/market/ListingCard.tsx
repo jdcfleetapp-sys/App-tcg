@@ -1,5 +1,6 @@
 import { useFormatMoney } from '../../context/PreferencesContext'
 import type { MarketListing } from '../../services/market'
+import { variantLabel } from '../../services/cardVariants'
 import { listingGrade } from './listingContact'
 import { StoreBadge } from './StoreBadge'
 
@@ -22,7 +23,12 @@ export function ListingCard({ listing, onOpen }: { listing: MarketListing; onOpe
           </button>
         </h3>
         <p className="mt-0.5 truncate text-xs text-muted">
-          {[listing.setName, listing.language, listingGrade(listing)].filter(Boolean).join(' · ')}
+          {[
+            listing.variant === 'normal' ? null : variantLabel(listing.variant),
+            listing.setName,
+            listing.language,
+            listingGrade(listing),
+          ].filter(Boolean).join(' · ')}
         </p>
         <p className="mt-1.5 font-display text-xl leading-none font-semibold text-paper tabular-nums">
           {listing.priceMxn == null ? 'Sin precio' : money(listing.priceMxn)}

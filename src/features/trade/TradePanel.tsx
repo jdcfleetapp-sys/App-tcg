@@ -7,6 +7,8 @@ import { amountInCurrency, type CardCondition, type DisplayCurrency } from '../.
 import { currencyToMxn, type FxRates } from '../../services/fx'
 import { CONDITIONS } from '../../lib/conditions'
 import { pillStyle } from '../../lib/pillStyle'
+import { resolveVariantId, variantLabel } from '../../services/cardVariants'
+import { quoteVariant, useCardVariants } from '../../services/variantPrices'
 import { listMyBinders, type BinderRow } from '../../services/binders'
 import { closeTrade, type CloseTradeResult } from '../../services/trades'
 import { getFxRates, peekFxRates } from '../../services/fx'
@@ -327,6 +329,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               onPercent={(value) => trade.setPercent('give', value)}
               onQuantity={(key, quantity) => trade.setQuantity('give', key, quantity)}
               onCondition={(key, condition) => trade.setCondition('give', key, condition)}
+              onVariant={(key, variantId, mxn) => trade.setVariant('give', key, variantId, mxn)}
               onMove={(key) => trade.move('give', key)}
               onRemove={(key) => trade.remove('give', key)}
             />
@@ -345,6 +348,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               onPercent={(value) => trade.setPercent('receive', value)}
               onQuantity={(key, quantity) => trade.setQuantity('receive', key, quantity)}
               onCondition={(key, condition) => trade.setCondition('receive', key, condition)}
+              onVariant={(key, variantId, mxn) => trade.setVariant('receive', key, variantId, mxn)}
               onMove={(key) => trade.move('receive', key)}
               onRemove={(key) => trade.remove('receive', key)}
             />
@@ -546,6 +550,7 @@ function TradeColumn({
   onPercent,
   onQuantity,
   onCondition,
+  onVariant,
   onMove,
   onRemove,
 }: {
@@ -563,6 +568,7 @@ function TradeColumn({
   onPercent: (value: number) => void
   onQuantity: (key: string, quantity: number) => void
   onCondition: (key: string, condition: CardCondition) => void
+  onVariant: (key: string, variantId: string, intercambio: number | null) => void
   onMove: (key: string) => void
   onRemove: (key: string) => void
 }) {
@@ -646,6 +652,7 @@ function TradeColumn({
                     </option>
                   ))}
                 </select>
+                <LineVariant line={line} fx={fx} onChange={(id, mxn) => onVariant(line.key, id, mxn)} />
                 <button
                   type="button"
                   aria-label={`Mover ${line.name} al otro lado`}
@@ -669,6 +676,42 @@ function TradeColumn({
         ))}
       </ul>
     </div>
+  )
+}
+
+/** Selector con las variantes de la carta. Si solo hay una, ya está escrita junto al número. */
+function LineVariant({
+  line,
+  fx,
+  onChange,
+}: {
+  line: TradeLine
+  fx: FxRates
+  onChange: (variantId: string, intercambio: number | null) => void
+}) {
+  const known = useCardVariants(line.cardId)
+  if (!known || known.variants.length < 2) return null
+  const active = resolveVariantId(line.variantId, known.variants)
+  const listed = known.variants.some((variant) => variant.id === active)
+  return (
+    <select
+      aria-label={`Variante de ${line.name}`}
+      value={active}
+      onChange={(event) => {
+        const next = known.variants.find((variant) => variant.id === event.target.value)
+        if (!next) return
+        const quote = quoteVariant(next, { rarity: known.rarity, condition: line.condition, language: line.language, fx })
+        onChange(next.id, quote.intercambio)
+      }}
+      className="max-w-36 rounded-lg border border-line bg-subtle px-2 py-1 text-[12px] text-paper"
+    >
+      {listed ? null : <option value={active}>{variantLabel(active)}</option>}
+      {known.variants.map((variant) => (
+        <option key={variant.id} value={variant.id}>
+          {variantLabel(variant.id)}
+        </option>
+      ))}
+    </select>
   )
 }
 

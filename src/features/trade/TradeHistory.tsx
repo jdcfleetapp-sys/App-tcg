@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import { getFxRates } from '../../services/fx'
-import { variantLabel } from '../../services/cardVariants'
+import { nameWithVariant } from '../../services/cardVariants'
 import { listMyTrades, type ClosedTrade } from '../../services/trades'
 import { CardImage } from '../search/CardImage'
 import { downloadTradePng, tradeShareText } from './shareTrade'
@@ -248,10 +248,10 @@ function ReceiptSide({
             />
             <div className="min-w-0">
               <p className="line-clamp-2 text-xs font-semibold text-paper">
-                {item.quantity}× {item.cardName}
+                {item.quantity}× {nameWithVariant(item.cardName, item.variant)}
               </p>
               <p className="mt-0.5 text-[10px] text-muted">
-                {item.condition} · {item.language} · {variantLabel(item.variant)}
+                {item.condition} · {item.language}
               </p>
               <p className="mt-0.5 text-xs font-semibold text-paper tabular-nums">{money(peso(item.unitValueMxn) * item.quantity)}</p>
             </div>

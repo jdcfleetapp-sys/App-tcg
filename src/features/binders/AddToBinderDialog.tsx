@@ -2,7 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { GRADING_COMPANIES, gradesFor, type GradingCompany } from '../../lib/grading'
-import { variantLabel } from '../../services/cardVariants'
+import { VariantPicker } from '../../components/VariantPicker'
 import {
   addBinderCard,
   createBinder,
@@ -313,23 +313,7 @@ export function AddToBinderDialog({
             ) : null}
 
             <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Variante</p>
-            {variants.length > 1 ? (
-              <div className="mt-2 flex flex-wrap gap-px bg-line">
-                {variants.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={variant === item.id}
-                    onClick={() => setVariant(item.id)}
-                    className={`min-w-[5.5rem] flex-1 py-2 font-mono text-[12px] ${variant === item.id ? 'bg-lime text-ink' : 'bg-ink text-muted'}`}
-                  >
-                    {variantLabel(item.id)}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 font-mono text-sm text-paper">{variantLabel(variant || 'normal')}</p>
-            )}
+            <VariantPicker variants={variants} value={variant || 'normal'} onChange={setVariant} />
 
             <div className="mt-4 grid grid-cols-2 gap-3">
               <label className="block font-mono text-[10px] tracking-[0.16em] text-muted uppercase" htmlFor="binder-qty">

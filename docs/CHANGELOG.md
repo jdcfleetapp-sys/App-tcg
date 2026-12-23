@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Variantes con su propio precio y Master Set
+
+- **Bloque:** Explorar, Expansiones, Carpetas, Cambios, Mercado, Escanear, PDF, Edge Function, docs.
+- **Resumen:** Cada carta ofrece solo las variantes que trae la fuente (`Normal`, `Holo`, `Reverse Holo`, `Ilimitada`, `Shadowless`, `1ª Edición` y sus versiones Holo), cada una con su precio; si no tiene, dice `Sin precio` y ya no hereda el de otra. Explorar y Expansiones siguen con una tarjeta por carta e indican la variante cuando no es Normal. Ficha, Carpetas, Cambios y Publicar en Mercado tienen selector de variante. Carpetas cuenta cada variante por separado. Expansiones suma `Ver variantes (Master Set)`, apagado por defecto y recordado en el dispositivo. El checklist PDF respeta la vista elegida, y el resumen y PNG de Cambios ponen la variante junto al nombre y parten los renglones largos. Una copia guardada como `normal` en una carta sin versión Normal usa la variante principal. Sin migración: la columna `variant` ya existía. La Edge Function `tcgcsv-prices` (versión 21, desplegada) devuelve las variantes de toda la expansión.
+- **Archivos:** `supabase/functions/tcgcsv-prices/*`, `src/services/cardVariants.ts`, `src/services/cardVariants.test.ts`, `src/services/variantPrices.ts`, `src/services/tcgdex.ts`, `src/services/sets.ts`, `src/services/priceHistory.ts`, `src/components/VariantPicker.tsx`, `src/context/TradeContext.tsx`, `src/context/activeBinder.tsx`, `src/features/search/*`, `src/features/sets/*`, `src/features/binders/*`, `src/features/trade/*`, `src/features/market/*`, `src/features/scanner/ScannerPanel.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — La app ya no se queda en versiones viejas
 
 - **Bloque:** PWA, Vercel, App, docs.

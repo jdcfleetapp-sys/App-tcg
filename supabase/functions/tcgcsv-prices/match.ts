@@ -388,6 +388,8 @@ export type SetQuote = {
   label?: string
   marketUsd: number | null
   rarity: string
+  /** Acabados que TCGplayer lista para la carta, cada uno con su precio o null. */
+  variants: TcgcsvVariant[]
 }
 
 function productRarity(product: TcgcsvProduct): string {
@@ -409,24 +411,58 @@ function marketForProduct(rows: TcgcsvPrice[]): number | null {
   return null
 }
 
-/** Una fila por carta del grupo, con el precio Normal cuando existe. */
-export function setQuotes(catalog: GroupCatalog): SetQuote[] {
-  const pricesByProduct = new Map<number, TcgcsvPrice[]>()
+function pricesById(catalog: GroupCatalog): Map<number, TcgcsvPrice[]> {
+  const map = new Map<number, TcgcsvPrice[]>()
   for (const price of catalog.prices) {
-    const list = pricesByProduct.get(price.productId) ?? []
+    const list = map.get(price.productId) ?? []
     list.push(price)
-    pricesByProduct.set(price.productId, list)
+    map.set(price.productId, list)
+  }
+  return map
+}
+
+function subtypeRows(groupName: string, prices: TcgcsvPrice[]): SubtypeRow[] {
+  return prices.flatMap((price) => {
+    const subTypeName = price.subTypeName?.trim()
+    return subTypeName ? [{ groupName, subTypeName, marketUsd: marketUsdOf(price) }] : []
+  })
+}
+
+/**
+ * Una fila por carta del grupo, con el precio Normal cuando existe y el detalle por acabado.
+ * `extras` son grupos hermanos con las mismas cartas (Base Set Shadowless).
+ */
+export function setQuotes(catalog: GroupCatalog, extras: GroupCatalog[] = []): SetQuote[] {
+  const pricesByProduct = pricesById(catalog)
+  const siblings = new Map<string, SubtypeRow[]>()
+  for (const extra of extras) {
+    const prices = pricesById(extra)
+    for (const product of extra.products) {
+      const raw = productNumber(product)
+      if (!raw) continue
+      const key = `${normalizeCollector(raw)}|${productNameKey(product.name)}`
+      const rows = siblings.get(key) ?? []
+      rows.push(...subtypeRows(extra.group.name, prices.get(product.productId) ?? []))
+      siblings.set(key, rows)
+    }
   }
   const quotes: SetQuote[] = []
   for (const product of catalog.products) {
     const raw = productNumber(product)
     if (!raw) continue
+    const number = normalizeCollector(raw)
+    const name = productNameKey(product.name)
+    const prices = pricesByProduct.get(product.productId) ?? []
     quotes.push({
-      number: normalizeCollector(raw),
-      name: productNameKey(product.name),
+      number,
+      name,
       label: product.name.trim(),
-      marketUsd: marketForProduct(pricesByProduct.get(product.productId) ?? []),
+      marketUsd: marketForProduct(prices),
       rarity: productRarity(product),
+      variants: variantsFromRows([
+        ...subtypeRows(catalog.group.name, prices),
+        ...(siblings.get(`${number}|${name}`) ?? []),
+      ]),
     })
   }
   return quotes
@@ -522,12 +558,14 @@ function mapSubtype(
   return { key: label, label }
 }
 
+type SubtypeRow = { groupName: string; subTypeName: string; marketUsd: number | null }
+
 export function variantsFromCatalogs(
   localId: string,
   cardNameEn: string,
   catalogs: GroupCatalog[],
 ): TcgcsvVariant[] {
-  const raw: { groupName: string; subTypeName: string; marketUsd: number | null }[] = []
+  const raw: SubtypeRow[] = []
 
   for (const catalog of catalogs) {
     const products = catalog.products.filter(
@@ -546,6 +584,10 @@ export function variantsFromCatalogs(
     }
   }
 
+  return variantsFromRows(raw)
+}
+
+function variantsFromRows(raw: SubtypeRow[]): TcgcsvVariant[] {
   const hasFirst = raw.some((row) => foldName(row.subTypeName).startsWith('1st edition'))
   const hasShadowless = raw.some((row) => foldName(row.groupName) === 'base set shadowless')
   const byKey = new Map<string, TcgcsvVariant & { priority: number }>()

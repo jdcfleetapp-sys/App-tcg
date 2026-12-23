@@ -21,7 +21,7 @@ import {
   type DisplayCurrency,
   type PriceQuote,
 } from '../../engine/priceEngine'
-import { preferredVariant, variantLabel } from '../../services/cardVariants'
+import { preferredVariant, resolveVariantId, variantLabel } from '../../services/cardVariants'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
 import { loadGradedPrice, type GradedPriceResult } from '../../services/gradedPrices'
@@ -128,6 +128,8 @@ export function CardSheet({
   const { requestBrowse, openPublish, canPublish } = useMarketIntent()
   const prefs = usePreferences()
   const binder = useActiveBinder()
+  const previewRef = useRef(preview)
+  previewRef.current = preview
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
   const [detail, setDetail] = useState<CardDetail | null>(null)
@@ -205,7 +207,11 @@ export function CardSheet({
       .then((next) => {
         if (!active) return
         setDetail(next)
-        setVariantId(preferredVariant(next.variants)?.id ?? 'normal')
+        const opened = previewRef.current?.variantId
+        const wanted = opened ? resolveVariantId(opened, next.variants) : null
+        setVariantId(
+          next.variants.find((item) => item.id === wanted)?.id ?? preferredVariant(next.variants)?.id ?? 'normal',
+        )
       })
       .catch((reason: unknown) => {
         if (!active) return
@@ -251,9 +257,11 @@ export function CardSheet({
   }, [cardId, language])
 
   useEffect(() => {
+    if (!detail && !error) return
     let active = true
     setHistoryStatus('loading')
-    void loadCardPriceHistory(cardId, variantId, language)
+    const isBase = (preferredVariant(detail?.variants ?? [])?.id ?? 'normal') === variantId
+    void loadCardPriceHistory(cardId, variantId, language, isBase)
       .then((rows) => {
         if (!active) return
         setHistoryPoints(rows)
@@ -267,7 +275,7 @@ export function CardSheet({
     return () => {
       active = false
     }
-  }, [cardId, language, variantId])
+  }, [cardId, detail, error, language, variantId])
 
   useEffect(() => {
     if (!session) {
@@ -321,8 +329,9 @@ export function CardSheet({
   const selected =
     detail?.variants.find((item) => item.id === variantId) ?? preferredVariant(detail?.variants ?? [])
   const activeVariant = selected?.id ?? variantId
-  const selectedUsd = selected?.tcgUsd ?? detail?.tcgUsd ?? null
-  const selectedCm = selected?.cmEur ?? detail?.cmEur ?? null
+  // Con variantes conocidas nunca se usa el precio suelto de la carta: es el de la base.
+  const selectedUsd = selected ? selected.tcgUsd : (detail?.tcgUsd ?? null)
+  const selectedCm = selected ? selected.cmEur : (detail?.cmEur ?? null)
   const marketUsd = detail?.priceSource === 'tcgcsv' ? selectedUsd : null
   const money = (mxn: number | null | undefined) => formatDisplayAmount(mxn, prefs.currency, fx)
   const quote: PriceQuote | null = detail
@@ -388,7 +397,9 @@ export function CardSheet({
   const rarityText =
     language === 'EN' || language === 'JP' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
   const pending = !detail && !error
-  const headlineMxn = detail ? (quote?.intercambio ?? preview?.priceMxn ?? null) : (preview?.priceMxn ?? null)
+  const headlineMxn = detail
+    ? (quote?.intercambio ?? (selected ? null : (preview?.priceMxn ?? null)))
+    : (preview?.priceMxn ?? null)
   const change = historyChange(filterHistory(historyPoints ?? [], range))
   const setId = setIdFromCard(detail?.id || preview?.id || cardId)
   const stack =
@@ -397,7 +408,7 @@ export function CardSheet({
         card.card_id === cardId &&
         card.language === language &&
         card.condition === condition &&
-        card.variant === activeVariant &&
+        resolveVariantId(card.variant, detail?.variants ?? []) === activeVariant &&
         sameSlab(card, { gradingCompany, grade }),
     ) ?? null
 
@@ -540,7 +551,9 @@ export function CardSheet({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <div>
-              <p className="font-display text-3xl leading-none text-paper tabular-nums transition-opacity duration-300">{money(headlineMxn)}</p>
+              <p className="font-display text-3xl leading-none text-paper tabular-nums transition-opacity duration-300">
+                {headlineMxn == null && detail ? 'Sin precio' : money(headlineMxn)}
+              </p>
               {change != null ? (
                 <p className={`mt-1 font-mono text-sm tabular-nums ${change >= 0 ? 'text-up' : 'text-down'}`}>
                   {change >= 0 ? '+' : ''}
@@ -759,7 +772,9 @@ export function CardSheet({
               </dl>
             )}
             {quote?.intercambio == null && !pending ? (
-              <p className="mt-2 text-sm text-muted">No hay precio de referencia para esta carta.</p>
+              <p className="mt-2 text-sm text-muted">{(detail?.variants.length ?? 0) > 1
+                  ? 'Esta variante no tiene precio de referencia.'
+                  : 'No hay precio de referencia para esta carta.'}</p>
             ) : null}
             {prefs.marketEnabled && detail && market && market.activeCount > 0 ? (
               <button

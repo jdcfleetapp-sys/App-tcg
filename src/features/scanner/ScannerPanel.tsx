@@ -3,10 +3,11 @@ import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
 import { persistResolvedCardImage } from '../binders/binderCatalog'
 import { usePreferences } from '../../context/PreferencesContext'
-import { calculateCardPrices, formatDisplayAmount, type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
+import { formatDisplayAmount, type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { supabase } from '../../lib/supabase'
-import { preferredVariant, variantLabel } from '../../services/cardVariants'
+import { preferredVariant, variantLabel, type CardVariantPrice } from '../../services/cardVariants'
+import { quoteVariant } from '../../services/variantPrices'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardDetail, type CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
@@ -27,7 +28,7 @@ const QUOTA_MESSAGE = 'Se agotaron las lecturas de hoy. El escaneo automático s
 
 type Screen = 'camera' | 'review'
 
-type VariantChoice = { id: string; label: string }
+type VariantChoice = { id: string; label: string; priceMxn: number | null }
 
 type ScanItem = {
   id: string
@@ -309,7 +310,7 @@ export function ScannerPanel({
         selectedId: matched.selected?.id ?? null,
         confidence: matched.confidence,
         priceMxn: quote?.priceMxn ?? null,
-        variants: quote?.variants ?? [{ id: 'normal', label: 'Normal' }],
+        variants: quote?.variants ?? [{ id: 'normal', label: 'Normal', priceMxn: null }],
         variant: quote?.variant ?? 'normal',
         language,
         message: matched.selected ? '' : 'No encontré esa carta en el catálogo.',
@@ -854,7 +855,10 @@ function ReviewRow({
               Variante
               <select
                 value={item.variant}
-                onChange={(event) => onChange({ variant: event.target.value })}
+                onChange={(event) => {
+                  const next = item.variants.find((variant) => variant.id === event.target.value)
+                  onChange({ variant: event.target.value, priceMxn: next?.priceMxn ?? null })
+                }}
                 className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
               >
                 {item.variants.map((variant) => (
@@ -912,7 +916,7 @@ function blankItem(id: string, previewUrl: string, language: CardLanguage): Scan
     selectedId: null,
     confidence: 'review',
     priceMxn: null,
-    variants: [{ id: 'normal', label: 'Normal' }],
+    variants: [{ id: 'normal', label: 'Normal', priceMxn: null }],
     language,
     condition: 'NM',
     variant: 'normal',
@@ -937,21 +941,13 @@ function LanguageBadge({ language, tone = 'sheet' }: { language: CardLanguage; t
 async function loadQuote(cardId: string, language: CardLanguage, fx: FxRates): Promise<Quote> {
   const detail = await getCardDetail(cardId)
   const chosen = preferredVariant(detail.variants)
-  const quote = calculateCardPrices({
-    tcgUsd: chosen?.tcgUsd ?? detail.tcgUsd,
-    marketUsd: chosen?.tcgUsd ?? null,
-    cmEur: chosen?.cmEur ?? detail.cmEur,
-    usdToMxn: fx.usdToMxn,
-    eurToMxn: fx.eurToMxn,
-    rarity: detail.rarity,
-    condition: 'NM',
-    language,
-  })
-  const source = detail.variants.length ? detail.variants : [{ id: 'normal', tcgUsd: null, cmEur: null }]
+  const price = (variant: CardVariantPrice | null) =>
+    quoteVariant(variant, { rarity: detail.rarity, condition: 'NM', language, fx }).intercambio
+  const source = detail.variants.length ? detail.variants : [{ id: 'normal', tcgUsd: detail.tcgUsd, cmEur: detail.cmEur }]
   return {
-    priceMxn: quote.intercambio,
+    priceMxn: price(chosen ?? source[0]),
     variant: chosen?.id ?? 'normal',
-    variants: source.map((item) => ({ id: item.id, label: variantLabel(item.id) })),
+    variants: source.map((item) => ({ id: item.id, label: variantLabel(item.id), priceMxn: price(item) })),
   }
 }
 

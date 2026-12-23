@@ -301,10 +301,18 @@ Deno.serve(async (req) => {
     if (!code && !setNameEn) return json({ quotes: [], source: 'tcgcsv' }, 200, true)
     try {
       const groups = await loadGroups(categoryId)
-      const group = matchMediaGroup(code, setNameEn, groups)
+      const siblings = matchGroups(code, setNameEn, groups)
+      const group = matchMediaGroup(code, setNameEn, groups) ?? siblings[0]
       if (!group) return json({ quotes: [], source: 'tcgcsv' }, 200, true)
       const catalog = await loadCatalog(categoryId, group)
-      return json({ quotes: setQuotes(catalog), source: 'tcgcsv', groupId: group.groupId }, 200, true)
+      const extras: GroupCatalog[] = []
+      // Solo Base Set tiene grupo hermano (Shadowless); otro grupo distinto no es de esta expansión.
+      if (siblings.some((sibling) => sibling.groupId === group.groupId)) {
+        for (const sibling of siblings) {
+          if (sibling.groupId !== group.groupId) extras.push(await loadCatalog(categoryId, sibling))
+        }
+      }
+      return json({ quotes: setQuotes(catalog, extras), source: 'tcgcsv', groupId: group.groupId }, 200, true)
     } catch (error) {
       console.error('tcgcsv-prices quotes', error instanceof Error ? error.message : 'unknown')
       return json({ quotes: [], source: 'tcgcsv' }, 502)

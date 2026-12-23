@@ -4,7 +4,7 @@ import { getFxRates, peekFxRates } from '../../services/fx'
 import { loadCachedQuotes, type CachedQuote } from '../../services/priceHistory'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { cleanMarketCardName, hasJapaneseScript, readableJapaneseCardName } from '../../data/pokemonNamesJa'
-import { cardImageFromTcgcsv, loadSetCardImages, loadSetQuotes, quoteForCard, type SetCard } from '../../services/sets'
+import { cardImageFromTcgcsv, baseQuote, loadSetCardImages, loadSetQuotes, quoteForCard, type SetCard } from '../../services/sets'
 import { getCardVariantPrices, type CardHit } from '../../services/tcgdex'
 
 const API_BATCH = 6
@@ -95,15 +95,20 @@ export async function loadSearchQuotes(
         const marketImage = images ? cardImageFromTcgcsv(asSetCard(hit), images) : null
         if (marketImage) hit.imageMarket = marketImage
         const previous = quotes.get(hit.id)
-        const marketUsd = match?.marketUsd ?? previous?.tcgUsd ?? null
-        const priceMxn = quoteFromUsd(marketUsd, previous?.cmEur ?? null, match?.rarity || previous?.rarity || '', language, fx)
+        const base = baseQuote(match)
+        const marketUsd = base.tcgUsd ?? previous?.tcgUsd ?? null
+        const variantId = base.tcgUsd != null ? base.variantId : (previous?.variantId ?? null)
+        // El EUR guardado es de su variante; no se mezcla con el USD de otra.
+        const cmEur = !variantId || !previous?.variantId || previous.variantId === variantId ? (previous?.cmEur ?? null) : null
+        const priceMxn = quoteFromUsd(marketUsd, cmEur, match?.rarity || previous?.rarity || '', language, fx)
         if (priceMxn == null && !label) continue
         quotes.set(hit.id, {
           priceMxn: priceMxn ?? previous?.priceMxn ?? null,
           rarity: match?.rarity?.trim() || previous?.rarity || null,
           label,
           tcgUsd: marketUsd,
-          cmEur: previous?.cmEur ?? null,
+          cmEur,
+          variantId,
         })
       }
       onProgress(new Map(quotes))
@@ -132,6 +137,7 @@ export async function loadSearchQuotes(
           rarity: quotes.get(hit.id)?.rarity ?? null,
           tcgUsd: preferred?.tcgUsd ?? null,
           cmEur: preferred?.cmEur ?? null,
+          variantId: preferred?.id ?? null,
         })
       } catch {
         // La carta queda sin precio si la API no responde.

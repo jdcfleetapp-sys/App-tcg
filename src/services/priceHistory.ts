@@ -1,4 +1,5 @@
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
+import { variantOfPrice } from './cardVariants'
 import { dedupe } from '../lib/inflight'
 import { supabase } from '../lib/supabase'
 import { getFxRates } from './fx'
@@ -21,6 +22,7 @@ export async function loadCardPriceHistory(
   cardId: string,
   variant: string,
   language: CardLanguage,
+  isBase = true,
 ): Promise<PriceHistoryPoint[]> {
   const key = `${cardId}:${variant}:${language}`
   const cached = historyMemory.get(key)
@@ -29,7 +31,8 @@ export async function loadCardPriceHistory(
     const hit = historyMemory.get(key)
     if (hit) return hit
     const points = await readHistory(cardId, variant, language)
-    const rows = points.length > 0 || variant === 'normal' ? points : await readHistory(cardId, 'normal', language)
+    // La serie `normal` guarda la variante base: solo ella puede usarla como respaldo.
+    const rows = points.length > 0 || variant === 'normal' || !isBase ? points : await readHistory(cardId, 'normal', language)
     historyMemory.set(key, rows)
     return rows
   })
@@ -222,6 +225,8 @@ export type CachedQuote = {
   label?: string | null
   tcgUsd?: number | null
   cmEur?: number | null
+  /** Variante del precio mostrado; null si la fuente no la dice. */
+  variantId?: string | null
 }
 
 export async function loadPriceDeltas(cardIds: string[], language: CardLanguage): Promise<Map<string, PriceDelta>> {
@@ -288,7 +293,7 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
     for (const slice of chunks(cardIds, 60)) {
       const { data, error } = await supabase
         .from('card_prices_cache')
-        .select('card_id, rarity, base_en_mxn, latam_mxn, tcg_usd, cm_eur')
+        .select('card_id, rarity, base_en_mxn, latam_mxn, tcg_usd, cm_eur, variants_pricing')
         .in('card_id', slice)
         .abortSignal(AbortSignal.timeout(9000))
       if (error) {
@@ -317,7 +322,13 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
             : language === 'ES-LATAM'
               ? (latam ?? base)
               : (base ?? latam)
-        quotes.set(row.card_id, { priceMxn, rarity, tcgUsd, cmEur })
+        quotes.set(row.card_id, {
+          priceMxn,
+          rarity,
+          tcgUsd,
+          cmEur,
+          variantId: variantOfPrice(row.variants_pricing, tcgUsd, cmEur),
+        })
       }
     }
     if (!failed && quotes.size > 0) quoteMemory.set(key, quotes)

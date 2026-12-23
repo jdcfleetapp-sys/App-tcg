@@ -7,6 +7,8 @@ export type CardPreview = {
   numberLabel: string
   rarity: string | null
   priceMxn: number | null
+  /** Variante que se tocó; la ficha abre en ella. */
+  variantId?: string | null
 }
 
 const cache = new Map<string, CardPreview>()

@@ -3,12 +3,27 @@ import {
   type CardCondition,
   type CardLanguage,
 } from '../../engine/priceEngine'
-import { parseStoredVariants, type CardVariantPrice } from '../../services/cardVariants'
+import {
+  mergeMarketPrices,
+  parseStoredVariants,
+  preferredVariant,
+  resolveVariant,
+  resolveVariantId,
+  type CardVariantPrice,
+} from '../../services/cardVariants'
 import { FX_FALLBACK, getFxRates, type FxRates } from '../../services/fx'
 import { loadPriceCache, type BinderCardRow, type CachePrice } from '../../services/binders'
 import { supabase } from '../../lib/supabase'
 import { getCardVariantPrices } from '../../services/tcgdex'
-import { getSetCards, listSetSeries, loadSetQuotes, quoteForCard, setIdFromCard, type SetCard } from '../../services/sets'
+import {
+  baseQuote,
+  getSetCards,
+  listSetSeries,
+  loadSetQuotes,
+  quoteForCard,
+  setIdFromCard,
+  type SetCard,
+} from '../../services/sets'
 import {
   fillMarketImages,
   hydrateBinderCatalog,
@@ -30,6 +45,8 @@ export type PricedBinderLine = {
   language: CardLanguage
   condition: CardCondition
   variant: string
+  /** La variante de referencia de la carta: la única que comparte la serie `normal` del historial. */
+  isBaseVariant: boolean
   quantity: number
   pricePaid: number | null
   gradingCompany: BinderCardRow['grading_company']
@@ -110,13 +127,13 @@ export function lineFrom(
 ): PricedBinderLine {
   const language = asLanguage(card.language)
   const condition = asCondition(card.condition)
-  const match =
-    variants?.find((item) => item.id === card.variant) ??
-    variants?.find((item) => item.id === 'normal') ??
-    variants?.[0]
+  const known = variants ?? []
+  const match = resolveVariant(card.variant, known)
+  // El precio suelto del caché es el de la variante base: no sirve para otra.
+  const loose = known.length === 0 && card.variant === 'normal' ? cache : undefined
   const quote = calculateCardPrices({
-    tcgUsd: match?.tcgUsd ?? cache?.tcg_usd ?? null,
-    cmEur: match?.cmEur ?? cache?.cm_eur ?? null,
+    tcgUsd: match?.tcgUsd ?? loose?.tcg_usd ?? null,
+    cmEur: match?.cmEur ?? loose?.cm_eur ?? null,
     usdToMxn: fx.usdToMxn,
     eurToMxn: fx.eurToMxn,
     rarity: cache?.rarity ?? '',
@@ -135,7 +152,8 @@ export function lineFrom(
     imageUrl: identity?.imageUrl || cache?.image_url || null,
     language,
     condition,
-    variant: card.variant,
+    variant: resolveVariantId(card.variant, known),
+    isBaseVariant: known.length === 0 ? card.variant === 'normal' : match != null && match.id === preferredVariant(known)?.id,
     quantity: card.quantity,
     pricePaid: card.price_paid_mxn,
     gradingCompany: card.grading_company,
@@ -157,8 +175,9 @@ export function variantsFromCache(cache: CachePrice | undefined): CardVariantPri
 }
 
 export function needsPrice(card: BinderCardRow, cache: CachePrice | undefined, variants: CardVariantPrice[]): boolean {
-  if (variants.some((item) => item.id === card.variant && (item.tcgUsd != null || item.cmEur != null))) return false
-  if (card.variant === 'normal' && (cache?.tcg_usd != null || cache?.cm_eur != null)) return false
+  const match = resolveVariant(card.variant, variants)
+  if (match && (match.tcgUsd != null || match.cmEur != null)) return false
+  if (variants.length === 0 && card.variant === 'normal' && (cache?.tcg_usd != null || cache?.cm_eur != null)) return false
   return true
 }
 
@@ -267,7 +286,11 @@ export async function refreshMissingBinderPrices(
           },
           quotes,
         )
-        if (quote?.marketUsd == null) continue
+        if (!quote) continue
+        const existing = current.variants.get(cardId) ?? []
+        if (quote.variants) refreshedVariants.set(cardId, mergeMarketPrices(quote.variants, existing))
+        const baseUsd = baseQuote(quote).tcgUsd
+        if (baseUsd == null) continue
         refreshedCache.set(cardId, {
           card_id: cardId,
           name_en: row?.name_en || catalog?.nameEn || identity?.nameEn || cardId,
@@ -276,15 +299,14 @@ export async function refreshMissingBinderPrices(
           local_id: row?.local_id ?? localId,
           rarity: quote.rarity || row?.rarity || null,
           image_url: row?.image_url ?? identity?.imageUrl ?? null,
-          tcg_usd: quote.marketUsd,
+          tcg_usd: baseUsd,
           cm_eur: row?.cm_eur ?? null,
           variants_pricing: row?.variants_pricing ?? null,
           updated_at: row?.updated_at ?? null,
         })
-        persisted.push({ cardId, tcgUsd: quote.marketUsd, rarity: quote.rarity || row?.rarity || '' })
-        const existing = current.variants.get(cardId) ?? []
+        persisted.push({ cardId, tcgUsd: baseUsd, rarity: quote.rarity || row?.rarity || '' })
         if (!refreshedVariants.has(cardId) && existing.length === 0) {
-          refreshedVariants.set(cardId, [{ id: 'normal', tcgUsd: quote.marketUsd, cmEur: null }])
+          refreshedVariants.set(cardId, [{ id: 'normal', tcgUsd: baseUsd, cmEur: null }])
         }
       }
       void persistSetQuotePrices(persisted, current.fx)
@@ -298,7 +320,7 @@ export async function refreshMissingBinderPrices(
     })
     await mapPool([...new Set(stillMissing.map((card) => card.card_id))], 4, async (cardId) => {
       const prices = await getCardVariantPrices(cardId)
-      if (prices.length > 0) refreshedVariants.set(cardId, prices)
+      if (prices.length > 0) refreshedVariants.set(cardId, fillPrices(refreshedVariants.get(cardId) ?? [], prices))
     })
 
     if (refreshedCache.size === 0 && refreshedVariants.size === 0) continue
@@ -310,6 +332,15 @@ export async function refreshMissingBinderPrices(
     onSet?.(current)
   }
   return current
+}
+
+/** Completa los huecos de cada variante con el precio de esa misma variante en la otra fuente. */
+function fillPrices(primary: CardVariantPrice[], secondary: CardVariantPrice[]): CardVariantPrice[] {
+  if (primary.length === 0) return secondary
+  return primary.map((variant) => {
+    const other = secondary.find((item) => item.id === variant.id)
+    return { ...variant, tcgUsd: variant.tcgUsd ?? other?.tcgUsd ?? null, cmEur: variant.cmEur ?? other?.cmEur ?? null }
+  })
 }
 
 async function persistSetQuotePrices(

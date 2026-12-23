@@ -10,6 +10,7 @@ import { usePreferences } from '../../context/PreferencesContext'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import type { PriceDelta } from '../../services/priceHistory'
+import { variantLabel } from '../../services/cardVariants'
 import { cardImageFromTcgcsv, loadSetCardImages, setIdFromCard } from '../../services/sets'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
 import { QuantityStepper } from '../binders/BinderBody'
@@ -37,6 +38,8 @@ export type ExploreCard = {
   priceMxn: number | null
   pricePending?: boolean
   language?: CardLanguage
+  /** Variante del precio de referencia. */
+  variantId?: string | null
 }
 
 export function ExploreGrid({
@@ -203,6 +206,7 @@ export function ExploreGrid({
                     numberLabel: card.numberLabel,
                     rarity: card.rarity,
                     priceMxn: card.priceMxn,
+                    variantId: card.variantId,
                   })
                 }
                 className="block w-full text-left"
@@ -240,6 +244,9 @@ export function ExploreGrid({
                   </p>
                   <p className="mt-1.5 text-base font-bold text-paper tabular-nums sm:text-lg">
                     {card.pricePending ? '…' : money(card.priceMxn)}
+                    {card.priceMxn != null && card.variantId && card.variantId !== 'normal' ? (
+                      <span className="ml-1.5 text-[11px] font-normal text-muted">{variantLabel(card.variantId)}</span>
+                    ) : null}
                   </p>
                   {delta ? <PriceDeltaPill delta={delta} money={money} /> : null}
                 </div>
@@ -248,7 +255,8 @@ export function ExploreGrid({
                 cardId={card.id}
                 language={imageLang}
                 signedIn={Boolean(binder.session)}
-                stack={stackForCard(binder.cards, card.id)}
+                stack={stackForCard(binder.cards, card.id, card.variantId)}
+                variantId={card.variantId ?? 'normal'}
               />
             </li>
           )
@@ -272,11 +280,13 @@ export function ExploreGrid({
 
 function QuickCopy({
   cardId,
+  variantId,
   language,
   signedIn,
   stack,
 }: {
   cardId: string
+  variantId: string
   language: CardLanguage
   signedIn: boolean
   stack: { id: string; quantity: number } | null
@@ -316,7 +326,7 @@ function QuickCopy({
               openAuth()
               return
             }
-            void run(() => addDefaultCopy(cardId, language))
+            void run(() => addDefaultCopy(cardId, language, variantId))
           }}
           className="grid h-9 w-9 place-items-center bg-lime font-display text-xl leading-none text-accent-fg"
         >

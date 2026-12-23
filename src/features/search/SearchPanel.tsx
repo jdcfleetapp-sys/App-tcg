@@ -451,6 +451,7 @@ export function SearchPanel({
           imageFallbackUrl: card.imageFallbackUrl,
           rarity: card.rarity,
           priceMxn: card.priceMxn,
+          variantId: card.variantId,
           language: exploreLang === 'jp' ? 'JP' : cardLang,
           rank: index,
         }))
@@ -472,6 +473,7 @@ export function SearchPanel({
             imageMarket: hit.imageMarket ?? null,
             rarity: quote?.rarity ?? null,
             priceMxn: quote?.priceMxn ?? null,
+            variantId: quote?.variantId,
             pricePending: quotesPending && quote?.priceMxn == null,
             language: exploreLang === 'jp' ? 'JP' : cardLang,
             rank: index,

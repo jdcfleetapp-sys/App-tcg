@@ -1,5 +1,5 @@
 import { formatDisplayAmount, type DisplayCurrency } from '../../engine/priceEngine'
-import { variantLabel } from '../../services/cardVariants'
+import { nameWithVariant } from '../../services/cardVariants'
 import { peekFxRates, type FxRates } from '../../services/fx'
 import type { ClosedTrade, ClosedTradeItem } from '../../services/trades'
 
@@ -9,9 +9,25 @@ function bothCurrencies(mxn: number, currency: DisplayCurrency, fx: FxRates): st
   return `${active} / ${formatDisplayAmount(mxn, 'MXN', fx)}`
 }
 
-function itemLine(item: ClosedTradeItem): string {
+function itemLine(item: ClosedTradeItem, currency: DisplayCurrency, fx: FxRates): string {
   const setName = item.setName ? ` (${item.setName})` : ''
-  return `• ${item.quantity}× ${item.cardName}${setName} · ${item.condition} · ${item.language} · ${variantLabel(item.variant)}`
+  const price = item.unitValueMxn > 0 ? formatDisplayAmount(item.unitValueMxn, currency, fx) : 'sin precio'
+  return `• ${item.quantity}× ${nameWithVariant(item.cardName, item.variant)}${setName} · ${item.condition} · ${item.language} · ${price}`
+}
+
+/** Parte un renglón para que quepa en `maxWidth`; la continuación va con sangría. */
+export function wrapLine(line: string, maxWidth: number, measure: (text: string) => number): string[] {
+  const rows: string[] = []
+  let row = ''
+  for (const word of line.split(' ')) {
+    const next = row ? `${row} ${word}` : word
+    if (row.trim() && measure(next) > maxWidth) {
+      rows.push(row)
+      row = `   ${word}`
+    } else row = next
+  }
+  rows.push(row)
+  return rows
 }
 
 function cashLine(mxn: number, currency: DisplayCurrency, fx: FxRates): string {
@@ -35,10 +51,10 @@ export function tradeShareLines(trade: ClosedTrade, usdToMxn: number): string[] 
     `Intercambio con ${who}${date ? ` · ${date}` : ''}`,
     '',
     `Yo di (${trade.givePercent}%):`,
-    ...(gave.length > 0 ? gave.map(itemLine) : ['• Nada']),
+    ...(gave.length > 0 ? gave.map((item) => itemLine(item, currency, fx)) : ['• Nada']),
     '',
     `Yo recibí (${trade.receivePercent}%):`,
-    ...(got.length > 0 ? got.map(itemLine) : ['• Nada']),
+    ...(got.length > 0 ? got.map((item) => itemLine(item, currency, fx)) : ['• Nada']),
     '',
     cashLine(trade.cashDiffMxn, currency, fx),
     `Total que di: ${bothCurrencies(trade.giveTotalMxn, currency, fx)}`,
@@ -53,16 +69,19 @@ export function tradeShareText(trade: ClosedTrade, usdToMxn: number): string {
 }
 
 export function downloadTradePng(trade: ClosedTrade, usdToMxn: number): void {
-  const lines = tradeShareLines(trade, usdToMxn)
   const width = 920
   const padding = 36
   const lineHeight = 28
-  const height = padding * 2 + 18 + lines.length * lineHeight
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
   const context = canvas.getContext('2d')
   if (!context) throw new Error('No pude armar la imagen del resumen.')
+  context.font = '16px sans-serif'
+  const lines = tradeShareLines(trade, usdToMxn).flatMap((line) =>
+    wrapLine(line, width - padding * 2, (text) => context.measureText(text).width),
+  )
+  const height = padding * 2 + 18 + lines.length * lineHeight
+  canvas.width = width
+  canvas.height = height
 
   context.fillStyle = '#101410'
   context.fillRect(0, 0, width, height)

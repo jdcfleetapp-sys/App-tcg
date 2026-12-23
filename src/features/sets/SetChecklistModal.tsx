@@ -1,16 +1,18 @@
 import { FileText } from 'lucide-react'
 import { useState } from 'react'
 import type { CardLanguage } from '../../engine/priceEngine'
-import type { CatalogSet, SetCard, SetQuote } from '../../services/sets'
+import { useFormatMoney } from '../../context/PreferencesContext'
+import type { CatalogSet } from '../../services/sets'
 import type { ChecklistFilter, ChecklistMode, ChecklistTemplate } from './checklistPdf'
+import type { SetEntry } from './setEntries'
 
 export function SetChecklistModal({
   open,
   set,
   title,
-  cards,
-  quotes,
-  ownedIds,
+  entries,
+  masterSet,
+  ownedKeys,
   language,
   canSync,
   onClose,
@@ -18,13 +20,14 @@ export function SetChecklistModal({
   open: boolean
   set: CatalogSet
   title: string
-  cards: SetCard[]
-  quotes: SetQuote[]
-  ownedIds: Set<string>
+  entries: SetEntry[]
+  masterSet: boolean
+  ownedKeys: Set<string>
   language: CardLanguage
   canSync: boolean
   onClose: () => void
 }) {
+  const money = useFormatMoney()
   const [template, setTemplate] = useState<ChecklistTemplate>('checklist')
   const [mode, setMode] = useState<ChecklistMode>('blank')
   const [filter, setFilter] = useState<ChecklistFilter>('todas')
@@ -39,15 +42,16 @@ export function SetChecklistModal({
   async function download() {
     setBusy(true)
     setError(null)
-    setProgress({ done: 0, total: cards.length })
+    setProgress({ done: 0, total: entries.length })
     try {
       const { downloadSetChecklist } = await import('./checklistPdf')
       await downloadSetChecklist({
         set,
         title,
-        cards,
-        quotes,
-        ownedIds,
+        entries,
+        masterSet,
+        ownedKeys,
+        money,
         language,
         template,
         mode: synced ? 'synced' : 'blank',
@@ -78,6 +82,7 @@ export function SetChecklistModal({
             </h2>
             <p className="mt-1 text-xs text-muted">
               {title} · {language}
+              {masterSet ? ` · Master Set, ${entries.length} variantes` : ''}
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-full border border-line px-3 py-1 text-xs text-muted">
@@ -91,7 +96,7 @@ export function SetChecklistModal({
             <Choice
               active={template === 'checklist'}
               title="Checklist compacto"
-              detail="4×5 · 20 cartas por hoja, con casillas Normal y Reverse"
+              detail={masterSet ? '4×5 · 20 por hoja, una casilla por variante' : '4×5 · 20 cartas por hoja, con casillas por variante'}
               onClick={() => setTemplate('checklist')}
             />
             <Choice
@@ -154,7 +159,7 @@ export function SetChecklistModal({
 
         <button
           type="button"
-          disabled={busy || cards.length === 0}
+          disabled={busy || entries.length === 0}
           onClick={() => void download()}
           className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-lime px-4 py-2.5 text-sm font-semibold text-accent-fg disabled:opacity-60"
         >

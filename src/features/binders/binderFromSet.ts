@@ -5,7 +5,8 @@ import {
   type ChecklistVariantCard,
   type ChecklistVariantMeta,
 } from '../sets/checklistVariants'
-import { getSetCards, type CatalogSet, type SetCard } from '../../services/sets'
+import { preferredVariant, type CardVariantPrice } from '../../services/cardVariants'
+import { getSetCards, loadSetQuotes, quoteForCard, type CatalogSet, type SetCard } from '../../services/sets'
 import type { NewBinderCard } from '../../services/binders'
 import { persistSetCatalog } from './binderCatalog'
 
@@ -30,8 +31,11 @@ export function binderVariantsForCard(
   card: ChecklistVariantCard,
   officialCount: number | null,
   mode: SetBinderMode,
+  real: CardVariantPrice[] = [],
 ): string[] {
-  if (mode === 'base') return ['normal']
+  if (mode === 'base') return [preferredVariant(real)?.id ?? 'normal']
+  // Lo que lista la fuente de precios manda; las reglas de rareza cubren solo lo que no conoce.
+  if (real.length > 0) return real.map((variant) => variant.id)
   const checks = getChecklistVariants(card, officialCount)
   if (checks.includes('Reverse')) {
     return [checks.includes('Holo') ? 'holofoil' : 'normal', 'reverse-holofoil']
@@ -74,17 +78,19 @@ export async function buildSetBinderCards(input: {
   await persistSetCatalog(setName, selected)
   input.onProgress('Guardando catálogo', 1, 1)
 
+  const quotes = await loadSetQuotes(input.set.id, input.set.nameEn)
+  const real = new Map(selected.map((card) => [card.id, quoteForCard(card, quotes)?.variants ?? []]))
   let meta = new Map<string, ChecklistVariantMeta>()
   if (input.mode === 'master') {
     input.onProgress('Preparando variantes', 0, selected.length)
-    meta = await loadChecklistVariantMeta(selected)
+    meta = await loadChecklistVariantMeta(selected.filter((card) => !real.get(card.id)?.length))
     input.onProgress('Preparando variantes', selected.length, selected.length)
   }
 
   const rows: NewBinderCard[] = []
   for (const card of selected) {
     const info = variantCard(card, meta.get(card.id))
-    for (const variant of binderVariantsForCard(info, input.set.cardCountOfficial, input.mode)) {
+    for (const variant of binderVariantsForCard(info, input.set.cardCountOfficial, input.mode, real.get(card.id))) {
       rows.push({
         binderId: input.binderId,
         cardId: card.id,

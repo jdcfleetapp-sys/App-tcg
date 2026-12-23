@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
+import { VariantPicker } from '../../components/VariantPicker'
+import { useFxRates } from '../../context/PreferencesContext'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
@@ -15,6 +17,8 @@ import {
   type ListingCategory,
   type ListingInput,
 } from '../../services/market'
+import { resolveVariantId } from '../../services/cardVariants'
+import { quoteVariant, useCardVariants } from '../../services/variantPrices'
 import { deleteListingPhotos, uploadListingPhoto, type ListingPhotoAsset } from '../../services/mediaStorage'
 import { CardImage } from '../search/CardImage'
 import { CatalogPicker } from './CatalogPicker'
@@ -49,6 +53,11 @@ export function ProductForm({
   const [error, setError] = useState<string | null>(null)
   const localUrls = useRef<string[]>([])
   const isCard = form.category === 'card'
+  const known = useCardVariants(isCard ? (form.card?.cardId ?? null) : null)
+  const fx = useFxRates()
+  const variants = known?.variants ?? []
+  const variantId = resolveVariantId(form.card?.variant ?? 'normal', variants)
+  const reference = known ? referenceOf(variantId) : form.reference
   const showsArt = !isCard && photos.length === 0
 
   useEffect(() => {
@@ -66,6 +75,24 @@ export function ProductForm({
 
   function set(next: Partial<ListingDraft>) {
     setForm((current) => ({ ...current, ...next }))
+  }
+
+  function referenceOf(id: string): number | null {
+    if (!known) return null
+    const variant = known.variants.find((item) => item.id === id) ?? null
+    return quoteVariant(variant, { rarity: known.rarity, condition: form.condition, language: form.language, fx }).intercambio
+  }
+
+  function setVariant(id: string) {
+    if (!form.card) return
+    const next = referenceOf(id)
+    // El precio sugerido sigue a la variante; uno escrito a mano se respeta.
+    const suggested = form.price !== '' && (form.price === String(reference) || form.price === String(form.reference))
+    set({
+      card: { ...form.card, variant: id },
+      reference: next,
+      ...(suggested ? { price: next == null ? '' : String(next) } : {}),
+    })
   }
 
   function setLanguage(language: CardLanguage) {
@@ -114,7 +141,7 @@ export function ProductForm({
       binderCardId: isCard ? form.card!.binderCardId : null,
       language: form.language,
       condition: isCard && !graded ? form.condition : null,
-      variant: isCard ? form.card!.variant : 'normal',
+      variant: isCard ? variantId : 'normal',
       isGraded: graded,
       gradingCompany: graded ? form.gradingCompany : null,
       grade: graded ? form.grade : null,
@@ -219,9 +246,9 @@ export function ProductForm({
                     <p className="truncate text-xs text-muted">
                       {[form.card.localId, form.card.setName].filter(Boolean).join(' · ') || 'Sin expansión'}
                     </p>
-                    {form.reference != null ? (
+                    {reference != null || known ? (
                       <p className="mt-0.5 text-xs text-muted tabular-nums">
-                        Referencia Kardexia: MX$ {form.reference.toLocaleString('es-MX')}
+                        Referencia Kardexia: {reference == null ? 'sin precio' : `MX$ ${reference.toLocaleString('es-MX')}`}
                       </p>
                     ) : null}
                   </div>
@@ -236,6 +263,13 @@ export function ProductForm({
               ) : (
                 <CatalogPicker language={form.language} onPick={(card) => set({ card, reference: null })} />
               )}
+
+              {form.card ? (
+                <div>
+                  <p className="text-xs text-muted">Variante</p>
+                  <VariantPicker variants={variants} value={variantId} onChange={setVariant} />
+                </div>
+              ) : null}
 
               <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-paper">
                 <input

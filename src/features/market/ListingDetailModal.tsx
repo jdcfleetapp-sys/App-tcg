@@ -3,7 +3,7 @@ import { PhotoLightbox } from '../../components/PhotoLightbox'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import { calculateCardPrices } from '../../engine/priceEngine'
 import { loadPriceCache } from '../../services/binders'
-import { variantLabel } from '../../services/cardVariants'
+import { resolveVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
 import type { MarketListing } from '../../services/market'
 import { getCardVariantPrices } from '../../services/tcgdex'
@@ -48,11 +48,11 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
           getFxRates(),
         ])
         const row = cache.get(listing.cardId)
-        const variant =
-          variants.find((item) => item.id === listing.variant) ?? variants.find((item) => item.id === 'normal') ?? variants[0]
+        const variant = resolveVariant(listing.variant, variants)
+        const loose = variants.length === 0 && listing.variant === 'normal' ? row : undefined
         const quote = calculateCardPrices({
-          tcgUsd: variant?.tcgUsd ?? row?.tcg_usd ?? null,
-          cmEur: variant?.cmEur ?? row?.cm_eur ?? null,
+          tcgUsd: variant?.tcgUsd ?? loose?.tcg_usd ?? null,
+          cmEur: variant?.cmEur ?? loose?.cm_eur ?? null,
           usdToMxn: fx.usdToMxn,
           eurToMxn: fx.eurToMxn,
           rarity: row?.rarity ?? '',

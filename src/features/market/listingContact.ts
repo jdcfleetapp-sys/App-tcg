@@ -1,3 +1,4 @@
+import { nameWithVariant } from '../../services/cardVariants'
 import { whatsappHref } from '../../lib/whatsapp'
 import type { MarketListing } from '../../services/market'
 
@@ -16,7 +17,7 @@ export function listingAction(listing: MarketListing): { label: string; href: st
   const price = listing.priceMxn == null ? '' : ` en MX$ ${listing.priceMxn.toLocaleString('es-MX')}`
   const href = whatsappHref(
     listing.contactWhatsapp,
-    `Hola ${listing.storeName}, vi tu publicación en Kardexia: ${listing.title} (${detail})${price}. ¿Sigue disponible?`,
+    `Hola ${listing.storeName}, vi tu publicación en Kardexia: ${nameWithVariant(listing.title, listing.variant)} (${detail})${price}. ¿Sigue disponible?`,
   )
   return href ? { label: 'Contactar por WhatsApp', href } : null
 }

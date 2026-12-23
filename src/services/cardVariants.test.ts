@@ -4,8 +4,12 @@ import {
   canonicalVariantId,
   declaredVariantIds,
   extractVariantPrices,
+  mergeMarketPrices,
+  nameWithVariant,
   parseStoredVariants,
   preferredVariant,
+  resolveVariant,
+  resolveVariantId,
   variantLabel,
 } from './cardVariants'
 
@@ -126,5 +130,58 @@ describe('extractVariantPrices', () => {
       { pricing: { tcgplayer: { normal: { midPrice: 1.5 } } } },
     )
     assert.deepEqual(variants, [{ id: 'normal', tcgUsd: 1.5, cmEur: null }])
+  })
+})
+
+describe('precio propio por variante', () => {
+  const normal = { id: 'normal', tcgUsd: 1, cmEur: null }
+  const holo = { id: 'holofoil', tcgUsd: 5, cmEur: null }
+  const reverse = { id: 'reverse-holofoil', tcgUsd: null, cmEur: null }
+
+  it('no copia el precio de otra variante', () => {
+    assert.equal(resolveVariant('reverse-holofoil', [normal, reverse])?.tcgUsd, null)
+    assert.equal(resolveVariant('reverse-holofoil', [normal]), null)
+    assert.equal(resolveVariantId('reverse-holofoil', [normal]), 'reverse-holofoil')
+  })
+
+  it('lleva un registro viejo en normal a la variante base si la carta no tiene Normal', () => {
+    assert.equal(resolveVariantId('normal', [holo, reverse]), 'holofoil')
+    assert.equal(resolveVariantId('normal', [normal, holo]), 'normal')
+    assert.equal(resolveVariantId('', []), 'normal')
+  })
+
+  it('reconoce la misma impresión con otro nombre', () => {
+    assert.equal(resolveVariantId('holofoil', [{ id: 'unlimitedHolofoil', tcgUsd: 9, cmEur: null }]), 'unlimitedHolofoil')
+  })
+
+  it('la base es la primera variante con precio', () => {
+    assert.equal(preferredVariant([{ ...normal, tcgUsd: null }, holo])?.id, 'holofoil')
+  })
+
+  it('reparte los EUR de Cardmarket sin repetirlos', () => {
+    const rows = extractVariantPrices(
+      {
+        pricing: {
+          tcgplayer: { holofoil: { marketPrice: 5 }, 'reverse-holofoil': { marketPrice: 3 } },
+          cardmarket: { trend: 4, 'trend-holo': 2 },
+        },
+      },
+      null,
+    )
+    assert.deepEqual(rows, [
+      { id: 'holofoil', tcgUsd: 5, cmEur: 4 },
+      { id: 'reverse-holofoil', tcgUsd: 3, cmEur: 2 },
+    ])
+    const first = mergeMarketPrices(
+      [{ id: 'unlimitedHolofoil', tcgUsd: 300 }, { id: '1stEditionHolofoil', tcgUsd: 9000 }],
+      [{ id: 'holofoil', tcgUsd: 300, cmEur: 200 }],
+    )
+    assert.deepEqual(first.map((row) => row.cmEur), [200, null])
+  })
+
+  it('escribe la variante junto al nombre y deja limpio el registro sin variante', () => {
+    assert.equal(nameWithVariant('Squirtle', 'reverse-holofoil'), 'Squirtle · Reverse Holo')
+    assert.equal(nameWithVariant('Squirtle', 'normal'), 'Squirtle')
+    assert.equal(nameWithVariant('Squirtle', null), 'Squirtle')
   })
 })
