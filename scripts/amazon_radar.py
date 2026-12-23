@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import logging
 import os
 import random
 import re
@@ -12,6 +14,7 @@ import sys
 import time
 import unicodedata
 from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -27,9 +30,13 @@ DEBUG_FILE = ROOT / "logs" / "amazon_debug.json"
 SELLER_CACHE_FILE = ROOT / "logs" / "amazon_sellers.json"
 RADAR_STATE_FILE = ROOT / "logs" / "amazon_radar_state.json"
 SELLER_CACHE_HOURS = 24
-# La base marca agotado lo `hot` a las 6 h sin verlo. Con una pausa mayor que esto,
+# La base marca agotado lo `hot` a las 36 h sin verlo (migración 024). Con una pausa mayor que esto,
 # "agotado" puede significar solo que el radar estuvo apagado.
-BLIND_GAP_HOURS = 5
+BLIND_GAP_HOURS = 35
+DEFAULT_MIN_PER_PACK = 75
+DEFAULT_MAX_PER_PACK = 165
+LOG_MAX_BYTES = 1_000_000
+LOG_BACKUPS = 2
 MAX_SELLER_CHECKS = 8
 load_dotenv(ROOT / ".env.radar")
 
@@ -196,8 +203,24 @@ def clean_amazon_title(title: str) -> str:
     text = BRAND_PREFIX.sub("", text)
     text = re.sub(r"(\bsobres?)\s+de\s+refuerzo\b", r"\1", text, flags=re.IGNORECASE)
     text = re.sub(r"\bjcc\b", " ", text, flags=re.IGNORECASE)
-    text = lead_with_set(tidy_title(text))
+    text = lead_with_set(mark_english_parts(tidy_title(text)))
     return text if len(text) >= 8 else original
+
+
+def mark_english_parts(title: str) -> str:
+    """En un combo de dos idiomas, dice qué parte viene en inglés: sin eso dos combos distintos parecen el mismo."""
+    parts = title.split("+")
+    found = find_sets(title)
+    if len(parts) < 2 or len(found) != 1 or found[0][0] == found[0][1]:
+        return title
+    spanish, english = (f" {words(name)} " for name in found[0])
+    texts = [f" {words(part)} " for part in parts]
+    if not any(spanish in text for text in texts):
+        return title
+    return " + ".join(
+        f"{part.strip()} (en inglés)" if english in text and spanish not in text else part.strip()
+        for part, text in zip(parts, texts)
+    )
 
 
 def tidy_title(text: str) -> str:
@@ -502,7 +525,7 @@ def fetch_existing(base_url: str, service_key: str) -> dict[str, dict[str, Any]]
         headers=rest_headers(service_key),
         params={
             "external_id": "like.AMZ-*",
-            "select": "id,external_id,product_name,product_type,language,packs_count,in_stock,fulfillment_type,seller_badge,updated_at",
+            "select": "id,external_id,product_name,product_type,language,packs_count,best_price_mxn,in_stock,fulfillment_type,seller_badge,updated_at",
         },
         timeout=30,
     )
@@ -740,8 +763,18 @@ def extract_results(page: Any, affiliate_tag: str) -> list[dict[str, Any]]:
     return items
 
 
+def watch_ceiling(watch: dict[str, Any]) -> float:
+    return as_money(watch.get("max_price_per_pack_mxn")) or DEFAULT_MAX_PER_PACK
+
+
+def over_ceiling(row: dict[str, Any], ceiling: float) -> bool:
+    price = as_money(row.get("best_price_mxn"))
+    packs = row.get("packs_count")
+    return price is not None and isinstance(packs, int) and packs > 0 and price / packs > ceiling
+
+
 def evaluate_item(watch: dict[str, Any], item: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
-    """Filtra un resultado. `reject` = no válido o agotado; `skip` = fuera de rango o sin datos."""
+    """Filtra un resultado. `reject` = no válido, agotado o fuera de rango; `skip` = sin datos para decidir."""
     title = str(item.get("title") or "").strip()
     price = item.get("price")
     asin = str(item.get("asin") or "").strip()
@@ -759,11 +792,11 @@ def evaluate_item(watch: dict[str, Any], item: dict[str, Any]) -> tuple[str, dic
     if not isinstance(packs, int) or packs <= 0:
         return "skip", None
 
-    min_pack = as_money(watch.get("min_price_per_pack_mxn")) or 75
-    max_pack = as_money(watch.get("max_price_per_pack_mxn")) or 165
+    min_pack = as_money(watch.get("min_price_per_pack_mxn")) or DEFAULT_MIN_PER_PACK
     per_pack = float(price) / packs
-    if per_pack < min_pack or per_pack > max_pack:
-        return "skip", None
+    if per_pack < min_pack or per_pack > watch_ceiling(watch):
+        # Si ya estaba guardado, su precio anterior dejó de existir: se retira.
+        return "reject", None
 
     return "ok", {
         "asin": asin,
@@ -813,6 +846,7 @@ def store_candidates(
     candidates: dict[str, dict[str, Any]],
     rejected: set[str],
     sellers: SellerChecker,
+    ceiling: float,
 ) -> dict[str, int]:
     """Decide vendedor, duplicados y alertas con el escaneo completo a la vista."""
     totals = {"saved": 0, "alerted": 0, "duplicates": 0, "removed": 0, "errors": 0}
@@ -910,6 +944,8 @@ def store_candidates(
             totals["alerted"] += 1
             pending.pop(asin, None)
 
+    # El techo también vale para lo ya guardado que hoy no salió en ninguna búsqueda.
+    rejected = rejected | {external_id[4:] for external_id, row in existing.items() if over_ceiling(row, ceiling)}
     for asin in rejected - set(candidates):
         pending.pop(asin, None)
         row = existing.get(f"AMZ-{asin}")
@@ -999,7 +1035,7 @@ def scan_once(debug: bool = False) -> None:
                 except Exception as error:  # noqa: BLE001
                     print(f"  error en {query}: {error}")
             if scanned:
-                totals = store_candidates(base_url, service_key, candidates, rejected, sellers)
+                totals = store_candidates(base_url, service_key, candidates, rejected, sellers, max(map(watch_ceiling, watches)))
                 print(
                     f"Guardados: {totals['saved']} · alertas: {totals['alerted']} · "
                     f"duplicados de terceros: {totals['duplicates']} · retirados: {totals['removed']} · errores: {totals['errors']}"
@@ -1015,11 +1051,44 @@ def scan_once(debug: bool = False) -> None:
                 print(f"Diagnóstico: {DEBUG_FILE}")
 
 
+class LogStream(io.TextIOBase):
+    """Manda cada línea de `print` y de los errores al log, con fecha."""
+
+    def __init__(self, logger: logging.Logger) -> None:
+        self.logger = logger
+        self.partial = ""
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, text: str) -> int:
+        *lines, self.partial = (self.partial + text).split("\n")
+        for line in lines:
+            if line.strip():
+                self.logger.info(line.rstrip())
+        return len(text)
+
+
+def log_to_file(path: Path) -> None:
+    """Sin ventana no hay consola: la salida va a un archivo que rota al llegar a 1 MB."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(path, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+    logger = logging.getLogger("amazon_radar")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    logger.addHandler(handler)
+    sys.stdout = sys.stderr = LogStream(logger)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Radar local de Amazon MX")
     parser.add_argument("--once", action="store_true", help="Corre un solo ciclo y termina")
     parser.add_argument("--debug", action="store_true", help="Guarda logs/amazon_debug.json con tarjetas de muestra")
+    parser.add_argument("--log-file", type=Path, help="Escribe la salida en este archivo en lugar de la consola")
     args = parser.parse_args()
+    if args.log_file:
+        log_to_file(args.log_file)
     interval = int(os.getenv("RADAR_INTERVAL_SECONDS") or "300")
     if interval < 30:
         interval = 30

@@ -14,6 +14,8 @@ export type SetEntry = {
   variants: CardVariantPrice[]
   rarity: string
   priceMxn: number | null
+  /** Precio de cada acabado, en el orden de `variants`. */
+  variantPrices: (number | null)[]
 }
 
 export function buildSetEntries(
@@ -29,18 +31,20 @@ export function buildSetEntries(
     const rarity = quote?.rarity ?? ''
     const price = (tcgUsd: number | null) =>
       quoteVariant({ id: '', tcgUsd, cmEur: null }, { rarity, condition: 'NM', language, fx }).intercambio
+    const variantPrices = variants.map((variant) => price(variant.tcgUsd))
     if (masterSet && variants.length > 0) {
-      return variants.map((variant) => ({
+      return variants.map((variant, index) => ({
         key: `${card.id}|${variant.id}`,
         card,
         variantId: variant.id,
         variants,
         rarity,
-        priceMxn: price(variant.tcgUsd),
+        priceMxn: variantPrices[index],
+        variantPrices,
       }))
     }
     const base = baseQuote(quote)
-    return [{ key: card.id, card, variantId: base.variantId, variants, rarity, priceMxn: price(base.tcgUsd) }]
+    return [{ key: card.id, card, variantId: base.variantId, variants, rarity, priceMxn: price(base.tcgUsd), variantPrices }]
   })
 }
 

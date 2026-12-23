@@ -13,6 +13,7 @@ import type { BinderCardRow } from '../../services/binders'
 import { variantLabel } from '../../services/cardVariants'
 import { safeGetItem, safeSetItem } from '../../lib/storage'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
+import { rarityLabel } from '../../lib/rarity'
 import {
   cardImageFromTcgcsv,
   cardImageSources,
@@ -219,6 +220,7 @@ export function SetDetailView({
         title={title}
         entries={entries}
         masterSet={masterSet}
+        releaseDate={releaseDate}
         ownedKeys={ownedKeys}
         language={viewLang}
         canSync={Boolean(binder.session && binder.active)}
@@ -287,6 +289,7 @@ export function SetDetailView({
           const rows = rowsOfVariant(rowsByCard.get(card.id) ?? [], entry)
           const stack = rows.find((row) => row.condition === 'NM') ?? rows[0] ?? null
           const displayName = viewLang === 'EN' ? card.nameEn : card.name
+          const rarity = rarityLabel(entry.rarity, cardLang)
           const sources = cardImageSources(card, viewLang)
           const quantity = stack?.quantity ?? 0
           const open = () =>
@@ -337,10 +340,12 @@ export function SetDetailView({
                   <p className="truncate text-sm font-semibold text-paper">{displayName}</p>
                   <p className="mt-0.5 truncate text-[11px] text-muted">
                     {numberLine(card, target)}
-                    {entry.rarity ? ` · ${rarityLabel(entry.rarity, viewLang)}` : ''}
+                    {rarity ? ` · ${rarity}` : ''}
                   </p>
                   {masterSet && variantId ? (
-                    <p className="mt-0.5 truncate text-[11px] font-medium text-accent-text">{variantLabel(variantId)}</p>
+                    <p className="mt-1.5 w-fit max-w-full truncate rounded-md border border-line bg-subtle px-1.5 py-0.5 text-[11px] leading-4 font-semibold text-paper">
+                      {variantLabel(variantId)}
+                    </p>
                   ) : null}
                 </button>
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
@@ -440,26 +445,6 @@ function CopyStepper({
 function numberLine(card: SetCard, total: number | null): string {
   const number = /^\d+$/.test(card.localId) ? card.localId.padStart(3, '0') : card.localId
   return total ? `${number}/${total}` : number
-}
-
-function rarityLabel(rarity: string, language: CardLanguage): string {
-  if (language === 'EN' || language === 'JP') return rarity
-  const key = rarity.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-  return RARITY_ES[key] ?? rarity
-}
-
-const RARITY_ES: Record<string, string> = {
-  common: 'Común',
-  uncommon: 'Infrecuente',
-  rare: 'Rara',
-  'rare holo': 'Rara Holo',
-  'double rare': 'Doble Rara',
-  'ultra rare': 'Ultra Rara',
-  'illustration rare': 'Ilustración Rara',
-  'special illustration rare': 'Ilustración Rara Especial',
-  'hyper rare': 'Hiper Rara',
-  'ace spec rare': 'ACE SPEC',
-  promo: 'Promo',
 }
 
 function ownedSet(cards: BinderCardRow[], setId: string, language: CardLanguage, catalog: ExpansionCatalog): Set<string> {

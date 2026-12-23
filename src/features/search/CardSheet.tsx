@@ -1,3 +1,5 @@
+import { collectorLabel } from '../../lib/collectorNumber'
+import { rarityLabel } from '../../lib/rarity'
 import type { Session } from '@supabase/supabase-js'
 import { Bookmark } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -393,9 +395,11 @@ export function CardSheet({
     (language === 'JP' && preview?.setName
       ? readableJapaneseSetName(setIdFromCard(cardId), preview.setName)
       : preview?.setName || '—')
-  const numberLabel = detail?.numberLabel || detail?.localId || preview?.numberLabel || '—'
+  const numberLabel =
+    collectorLabel(detail?.numberLabel) || collectorLabel(detail?.localId) || collectorLabel(preview?.numberLabel) || '—'
   const rarityText =
     language === 'EN' || language === 'JP' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
+  const rarityName = rarityLabel(rarityText, language === 'JP' ? prefs.cardLang : language)
   const pending = !detail && !error
   const headlineMxn = detail
     ? (quote?.intercambio ?? (selected ? null : (preview?.priceMxn ?? null)))
@@ -545,7 +549,7 @@ export function CardSheet({
             ) : null}
             <p className="mt-2 text-sm text-muted">
               <span className="font-mono tabular-nums">{numberLabel}</span>
-              {rarityText ? ` · ${rarityText}` : pending ? ' · …' : ''}
+              {rarityName ? ` · ${rarityName}` : pending ? ' · …' : ''}
               {` · ${variantLabel(activeVariant)}`}
             </p>
           </div>
@@ -906,7 +910,7 @@ export function CardSheet({
               <Detail label="Número">
                 <span className="font-mono tabular-nums">{numberLabel}</span>
               </Detail>
-              <Detail label="Rareza">{rarityText || (pending ? <Bone className="h-4 w-24" /> : '—')}</Detail>
+              <Detail label="Rareza">{rarityName || (pending ? <Bone className="h-4 w-24" /> : '—')}</Detail>
               <Detail label="Idioma">{language}</Detail>
               <Detail label="Variante">{pending ? <Bone className="h-4 w-20" /> : variantLabel(activeVariant)}</Detail>
               <Detail label="Fuente de precio">

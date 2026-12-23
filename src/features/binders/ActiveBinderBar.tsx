@@ -66,17 +66,18 @@ export function CompactFolderSelect() {
   if (!session) return null
 
   return (
-    <div ref={rootRef} className="relative inline-flex min-h-9 max-w-[9.5rem] shrink-0 items-center sm:max-w-[12rem]">
+    <div ref={rootRef} className="relative inline-flex min-h-9 max-w-[10.5rem] shrink-0 items-center sm:max-w-[16rem] lg:max-w-[22rem]">
       <button
         type="button"
         aria-label="Carpeta activa"
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={!bindersReady || binders.length === 0}
+        title={label}
         onClick={() => setOpen((current) => !current)}
         className="flex min-w-0 items-center gap-1 rounded-full border border-line bg-subtle px-2.5 py-1.5 text-xs text-paper disabled:opacity-50"
       >
-        <span className="text-muted">Carpeta:</span>
+        <span className="hidden text-muted sm:inline">Carpeta:</span>
         <span className="min-w-0 truncate font-medium">{label}</span>
         <ChevronDown size={13} className="shrink-0 text-muted" aria-hidden="true" />
       </button>
@@ -84,7 +85,7 @@ export function CompactFolderSelect() {
         <ul
           role="listbox"
           aria-label="Carpeta activa"
-          className="absolute top-[calc(100%+0.35rem)] right-0 z-30 max-h-64 min-w-[12rem] overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-[0_12px_32px_rgba(0,0,0,0.18)]"
+          className="absolute top-[calc(100%+0.35rem)] right-0 z-30 max-h-64 max-w-[calc(100vw-2rem)] min-w-[12rem] overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-[0_12px_32px_rgba(0,0,0,0.18)]"
         >
           {(binders.length === 0 ? [{ id: '', name: 'Principal' }] : binders).map((binder) => {
             const selected = (active?.id ?? '') === binder.id
@@ -94,6 +95,7 @@ export function CompactFolderSelect() {
                   type="button"
                   role="option"
                   aria-selected={selected}
+                  title={binder.name}
                   onClick={() => {
                     setOpen(false)
                     if (!binder.id) return

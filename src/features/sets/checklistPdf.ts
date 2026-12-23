@@ -27,6 +27,8 @@ export type ChecklistPdfInput = {
   /** Una entrada por carta, o por variante si `masterSet`. */
   entries: SetEntry[]
   masterSet: boolean
+  /** Lanzamiento de la expansión, en ISO. */
+  releaseDate: string | null
   ownedKeys: Set<string>
   money: (mxn: number) => string
   language: CardLanguage
@@ -42,10 +44,14 @@ type PreparedCard = {
   /** `Reverse Holo`; vacío en Normal o si la fuente no la dice. */
   variant: string
   price: string
+  /** Acabado del precio principal cuando la carta tiene varios. */
+  basePriceOf: string
   owned: boolean
   image: string | null
-  checks: string[]
+  checks: PrintCheck[]
 }
+
+type PrintCheck = { label: string; price?: string }
 
 const INK = '#111613'
 const MUTED = '#5C6961'
@@ -81,14 +87,16 @@ export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<vo
   const ownedCount = input.entries.filter((entry) => input.ownedKeys.has(entry.key)).length
   const count = synced ? `${ownedCount} / ${input.entries.length} ${unit}` : `${input.entries.length} ${unit}`
   const progress = input.masterSet ? `Master Set  ·  ${count}` : count
-  const date = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date())
+  const released = input.releaseDate ? new Date(`${input.releaseDate}T00:00:00`) : null
+  const release = released && !Number.isNaN(released.getTime()) ? `Lanzamiento: ${formatDay(released)}` : ''
+  const updated = `Actualizado: ${formatDay(new Date())}`
 
   for (let page = 0; page < pages; page += 1) {
     if (page > 0) doc.addPage()
     const top = drawHeader(doc, {
       title: input.title,
-      progress,
-      date,
+      progress: [progress, release].filter(Boolean).join('  ·  '),
+      updated,
       logo,
       brand,
       compact: page > 0,
@@ -101,6 +109,10 @@ export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<vo
 
   const kind = input.template === 'binder' ? 'binder' : 'checklist'
   doc.save(`kardexia-checklist-${input.set.id}-${kind}${input.masterSet ? '-master' : ''}.pdf`)
+}
+
+function formatDay(date: Date): string {
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
 }
 
 export function sanitizePdfText(text: string): string {
@@ -157,16 +169,17 @@ async function prepareCards(entries: SetEntry[], input: ChecklistPdfInput, total
     const batch = entries.slice(start, start + CONCURRENCY)
     await Promise.all(
       batch.map(async (entry, offset) => {
-        const { card, variantId } = entry
+        const { card, variantId, variants } = entry
         const owned = input.ownedKeys.has(entry.key)
         prepared[start + offset] = {
           number: collectorNumber(card, total),
           name: sanitizePdfText(input.language === 'EN' ? card.nameEn || card.name : card.name),
           variant: variantId && (input.masterSet || variantId !== 'normal') ? sanitizePdfText(variantLabel(variantId)) : '',
           price: entry.priceMxn != null ? input.money(entry.priceMxn) : priced ? 'Sin precio' : '',
+          basePriceOf: variants.length > 1 && variantId ? (SHORT_VARIANT[variantId] ?? variantLabel(variantId)) : '',
           owned,
           image: await imageOf(card, input.mode === 'synced' && !owned),
-          checks: input.masterSet && variantId ? ['Tengo'] : baseChecks(entry, meta.get(card.id), input.set.cardCountOfficial),
+          checks: input.masterSet && variantId ? [{ label: 'Tengo' }] : baseChecks(entry, meta.get(card.id), input.set.cardCountOfficial, input.money),
         }
       }),
     )
@@ -189,10 +202,15 @@ const SHORT_VARIANT: Record<string, string> = {
 }
 
 /** Casillas de la vista base: los acabados reales, o las reglas por rareza si la fuente no los lista. */
-function baseChecks(entry: SetEntry, info: ChecklistVariantMeta | undefined, officialCount: number | null): string[] {
-  const { card, variants } = entry
-  if (variants.length === 1) return ['Tengo']
-  if (variants.length > 1) return variants.map(({ id }) => SHORT_VARIANT[id] ?? variantLabel(id))
+function baseChecks(entry: SetEntry, info: ChecklistVariantMeta | undefined, officialCount: number | null, money: (mxn: number) => string): PrintCheck[] {
+  const { card, variants, variantPrices } = entry
+  if (variants.length === 1) return [{ label: 'Tengo' }]
+  if (variants.length > 1) {
+    return variants.map(({ id }, index) => {
+      const price = variantPrices[index]
+      return { label: SHORT_VARIANT[id] ?? variantLabel(id), price: price == null ? undefined : money(price) }
+    })
+  }
   return getChecklistVariants(
     {
       localId: card.localId,
@@ -205,7 +223,7 @@ function baseChecks(entry: SetEntry, info: ChecklistVariantMeta | undefined, off
       variantIds: info?.variantIds ?? null,
     },
     officialCount,
-  )
+  ).map((label) => ({ label }))
 }
 
 async function loadBrandMark(): Promise<string | null> {
@@ -300,13 +318,13 @@ function loadBitmapFromImage(url: string): Promise<ImageBitmap | null> {
 
 function drawHeader(
   doc: jsPDF,
-  input: { title: string; progress: string; date: string; logo: string | null; brand: string | null; compact: boolean },
+  input: { title: string; progress: string; updated: string; logo: string | null; brand: string | null; compact: boolean },
 ): number {
   const y = MARGIN
   const logoW = input.compact ? 54 : 78
   const logoH = input.compact ? 22 : 32
   const mark = mm(input.compact ? 8.5 : 9)
-  const headerH = Math.max(logoH, mark, input.compact ? 28 : 34)
+  const headerH = Math.max(logoH, mark, input.compact ? 28 : 36)
   if (input.logo) {
     try {
       doc.addImage(input.logo, 'JPEG', MARGIN, y + (headerH - logoH) / 2, logoW, logoH)
@@ -322,7 +340,8 @@ function drawHeader(
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
   doc.setTextColor(MUTED)
-  drawText(doc, `${input.progress}  ·  ${input.date}`, textX, y + (input.compact ? 24 : 30))
+  drawText(doc, input.progress, textX, y + (input.compact ? 24 : 27))
+  if (!input.compact) drawText(doc, input.updated, textX, y + 37)
   drawBrand(doc, input.brand, y, headerH, input.compact)
   const lineY = y + headerH + 8
   doc.setDrawColor(LINE)
@@ -436,11 +455,16 @@ function drawCardSlot(
   const numberY = y + height - (compact ? 26 : 16)
   drawText(doc, card.number, x + 5, numberY)
   doc.setFont('helvetica', 'normal')
-  if (card.price) drawText(doc, card.price, x + width - 5, numberY, { align: 'right' })
+  // Con varios acabados, cada casilla lleva su precio; si no caben, el de arriba dice de cuál es.
+  const checks = compact ? fitChecks(doc, card.checks, width - 10) : { items: [], priced: false }
+  const several = card.checks.length > 1 && !checks.priced
+  const price = checks.priced ? '' : several && card.price && card.basePriceOf ? `${card.basePriceOf} ${card.price}` : card.price
+  doc.setFontSize(compact ? 7 : 8)
+  if (price) drawText(doc, price, x + width - 5, numberY, { align: 'right' })
   doc.setFontSize(compact ? 6.5 : 7.5)
   drawText(doc, fitName(doc, card.name, card.variant, width - 10), x + 5, y + height - (compact ? 16 : 7))
 
-  if (compact) drawPrintChecks(doc, card.checks, x + width - 5, y + height - 6, width - 10)
+  if (compact) drawPrintChecks(doc, checks.items, x + width - 5, y + height - 6)
 }
 
 function drawPlaceholder(doc: jsPDF, card: PreparedCard, x: number, y: number, w: number, h: number) {
@@ -484,23 +508,36 @@ export function fitName(doc: jsPDF, name: string, variant: string, maxWidth: num
   return `${clipToWidth(doc, name, maxWidth - doc.getTextWidth(suffix))}${suffix}`
 }
 
-function drawPrintChecks(doc: jsPDF, variants: string[], right: number, baseline: number, maxWidth: number) {
-  const box = 5.5
+const CHECK_BOX = 5.5
+const CHECK_FONT = 6
+
+function checkText({ label, price }: PrintCheck): string {
+  return sanitizePdfText(price ? `${label} ${price}` : label)
+}
+
+/** Casillas con precio si caben; si no, solo el acabado; y si tampoco, una sola. */
+function fitChecks(doc: jsPDF, checks: PrintCheck[], maxWidth: number): { items: string[]; priced: boolean } {
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(6)
+  doc.setFontSize(CHECK_FONT)
+  const fits = (items: string[]) => items.reduce((sum, text) => sum + doc.getTextWidth(text) + CHECK_BOX + 9, -7) <= maxWidth
+  const full = checks.map(checkText)
+  if (checks.length > 1 && checks.some((check) => check.price) && fits(full)) return { items: full, priced: true }
+  const labels = checks.map(({ label }) => sanitizePdfText(label))
+  return { items: fits(labels) ? labels : ['Tengo'], priced: false }
+}
+
+function drawPrintChecks(doc: jsPDF, labels: string[], right: number, baseline: number) {
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(CHECK_FONT)
   doc.setTextColor(MUTED)
   doc.setDrawColor(INK)
   doc.setLineWidth(0.6)
-
-  const needed = variants.reduce((sum, label) => sum + doc.getTextWidth(sanitizePdfText(label)) + box + 9, -7)
-  const labels = needed <= maxWidth ? variants : ['Tengo']
   let cursor = right
-  for (let index = labels.length - 1; index >= 0; index -= 1) {
-    const label = sanitizePdfText(labels[index] ?? '')
+  for (const label of [...labels].reverse()) {
     cursor -= doc.getTextWidth(label)
     drawText(doc, label, cursor, baseline)
-    cursor -= box + 2
-    doc.rect(cursor, baseline - 4.6, box, box)
+    cursor -= CHECK_BOX + 2
+    doc.rect(cursor, baseline - 4.6, CHECK_BOX, CHECK_BOX)
     cursor -= 7
   }
   doc.setLineWidth(0.2)

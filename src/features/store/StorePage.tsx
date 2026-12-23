@@ -16,6 +16,7 @@ export function StorePage({ slug }: { slug: string }) {
   const [store, setStore] = useState<PublicStore | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing'>('loading')
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -34,7 +35,7 @@ export function StorePage({ slug }: { slug: string }) {
     return () => {
       live = false
     }
-  }, [slug])
+  }, [slug, attempt])
 
   useEffect(() => {
     if (!store) return
@@ -47,9 +48,14 @@ export function StorePage({ slug }: { slug: string }) {
 
   if (error) {
     return (
-      <p role="alert" className="py-10 text-center text-sm text-alert">
-        {error}
-      </p>
+      <section className="py-16 text-center">
+        <p role="alert" className="text-sm text-alert">
+          {error}
+        </p>
+        <button type="button" onClick={() => setAttempt((value) => value + 1)} className={`mt-5 ${SECONDARY_BUTTON}`}>
+          Reintentar
+        </button>
+      </section>
     )
   }
   if (status === 'loading') return <p className="py-10 text-center text-sm text-muted">Abriendo tienda…</p>

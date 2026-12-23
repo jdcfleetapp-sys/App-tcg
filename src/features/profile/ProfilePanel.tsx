@@ -263,30 +263,27 @@ function Summary({
       </p>
     )
   }
-  const gain = stats?.paidMxn != null ? stats.paidValueMxn - stats.paidMxn : null
-  const gainPct = gain != null && stats?.paidMxn ? Math.round((gain / stats.paidMxn) * 100) : null
+  if (!stats) return <SummarySkeleton />
+  const gain = stats.paidMxn != null ? stats.paidValueMxn - stats.paidMxn : null
+  const gainPct = gain != null && stats.paidMxn ? Math.round((gain / stats.paidMxn) * 100) : null
 
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-line bg-surface p-4">
         <p className="text-xs text-muted">Valor de tu colección</p>
-        {stats ? (
-          <p className="mt-1 font-display text-3xl leading-none font-bold tracking-tight text-paper tabular-nums">
-            {money(stats.valueMxn)}
-          </p>
-        ) : (
-          <div className="mt-1 h-8 w-40 animate-pulse rounded bg-line" />
-        )}
+        <p className="mt-1 font-display text-3xl leading-none font-bold tracking-tight text-paper tabular-nums">
+          {money(stats.valueMxn)}
+        </p>
         <dl className="mt-4 grid grid-cols-3 gap-3">
-          <Stat label="Cartas" value={stats?.cards} />
-          <Stat label="Gradeadas" value={stats?.graded} />
-          <Stat label="Intercambios" value={stats?.trades} />
+          <Stat label="Cartas" value={stats.cards} />
+          <Stat label="Gradeadas" value={stats.graded} />
+          <Stat label="Intercambios" value={stats.trades} />
         </dl>
       </div>
 
       <div className="rounded-2xl border border-line bg-surface p-4">
         <h2 className="font-display text-lg font-semibold tracking-tight text-paper">Rendimiento</h2>
-        {gain != null && stats ? (
+        {gain != null ? (
           <>
             <p className={`mt-1 font-display text-2xl font-bold tabular-nums ${gain >= 0 ? 'text-up' : 'text-down'}`}>
               {gain >= 0 ? '+' : '-'}
@@ -312,9 +309,9 @@ function Summary({
             Ver todas
           </button>
         </div>
-        {stats && stats.folders.length === 0 ? <p className="text-sm text-muted">Aún no tienes carpetas.</p> : null}
+        {stats.folders.length === 0 ? <p className="text-sm text-muted">Aún no tienes carpetas.</p> : null}
         <ul className="divide-y divide-line">
-          {(stats?.folders ?? []).map((folder) => (
+          {stats.folders.map((folder) => (
             <li key={folder.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className="min-w-0 truncate text-paper">{folder.name}</span>
               <span className="shrink-0 text-muted tabular-nums">
@@ -336,11 +333,51 @@ function Summary({
   )
 }
 
-function Stat({ label, value }: { label: string; value: number | undefined }) {
+function Bone({ className }: { className: string }) {
+  return <div className={`animate-pulse rounded bg-line ${className}`} />
+}
+
+/** Mismas tarjetas y alturas que el resumen, para que nada salte al llegar los datos. */
+function SummarySkeleton() {
+  return (
+    <div role="status" aria-label="Calculando tu colección" className="space-y-4">
+      <div className="rounded-2xl border border-line bg-surface p-4">
+        <Bone className="h-4 w-32" />
+        <Bone className="mt-1 h-8 w-44" />
+        <div className="mt-4 grid grid-cols-3 gap-3">
+          {[0, 1, 2].map((item) => (
+            <div key={item}>
+              <Bone className="h-4 w-16 max-w-full" />
+              <Bone className="mt-1 h-6 w-10" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="rounded-2xl border border-line bg-surface p-4">
+        <Bone className="h-6 w-32" />
+        <Bone className="mt-2 h-7 w-40" />
+        <Bone className="mt-2 h-4 w-full max-w-md" />
+      </div>
+      <div className="rounded-2xl border border-line bg-surface p-4">
+        <Bone className="h-6 w-28" />
+        <div className="mt-3 divide-y divide-line">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className="flex items-center justify-between gap-3 py-2.5">
+              <Bone className="h-4 w-1/3" />
+              <Bone className="h-4 w-1/4" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div>
       <dt className="text-xs text-muted">{label}</dt>
-      <dd className="mt-0.5 font-display text-xl font-semibold text-paper tabular-nums">{value ?? '—'}</dd>
+      <dd className="mt-0.5 font-display text-xl font-semibold text-paper tabular-nums">{value}</dd>
     </div>
   )
 }

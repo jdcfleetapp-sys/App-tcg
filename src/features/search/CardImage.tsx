@@ -2,6 +2,7 @@ import { ImageOff, RectangleVertical } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { confirmBroken, isBroken } from '../../lib/brokenImages'
 import type { CardLanguage } from '../../engine/priceEngine'
+import { collectorLabel } from '../../lib/collectorNumber'
 import {
   resolveCardImageCandidates,
   tcgplayerOriginalImage,
@@ -68,7 +69,9 @@ export function CardImage({
         <div className="min-w-0">
           <ImageOff className="mx-auto h-4 w-4 text-muted" aria-hidden />
           <p className="mt-1.5 line-clamp-2 font-display text-[11px] leading-tight tracking-wide uppercase">{name}</p>
-          <p className="mt-1 font-mono text-[10px] text-accent-text tabular-nums">{number || '—'}</p>
+          {collectorLabel(number) ? (
+            <p className="mt-1 font-mono text-[10px] text-accent-text tabular-nums">{collectorLabel(number)}</p>
+          ) : null}
         </div>
       </div>
     )

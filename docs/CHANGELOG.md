@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Correcciones de Explorar, Expansiones, PDF, Tienda, Perfil y radar
+
+- **Bloque:** Explorar, Expansiones, Checklist PDF, Tienda, Perfil, radar de Amazon, Supabase, docs.
+- **Resumen:** Explorar oculta números de relleno (`NA`, `NA/NA`), la variación de precio usa los colores de `DESIGN.md` con más tamaño y separación, y el selector de carpeta es más ancho y muestra el nombre completo al pasar el cursor. En Expansiones la fecha tiene su propia fila sobre el logo, los títulos usan hasta 2 líneas y en Master Set la variante va en una etiqueta neutra. Las rarezas salen en español en ES-LATAM y el filtro ya no repite la misma en dos idiomas. El checklist PDF muestra la fecha de lanzamiento y, aparte, `Actualizado`; cada casilla lleva el precio de su variante y el modal dice `Hasta 20 cartas por hoja`. `/tienda/:slug` ya abría bien, incluso sin publicaciones: el paso a Explorar venía de la versión guardada por el Service Worker anterior, corregido en `2ce2f41`; se agrega `Reintentar` si falla la conexión. Perfil → Resumen tiene skeleton. El radar retira una oferta guardada cuando su precio sale del rango por sobre, aplica el techo también a lo que ya no aparece en la búsqueda y marca `(en inglés)` la parte en inglés de un combo de dos idiomas. Suma lanzador sin ventana con log rotado. La migración `024` amplía la caducidad a 36 h (`hot`) y 72 h (`normal`) y no caduca nada si la fuente no se ha escaneado en 3 h; está pendiente de aplicar en Supabase.
+- **Archivos:** `src/lib/rarity.ts`, `src/lib/collectorNumber.ts`, `src/lib/cardLabels.test.ts`, `src/features/search/*`, `src/features/sets/*`, `src/features/binders/ActiveBinderBar.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/features/store/StorePage.tsx`, `scripts/amazon_radar.py`, `scripts/run_amazon_radar_hidden.vbs`, `scripts/README-radar.md`, `supabase/migrations/024_sealed_expiration_tolerance.sql`, `.gitignore`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — El JavaScript público ya no incluye datos del commit
 
 - **Bloque:** Supabase (cliente), docs.

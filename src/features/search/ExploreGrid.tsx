@@ -13,6 +13,7 @@ import type { PriceDelta } from '../../services/priceHistory'
 import { variantLabel } from '../../services/cardVariants'
 import { cardImageFromTcgcsv, loadSetCardImages, setIdFromCard } from '../../services/sets'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
+import { collectorLabel } from '../../lib/collectorNumber'
 import { QuantityStepper } from '../binders/BinderBody'
 import { CardImage } from './CardImage'
 import type { CardPreview } from './cardPreview'
@@ -189,6 +190,7 @@ export function ExploreGrid({
           )
           const imageUrl = sources[0] ?? card.imageUrl ?? marketUrl
           const fallback = sources[1] ?? card.imageFallbackUrl
+          const number = collectorLabel(card.numberLabel)
           return (
             <li
               key={card.id}
@@ -203,7 +205,7 @@ export function ExploreGrid({
                     imageUrl,
                     imageFallbackUrl: fallback,
                     setName: card.setName,
-                    numberLabel: card.numberLabel,
+                    numberLabel: number,
                     rarity: card.rarity,
                     priceMxn: card.priceMxn,
                     variantId: card.variantId,
@@ -221,7 +223,7 @@ export function ExploreGrid({
                     lang={imageLang}
                     imageMarket={marketUrl}
                     name={card.name}
-                    number={card.numberLabel}
+                    number={number}
                     className="aspect-[2.5/3.5] w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"
                     onExhausted={
                       settledIds.has(card.id) ? () => setFailedImages((current) => new Set(current).add(card.id)) : undefined
@@ -230,8 +232,8 @@ export function ExploreGrid({
                 </span>
                 <div className="p-3">
                   <p className="line-clamp-1 font-display text-[15px] leading-tight tracking-wide uppercase sm:text-base">{card.name}</p>
-                  <p className="mt-1.5 font-mono text-[12px] text-accent-text tabular-nums">{card.numberLabel || '—'}</p>
-                  <p className="line-clamp-1 text-[13px] text-muted">
+                  {number ? <p className="mt-1.5 font-mono text-[12px] text-accent-text tabular-nums">{number}</p> : null}
+                  <p className={`line-clamp-1 text-[13px] text-muted ${number ? '' : 'mt-1.5'}`}>
                     {card.setName}
                     {imageLang === 'JP' ? (
                       <span className="ml-1.5 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">JP</span>

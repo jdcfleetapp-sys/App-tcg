@@ -13,10 +13,8 @@ export function PriceDeltaPill({
   const pctSign = delta.deltaPct > 0 ? '+' : delta.deltaPct < 0 ? '-' : ''
   return (
     <p
-      className={`mt-1 inline-flex rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-        up
-          ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-          : 'bg-red-500/12 text-red-600 dark:text-red-400'
+      className={`mt-2 flex w-fit max-w-full items-center rounded-full border border-line bg-subtle px-2 py-0.5 text-xs leading-4 font-semibold whitespace-nowrap tabular-nums ${
+        up ? 'text-up' : 'text-down'
       }`}
     >
       {sign}

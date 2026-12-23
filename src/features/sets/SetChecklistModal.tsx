@@ -12,6 +12,7 @@ export function SetChecklistModal({
   title,
   entries,
   masterSet,
+  releaseDate,
   ownedKeys,
   language,
   canSync,
@@ -22,6 +23,7 @@ export function SetChecklistModal({
   title: string
   entries: SetEntry[]
   masterSet: boolean
+  releaseDate: string | null
   ownedKeys: Set<string>
   language: CardLanguage
   canSync: boolean
@@ -50,6 +52,7 @@ export function SetChecklistModal({
         title,
         entries,
         masterSet,
+        releaseDate,
         ownedKeys,
         money,
         language,
@@ -96,13 +99,13 @@ export function SetChecklistModal({
             <Choice
               active={template === 'checklist'}
               title="Checklist compacto"
-              detail={masterSet ? '4×5 · 20 por hoja, una casilla por variante' : '4×5 · 20 cartas por hoja, con casillas por variante'}
+              detail={masterSet ? 'Hasta 20 variantes por hoja (4×5), una casilla cada una' : 'Hasta 20 cartas por hoja (4×5), con casilla y precio por variante'}
               onClick={() => setTemplate('checklist')}
             />
             <Choice
               active={template === 'binder'}
               title="Plantilla de Binder"
-              detail="3×3 · 9 cartas por hoja, como una mica"
+              detail={masterSet ? 'Hasta 9 variantes por hoja (3×3), como una mica' : 'Hasta 9 cartas por hoja (3×3), como una mica'}
               onClick={() => setTemplate('binder')}
             />
           </div>

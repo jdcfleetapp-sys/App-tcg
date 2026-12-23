@@ -201,21 +201,19 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
                     onClick={() => choose(set.id)}
                     className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-line bg-surface p-2.5 text-left transition hover:border-lime"
                   >
-                    <span className="relative flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-line/70 bg-[#181E1A] p-4 [[data-theme=light]_&]:bg-neutral-100/90 sm:h-32">
-                      {set.releaseDate ? (
-                        <span className="absolute top-2 right-2.5 text-[10px] font-medium text-[var(--color-muted)] tabular-nums">
-                          {formatRelease(set.releaseDate, viewLang)}
-                        </span>
-                      ) : null}
+                    <span className="mb-1.5 flex min-h-4 w-full items-center justify-end px-1 text-xs leading-4 text-muted tabular-nums">
+                      {set.releaseDate ? formatRelease(set.releaseDate, viewLang) : null}
+                    </span>
+                    <span className="flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-line/70 bg-[#181E1A] p-4 [[data-theme=light]_&]:bg-neutral-100/90 sm:h-32">
                       <span className="flex h-full w-full items-center justify-center transition-transform duration-300 ease-out group-hover:scale-105">
                         <SetLogo set={set} lang={viewLang} name={title} priority={firstSets.has(set.id)} />
                       </span>
                     </span>
-                    <span className="mt-2.5 flex w-full flex-col gap-1 px-1 pb-0.5">
-                      <span className="line-clamp-1 text-sm font-semibold text-paper" title={title}>
+                    <span className="mt-2.5 flex w-full flex-1 flex-col gap-1 px-1 pb-0.5">
+                      <span className="line-clamp-2 text-sm leading-snug font-semibold text-paper" title={title}>
                         {title}
                       </span>
-                      <span className="flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+                      <span className="mt-auto flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
                         <span>{target ? `${owned.unique}/${target} cartas` : `${owned.unique} cartas`}</span>
                         {owned.unique > 0 ? <span className="font-medium text-paper">{value}</span> : null}
                       </span>
@@ -240,7 +238,7 @@ function SetSkeleton() {
   return (
     <ul className="mt-5 grid min-h-dvh grid-cols-2 content-start gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6" aria-hidden>
       {Array.from({ length: 12 }, (_, index) => (
-        <li key={index} className="h-48 animate-pulse rounded-xl border border-line bg-subtle" />
+        <li key={index} className="h-52 animate-pulse rounded-xl border border-line bg-subtle" />
       ))}
     </ul>
   )

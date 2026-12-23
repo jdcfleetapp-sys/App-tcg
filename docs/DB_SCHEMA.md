@@ -508,7 +508,7 @@ No hay política de `UPDATE`.
 | `get_seller_trade_count(uuid)` | función | `trades` | `SECURITY DEFINER`; solo el conteo, sin filas. Execute `anon`, `authenticated`, `service_role` |
 | `purge_expired_listing_photos()` | función | `market_listings` + `storage.objects` | `SECURITY DEFINER`; execute solo `service_role`. Cron semanal |
 | `touch_sealed_product_updated_at()` | función + trigger `sealed_products_set_updated_at` | `sealed_products` | `SECURITY INVOKER`; execute `postgres`, `service_role` |
-| `expire_stale_sealed_products()` | función | `sealed_products` | `SECURITY INVOKER`; execute `postgres`, `service_role`. Cron cada hora: `hot` 6 h, `normal` 24 h |
+| `expire_stale_sealed_products()` | función | `sealed_products` | `SECURITY INVOKER`; execute `postgres`, `service_role`. Cron cada hora: `hot` 36 h, `normal` 72 h, solo si la fuente se escaneó en las últimas 3 h (`024`) |
 | `purge_old_sealed_products()` | función | `sealed_products` | `SECURITY INVOKER`; execute `postgres`, `service_role`. Cron diario 04:00. Solo borra `external_id` no nulo |
 
 ---
@@ -576,6 +576,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `024` — `024_sealed_expiration_tolerance.sql`
+
+`expire_stale_sealed_products()` espera 36 h (`hot`) o 72 h (`normal`) antes de marcar agotado, y no toca una fuente (Amazon o las demás) sin ningún producto en stock visto en las últimas 3 h. Con el radar apagado nada caduca. No cambia tablas ni el cron.
 
 ### `023` — `023_store_pages.sql`
 

@@ -18,6 +18,8 @@ import { CardImage } from './CardImage'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
 import { lastFeatured, readFeatured, readHits, writeFeatured, writeHits } from './exploreCache'
 import type { CardPreview } from './cardPreview'
+import { collectorLabel } from '../../lib/collectorNumber'
+import { rarityLabel } from '../../lib/rarity'
 import { safeGetItem, safeSetItem } from '../../lib/storage'
 import { loadSearchQuotes } from './searchQuotes'
 
@@ -481,9 +483,8 @@ export function SearchPanel({
         })
     const minMxn = boundToMxn(minPrice, currency, fx)
     const maxMxn = boundToMxn(maxPrice, currency, fx)
-    const wanted = fold(rarity)
     const filtered = source.filter((card) => {
-      if (wanted !== 'todas' && fold(card.rarity ?? '') !== wanted) return false
+      if (rarity !== 'todas' && rarityLabel(card.rarity, 'ES-LATAM') !== rarity) return false
       if (minMxn != null && (card.priceMxn == null || card.priceMxn < minMxn)) return false
       if (maxMxn != null && (card.priceMxn == null || card.priceMxn > maxMxn)) return false
       return true
@@ -502,13 +503,15 @@ export function SearchPanel({
     return sorted
   }, [cardLang, currency, deltas, exploreLang, featured, fx, hits, maxPrice, minPrice, quotes, quotesPending, rarity, showingResults, sort])
   const rarities = useMemo(() => {
-    const names = new Set<string>()
+    // La clave es el nombre en español: `Double Rare` y `Rara Doble` son la misma opción.
+    const names = new Map<string, string>()
     for (const card of showingResults ? hits : featured) {
       const label = inputsEmpty ? (card as FeaturedCard).rarity : quotes.get(card.id)?.rarity
-      if (label?.trim()) names.add(label.trim())
+      const key = rarityLabel(label, 'ES-LATAM')
+      if (key && !names.has(key)) names.set(key, rarityLabel(label, cardLang))
     }
-    return [...names].sort((left, right) => left.localeCompare(right, 'es'))
-  }, [featured, hits, quotes, showingResults])
+    return [...names].sort((left, right) => left[1].localeCompare(right[1], 'es'))
+  }, [cardLang, featured, hits, quotes, showingResults])
 
   useEffect(() => {
     const ids = (showingResults ? hits : featured).map((card) => card.id)
@@ -729,9 +732,7 @@ export function SearchPanel({
                   {suggestionRows.map((hit, index) => {
                     const quote = suggestQuotes.get(hit.id)
                     const name = quote?.label || hit.name
-                    const rarity = quote?.rarity?.trim() || ''
-                    const shownRarity = /^(none|null|unknown|n\/a|-)$/i.test(rarity) ? '' : rarity
-                    const meta = [hit.setName, shownRarity, hit.numberLabel].filter((part) => part.trim().length > 0).join(' • ')
+                    const meta = [hit.setName, rarityLabel(quote?.rarity, cardLang), collectorLabel(hit.numberLabel)].filter((part) => part.trim().length > 0).join(' • ')
                     const imageLang = exploreLang === 'jp' ? 'JP' : cardLang
                     return (
                       <li key={hit.id} className="border-b border-line last:border-b-0">
@@ -822,9 +823,9 @@ export function SearchPanel({
               className="mt-1 w-full rounded-lg border border-line bg-subtle px-2 py-2 text-sm text-paper"
             >
               <option value="todas">Todas</option>
-              {rarities.map((item) => (
-                <option key={item} value={item}>
-                  {item}
+              {rarities.map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
                 </option>
               ))}
             </select>
