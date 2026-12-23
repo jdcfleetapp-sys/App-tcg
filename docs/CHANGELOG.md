@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — El JavaScript público ya no incluye datos del commit
+
+- **Bloque:** Supabase (cliente), docs.
+- **Resumen:** `src/lib/supabase.ts` leía las variables con un nombre dinámico y Vite copiaba todas las `VITE_*` al bundle, entre ellas el autor y el mensaje del commit y los identificadores del proyecto en Vercel. Ahora nombra cada variable y solo entran las que la app usa.
+- **Archivos:** `src/lib/supabase.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — Fechas de expansiones sin depender de api.pokemontcg.io
 
 - **Bloque:** Expansiones, scripts, docs.

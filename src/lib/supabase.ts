@@ -1,14 +1,14 @@
 import { createClient } from '@supabase/supabase-js'
 
-function readEnv(name: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string | undefined {
-  const viteValue = import.meta.env?.[name]
-  const nodeValue = typeof process !== 'undefined' ? process.env?.[name] : undefined
-  const value = (viteValue ?? nodeValue)?.trim()
-  return value || undefined
+// Cada variable se nombra completa: con `import.meta.env[name]`, Vite copia todas las `VITE_*` al bundle público.
+const viteEnv = {
+  VITE_SUPABASE_URL: import.meta.env?.VITE_SUPABASE_URL,
+  VITE_SUPABASE_ANON_KEY: import.meta.env?.VITE_SUPABASE_ANON_KEY,
 }
 
-function requiredEnv(name: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY'): string {
-  const value = readEnv(name)
+function requiredEnv(name: keyof typeof viteEnv): string {
+  const nodeValue = typeof process !== 'undefined' ? process.env?.[name] : undefined
+  const value = (viteEnv[name] ?? nodeValue)?.trim()
   if (!value) {
     throw new Error(
       `Falta ${name}. Copia .env.example a .env.local y completa la URL del proyecto y la clave pública.`,
