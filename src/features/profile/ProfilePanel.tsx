@@ -200,16 +200,15 @@ export function ProfilePanel({
         </p>
       ) : null}
 
-      <div className={`mt-4 ${section === 'solicitudes' ? '' : 'max-w-3xl'}`}>
+      <div className={`mt-4 ${section === 'solicitudes' || section === 'vendedor' ? '' : 'max-w-3xl'}`}>
         {section === 'resumen' ? <Summary stats={stats} error={statsError} onGo={onGo} /> : null}
         {section === 'vendedor' ? (
           profile ? (
             <SellerSection
               key={`${application?.status ?? 'none'}:${application?.submittedAt ?? ''}`}
               userId={userId}
-              verified={profile.isVerifiedSeller}
+              verified={profile.isVerifiedSeller || isAdmin}
               application={application}
-              onGoMarket={() => onGo('mercado')}
               onChanged={() => {
                 void loadAccount()
                 onSellerChange()

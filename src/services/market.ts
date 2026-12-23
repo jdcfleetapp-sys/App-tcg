@@ -2,12 +2,20 @@ import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { dedupe } from '../lib/inflight'
 import { readStoredCountry } from '../lib/geo'
 import { supabase } from '../lib/supabase'
-import { deleteListingPhotos, type ListingPhotoAsset } from './mediaStorage'
+import { deleteListingPhotos, listingPhotoFromPaths, type ListingPhotoAsset } from './mediaStorage'
 
-/** Igual que `free_active_limit` en `007_trades_and_market.sql`. Sube ambos para Plan PRO. */
+/** Igual que `free_active_limit` en `enforce_free_listing_cap()`. Sube ambos para Plan PRO. */
 export const FREE_ACTIVE_LISTING_LIMIT = 15
 
-export type ListingType = 'sale' | 'trade' | 'both'
+/** Igual que `apply_listing_rules()` en `021_seller_listings.sql`, que impone el máximo. */
+export const LISTING_DAYS = 14
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export const SEALED_TYPES = ['ETB', 'Booster Box', 'Booster Bundle', 'UPC', 'Tin / Colección', 'Blister', 'Otro'] as const
+export const LISTING_GRADERS = ['PSA', 'BGS', 'CGC', 'TAG', 'SGC', 'Otra'] as const
+export const LISTING_GRADES = ['10 Black Label', '10', '9.5', '9', '8.5', '8', '7', '6', '5', '4', '3', '2', '1'] as const
+
+export type ListingCategory = 'card' | 'sealed'
 export type ListingStatus = 'active' | 'sold' | 'expired' | 'paused'
 
 export type MarketSummary = {
@@ -17,61 +25,48 @@ export type MarketSummary = {
 
 const marketSummaryMemory = new Map<string, MarketSummary>()
 
-export type MarketListing = {
+/** Lo que escribe el vendedor. Tienda, ciudad, WhatsApp y vigencia los pone la base. */
+export type ListingInput = {
   id: string
   userId: string
-  cardId: string
-  cardName: string
+  category: ListingCategory
+  /** Nombre de la carta o título del producto sellado. */
+  title: string
+  cardId: string | null
   setName: string | null
   localId: string | null
   officialImageUrl: string | null
   binderCardId: string | null
   language: CardLanguage
-  condition: CardCondition
+  /** null en gradeadas y sellado. */
+  condition: CardCondition | null
   variant: string
-  listingType: ListingType
+  isGraded: boolean
+  gradingCompany: string | null
+  grade: string | null
+  sealedType: string | null
   priceMxn: number | null
+  stock: number
+  purchaseUrl: string | null
   photos: ListingPhotoAsset[]
+}
+
+export type MarketListing = ListingInput & {
+  storeName: string
   city: string | null
   state: string | null
   contactWhatsapp: string | null
-  notes: string | null
   status: ListingStatus
   expiresAt: string
-  soldAt: string | null
-  photosDeletedAt: string | null
   createdAt: string
 }
 
-export type NewListing = {
-  id: string
-  userId: string
-  cardId: string
-  cardName: string
-  setName: string | null
-  localId: string | null
-  officialImageUrl: string | null
-  binderCardId: string | null
-  language: CardLanguage
-  condition: CardCondition
-  variant: string
-  listingType: ListingType
-  priceMxn: number | null
-  photos: ListingPhotoAsset[]
-  city: string | null
-  state: string | null
-  contactWhatsapp: string | null
-  notes: string | null
-  countryCode?: string
-}
-
 export type MarketBrowseFilter = {
-  mineUserId: string | null
-  cardId: string | null
-  text: string
-  listingType: 'all' | ListingType
-  condition: CardCondition | 'all'
-  language: CardLanguage | 'all'
+  category: ListingCategory
+  cardId?: string | null
+  text?: string
+  condition?: CardCondition | 'graded' | 'all'
+  language?: CardLanguage | 'all'
   countryCode: string
 }
 
@@ -82,7 +77,7 @@ export type SellerSnippet = {
 }
 
 const LISTING_COLUMNS =
-  'id,user_id,card_id,card_name,set_name,local_id,official_image_url,binder_card_id,language,condition,variant,listing_type,price_mxn,photos,city,state,contact_whatsapp,notes,status,expires_at,sold_at,photos_deleted_at,created_at'
+  'id,user_id,category,card_id,card_name,set_name,local_id,official_image_url,binder_card_id,language,condition,variant,is_graded,grading_company,grade,sealed_type,price_mxn,stock,purchase_url,photos,store_name,city,state,contact_whatsapp,status,expires_at,created_at'
 
 function asNumber(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -103,9 +98,8 @@ function asCondition(value: unknown): CardCondition {
   return 'NM'
 }
 
-function asListingType(value: unknown): ListingType {
-  if (value === 'trade' || value === 'both') return value
-  return 'sale'
+function asText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
 }
 
 function asStatus(value: unknown): ListingStatus {
@@ -124,52 +118,51 @@ function mapPhotos(value: unknown): ListingPhotoAsset[] {
     const fullUrl = typeof row.fullUrl === 'string' ? row.fullUrl : ''
     const thumbUrl = typeof row.thumbUrl === 'string' ? row.thumbUrl : ''
     if (!fullPath && !thumbPath && !fullUrl && !thumbUrl) continue
-    photos.push({
-      fullPath,
-      thumbPath,
-      fullUrl,
-      thumbUrl,
-      provider: row.provider === 'r2' ? 'r2' : 'supabase',
-    })
+    if (row.provider === 'r2') photos.push({ fullPath, thumbPath, fullUrl, thumbUrl, provider: 'r2' })
+    else photos.push(listingPhotoFromPaths(fullPath, thumbPath))
   }
   return photos
 }
 
 function mapListing(row: Record<string, unknown>): MarketListing {
+  const isGraded = row.is_graded === true
+  const category: ListingCategory = row.category === 'sealed' ? 'sealed' : 'card'
   return {
     id: String(row.id),
     userId: String(row.user_id),
-    cardId: String(row.card_id),
-    cardName: String(row.card_name),
-    setName: typeof row.set_name === 'string' ? row.set_name : null,
-    localId: typeof row.local_id === 'string' ? row.local_id : null,
-    officialImageUrl: typeof row.official_image_url === 'string' ? row.official_image_url : null,
-    binderCardId: typeof row.binder_card_id === 'string' ? row.binder_card_id : null,
+    category,
+    title: String(row.card_name),
+    cardId: asText(row.card_id),
+    setName: asText(row.set_name),
+    localId: asText(row.local_id),
+    officialImageUrl: asText(row.official_image_url),
+    binderCardId: asText(row.binder_card_id),
     language: asLanguage(row.language),
-    condition: asCondition(row.condition),
-    variant: typeof row.variant === 'string' && row.variant.trim() ? row.variant : 'normal',
-    listingType: asListingType(row.listing_type),
+    condition: category === 'sealed' || isGraded ? null : asCondition(row.condition),
+    variant: asText(row.variant) ?? 'normal',
+    isGraded,
+    gradingCompany: asText(row.grading_company),
+    grade: asText(row.grade),
+    sealedType: asText(row.sealed_type),
     priceMxn: asNumber(row.price_mxn),
+    stock: Math.max(1, Math.trunc(asNumber(row.stock) ?? 1)),
+    purchaseUrl: asText(row.purchase_url),
     photos: mapPhotos(row.photos),
-    city: typeof row.city === 'string' ? row.city : null,
-    state: typeof row.state === 'string' ? row.state : null,
-    contactWhatsapp: typeof row.contact_whatsapp === 'string' ? row.contact_whatsapp : null,
-    notes: typeof row.notes === 'string' ? row.notes : null,
+    storeName: asText(row.store_name) ?? 'Vendedor verificado',
+    city: asText(row.city),
+    state: asText(row.state),
+    contactWhatsapp: asText(row.contact_whatsapp),
     status: asStatus(row.status),
     expiresAt: String(row.expires_at),
-    soldAt: typeof row.sold_at === 'string' ? row.sold_at : null,
-    photosDeletedAt: typeof row.photos_deleted_at === 'string' ? row.photos_deleted_at : null,
     createdAt: String(row.created_at),
   }
 }
 
 function failure(error: { message: string; code?: string }): Error {
   if (error.code === '42501') return new Error('Solo los vendedores verificados pueden publicar o editar publicaciones.')
-  if (error.code === '23514' || error.message.includes('publicaciones activas')) {
-    return new Error(`Puedes tener hasta ${FREE_ACTIVE_LISTING_LIMIT} publicaciones activas en la cuenta gratuita.`)
-  }
+  if (error.code === '23514') return new Error('Revisa los datos: alguno no tiene el formato esperado.')
   if (error.code === 'PGRST205' || error.message.includes('schema cache')) {
-    return new Error('Falta aplicar la migración 007 en Supabase.')
+    return new Error('Falta aplicar la migración 021 en Supabase.')
   }
   return new Error(error.message)
 }
@@ -200,40 +193,50 @@ export async function getCardMarketSummary(cardId: string, countryCode = 'MX'): 
   })
 }
 
+/** Publicaciones que puede ver cualquiera: activas y vigentes. */
 export async function listMarketListings(filter: MarketBrowseFilter): Promise<MarketListing[]> {
-  let query = supabase.from('market_listings').select(LISTING_COLUMNS).eq('country_code', filter.countryCode || 'MX')
-  if (filter.mineUserId) {
-    query = query.eq('user_id', filter.mineUserId)
-  } else {
-    query = query.eq('status', 'active').gt('expires_at', new Date().toISOString())
-  }
+  let query = supabase
+    .from('market_listings')
+    .select(LISTING_COLUMNS)
+    .eq('country_code', filter.countryCode || 'MX')
+    .eq('category', filter.category)
+    .eq('status', 'active')
+    .gt('expires_at', new Date().toISOString())
   if (filter.cardId) query = query.eq('card_id', filter.cardId)
-  const text = filter.text.trim()
+  const text = filter.text?.trim()
   if (text) query = query.ilike('card_name', likeTerm(text))
-  if (filter.condition !== 'all') query = query.eq('condition', filter.condition)
-  if (filter.language !== 'all') query = query.eq('language', filter.language)
-  if (filter.listingType === 'sale') query = query.in('listing_type', ['sale', 'both'])
-  else if (filter.listingType === 'trade') query = query.in('listing_type', ['trade', 'both'])
-  else if (filter.listingType === 'both') query = query.eq('listing_type', 'both')
+  if (filter.condition === 'graded') query = query.eq('is_graded', true)
+  else if (filter.condition && filter.condition !== 'all') query = query.eq('condition', filter.condition)
+  if (filter.language && filter.language !== 'all') query = query.eq('language', filter.language)
 
   const { data, error } = await query.order('created_at', { ascending: false }).limit(80)
   if (error) throw failure(error)
   return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
 }
 
-/** Si la consulta falla responde `false`: nadie publica por un error de red. */
-export async function isVerifiedSeller(userId: string): Promise<boolean> {
-  const { data, error } = await supabase.from('profiles').select('is_verified_seller').eq('id', userId).maybeSingle()
-  if (error) return false
-  return (data as { is_verified_seller?: boolean } | null)?.is_verified_seller === true
+/** Todas las del vendedor, también pausadas y vencidas. */
+export async function listMyListings(userId: string): Promise<MarketListing[]> {
+  const { data, error } = await supabase
+    .from('market_listings')
+    .select(LISTING_COLUMNS)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(300)
+  if (error) throw failure(error)
+  return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
 }
 
-export async function createListing(input: NewListing): Promise<void> {
-  const { error } = await supabase.from('market_listings').insert({
-    id: input.id,
-    user_id: input.userId,
+/** Vendedor verificado o admin, según la base. Si la consulta falla responde `false`: nadie publica por un error de red. */
+export async function canPublishListings(): Promise<boolean> {
+  const { data, error } = await supabase.rpc('can_publish_listings')
+  return !error && data === true
+}
+
+function toRow(input: ListingInput) {
+  return {
+    category: input.category,
     card_id: input.cardId,
-    card_name: input.cardName,
+    card_name: input.title.trim(),
     set_name: input.setName,
     local_id: input.localId,
     official_image_url: input.officialImageUrl,
@@ -241,61 +244,73 @@ export async function createListing(input: NewListing): Promise<void> {
     language: input.language,
     condition: input.condition,
     variant: input.variant.trim() || 'normal',
-    listing_type: input.listingType,
+    is_graded: input.isGraded,
+    grading_company: input.gradingCompany,
+    grade: input.grade,
+    sealed_type: input.sealedType,
+    listing_type: 'sale',
     price_mxn: input.priceMxn,
+    stock: input.stock,
+    purchase_url: input.purchaseUrl,
     photos: input.photos,
-    city: input.city,
-    state: input.state,
-    contact_whatsapp: input.contactWhatsapp,
-    notes: input.notes,
-    status: 'active',
-    country_code: input.countryCode ?? readStoredCountry()?.code ?? 'MX',
-  })
-  if (error) throw failure(error)
+  }
 }
 
-export async function pauseListing(id: string): Promise<void> {
-  const { error } = await supabase.from('market_listings').update({ status: 'paused' }).eq('id', id)
-  if (error) throw failure(error)
+function countryCode(): string {
+  return readStoredCountry()?.code ?? 'MX'
 }
 
-export async function renewListing(id: string): Promise<void> {
-  const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+export async function createListing(input: ListingInput): Promise<void> {
   const { error } = await supabase
     .from('market_listings')
-    .update({ status: 'active', expires_at: expires })
-    .eq('id', id)
+    .insert({ id: input.id, user_id: input.userId, status: 'active', country_code: countryCode(), ...toRow(input) })
   if (error) throw failure(error)
+  marketSummaryMemory.clear()
 }
 
-/**
- * Marca la publicación como vendida y borra las fotos físicas.
- * El cron semanal (service_role) hace lo mismo con las vencidas:
- * `select public.purge_expired_listing_photos();`
- * Criterio: `expires_at < now() - interval '7 days'` y `photos_deleted_at is null`.
- * Se conserva `official_image_url` como respaldo visual.
- */
-export async function markListingAsSold(listingId: string): Promise<void> {
-  const { data, error } = await supabase
-    .from('market_listings')
-    .select(LISTING_COLUMNS)
-    .eq('id', listingId)
-    .maybeSingle()
+/** Guarda la edición y borra del Storage las fotos que ya no se usan. */
+export async function updateListing(input: ListingInput, previous: ListingPhotoAsset[]): Promise<void> {
+  const { error } = await supabase.from('market_listings').update(toRow(input)).eq('id', input.id)
   if (error) throw failure(error)
-  if (!data) throw new Error('No encontré la publicación.')
-  const listing = mapListing(data as Record<string, unknown>)
-  if (listing.photos.length > 0) await deleteListingPhotos(listing.photos)
-  const now = new Date().toISOString()
-  const { error: updateError } = await supabase
+  marketSummaryMemory.clear()
+  const kept = new Set(input.photos.map((photo) => photo.fullPath))
+  await deleteListingPhotos(previous.filter((photo) => !kept.has(photo.fullPath))).catch(() => undefined)
+}
+
+export async function setListingPaused(id: string, paused: boolean): Promise<void> {
+  const { error } = await supabase
     .from('market_listings')
-    .update({
-      status: 'sold',
-      sold_at: now,
-      photos: [],
-      photos_deleted_at: now,
-    })
-    .eq('id', listingId)
-  if (updateError) throw failure(updateError)
+    .update({ status: paused ? 'paused' : 'active' })
+    .eq('id', id)
+  if (error) throw failure(error)
+  marketSummaryMemory.clear()
+}
+
+/** La reactiva con 14 días completos desde hoy. */
+export async function renewListing(id: string): Promise<void> {
+  const { error } = await supabase
+    .from('market_listings')
+    .update({ status: 'active', expires_at: new Date(Date.now() + LISTING_DAYS * DAY_MS).toISOString() })
+    .eq('id', id)
+  if (error) throw failure(error)
+  marketSummaryMemory.clear()
+}
+
+/** Primero las fotos: si algo falla, la publicación sigue ahí para reintentar y nada queda ocupando espacio. */
+export async function deleteListing(listing: MarketListing): Promise<void> {
+  await deleteListingPhotos(listing.photos)
+  const { error } = await supabase.from('market_listings').delete().eq('id', listing.id)
+  if (error) throw failure(error)
+  marketSummaryMemory.clear()
+}
+
+export type ListingState = 'active' | 'soon' | 'paused' | 'expired'
+
+export function listingState(listing: MarketListing): { state: ListingState; days: number } {
+  const days = Math.ceil((Date.parse(listing.expiresAt) - Date.now()) / DAY_MS)
+  if (!(days > 0) || listing.status === 'expired' || listing.status === 'sold') return { state: 'expired', days: 0 }
+  if (listing.status === 'paused') return { state: 'paused', days }
+  return { state: days <= 3 ? 'soon' : 'active', days }
 }
 
 export async function getSellerSnippet(userId: string): Promise<SellerSnippet> {

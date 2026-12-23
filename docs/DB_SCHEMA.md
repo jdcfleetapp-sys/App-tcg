@@ -392,6 +392,12 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 | `photos` | `jsonb` | `'[]'` | `NOT NULL`. Arreglo de hasta 4 fotos WebP |
 | `city` | `text` | — | |
 | `state` | `text` | — | |
+| `category` | `text` | `'card'` | `NOT NULL`. `'card'` exige `card_id`; `'sealed'` exige `sealed_type` y no lleva condición |
+| `sealed_type` | `text` | — | `ETB`, `Booster Box`, `Booster Bundle`, `UPC`, `Tin / Colección`, `Blister`, `Otro` |
+| `is_graded`, `grading_company`, `grade` | `boolean`, `text`, `text` | `false` | Gradeada: empresa y nota, sin `condition`. `10 Black Label` solo con `BGS` |
+| `stock` | `integer` | `1` | `NOT NULL`. De 1 a 999 |
+| `purchase_url` | `text` | — | Link `http(s)`. Sin link, el botón abre WhatsApp |
+| `store_name` | `text` | — | Lo escribe el trigger; el cliente no puede elegirlo |
 | `contact_whatsapp` | `text` | — | |
 | `notes` | `text` | — | |
 | `status` | `text` | `'active'` | `NOT NULL`. `'active'`, `'sold'`, `'expired'`, `'paused'` |
@@ -406,7 +412,8 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 
 **Triggers:**
 
-- `market_listings_free_cap` — `BEFORE INSERT OR UPDATE`, `enforce_free_listing_cap()`. Tope de **15** activas por usuario (`free_active_limit`). Sube ese número para Plan PRO.
+- `market_listings_apply_rules` — `BEFORE INSERT OR UPDATE`, `apply_listing_rules()`. Limita `expires_at` a 14 días, comprueba que las fotos sean de esa publicación y copia `store_name`, ciudad, estado y WhatsApp de la solicitud aprobada (`contact_whatsapp` queda null si hay `purchase_url`).
+- `market_listings_free_cap` — `BEFORE INSERT OR UPDATE`, `enforce_free_listing_cap()`. Tope de **15** activas y vigentes por usuario (`free_active_limit`). Sube ese número para Plan PRO.
 - `market_listings_set_updated_at` — `BEFORE UPDATE`, pone `updated_at = now()`.
 
 **RLS:** activa.
@@ -414,9 +421,9 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 | Política | Comando | Roles | Regla |
 | --- | --- | --- | --- |
 | `market_listings_select_visible` | `SELECT` | `anon`, `authenticated` | Activa y no vencida, o el dueño |
-| `market_listings_insert_own` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) = user_id` |
-| `market_listings_update_own` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) = user_id` |
-| `market_listings_delete_own` | `DELETE` | `authenticated` | `using`: `(select auth.uid()) = user_id` |
+| `market_listings_insert_own` | `INSERT` | `authenticated` | Dueño y `can_publish_listings()` |
+| `market_listings_update_own` | `UPDATE` | `authenticated` | Dueño y `can_publish_listings()`, en `using` y `with check` |
+| `market_listings_delete_own` | `DELETE` | `authenticated` | Dueño y `can_publish_listings()` |
 
 **Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT`, `UPDATE`, `DELETE` para `authenticated`. `service_role`: CRUD completo.
 
@@ -450,7 +457,7 @@ Bucket público, solo `image/webp`, tope **512 KB** (`524288`). Rutas `{userId}/
 | Política | Comando | Roles | Regla |
 | --- | --- | --- | --- |
 | `listing_photos_select_public` | `SELECT` | `public` | `bucket_id = 'listing-photos'` |
-| `listing_photos_insert_own` | `INSERT` | `authenticated` | La primera carpeta del path es `(select auth.uid())` |
+| `listing_photos_insert_own` | `INSERT` | `authenticated` | Carpeta propia, `can_publish_listings()` y menos de 400 archivos |
 | `listing_photos_update_own` | `UPDATE` | `authenticated` | Igual, con `using` y `with check` |
 | `listing_photos_delete_own` | `DELETE` | `authenticated` | Igual |
 
@@ -566,6 +573,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `021` — `021_seller_listings.sql`
+
+`market_listings` admite cartas, gradeadas y producto sellado, con vigencia de 14 días impuesta por `apply_listing_rules()`. Las vencidas no se borran ni cuentan para el tope. Escribir exige `can_publish_listings()` también al editar y borrar, y subir a `listing-photos` igual. `update_seller_details(p_data jsonb)` deja a un vendedor verificado editar contacto, ubicación, entregas y links (no nombre, tipo ni fotos) y actualiza sus publicaciones. `save_seller_application(...)` es interna. `purge_expired_listing_photos()` no está programada: borraría fotos de publicaciones que aún se pueden renovar.
 
 ### `020` — `020_seller_applications.sql`
 

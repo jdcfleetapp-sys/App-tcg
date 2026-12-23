@@ -26,6 +26,11 @@ function publicUrl(path: string): string {
   return data.publicUrl
 }
 
+/** La URL sale siempre de la ruta: así una publicación no puede apuntar a una imagen de otro sitio. */
+export function listingPhotoFromPaths(fullPath: string, thumbPath: string): ListingPhotoAsset {
+  return { fullPath, thumbPath, fullUrl: publicUrl(fullPath), thumbUrl: publicUrl(thumbPath), provider: 'supabase' }
+}
+
 export const supabaseStorageProvider: MediaStorageProvider = {
   async uploadListingPhoto(file, target) {
     const compressed = await compressListingImage(file)
@@ -43,13 +48,7 @@ export const supabaseStorageProvider: MediaStorageProvider = {
       throw new Error(thumb.error.message)
     }
 
-    return {
-      fullPath,
-      thumbPath,
-      fullUrl: publicUrl(fullPath),
-      thumbUrl: publicUrl(thumbPath),
-      provider: 'supabase',
-    }
+    return listingPhotoFromPaths(fullPath, thumbPath)
   },
 
   async deleteListingPhotos(photos) {

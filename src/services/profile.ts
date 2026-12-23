@@ -118,24 +118,32 @@ export async function getMyApplication(userId: string): Promise<SellerApplicatio
   return data ? mapApplication(data as Record<string, unknown>) : null
 }
 
+function sellerPayload(input: SellerApplicationInput) {
+  return {
+    seller_type: input.sellerType,
+    store_name: input.storeName,
+    whatsapp: input.whatsapp,
+    city: input.city,
+    state: input.state,
+    address: input.address,
+    ships: input.ships,
+    meets_in_person: input.meetsInPerson,
+    facebook_url: input.facebookUrl,
+    instagram_url: input.instagramUrl,
+    website_url: input.websiteUrl,
+    photo_paths: input.photoPaths,
+    about: input.about,
+  }
+}
+
 export async function submitSellerApplication(input: SellerApplicationInput): Promise<void> {
-  const { error } = await supabase.rpc('submit_seller_application', {
-    p_data: {
-      seller_type: input.sellerType,
-      store_name: input.storeName,
-      whatsapp: input.whatsapp,
-      city: input.city,
-      state: input.state,
-      address: input.address,
-      ships: input.ships,
-      meets_in_person: input.meetsInPerson,
-      facebook_url: input.facebookUrl,
-      instagram_url: input.instagramUrl,
-      website_url: input.websiteUrl,
-      photo_paths: input.photoPaths,
-      about: input.about,
-    },
-  })
+  const { error } = await supabase.rpc('submit_seller_application', { p_data: sellerPayload(input) })
+  if (error) throw failure(error)
+}
+
+/** Para quien ya está verificado: no vuelve a revisión y sus publicaciones toman el contacto nuevo. */
+export async function updateSellerDetails(input: SellerApplicationInput): Promise<void> {
+  const { error } = await supabase.rpc('update_seller_details', { p_data: sellerPayload(input) })
   if (error) throw failure(error)
 }
 

@@ -6,17 +6,18 @@ import {
   pruneStorePhotos,
   storePhotoUrls,
   submitSellerApplication,
+  updateSellerDetails,
   uploadStorePhoto,
   type SellerApplication,
   type SellerType,
 } from '../../services/profile'
+import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { SellerDetails } from './SellerDetails'
-import { hasStorefront, normalizeSocial, normalizeWebsite, SELLER_TYPES } from './sellerForm'
+import { SellerPanel } from './SellerPanel'
+import { hasStorefront, normalizeSocial, normalizeWebsite, SELLER_TYPES, sellerTypeLabel } from './sellerForm'
 
 const ABOUT_MIN = 20
 const ABOUT_MAX = 600
-const CONTROL =
-  'mt-1 w-full rounded-lg border border-muted/60 bg-ink! px-3 text-sm text-paper transition-colors placeholder:text-muted hover:border-muted focus:border-accent-text disabled:opacity-50'
 const PHOTO_SLOT = 'aspect-square w-full rounded-lg sm:aspect-[4/3]'
 
 export function SellerSection({
@@ -24,57 +25,52 @@ export function SellerSection({
   verified,
   application,
   onChanged,
-  onGoMarket,
 }: {
   userId: string
   verified: boolean
   application: SellerApplication | null
   onChanged: () => void
-  onGoMarket: () => void
 }) {
   const [editing, setEditing] = useState(false)
+  const sent = () => {
+    setEditing(false)
+    onChanged()
+  }
 
-  if (verified) {
-    return (
-      <Card title="Ya eres vendedor verificado">
-        <p className="text-sm text-muted">
-          Puedes publicar cartas desde su ficha o desde tus carpetas, y administrarlas en Mercado → Cartas → Mis publicaciones.
-        </p>
-        <button
-          type="button"
-          onClick={onGoMarket}
-          className="mt-4 min-h-10 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg"
-        >
-          Ir a Mercado
-        </button>
-      </Card>
-    )
+  if (verified && !editing) {
+    return <SellerPanel userId={userId} hasDetails={application?.status === 'approved'} onEditStore={() => setEditing(true)} />
   }
 
   if (application?.status === 'pending' && !editing) {
     return (
-      <Card title="Solicitud en revisión">
-        <p className="text-sm text-muted">
-          La enviaste el {formatDay(application.submittedAt)}. Cuando se apruebe vas a poder publicar cartas en Mercado.
-        </p>
-        <div className="mt-4 border-t border-line pt-4">
-          <SellerDetails data={application} />
+      <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-paper">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-lime" />
+              Solicitud en revisión
+            </h2>
+            <p className="mt-0.5 text-sm text-muted">
+              Enviada el {formatDay(application.submittedAt)}. Cuando se apruebe vas a poder publicar en Mercado.
+            </p>
+          </div>
+          <button type="button" onClick={() => setEditing(true)} className={SECONDARY_BUTTON}>
+            Editar solicitud
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          className="mt-4 min-h-10 rounded-full border border-line px-4 py-2 text-sm text-paper hover:bg-subtle"
-        >
-          Corregir datos
-        </button>
-      </Card>
+        <SellerDetails data={application} />
+      </div>
     )
   }
 
   return (
-    <div>
-      <h2 className="font-display text-lg font-semibold tracking-tight text-paper">Regístrate como vendedor</h2>
-      {application?.status === 'rejected' ? (
+    <div className="max-w-3xl">
+      <h2 className="font-display text-lg font-semibold tracking-tight text-paper">
+        {verified ? 'Datos de tienda' : 'Regístrate como vendedor'}
+      </h2>
+      {verified ? (
+        <p className="mt-1 text-sm text-muted">Los cambios se aplican también a tus publicaciones.</p>
+      ) : application?.status === 'rejected' ? (
         <div className="mt-3 rounded-xl border border-alert px-3 py-2 text-sm">
           <p className="font-semibold text-paper">Tu solicitud no fue aprobada.</p>
           {application.reviewNote ? <p className="mt-0.5 text-muted">{application.reviewNote}</p> : null}
@@ -82,17 +78,15 @@ export function SellerSection({
         </div>
       ) : (
         <p className="mt-1 text-sm text-muted">
-          Para publicar cartas en Mercado revisamos cada cuenta. Así quien compra sabe con quién trata.
+          Para publicar en Mercado revisamos cada cuenta. Así quien compra sabe con quién trata.
         </p>
       )}
       <ApplicationForm
         userId={userId}
         initial={application}
+        verified={verified}
         onCancel={editing ? () => setEditing(false) : undefined}
-        onSent={() => {
-          setEditing(false)
-          onChanged()
-        }}
+        onSent={sent}
       />
     </div>
   )
@@ -103,14 +97,19 @@ type PhotoDraft = { id: string; url: string | null; path: string | null; file: F
 function ApplicationForm({
   userId,
   initial,
+  verified,
   onSent,
   onCancel,
 }: {
   userId: string
   initial: SellerApplication | null
+  /** Guarda directo, sin volver a revisión. */
+  verified: boolean
   onSent: () => void
   onCancel?: () => void
 }) {
+  // Lo que ya se verificó (nombre, tipo y fotos) no se edita.
+  const locked = verified && initial?.status === 'approved'
   const [sellerType, setSellerType] = useState<SellerType | null>(initial?.sellerType ?? null)
   const [storeName, setStoreName] = useState(initial?.storeName ?? '')
   const [whatsapp, setWhatsapp] = useState(initial?.whatsapp ?? '')
@@ -196,7 +195,7 @@ function ApplicationForm({
           photoPaths.push(path)
         }
       }
-      await submitSellerApplication({
+      await (verified ? updateSellerDetails : submitSellerApplication)({
         sellerType,
         storeName: store ? storeName : '',
         whatsapp: digits,
@@ -222,111 +221,118 @@ function ApplicationForm({
 
   return (
     <form onSubmit={onSubmit} noValidate className="mt-4 space-y-4">
-      <FormSection title="¿Cómo vendes?">
-        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Tipo de vendedor">
-          {SELLER_TYPES.map((item) => (
-            <label
-              key={item.id}
-              className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${
-                sellerType === item.id ? 'border-accent-text' : 'border-line hover:border-muted'
-              }`}
-            >
-              <input
-                type="radio"
-                name="seller-type"
-                checked={sellerType === item.id}
-                onChange={() => setSellerType(item.id)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-accent-text"
-              />
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-paper">{item.label}</span>
-                <span className="block text-xs text-muted">{item.hint}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        {store ? <Field label="Nombre de la tienda" value={storeName} onChange={setStoreName} maxLength={80} /> : null}
-        <div role="group" aria-label="Entregas">
-          <p className="text-xs text-muted">¿Cómo entregas?</p>
-          <div className="flex flex-wrap gap-x-5">
-            <Check label="Hago envíos" checked={ships} onChange={setShips} />
-            <Check label="Entrego en persona" checked={meets} onChange={setMeets} />
+      <FormSection
+        title={locked ? initial.storeName || sellerTypeLabel(initial.sellerType) : '¿Cómo vendes?'}
+        hint={locked ? 'El nombre, el tipo y las fotos ya se verificaron, así que no cambian.' : undefined}
+      >
+        {locked ? null : (
+            <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Tipo de vendedor">
+              {SELLER_TYPES.map((item) => (
+                <label
+                  key={item.id}
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${
+                    sellerType === item.id ? 'border-accent-text' : 'border-line hover:border-muted'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="seller-type"
+                    checked={sellerType === item.id}
+                    onChange={() => setSellerType(item.id)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-accent-text"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-paper">{item.label}</span>
+                    <span className="block text-xs text-muted">{item.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+          {store && !locked ? <Field label="Nombre de la tienda" value={storeName} onChange={setStoreName} maxLength={80} /> : null}
+          <div role="group" aria-label="Entregas">
+            <p className="text-xs text-muted">¿Cómo entregas?</p>
+            <div className="flex flex-wrap gap-x-5">
+              <Check label="Hago envíos" checked={ships} onChange={setShips} />
+              <Check label="Entrego en persona" checked={meets} onChange={setMeets} />
+            </div>
           </div>
-        </div>
-      </FormSection>
+        </FormSection>
 
-      <FormSection title="Contacto y ubicación">
-        <Field
-          label="WhatsApp"
-          value={whatsapp}
-          onChange={setWhatsapp}
-          maxLength={24}
-          inputMode="tel"
-          autoComplete="tel"
-          placeholder="+52 55 1234 5678"
-        />
-        <LocationFields state={state} city={city} onState={setState} onCity={setCity} />
-        {storefront ? (
-          <Field label="Dirección del local" value={address} onChange={setAddress} maxLength={200} placeholder="Calle, número, colonia o plaza" />
-        ) : null}
-      </FormSection>
+        <FormSection title="Contacto y ubicación">
+          <Field
+            label="WhatsApp"
+            value={whatsapp}
+            onChange={setWhatsapp}
+            maxLength={24}
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="+52 55 1234 5678"
+          />
+          <LocationFields state={state} city={city} onState={setState} onCity={setCity} />
+          {storefront ? (
+            <Field label="Dirección del local" value={address} onChange={setAddress} maxLength={200} placeholder="Calle, número, colonia o plaza" />
+          ) : null}
+        </FormSection>
 
-      <FormSection
-        title="Links"
-        hint={store ? 'Agrega al menos uno. Nos ayudan a confirmar que la tienda es tuya.' : 'Opcional, pero ayuda a que te aprobemos más rápido.'}
-      >
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Facebook" value={facebook} onChange={setFacebook} maxLength={200} placeholder="facebook.com/tutienda" />
-          <Field label="Instagram" value={instagram} onChange={setInstagram} maxLength={200} placeholder="@tutienda" />
-        </div>
-        <Field label="Página web o tienda en línea" value={website} onChange={setWebsite} maxLength={200} placeholder="tutienda.com" />
-      </FormSection>
+        <FormSection
+          title="Links"
+          hint={store ? 'Agrega al menos uno. Nos ayudan a confirmar que la tienda es tuya.' : 'Opcional, pero ayuda a que te aprobemos más rápido.'}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Facebook" value={facebook} onChange={setFacebook} maxLength={200} placeholder="facebook.com/tutienda" />
+            <Field label="Instagram" value={instagram} onChange={setInstagram} maxLength={200} placeholder="@tutienda" />
+          </div>
+          <Field label="Página web o tienda en línea" value={website} onChange={setWebsite} maxLength={200} placeholder="tutienda.com" />
+        </FormSection>
 
-      <FormSection
-        title="Fotos"
-        aside={`${photos.length}/${MAX_STORE_PHOTOS}`}
-        hint={storefront ? 'Fachada, mostrador o vitrinas. Al menos una.' : 'Tu inventario, tu mesa en eventos o tus empaques. Opcional.'}
-      >
-        <ul className="grid grid-cols-4 gap-2 sm:gap-3">
-          {photos.map((photo, index) => (
-            <li key={photo.id} className="relative">
-              {photo.url ? (
-                <img src={photo.url} alt={`Foto ${index + 1}`} className={`${PHOTO_SLOT} border border-line object-cover`} />
-              ) : (
-                <span className={`block ${PHOTO_SLOT} border border-line bg-subtle`} />
-              )}
-              <button
-                type="button"
-                aria-label={`Quitar foto ${index + 1}`}
-                onClick={() => setPhotos((current) => current.filter((item) => item.id !== photo.id))}
-                className="absolute top-1 right-1 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface text-paper"
-              >
-                ×
-              </button>
-            </li>
-          ))}
-          {Array.from({ length: MAX_STORE_PHOTOS - photos.length }, (_, index) => (
-            <li key={`slot-${index}`} aria-hidden={index > 0}>
-              <label
-                className={`grid ${PHOTO_SLOT} cursor-pointer place-items-center border border-dashed border-muted/60 text-center text-xs text-muted transition-colors hover:border-accent-text hover:text-accent-text`}
-              >
-                {index === 0 ? '+ Agregar' : '+'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  tabIndex={index === 0 ? undefined : -1}
-                  className="sr-only"
-                  onChange={(event) => {
-                    addPhotos(event.target.files)
-                    event.target.value = ''
-                  }}
-                />
-              </label>
-            </li>
-          ))}
-        </ul>
-      </FormSection>
+        {locked ? null : (
+        <FormSection
+          title="Fotos"
+          aside={`${photos.length}/${MAX_STORE_PHOTOS}`}
+          hint={storefront ? 'Fachada, mostrador o vitrinas. Al menos una.' : 'Tu inventario, tu mesa en eventos o tus empaques. Opcional.'}
+        >
+          <ul className="grid grid-cols-4 gap-2 sm:gap-3">
+            {photos.map((photo, index) => (
+              <li key={photo.id} className="relative">
+                {photo.url ? (
+                  <img src={photo.url} alt={`Foto ${index + 1}`} className={`${PHOTO_SLOT} border border-line object-cover`} />
+                ) : (
+                  <span className={`block ${PHOTO_SLOT} border border-line bg-subtle`} />
+                )}
+                <button
+                  type="button"
+                  aria-label={`Quitar foto ${index + 1}`}
+                  onClick={() => setPhotos((current) => current.filter((item) => item.id !== photo.id))}
+                  className="absolute top-1 right-1 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface text-paper"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+            {Array.from({ length: MAX_STORE_PHOTOS - photos.length }, (_, index) => (
+              <li key={`slot-${index}`} aria-hidden={index > 0}>
+                <label
+                  className={`grid ${PHOTO_SLOT} cursor-pointer place-items-center border border-dashed border-muted/60 text-center text-xs text-muted transition-colors hover:border-accent-text hover:text-accent-text`}
+                >
+                  {index === 0 ? '+ Agregar' : '+'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    tabIndex={index === 0 ? undefined : -1}
+                    className="sr-only"
+                    onChange={(event) => {
+                      addPhotos(event.target.files)
+                      event.target.value = ''
+                    }}
+                  />
+                </label>
+              </li>
+            ))}
+          </ul>
+        </FormSection>
+      )}
 
       <FormSection title="Sobre ti">
         <label className="block text-xs text-muted">
@@ -343,7 +349,8 @@ function ApplicationForm({
       </FormSection>
 
       <p className="text-xs text-muted">
-        Solo tú y el equipo de Kardexia ven estos datos y fotos.{' '}
+        En tus publicaciones se ven el nombre de tu tienda, tu ciudad y, si no pones link de compra, tu WhatsApp. Lo demás solo lo
+        vemos tú y el equipo de Kardexia.{' '}
         <a href="/privacidad" className="text-accent-text hover:underline">
           Aviso de Privacidad
         </a>
@@ -357,16 +364,16 @@ function ApplicationForm({
         <button
           type="submit"
           disabled={busy}
-          className="min-h-10 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
+          className={PRIMARY_BUTTON}
         >
-          {busy ? 'Enviando…' : 'Enviar solicitud'}
+          {busy ? 'Guardando…' : verified ? 'Guardar cambios' : 'Enviar solicitud'}
         </button>
         {onCancel ? (
           <button
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="min-h-10 rounded-full border border-line px-4 py-2 text-sm text-paper"
+            className={SECONDARY_BUTTON}
           >
             Cancelar
           </button>
@@ -519,15 +526,6 @@ function LocationFields({
       </div>
       {custom ? <Field label="Escribe tu ciudad o municipio" value={city} onChange={onCity} maxLength={80} /> : null}
     </>
-  )
-}
-
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="rounded-2xl border border-line bg-surface p-4">
-      <h2 className="mb-2 font-display text-lg font-semibold tracking-tight text-paper">{title}</h2>
-      {children}
-    </div>
   )
 }
 

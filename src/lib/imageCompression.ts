@@ -1,15 +1,8 @@
-const FULL_MAX = 1200
-const THUMB_MAX = 400
-const FULL_QUALITY = 0.78
-const THUMB_QUALITY = 0.75
-const BUCKET_LIMIT = 524288
 const INPUT_LIMIT = 15 * 1024 * 1024
 
 export type CompressedListingImage = {
   fullBlob: Blob
   thumbBlob: Blob
-  width: number
-  height: number
 }
 
 function supportsWebp(): boolean {
@@ -111,25 +104,13 @@ export function compressAvatar(file: File): Promise<Blob> {
   return compressWithin(file, [[320, 0.8], [320, 0.6], [256, 0.5]], 102400, true)
 }
 
-/**
- * Genera la foto de ficha (lado largo 1200, calidad 0.78) y la miniatura
- * (lado largo 400, calidad 0.75). Si el archivo grande no cabe en el bucket
- * de 512 KB, baja la calidad solo en ese caso.
- */
+/** Foto de una publicación: hasta 200 KB con lado largo de 1200, y miniatura de 400. */
 export async function compressListingImage(file: File): Promise<CompressedListingImage> {
-  const bitmap = await openImage(file)
-
-  try {
-    const fullSize = scaledSize(bitmap.width, bitmap.height, FULL_MAX)
-    let fullBlob = await renderBlob(bitmap, FULL_MAX, FULL_QUALITY)
-    if (fullBlob.size > BUCKET_LIMIT) fullBlob = await renderBlob(bitmap, FULL_MAX, 0.62)
-    if (fullBlob.size > BUCKET_LIMIT) fullBlob = await renderBlob(bitmap, 1000, 0.5)
-    if (fullBlob.size > BUCKET_LIMIT) {
-      throw new Error('La foto sigue pesando más de 512 KB. Prueba con otra imagen.')
-    }
-    const thumbBlob = await renderBlob(bitmap, THUMB_MAX, THUMB_QUALITY)
-    return { fullBlob, thumbBlob, width: fullSize.width, height: fullSize.height }
-  } finally {
-    bitmap.close()
-  }
+  const fullBlob = await compressWithin(
+    file,
+    [[1200, 0.78], [1200, 0.65], [1100, 0.55], [1000, 0.45], [800, 0.4], [700, 0.3]],
+    204800,
+  )
+  const thumbBlob = await compressWithin(file, [[400, 0.72], [360, 0.5]], 61440)
+  return { fullBlob, thumbBlob }
 }

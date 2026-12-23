@@ -1,16 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { isAdminEmail } from '../../lib/admin'
-import { isVerifiedSeller } from '../../services/market'
-import { CreateListingModal } from './CreateListingModal'
+import { canPublishListings, type ListingCategory } from '../../services/market'
+import { draftFromSeed, type ListingDraft } from './listingDraft'
+import { ProductForm } from './ProductForm'
 import type { ListingSeed, MarketCardFilter } from './types'
 
 type MarketIntentValue = {
   filter: MarketCardFilter | null
   clearFilter: () => void
   requestBrowse: (filter: MarketCardFilter) => void
+  /** Publicar una carta desde su ficha o carpeta: al guardar lleva a Mercado. */
   openPublish: (seed: ListingSeed) => void
+  /** Alta, edición o duplicado desde el panel de vendedor: al guardar se queda ahí. */
+  openForm: (draft: ListingDraft) => void
+  /** Sube con cada publicación guardada. */
   revision: number
+  /** Categoría de lo último que se publicó desde una carta. */
+  published: ListingCategory | null
   /** Vendedor verificado o admin. La base lo vuelve a comprobar al guardar. */
   canPublish: boolean
   /** Vuelve a consultar la verificación, por ejemplo tras una aprobación. */
@@ -22,26 +28,25 @@ const MarketIntentContext = createContext<MarketIntentValue | null>(null)
 export function MarketIntentProvider({
   children,
   session,
-  onSignIn,
   onBrowse,
 }: {
   children: ReactNode
   session: Session | null
-  onSignIn: () => void
   onBrowse: () => void
 }) {
   const [filter, setFilter] = useState<MarketCardFilter | null>(null)
-  const [seed, setSeed] = useState<ListingSeed | null>(null)
+  const [draft, setDraft] = useState<{ value: ListingDraft; browse: boolean } | null>(null)
+  const [published, setPublished] = useState<ListingCategory | null>(null)
   const [revision, setRevision] = useState(0)
   const [verifiedId, setVerifiedId] = useState<string | null>(null)
   const [sellerTick, setSellerTick] = useState(0)
   const userId = session?.user.id ?? null
-  const canPublish = Boolean(userId) && (isAdminEmail(session?.user.email) || verifiedId === userId)
+  const canPublish = userId != null && verifiedId === userId
 
   useEffect(() => {
     if (!userId) return
     let live = true
-    void isVerifiedSeller(userId).then((verified) => {
+    void canPublishListings().then((verified) => {
       if (live) setVerifiedId(verified ? userId : null)
     })
     return () => {
@@ -63,29 +68,39 @@ export function MarketIntentProvider({
 
   const openPublish = useCallback(
     (next: ListingSeed) => {
-      if (canPublish) setSeed(next)
+      if (canPublish) setDraft({ value: draftFromSeed(next), browse: true })
     },
     [canPublish],
   )
 
+  const openForm = useCallback(
+    (next: ListingDraft) => {
+      if (canPublish) setDraft({ value: next, browse: false })
+    },
+    [canPublish],
+  )
+  const closeForm = useCallback(() => setDraft(null), [])
+
   const value = useMemo<MarketIntentValue>(
-    () => ({ filter, clearFilter, requestBrowse, openPublish, revision, canPublish, refreshSeller }),
-    [filter, clearFilter, requestBrowse, openPublish, revision, canPublish, refreshSeller],
+    () => ({ filter, clearFilter, requestBrowse, openPublish, openForm, revision, published, canPublish, refreshSeller }),
+    [filter, clearFilter, requestBrowse, openPublish, openForm, revision, published, canPublish, refreshSeller],
   )
 
   return (
     <MarketIntentContext.Provider value={value}>
       {children}
-      {seed ? (
-        <CreateListingModal
-          seed={seed}
-          session={session}
-          onSignIn={onSignIn}
-          onClose={() => setSeed(null)}
-          onCreated={() => {
-            setSeed(null)
+      {draft && userId ? (
+        <ProductForm
+          userId={userId}
+          draft={draft.value}
+          onClose={closeForm}
+          onSaved={(category) => {
+            setDraft(null)
             setRevision((current) => current + 1)
-            onBrowse()
+            if (draft.browse) {
+              setPublished(category)
+              onBrowse()
+            }
           }}
         />
       ) : null}

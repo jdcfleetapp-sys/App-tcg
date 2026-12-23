@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Panel de Vendedor, producto sellado de tiendas y solicitudes a dos columnas
+
+- **Bloque:** Perfil, Mercado, Legal, Supabase, docs.
+- **Resumen:** `Mi perfil → Vendedor` abre el panel de quien ya está verificado: activas, por vencer, pausadas o vencidas, y acciones para renovar, pausar, duplicar, editar y eliminar con sus fotos. `+ Nuevo producto` publica cartas (con catálogo, condición o gradeo y de 3 a 4 fotos) y producto sellado (foto opcional), con link de compra o WhatsApp verificado. Las publicaciones duran 14 días. Producto Cerrado suma lo sellado de vendedores verificados con el nombre de su tienda, cambia los chips por selectores y muestra `Preventa` como texto secundario. Las solicitudes usan dos columnas con fotos ampliables, y el admin las separa en Pendientes, Verificados y Rechazados. Se retiran la publicación de cambios y `Mis publicaciones` en Mercado, que pasa al panel. El Aviso de Privacidad dice qué datos se ven al publicar.
+- **Archivos:** `supabase/migrations/021_seller_listings.sql`, `src/services/market.ts`, `src/services/mediaStorage.ts`, `src/services/profile.ts`, `src/lib/imageCompression.ts`, `src/lib/formStyles.ts`, `src/lib/whatsapp.ts`, `src/components/FilterSelect.tsx`, `src/components/PhotoLightbox.tsx`, `src/features/market/*`, `src/features/profile/*`, `src/features/legal/PrivacyPage.tsx`, `src/App.tsx`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Registro de vendedor por secciones y títulos claros en Producto Cerrado
 
 - **Bloque:** Perfil, Mercado, scripts, docs.

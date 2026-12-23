@@ -1,51 +1,91 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
+import { FilterSelect } from '../../components/FilterSelect'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
-import { CONDITIONS, CONDITION_TONE } from '../../lib/conditions'
-import { listMarketListings, type ListingType, type MarketListing } from '../../services/market'
-import { variantLabel } from '../../services/cardVariants'
+import { CONDITIONS } from '../../lib/conditions'
+import { listMarketListings, type MarketListing } from '../../services/market'
+import { listingGrade } from './listingContact'
 import { ListingDetailModal } from './ListingDetailModal'
 import { SealedRadarPanel } from './SealedRadarPanel'
 import { useMarketIntent } from './marketIntent'
 
-const TYPE_LABEL = { sale: 'Venta', trade: 'Cambio', both: 'Ambos' } as const
-const STATUS_LABEL = { active: 'Activa', sold: 'Vendida', expired: 'Vencida', paused: 'Pausada' } as const
+type ConditionFilter = CardCondition | 'graded' | 'all'
 
-export function MarketPanel({ session, onBecomeSeller }: { session: Session | null; onBecomeSeller: () => void }) {
-  const { filter, clearFilter, revision, canPublish } = useMarketIntent()
+const CONDITION_OPTIONS: [ConditionFilter, string][] = [
+  ['all', 'Todas las condiciones'],
+  ...CONDITIONS.map((item): [ConditionFilter, string] => [item, item]),
+  ['graded', 'Gradeadas'],
+]
+const LANGUAGE_OPTIONS: [CardLanguage | 'all', string][] = [
+  ['all', 'Todos los idiomas'],
+  ['ES-LATAM', 'ES-LATAM'],
+  ['EN', 'EN'],
+  ['JP', 'JP'],
+]
+
+/** `onSeller` lleva a Mi perfil → Vendedor: registro o panel, según la cuenta. */
+export function MarketPanel({ session, onSeller }: { session: Session | null; onSeller: () => void }) {
+  const { filter, revision, published } = useMarketIntent()
   const { country } = usePreferences()
   const [section, setSection] = useState<'p2p' | 'sealed'>(filter ? 'p2p' : 'sealed')
-  const [wantsMine, setMine] = useState(false)
-  const mine = wantsMine && canPublish
+
+  // Llegar desde una carta o recién publicarla lleva a las cartas, no al producto cerrado.
+  useEffect(() => {
+    if (filter) setSection('p2p')
+  }, [filter])
+  useEffect(() => {
+    if (published) setSection(published === 'card' ? 'p2p' : 'sealed')
+  }, [published, revision])
+
+  return (
+    <section aria-label="Mercado" className="py-3">
+      <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
+        {(
+          [
+            ['sealed', 'Producto Cerrado'],
+            ['p2p', 'Cartas'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={section === id}
+            onClick={() => setSection(id)}
+            className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+              section === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3">
+        {section === 'sealed' ? (
+          <SealedRadarPanel session={session} country={country} revision={revision} />
+        ) : (
+          <CardMarket country={country} onSeller={onSeller} />
+        )}
+      </div>
+    </section>
+  )
+}
+
+function CardMarket({ country, onSeller }: { country: string; onSeller: () => void }) {
+  const { filter, clearFilter, revision, canPublish } = useMarketIntent()
   const [draft, setDraft] = useState('')
   const [text, setText] = useState('')
-  const [listingType, setListingType] = useState<'all' | ListingType>('all')
-  const [condition, setCondition] = useState<CardCondition | 'all'>('all')
+  const [condition, setCondition] = useState<ConditionFilter>('all')
   const [language, setLanguage] = useState<CardLanguage | 'all'>('all')
   const [rows, setRows] = useState<MarketListing[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<MarketListing | null>(null)
-  const [reload, setReload] = useState(0)
-
-  // Llegar desde una carta o recién publicar lleva a las cartas, no al producto cerrado.
-  useEffect(() => {
-    if (filter || revision > 0) setSection('p2p')
-  }, [filter, revision])
 
   useEffect(() => {
-    if (section !== 'p2p') return
     let live = true
     setError(null)
-    void listMarketListings({
-      mineUserId: mine ? session?.user.id ?? null : null,
-      cardId: filter?.cardId ?? null,
-      text,
-      listingType,
-      condition,
-      language,
-      countryCode: country,
-    })
+    void listMarketListings({ category: 'card', cardId: filter?.cardId ?? null, text, condition, language, countryCode: country })
       .then((next) => {
         if (live) setRows(next)
       })
@@ -57,313 +97,98 @@ export function MarketPanel({ session, onBecomeSeller }: { session: Session | nu
     return () => {
       live = false
     }
-  }, [section, mine, session, filter, text, listingType, condition, language, revision, reload, country])
+  }, [filter, text, condition, language, revision, country])
 
-  return (
-    <section aria-label="Mercado" className="py-3">
-      <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'sealed'}
-          onClick={() => setSection('sealed')}
-          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
-            section === 'sealed' ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-          }`}
-        >
-          Producto Cerrado
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'p2p'}
-          onClick={() => setSection('p2p')}
-          className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
-            section === 'p2p' ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-          }`}
-        >
-          Cartas
-        </button>
-      </div>
-
-      {section === 'sealed' ? (
-        <div className="mt-3">
-          <SealedRadarPanel session={session} country={country} />
-        </div>
-      ) : (
-        <P2pMarket
-          session={session}
-          canPublish={canPublish}
-          onBecomeSeller={onBecomeSeller}
-          mine={mine}
-          setMine={setMine}
-          draft={draft}
-          setDraft={setDraft}
-          setText={setText}
-          listingType={listingType}
-          setListingType={setListingType}
-          condition={condition}
-          setCondition={setCondition}
-          language={language}
-          setLanguage={setLanguage}
-          rows={rows}
-          error={error}
-          selected={selected}
-          setSelected={setSelected}
-          filter={filter}
-          clearFilter={clearFilter}
-          setRows={setRows}
-          setReload={setReload}
-        />
-      )}
-    </section>
-  )
-}
-
-function P2pMarket({
-  session,
-  canPublish,
-  onBecomeSeller,
-  mine,
-  setMine,
-  draft,
-  setDraft,
-  setText,
-  listingType,
-  setListingType,
-  condition,
-  setCondition,
-  language,
-  setLanguage,
-  rows,
-  error,
-  selected,
-  setSelected,
-  filter,
-  clearFilter,
-  setRows,
-  setReload,
-}: {
-  session: Session | null
-  canPublish: boolean
-  onBecomeSeller: () => void
-  mine: boolean
-  setMine: (value: boolean) => void
-  draft: string
-  setDraft: (value: string) => void
-  setText: (value: string) => void
-  listingType: 'all' | ListingType
-  setListingType: (value: 'all' | ListingType) => void
-  condition: CardCondition | 'all'
-  setCondition: (value: CardCondition | 'all') => void
-  language: CardLanguage | 'all'
-  setLanguage: (value: CardLanguage | 'all') => void
-  rows: MarketListing[] | null
-  error: string | null
-  selected: MarketListing | null
-  setSelected: (value: MarketListing | null) => void
-  filter: { name: string } | null
-  clearFilter: () => void
-  setRows: (value: MarketListing[] | null) => void
-  setReload: (update: (current: number) => number) => void
-}) {
   return (
     <>
-      <p className="mt-3 text-sm text-muted">
-        Anuncios de coleccionistas. El precio oficial de Kardexia no se mezcla con estos precios.
-      </p>
-      {canPublish ? (
-        <div className="mt-3 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista del mercado">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!mine}
-            onClick={() => setMine(false)}
-            className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
-              !mine ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-            }`}
-          >
-            Explorar
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mine}
-            onClick={() => setMine(true)}
-            className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
-              mine ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-            }`}
-          >
-            Mis publicaciones
-          </button>
-        </div>
-      ) : (
-        <p className="mt-2 text-xs text-muted">
-          La publicación está habilitada solo para vendedores verificados.{' '}
-          <button type="button" onClick={onBecomeSeller} className="min-h-8 text-accent-text hover:underline">
-            Registrarme como vendedor
-          </button>
-        </p>
-      )}
-
-      {filter ? (
-        <button
-          type="button"
-          onClick={clearFilter}
-          className="mt-3 rounded-full border border-lime px-3 py-1 font-mono text-[11px] text-lime"
-        >
-          Filtrando por: {filter.name} ×
+      <p className="text-sm text-muted">
+        Cartas de vendedores verificados. El precio oficial de Kardexia no se mezcla con estos precios.{' '}
+        <button type="button" onClick={onSeller} className="min-h-8 text-accent-text hover:underline">
+          {canPublish ? 'Administrar mis publicaciones' : 'Registrarme como vendedor'}
         </button>
-      ) : null}
+      </p>
 
       <form
-        className="mt-3 flex gap-2"
+        className="mt-3 flex flex-wrap gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           setText(draft.trim())
         }}
       >
         <input
+          type="search"
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            if (!event.target.value) setText('')
+          }}
           placeholder="Buscar carta"
           aria-label="Buscar en el mercado"
-          className="min-w-0 flex-1 border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
+          className="h-10 min-w-48 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted"
         />
-        <button type="submit" className="border border-lime px-3 font-display text-sm text-lime uppercase">
+        <button
+          type="submit"
+          className="h-10 rounded-full border border-line px-4 text-sm font-semibold text-paper transition-colors hover:border-accent-text hover:text-accent-text"
+        >
           Buscar
         </button>
+        <FilterSelect label="Condición" value={condition} options={CONDITION_OPTIONS} onChange={setCondition} />
+        <FilterSelect label="Idioma" value={language} options={LANGUAGE_OPTIONS} onChange={setLanguage} />
       </form>
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        <FilterSelect
-          label="Tipo"
-          value={listingType}
-          onChange={(value) => setListingType(value as 'all' | ListingType)}
-          options={[
-            ['all', 'Todos'],
-            ['sale', 'Venta'],
-            ['trade', 'Cambio'],
-            ['both', 'Ambos'],
-          ]}
-        />
-        <FilterSelect
-          label="Condición"
-          value={condition}
-          onChange={(value) => setCondition(value as CardCondition | 'all')}
-          options={[['all', 'Todas'], ...CONDITIONS.map((item) => [item, item] as [string, string])]}
-        />
-        <FilterSelect
-          label="Idioma"
-          value={language}
-          onChange={(value) => setLanguage(value as CardLanguage | 'all')}
-          options={[
-            ['all', 'Todos'],
-            ['ES-LATAM', 'ES-LATAM'],
-            ['EN', 'EN'],
-            ['JP', 'JP'],
-          ]}
-        />
-      </div>
-
-      {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
-      {rows == null ? <p className="py-4 font-mono text-xs text-muted">Cargando mercado…</p> : null}
-      {rows && rows.length === 0 && !error ? (
-        <p className="py-4 text-sm text-muted">No hay publicaciones con esos filtros.</p>
+      {filter ? (
+        <button
+          type="button"
+          onClick={clearFilter}
+          className="mt-3 min-h-9 rounded-full border border-line px-3 py-1 text-xs text-paper hover:bg-subtle"
+        >
+          Solo {filter.name} ×
+        </button>
       ) : null}
-      <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+
+      {error ? <p className="mt-3 text-sm text-alert">{error}</p> : null}
+      {rows == null ? <p className="py-4 text-sm text-muted">Cargando mercado…</p> : null}
+      {rows && rows.length === 0 && !error ? <p className="py-4 text-sm text-muted">No hay publicaciones con esos filtros.</p> : null}
+      <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {(rows ?? []).map((listing) => (
-          <li key={listing.id}>
-            <ListingCard listing={listing} mine={mine} onOpen={() => setSelected(listing)} />
+          <li key={listing.id} className="min-w-0">
+            <ListingCard listing={listing} onOpen={() => setSelected(listing)} />
           </li>
         ))}
       </ul>
-      {selected ? (
-        <ListingDetailModal
-          listing={selected}
-          mine={mine && selected.userId === session?.user.id}
-          onClose={() => setSelected(null)}
-          onChanged={() => {
-            setSelected(null)
-            setRows(null)
-            setReload((current) => current + 1)
-          }}
-        />
-      ) : null}
+      {selected ? <ListingDetailModal listing={selected} onClose={() => setSelected(null)} /> : null}
     </>
   )
 }
 
-function ListingCard({
-  listing,
-  mine,
-  onOpen,
-}: {
-  listing: MarketListing
-  mine: boolean
-  onOpen: () => void
-}) {
+function ListingCard({ listing, onOpen }: { listing: MarketListing; onOpen: () => void }) {
   const money = useFormatMoney()
   const thumb = listing.photos[0]?.thumbUrl || listing.officialImageUrl
   const place = [listing.city, listing.state].filter(Boolean).join(', ')
   return (
-    <button type="button" onClick={onOpen} className="flex w-full gap-3 border border-line p-2 text-left">
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex h-full w-full gap-3 rounded-xl border border-line bg-surface p-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-accent-text hover:shadow-sm motion-reduce:transform-none"
+    >
       {thumb ? (
-        <img src={thumb} alt="" className="h-24 w-[4.3rem] shrink-0 object-contain" />
+        <img src={thumb} alt="" loading="lazy" className="h-24 w-[4.3rem] shrink-0 rounded-lg bg-subtle object-cover" />
       ) : (
-        <span className="grid h-24 w-[4.3rem] shrink-0 place-items-center border border-line text-[11px] text-muted">
-          Sin foto
-        </span>
+        <span className="grid h-24 w-[4.3rem] shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">Sin foto</span>
       )}
-      <span className="min-w-0">
-        <span className="block truncate font-display text-xl leading-none tracking-wide uppercase">{listing.cardName}</span>
-        <span className="mt-1 flex items-center gap-2 font-mono text-[11px]">
-          <span style={{ color: CONDITION_TONE[listing.condition] }}>{listing.condition}</span>
-          <span className="text-muted">{listing.language}</span>
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 font-display text-base leading-tight font-semibold tracking-tight text-paper">{listing.title}</span>
+        <span className="mt-0.5 block truncate text-xs text-muted">
+          {[listing.setName, listing.language, listingGrade(listing)].filter(Boolean).join(' · ')}
         </span>
-        <span className="mt-1 block text-sm">{listing.priceMxn == null ? 'Solo cambio' : money(listing.priceMxn)}</span>
-        <span className="mt-1 block truncate text-[12px] text-muted">
-          {TYPE_LABEL[listing.listingType]}
+        <span className="mt-1.5 block font-display text-xl leading-none font-semibold text-paper tabular-nums">
+          {listing.priceMxn == null ? 'Sin precio' : money(listing.priceMxn)}
+        </span>
+        <span className="mt-1.5 block truncate text-xs text-muted">
+          {listing.storeName}
           {place ? ` · ${place}` : ''}
-          {variantLabel(listing.variant) ? ` · ${variantLabel(listing.variant)}` : ''}
         </span>
-        {mine ? (
-          <span className="mt-1 block font-mono text-[10px] tracking-wider text-lime uppercase">
-            {STATUS_LABEL[listing.status]}
-          </span>
-        ) : null}
       </span>
     </button>
   )
 }
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string
-  value: string
-  options: readonly (readonly [string, string])[]
-  onChange: (value: string) => void
-}) {
-  return (
-    <label className="text-[11px] tracking-wider text-zinc-400 uppercase">
-      {label}
-      <select
-        value={value}
-        aria-label={label}
-        onChange={(event) => onChange(event.target.value)}
-        className="mt-1 block border border-line bg-ink px-2 py-1 text-sm text-paper"
-      >
-        {options.map(([id, caption]) => (
-          <option key={id} value={id}>
-            {caption}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
-

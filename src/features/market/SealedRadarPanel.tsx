@@ -1,8 +1,10 @@
 import type { Session } from '@supabase/supabase-js'
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { FilterSelect } from '../../components/FilterSelect'
 import { isAdminEmail } from '../../lib/admin'
 import { inferSealedMeta } from '../../lib/sealedMeta'
 import { sealedSetName, sealedTitle } from '../../lib/sealedTitle'
+import { listMarketListings, type MarketListing } from '../../services/market'
 import {
   createSealedWatchQuery,
   deleteSealedWatchQuery,
@@ -16,9 +18,13 @@ import {
   type SealedSource,
   type SealedWatchQuery,
 } from '../../services/sealed'
+import { listingAction } from './listingContact'
+import { SealedTypeArt } from './SealedTypeArt'
+
+type SealedOffer = SealedProduct & { listing?: MarketListing }
 
 const TYPE_FILTERS = [
-  ['all', 'Todos'],
+  ['all', 'Todos los tipos'],
   ['ETB', 'ETB'],
   ['Booster Box', 'Booster Box'],
   ['Booster Bundle', 'Booster Bundle'],
@@ -43,7 +49,7 @@ const SORT_OPTIONS = [
 type SortId = (typeof SORT_OPTIONS)[number][0]
 
 const LANG_FILTERS = [
-  ['all', 'Todos'],
+  ['all', 'Todos los idiomas'],
   ['ES-LATAM', 'ES-LATAM'],
   ['EN', 'EN'],
   ['JP', 'JP'],
@@ -91,7 +97,9 @@ function pricePerPack(product: SealedProduct): number | null {
   return product.bestPriceMxn / product.packsCount
 }
 
-function isHotDeal(product: SealedProduct): boolean {
+function isHotDeal(product: SealedOffer): boolean {
+  // Los sobres de un vendedor se deducen de su título, así que no alcanza para destacarlo.
+  if (product.listing) return false
   const perPack = pricePerPack(product)
   if (perPack == null || !product.inStock) return false
   if (perPack <= HOT_RULE.maxPerPack) return true
@@ -121,14 +129,19 @@ function compareProducts(left: SealedProduct, right: SealedProduct, sort: SortId
 export function SealedRadarPanel({
   session,
   country,
+  revision,
 }: {
   session: Session | null
   country: string
+  /** Cambia cuando se guarda una publicación, para volver a cargar. */
+  revision: number
 }) {
   const admin = isAdminEmail(session?.user.email)
   const [typeFilter, setTypeFilter] = useState<(typeof TYPE_FILTERS)[number][0]>('all')
   const [langFilter, setLangFilter] = useState<(typeof LANG_FILTERS)[number][0]>('all')
-  const [rows, setRows] = useState<SealedProduct[] | null>(null)
+  const [rows, setRows] = useState<SealedOffer[] | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [scanNote, setScanNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [watchOpen, setWatchOpen] = useState(false)
   const [queriesOpen, setQueriesOpen] = useState(false)
@@ -141,8 +154,11 @@ export function SealedRadarPanel({
     let live = true
     const load = (silent: boolean) => {
       if (!silent) setError(null)
-      void listSealedProducts(country)
-        .then((next) => {
+      // Si fallan las publicaciones de vendedores, las ofertas del radar se muestran igual.
+      const sellers = listMarketListings({ category: 'sealed', countryCode: country }).catch(() => [])
+      void Promise.all([listSealedProducts(country), sellers])
+        .then(([offers, listings]) => {
+          const next: SealedOffer[] = [...listings.map(fromListing), ...offers]
           if (live) setRows(next)
         })
         .catch((reason: unknown) => {
@@ -158,7 +174,21 @@ export function SealedRadarPanel({
       live = false
       window.clearInterval(timer)
     }
-  }, [country, reload])
+  }, [country, reload, revision])
+
+  async function onScan() {
+    setScanning(true)
+    setScanNote(null)
+    try {
+      const result = await scanSealedDeals('all')
+      setScanNote(`Escaneé ${result.queries} búsquedas y guardé ${result.upserted} ofertas. ${result.errors[0] ?? ''}`.trim())
+      setReload((current) => current + 1)
+    } catch (reason: unknown) {
+      setScanNote(reason instanceof Error ? reason.message : 'No pude escanear ahora.')
+    } finally {
+      setScanning(false)
+    }
+  }
 
   const visible = useMemo(() => {
     return (rows ?? [])
@@ -178,7 +208,7 @@ export function SealedRadarPanel({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted">Ofertas de producto cerrado en México. El costo por sobre usa el precio actual.</p>
+        <p className="text-sm text-muted">Ofertas de Amazon MX y de vendedores verificados. El costo por sobre usa el precio actual.</p>
         {admin ? (
           <div className="flex flex-wrap gap-2">
             <button
@@ -199,42 +229,30 @@ export function SealedRadarPanel({
         ) : null}
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {TYPE_FILTERS.map(([id, label]) => (
-          <FilterChip key={id} active={typeFilter === id} onClick={() => setTypeFilter(id)}>
-            {label}
-          </FilterChip>
-        ))}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {LANG_FILTERS.map(([id, label]) => (
-          <FilterChip key={id} active={langFilter === id} onClick={() => setLangFilter(id)}>
-            {label}
-          </FilterChip>
-        ))}
-        <FilterChip active={trustedOnly} onClick={() => setTrustedOnly((current) => !current)}>
-          Solo Full / Oficiales
-        </FilterChip>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <FilterSelect label="Tipo" value={typeFilter} options={TYPE_FILTERS} onChange={setTypeFilter} />
+        <FilterSelect label="Idioma" value={langFilter} options={LANG_FILTERS} onChange={setLangFilter} />
+        <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
+        <FilterToggle label="Solo Full / Oficiales" checked={trustedOnly} onChange={setTrustedOnly} />
         {admin ? (
-          <FilterChip active={showSoldOut} onClick={() => setShowSoldOut((current) => !current)}>
-            Ver agotados
-          </FilterChip>
+          <>
+            <FilterToggle label="Ver agotados" checked={showSoldOut} onChange={setShowSoldOut} />
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={() => void onScan()}
+              className="h-10 rounded-full border border-line px-4 text-sm text-paper transition-colors hover:border-accent-text hover:text-accent-text disabled:opacity-50"
+            >
+              {scanning ? 'Escaneando…' : 'Escanear ahora'}
+            </button>
+          </>
         ) : null}
-        <label className="flex items-center gap-2 text-sm text-muted sm:ml-auto">
-          Ordenar
-          <select
-            value={sort}
-            onChange={(event) => setSort(event.target.value as SortId)}
-            className="min-h-9 rounded-full border border-line bg-surface px-3 py-1 text-sm text-paper"
-          >
-            {SORT_OPTIONS.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
+      {scanNote ? (
+        <p role="status" className="mt-2 text-xs text-muted">
+          {scanNote}
+        </p>
+      ) : null}
 
       {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
       {rows == null ? <p className="py-4 font-mono text-xs text-muted">Cargando producto cerrado…</p> : null}
@@ -272,30 +290,57 @@ export function SealedRadarPanel({
   )
 }
 
-function FilterChip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean
-  onClick: () => void
-  children: ReactNode
-}) {
+function FilterToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`min-h-9 rounded-full border px-3 py-1 text-sm ${
-        active ? 'border-lime bg-lime font-semibold text-accent-fg' : 'border-line text-muted'
-      }`}
-    >
-      {children}
-    </button>
+    <label className="flex h-10 cursor-pointer items-center gap-2 rounded-full border border-line px-3 text-sm text-paper transition-colors hover:border-muted">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 accent-accent-text"
+      />
+      {label}
+    </label>
   )
 }
 
-function SealedCard({ product }: { product: SealedProduct }) {
+/** Producto de un vendedor verificado con la misma forma que una oferta del radar. */
+function fromListing(listing: MarketListing): SealedOffer {
+  const type = listing.sealedType ?? 'Otro'
+  const packs =
+    inferSealedMeta(listing.title, listing.language).packsCount ??
+    (['ETB', 'Booster Box', 'Booster Bundle'].includes(type) ? inferSealedMeta(type, listing.language).packsCount : null)
+  return {
+    id: listing.id,
+    setName: '',
+    productName: listing.title,
+    productType: type,
+    language: listing.language,
+    packsCount: packs,
+    msrpMxn: null,
+    bestPriceMxn: listing.priceMxn,
+    storeName: null,
+    affiliateUrl: null,
+    imageUrl: listing.photos[0]?.thumbUrl ?? null,
+    countryCode: '',
+    priority: 'normal',
+    inStock: true,
+    updatedAt: listing.createdAt,
+    sellerBadge: null,
+    fulfillmentType: null,
+    releaseDate: null,
+    restockedAt: null,
+    listing,
+  }
+}
+
+function SealedCard({ product }: { product: SealedOffer }) {
+  const { listing } = product
+  const action = listing
+    ? listingAction(listing)
+    : product.affiliateUrl && product.inStock
+      ? { label: 'Ir al enlace ↗', href: product.affiliateUrl }
+      : null
   const packs = product.packsCount != null && product.packsCount > 0 ? product.packsCount : null
   const perPack = pricePerPack(product)
   const presale = presaleDate(product.releaseDate)
@@ -310,7 +355,9 @@ function SealedCard({ product }: { product: SealedProduct }) {
     <article className="flex h-full flex-col rounded-xl border border-line bg-surface px-3 py-2.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-accent-text hover:shadow-sm motion-reduce:transform-none">
       <div className="flex flex-1 flex-col">
         <div className="flex gap-3">
-          {product.imageUrl ? (
+          {listing && !product.imageUrl ? (
+            <SealedTypeArt type={product.productType} className="h-24 w-[4.5rem] shrink-0 rounded-lg" />
+          ) : product.imageUrl ? (
             <img src={product.imageUrl} alt="" className="h-24 w-[4.5rem] shrink-0 rounded-lg object-contain bg-subtle" />
           ) : (
             <span className="grid h-24 w-[4.5rem] shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">
@@ -325,14 +372,20 @@ function SealedCard({ product }: { product: SealedProduct }) {
               {isHotDeal(product) ? (
                 <span className="rounded-full bg-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">Hot</span>
               ) : null}
+              {listing ? (
+                <span
+                  title={`Vendedor verificado: ${listing.storeName}`}
+                  className="max-w-full truncate rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-paper"
+                >
+                  <span aria-hidden="true" className="text-accent-text">
+                    ✓{' '}
+                  </span>
+                  {listing.storeName}
+                </span>
+              ) : null}
               {product.sellerBadge ? (
                 <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
                   {product.sellerBadge}
-                </span>
-              ) : null}
-              {presale ? (
-                <span className="rounded-full border border-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-paper">
-                  Preventa · {presale}
                 </span>
               ) : null}
               {!product.inStock ? (
@@ -346,6 +399,7 @@ function SealedCard({ product }: { product: SealedProduct }) {
               {title}
             </h3>
             {setName && !title.includes(setName) ? <p className="mt-0.5 truncate text-xs text-muted">{setName}</p> : null}
+            {presale ? <p className="mt-0.5 text-xs text-muted">Preventa · {presale}</p> : null}
             {packs != null ? (
               <p className="mt-0.5 text-xs text-muted tabular-nums">
                 {packs} {packs === 1 ? 'sobre' : 'sobres'}
@@ -365,18 +419,23 @@ function SealedCard({ product }: { product: SealedProduct }) {
             {perPack != null ? (
               <p className="mt-0.5 text-sm text-paper tabular-nums">{moneyMxn(perPack)} / sobre</p>
             ) : null}
+            {listing ? (
+              <p className="mt-0.5 truncate text-xs text-muted">
+                {[listing.stock > 1 ? `${listing.stock} disponibles` : null, listing.city].filter(Boolean).join(' · ')}
+              </p>
+            ) : null}
             {product.storeName ? <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p> : null}
           </div>
         </div>
-        {product.affiliateUrl && product.inStock ? (
+        {action ? (
           <div className="mt-auto pt-3">
             <a
-              href={product.affiliateUrl}
+              href={action.href}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer nofollow"
               className="flex min-h-10 w-full items-center justify-center rounded-full border border-line px-3 text-sm font-medium text-paper transition-colors hover:border-accent-text hover:text-accent-text"
             >
-              Ir al enlace ↗
+              {action.label}
             </a>
           </div>
         ) : null}

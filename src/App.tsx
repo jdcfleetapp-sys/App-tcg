@@ -255,8 +255,7 @@ function AppShell() {
   return (
     <MarketIntentProvider
       session={session}
-      onSignIn={openAuth}
-        onBrowse={() => {
+      onBrowse={() => {
         navigateTab('mercado')
       }}
     >
@@ -428,7 +427,7 @@ function AppShell() {
                   <div hidden={tab !== 'mercado'}>
                     <MarketPanel
                       session={session}
-                      onBecomeSeller={() => {
+                      onSeller={() => {
                         setSellerRequest((value) => value + 1)
                         navigateTab('perfil')
                       }}
