@@ -1,4 +1,4 @@
-import { ImageOff } from 'lucide-react'
+import { ImageOff, RectangleVertical } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CardLanguage } from '../../engine/priceEngine'
 import {
@@ -17,6 +17,7 @@ export function CardImage({
   lang,
   imageMarket,
   size = 'grid',
+  compact = false,
   onExhausted,
 }: {
   src: string | null
@@ -28,6 +29,8 @@ export function CardImage({
   lang?: CardLanguage
   imageMarket?: string | null
   size?: 'grid' | 'high'
+  /** Miniaturas donde no cabe el nombre: sin imagen, solo un ícono de carta. */
+  compact?: boolean
   onExhausted?: () => void
 }) {
   const base =
@@ -53,6 +56,13 @@ export function CardImage({
     exhaustedFor.current = sourceKey
     onExhausted?.()
   }, [current, onExhausted, sourceKey])
+  if (!current && compact) {
+    return (
+      <div role="img" aria-label={name} className={`grid place-items-center overflow-hidden border border-line bg-surface ${className}`}>
+        <RectangleVertical className="h-4 w-4 text-muted" aria-hidden />
+      </div>
+    )
+  }
   if (!current) {
     return (
       <div className={`grid place-items-center overflow-hidden bg-subtle px-2 text-center ${className}`}>

@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Historial de Cambios alineado a DESIGN.md
+
+- **Bloque:** Cambios, docs.
+- **Resumen:** El balance y cada intercambio usan la tarjeta neutra del resto de la app, sin cajas tintadas ni barra de proporción. El color queda solo en el monto y en un punto junto a `A tu favor`, `Trato justo` y `En tu contra`; `Diste → Recibiste` va en texto secundario. Las miniaturas sin imagen muestran un ícono de carta en lugar del nombre cortado (`compact` en `CardImage`). Los cálculos, `Compartir resumen` y `Exportar PNG` no cambian.
+- **Archivos:** `src/features/trade/TradeHistory.tsx`, `src/features/search/CardImage.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Perfil y solicitudes de vendedor
 
 - **Bloque:** Perfil, Mercado, Cambios, Legal, Supabase, docs.
