@@ -416,7 +416,7 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 **Triggers:**
 
 - `market_listings_apply_rules` — `BEFORE INSERT OR UPDATE`, `apply_listing_rules()`. Limita `expires_at` a 14 días, comprueba que las fotos sean de esa publicación y copia `store_name`, ciudad, estado y WhatsApp de la solicitud aprobada (`contact_whatsapp` queda null si hay `purchase_url`).
-- `market_listings_free_cap` — `BEFORE INSERT OR UPDATE`, `enforce_free_listing_cap()`. Tope de **15** activas y vigentes por usuario (`free_active_limit`). Sube ese número para Plan PRO.
+- `market_listings_free_cap` — `BEFORE INSERT OR UPDATE`, `enforce_free_listing_cap()`. Tope de **15** activas y vigentes por usuario (`free_active_limit`); los administradores quedan exentos (`025`). Sube ese número para Plan PRO.
 - `market_listings_set_updated_at` — `BEFORE UPDATE`, pone `updated_at = now()`.
 
 **RLS:** activa.
@@ -494,6 +494,19 @@ No hay política de `UPDATE`.
 
 ---
 
+## Borrado de cuenta
+
+La Edge Function `delete-account` borra solo la cuenta del token que la llama, en este orden:
+
+1. Archivos bajo `{userId}/` en `avatars`, `listing-photos` y `seller-photos`.
+2. `market_listings` del usuario. Va antes para que el `ON DELETE SET NULL` de `binder_card_id` no pase por `enforce_free_listing_cap()`, que exige la sesión del dueño.
+3. `scan_quota` con `subject = 'user:{id}'`, que no tiene llave foránea.
+4. `auth.admin.deleteUser`. Lo demás cae por `ON DELETE CASCADE` desde `profiles`: `binders`, `binder_cards`, `trades`, `trade_items`, `trade_drafts`, `user_watchlist`, `seller_applications`, `seller_reviews` (escritas y recibidas) y `app_admins`. `seller_applications.reviewed_by` queda en `null`.
+
+Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DELETE CASCADE`; un bucket nuevo se agrega a `USER_BUCKETS`.
+
+---
+
 ## Funciones y triggers (resumen)
 
 | Objeto | Tipo | Tabla / origen | Seguridad |
@@ -502,7 +515,7 @@ No hay política de `UPDATE`.
 | `record_card_price_snapshot()` | función + trigger `card_prices_cache_snapshot_history` | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
 | `snapshot_cached_prices()` | función (sin trigger) | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute solo `service_role`. Copia los precios reales del caché al día actual (`ON CONFLICT` por carta, variante y fecha). La llama la Edge Function `snapshot-prices`. |
 | `consume_scan_quota(text)` | función (sin trigger) | `scan_quota` | `SECURITY INVOKER`; execute solo `service_role` |
-| `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas |
+| `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas, salvo `is_admin()` (`025`) |
 | `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
 | `get_card_market_summary(text)` | función | `market_listings` | `SECURITY INVOKER`; execute `anon`, `authenticated`, `service_role`. Devuelve `active_count`, `min_price_mxn` |
 | `get_seller_trade_count(uuid)` | función | `trades` | `SECURITY DEFINER`; solo el conteo, sin filas. Execute `anon`, `authenticated`, `service_role` |
@@ -576,6 +589,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `025` — `025_admin_listing_cap.sql`
+
+`enforce_free_listing_cap()` deja pasar a los administradores (`is_admin()`). El tope de 15 publicaciones activas no cambia para los demás. Sin tablas ni políticas nuevas.
 
 ### `024` — `024_sealed_expiration_tolerance.sql`
 

@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf'
 import QRCode from 'qrcode'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
+import { publicHost, publicUrl } from '../../lib/publicUrl'
 import {
   cardImageSources,
   collectionTarget,
@@ -10,6 +11,7 @@ import {
   type SetCard,
 } from '../../services/sets'
 import { variantLabel } from '../../services/cardVariants'
+import { expansionSetPath } from './expansionRoute'
 import type { SetEntry } from './setEntries'
 import { getChecklistVariants, loadChecklistVariantMeta } from './checklistVariants'
 
@@ -72,7 +74,7 @@ export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<vo
   const logo = await loadFirstImage(getSetLogoCandidates(input.set, input.language), false)
   const brand = await loadBrandMark()
   const qr = await QRCode.toDataURL(
-    `https://kardexia.app/expansiones/${input.language === 'JP' ? 'jp/' : ''}${encodeURIComponent(input.set.id)}`,
+    publicUrl(expansionSetPath(input.set.id, input.language === 'JP' ? 'jp' : 'western')),
     {
       margin: 0,
       width: 128,
@@ -488,7 +490,7 @@ function drawFooter(doc: jsPDF, page: number, pages: number, qr: string) {
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
   drawText(doc, `Página ${page} de ${pages}`, MARGIN, y)
-  drawText(doc, 'kardexia.app · @kardexiatcg', PAGE_W / 2, y, { align: 'center' })
+  drawText(doc, `${publicHost()} · @kardexiatcg`, PAGE_W / 2, y, { align: 'center' })
   try {
     doc.addImage(qr, 'PNG', PAGE_W - MARGIN - qrSize, PAGE_H - 42, qrSize, qrSize)
   } catch {

@@ -1,14 +1,25 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 /** Commit y hora: volver a desplegar el mismo commit también cuenta como versión nueva. */
 const buildId = `${process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local'}-${Date.now().toString(36)}`
 
-export default defineConfig({
+/** Las vistas previas al compartir piden direcciones completas. Mismo orden que `api/og-store.ts`. */
+function publicAppUrl(mode: string): string {
+  const own = loadEnv(mode, process.cwd(), 'VITE_').VITE_PUBLIC_APP_URL?.trim()
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  return (own || (vercel ? `https://${vercel}` : '')).replace(/\/+$/, '')
+}
+
+export default defineConfig(({ mode }) => ({
   define: { __BUILD_ID__: JSON.stringify(buildId) },
   plugins: [
+    {
+      name: 'public-app-url',
+      transformIndexHtml: (html) => html.replaceAll('__PUBLIC_APP_URL__', publicAppUrl(mode)),
+    },
     {
       name: 'version-json',
       apply: 'build',
@@ -100,4 +111,4 @@ export default defineConfig({
       },
     }),
   ],
-})
+}))

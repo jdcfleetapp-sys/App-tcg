@@ -1,9 +1,11 @@
+import { publicUrl } from './publicUrl'
+
 export function storePath(slug: string): string {
   return `/tienda/${encodeURIComponent(slug)}`
 }
 
 export function storeUrl(slug: string): string {
-  return `${window.location.origin}${storePath(slug)}`
+  return publicUrl(storePath(slug))
 }
 
 export function storeSlugFromPath(path = window.location.pathname): string | null {

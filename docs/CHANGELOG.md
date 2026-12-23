@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Cierre de producción: acceso a Mercado, eliminar cuenta y dominio configurable
+
+- **Bloque:** Mercado, Perfil, acceso, Supabase, build, legal, docs.
+- **Resumen:** `/mercado` pide iniciar sesión y, sin ella, no consulta publicaciones ni producto cerrado; `/tienda/:slug` sigue pública. `Mi perfil → Ajustes → Eliminar cuenta` borra la cuenta, sus datos y sus archivos con la Edge Function `delete-account` (desplegada, `verify_jwt: true`), tras escribir `ELIMINAR`; después limpia el navegador y vuelve a Explorar con un aviso. `AuthModal` muestra solo correo y Google: Apple queda listo para activarse y Microsoft se retira. Los enlaces compartidos, el QR del PDF y las vistas previas salen de `VITE_PUBLIC_APP_URL` o, si falta, del sitio abierto y del dominio de producción de Vercel; el QR apuntaba a `kardexia.app`, que todavía no existe. Un error inesperado muestra una pantalla con `Recargar Kardexia`, y se reporta a Sentry sin SDK solo si existe `VITE_SENTRY_DSN`. La migración `025` exime a los administradores del tope de 15 publicaciones; falta aplicarla en Supabase.
+- **Archivos:** `supabase/functions/delete-account/index.ts`, `supabase/functions/delete-account/account.ts`, `supabase/functions/delete-account/account.test.ts`, `supabase/migrations/025_admin_listing_cap.sql`, `src/features/market/MarketGate.tsx`, `src/features/market/index.ts`, `src/features/profile/DeleteAccount.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/features/profile/SellerPanel.tsx`, `src/services/account.ts`, `src/services/binders.ts`, `src/components/AuthModal.tsx`, `src/components/ErrorBoundary.tsx`, `src/lib/errorReport.ts`, `src/lib/publicUrl.ts`, `src/lib/storePath.ts`, `src/features/sets/checklistPdf.ts`, `src/features/legal/PrivacyPage.tsx`, `src/features/legal/TermsPage.tsx`, `src/features/legal/LegalLayout.tsx`, `src/App.tsx`, `src/main.tsx`, `src/vite-env.d.ts`, `api/og-store.ts`, `index.html`, `vite.config.ts`, `.env.example`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — Cartas a la par de Producto Cerrado, hover en Vendedor y conteos en Tienda
 
 - **Bloque:** Mercado, Tienda, Perfil, docs.

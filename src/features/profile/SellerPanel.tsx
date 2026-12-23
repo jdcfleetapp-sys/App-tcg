@@ -66,7 +66,7 @@ export function SellerPanel({
   const count = (...wanted: ListingState[]) => (rows ? states.filter((state) => wanted.includes(state)).length : null)
 
   const active = count('active', 'soon') ?? 0
-  // La base sigue aplicando el tope a todas las cuentas, también a la del administrador.
+  // La base aplica el mismo tope y también exime a los administradores (`025`).
   const blocked = active >= FREE_ACTIVE_LISTING_LIMIT && !isAdmin
 
   return (

@@ -19,7 +19,7 @@ import { PrivacyPage } from './features/legal/PrivacyPage'
 import { TermsPage } from './features/legal/TermsPage'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersPanel, PublicBinder } from './features/binders'
-import { MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
+import { MarketGate, MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
 import { ProfilePanel } from './features/profile'
 import { ScannerPanel } from './features/scanner'
 import { StorePage } from './features/store'
@@ -34,6 +34,7 @@ import { safeSetItem } from './lib/storage'
 import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
 import { accountName } from './lib/accountName'
+import { forgetAccountDeleted, wasAccountDeleted } from './services/account'
 import { countPendingApplications, getMyProfile } from './services/profile'
 
 type TabId = AppTabId
@@ -84,6 +85,9 @@ function AppShell() {
   const [keptTabs, setKeptTabs] = useState<ReadonlySet<TabId>>(() => new Set([tabFromPath() ?? 'buscar']))
   const tabBeforeScan = useRef<TabId>('buscar')
   const [session, setSession] = useState<Session | null>(null)
+  /** Falso hasta leer la sesión guardada: evita mostrar la pantalla de acceso a quien ya entró. */
+  const [sessionReady, setSessionReady] = useState(false)
+  const [accountDeleted, setAccountDeleted] = useState(wasAccountDeleted)
   const [authError, setAuthError] = useState<string | null>(null)
   const { openAuth } = useAuthDialog()
   const [cardId, setCardId] = useState<string | null>(null)
@@ -103,9 +107,14 @@ function AppShell() {
   useEffect(() => {
     let active = true
 
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) setSession(data.session)
-    })
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (active) setSession(data.session)
+      })
+      .finally(() => {
+        if (active) setSessionReady(true)
+      })
 
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
       if (!next && event !== 'SIGNED_OUT') return
@@ -117,6 +126,8 @@ function AppShell() {
       data.subscription.unsubscribe()
     }
   }, [])
+
+  useEffect(() => forgetAccountDeleted(), [])
 
   useEffect(() => {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
@@ -348,6 +359,19 @@ function AppShell() {
         </p>
       ) : null}
 
+      {accountDeleted ? (
+        <div className="border-b border-line bg-subtle">
+          <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
+            <p role="status" className="text-sm text-paper">
+              Tu cuenta y sus datos se eliminaron.
+            </p>
+            <button type="button" onClick={() => setAccountDeleted(false)} className="min-h-9 text-sm text-accent-text hover:underline">
+              Entendido
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 sm:px-6 md:pb-10 lg:px-8">
         {shareSlug ? (
           <PublicBinder slug={shareSlug} />
@@ -424,7 +448,13 @@ function AppShell() {
                 ) : null}
                 {tab === 'mercado' && !marketEnabled ? (
                   <MarketUnavailable country={country} onCountry={setCountry} />
-                ) : keptTabs.has('mercado') ? (
+                ) : tab === 'mercado' && !session ? (
+                  sessionReady ? (
+                    <MarketGate onSignIn={openAuth} onExplore={goExplore} />
+                  ) : (
+                    <p className="py-4 text-sm text-muted">Cargando mercado…</p>
+                  )
+                ) : session && keptTabs.has('mercado') ? (
                   <div hidden={tab !== 'mercado'}>
                     <MarketPanel
                       session={session}

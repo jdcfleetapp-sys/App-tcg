@@ -14,6 +14,7 @@ import {
 } from '../../services/profile'
 import { accountName } from '../../lib/accountName'
 import { ApplicationsAdmin } from './ApplicationsAdmin'
+import { DeleteAccount } from './DeleteAccount'
 import { loadProfileStats, type ProfileStats } from './profileStats'
 import { formatDay, SellerSection } from './SellerSection'
 
@@ -484,6 +485,8 @@ function Settings({
           Cerrar sesión
         </button>
       </div>
+
+      <DeleteAccount />
     </div>
   )
 }

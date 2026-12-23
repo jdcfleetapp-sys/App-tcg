@@ -1,3 +1,4 @@
+import { publicHost } from '../../lib/publicUrl'
 import { LegalLayout, LegalSection } from './LegalLayout'
 
 export function PrivacyPage() {
@@ -6,7 +7,7 @@ export function PrivacyPage() {
       <LegalSection title="1. Responsable y contacto">
         <p>
           El responsable del tratamiento de datos personales es Kardexia, disponible en{' '}
-          <span className="text-paper">kardexia.app</span>. Para cualquier solicitud de privacidad, escribe a{' '}
+          <span className="text-paper">{publicHost()}</span>. Para cualquier solicitud de privacidad, escribe a{' '}
           <a href="mailto:privacidad@kardexia.app" className="text-accent-text hover:underline">
             privacidad@kardexia.app
           </a>
@@ -18,8 +19,8 @@ export function PrivacyPage() {
         <p>Recopilamos solo lo necesario para operar la cuenta y la colección:</p>
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            Datos de cuenta y autenticación: correo, y el nombre y avatar que entregan Google, Apple o Microsoft al
-            iniciar sesión con OAuth en Supabase.
+            Datos de cuenta y autenticación: correo, y el nombre y avatar que entrega Google si inicias sesión con
+            tu cuenta de Google.
           </li>
           <li>
             Datos de colección: carpetas, cartas, historial de intercambios, borradores, watchlist y fotos WebP que subes
@@ -67,8 +68,12 @@ export function PrivacyPage() {
           datos del navegador.
         </p>
         <p>
-          Puedes solicitar acceso, rectificación, cancelación u oposición, así como una exportación de tu información o
-          la eliminación completa de tu cuenta, carpetas y fotos. Envía la solicitud desde el correo de tu cuenta a{' '}
+          Puedes eliminar tu cuenta cuando quieras desde Mi perfil → Ajustes → Eliminar cuenta. Se borran de inmediato y
+          para siempre tu perfil, carpetas, historial de cambios, publicaciones, tienda, reseñas y fotos.
+        </p>
+        <p>
+          También puedes solicitar acceso, rectificación, cancelación u oposición, una exportación de tu información o la
+          eliminación de tu cuenta si ya no puedes entrar. Envía la solicitud desde el correo de tu cuenta a{' '}
           <a href="mailto:privacidad@kardexia.app" className="text-accent-text hover:underline">
             privacidad@kardexia.app
           </a>

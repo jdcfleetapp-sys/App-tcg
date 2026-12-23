@@ -1,3 +1,4 @@
+import { publicHost } from '../../lib/publicUrl'
 import { LegalLayout, LegalSection } from './LegalLayout'
 
 export function TermsPage() {
@@ -5,7 +6,7 @@ export function TermsPage() {
     <LegalLayout title="Términos y Condiciones">
       <LegalSection title="1. Aceptación y elegibilidad">
         <p>
-          Estos términos regulan el uso de Kardexia en <span className="text-paper">kardexia.app</span>, tanto en la web
+          Estos términos regulan el uso de Kardexia en <span className="text-paper">{publicHost()}</span>, tanto en la web
           como en la aplicación instalable (PWA). Al entrar, crear una cuenta o usar el servicio, aceptas estos Términos y
           el Aviso de Privacidad.
         </p>

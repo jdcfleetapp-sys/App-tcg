@@ -4,11 +4,15 @@ import { supabase } from '../lib/supabase'
 
 type Mode = 'signin' | 'signup'
 
-const PROVIDERS = [
-  { id: 'google' as const, label: 'Google' },
-  { id: 'apple' as const, label: 'Apple' },
-  { id: 'azure' as const, label: 'Microsoft' },
+type ProviderId = 'google' | 'apple'
+
+/** Solo se muestran los que ya funcionan en Supabase → Authentication → Providers. */
+const PROVIDERS: { id: ProviderId; label: string; enabled: boolean }[] = [
+  { id: 'google', label: 'Google', enabled: true },
+  // Obligatorio en la app de iOS. Al configurarlo en Supabase basta con ponerlo en `true`.
+  { id: 'apple', label: 'Apple', enabled: false },
 ]
+const VISIBLE_PROVIDERS = PROVIDERS.filter((provider) => provider.enabled)
 
 export function AuthModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const titleId = useId()
@@ -175,7 +179,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
           <span className="h-px flex-1 bg-line" />
         </div>
         <div className="mt-3 grid gap-2">
-          {PROVIDERS.map((provider) => (
+          {VISIBLE_PROVIDERS.map((provider) => (
             <button
               key={provider.id}
               type="button"
@@ -223,7 +227,7 @@ function friendlyAuthError(message: string, provider?: string): string {
   return message
 }
 
-function ProviderMark({ id }: { id: 'google' | 'apple' | 'azure' }) {
+function ProviderMark({ id }: { id: ProviderId }) {
   if (id === 'google') {
     return (
       <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
@@ -234,19 +238,9 @@ function ProviderMark({ id }: { id: 'google' | 'apple' | 'azure' }) {
       </svg>
     )
   }
-  if (id === 'apple') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="fill-current">
-        <path d="M12.6 8.4c0-1.7 1.4-2.5 1.5-2.6-0.8-1.2-2.1-1.3-2.5-1.4-1.1-0.1-2.1 0.6-2.6 0.6s-1.4-0.6-2.3-0.6c-1.2 0-2.3 0.7-2.9 1.8-1.2 2.2-0.3 5.4 0.9 7.1 0.6 0.9 1.3 1.8 2.2 1.8s1.2-0.6 2.3-0.6 1.4 0.6 2.3 0.6 1.6-0.9 2.2-1.7c0.7-1 1-1.9 1-2s-1.9-0.7-2.1-2.6zM10.8 3.6c0.5-0.6 0.8-1.4 0.7-2.2-0.7 0-1.5 0.5-2 1.1-0.4 0.5-0.8 1.4-0.7 2.2 0.8 0.1 1.5-0.4 2-1.1z" />
-      </svg>
-    )
-  }
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      <path fill="#F25022" d="M1 1h6.5v6.5H1z" />
-      <path fill="#7FBA00" d="M8.5 1H15v6.5H8.5z" />
-      <path fill="#00A4EF" d="M1 8.5h6.5V15H1z" />
-      <path fill="#FFB900" d="M8.5 8.5H15V15H8.5z" />
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="fill-current">
+      <path d="M12.6 8.4c0-1.7 1.4-2.5 1.5-2.6-0.8-1.2-2.1-1.3-2.5-1.4-1.1-0.1-2.1 0.6-2.6 0.6s-1.4-0.6-2.3-0.6c-1.2 0-2.3 0.7-2.9 1.8-1.2 2.2-0.3 5.4 0.9 7.1 0.6 0.9 1.3 1.8 2.2 1.8s1.2-0.6 2.3-0.6 1.4 0.6 2.3 0.6 1.6-0.9 2.2-1.7c0.7-1 1-1.9 1-2s-1.9-0.7-2.1-2.6zM10.8 3.6c0.5-0.6 0.8-1.4 0.7-2.2-0.7 0-1.5 0.5-2 1.1-0.4 0.5-0.8 1.4-0.7 2.2 0.8 0.1 1.5-0.4 2-1.1z" />
     </svg>
   )
 }

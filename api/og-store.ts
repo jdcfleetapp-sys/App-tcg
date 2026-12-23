@@ -13,8 +13,11 @@ type OgResponse = {
 
 export type StorePreview = { slug: string; name: string; about: string; city: string; state: string }
 
-/** Fijo a propósito: no se arma con cabeceras de la petición, que cualquiera puede inventar. */
-const SITE = 'https://app-tcg-one.vercel.app'
+/**
+ * Sale de la configuración y no de las cabeceras de la petición, que cualquiera puede inventar.
+ * Vercel define `VERCEL_PROJECT_PRODUCTION_URL` con el dominio de producción del proyecto.
+ */
+const SITE = (process.env.VITE_PUBLIC_APP_URL?.trim() || `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`).replace(/\/+$/, '')
 const IMAGE = `${SITE}/brand/kardexia-og.png`
 const ABOUT_MAX = 140
 const ABOUT_FALLBACK = 'Catálogo disponible de cartas y producto sellado Pokémon TCG en Kardexia.'

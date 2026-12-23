@@ -1,5 +1,6 @@
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { isGradingCompany, type GradingCompany } from '../lib/grading'
+import { publicUrl } from '../lib/publicUrl'
 import { supabase } from '../lib/supabase'
 
 export const FREE_BINDER_LIMIT = 5
@@ -126,7 +127,7 @@ function failure(error: { message: string; code?: string }): Error {
 }
 
 export function binderShareUrl(slug: string): string {
-  return `${window.location.origin}/c/${slug}`
+  return publicUrl(`/c/${slug}`)
 }
 
 export async function listMyBinders(): Promise<BinderRow[]> {

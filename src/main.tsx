@@ -1,10 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
+import { ErrorBoundary, ErrorScreen } from './components/ErrorBoundary'
 import { purgeObsoleteCaches } from './lib/appCache'
 import { checkForNewVersion, listenForDeployReloads } from './lib/deployReload'
+import { listenForErrors, reportError } from './lib/errorReport'
 import './index.css'
 
+listenForErrors()
 purgeObsoleteCaches()
 listenForDeployReloads()
 registerSW({
@@ -18,15 +21,19 @@ if (!root) {
   throw new Error('No existe el nodo #root.')
 }
 
+const app = createRoot(root)
+
 void import('./App')
   .then(({ default: App }) => {
-    createRoot(root).render(
+    app.render(
       <StrictMode>
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </StrictMode>,
     )
   })
   .catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : 'No se pudo iniciar la app.'
-    root.replaceChildren(document.createTextNode(message))
+    reportError(error)
+    app.render(<ErrorScreen />)
   })
