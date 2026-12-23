@@ -24,7 +24,7 @@ export async function readJsonLimited(req: Request, maxBytes: number): Promise<R
     if (done) break
     size += value.byteLength
     if (size > maxBytes) {
-      await reader.cancel().catch(() => undefined)
+      reader.releaseLock()
       throw new BodyTooLarge()
     }
     chunks.push(value)
@@ -38,6 +38,32 @@ export async function readJsonLimited(req: Request, maxBytes: number): Promise<R
   const value: unknown = JSON.parse(new TextDecoder().decode(bytes))
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SyntaxError('not an object')
   return value as Record<string, unknown>
+}
+
+const DISCARD_BYTES = 12 * 1024 * 1024
+
+/**
+ * Supabase deja colgada la petición si se responde sin haber leído un cuerpo grande. Antes de contestar
+ * se descarta lo que falte, trozo a trozo y sin guardarlo; pasado el tope se corta.
+ */
+export function discardingBody(handler: (req: Request) => Promise<Response>): (req: Request) => Promise<Response> {
+  return async (req) => {
+    const response = await handler(req)
+    if (!req.body || req.body.locked) return response
+    const reader = req.body.getReader()
+    try {
+      let size = 0
+      while (size <= DISCARD_BYTES) {
+        const { done, value } = await reader.read()
+        if (done) return response
+        size += value.byteLength
+      }
+      await reader.cancel()
+    } catch {
+      // El cliente cortó la subida: no queda nada que leer.
+    }
+    return response
+  }
 }
 
 export function serviceHeaders(service: Service): Record<string, string> {

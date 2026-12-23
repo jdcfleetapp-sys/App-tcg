@@ -1,5 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { authUser, BodyTooLarge, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
+import { authUser, BodyTooLarge, discardingBody, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
 
 const MODELS = ['gemini-3.5-flash-lite']
 const MAX_IMAGE_CHARS = 1_500_000
@@ -74,7 +74,7 @@ const RESPONSE_SCHEMA = {
   required: ['game', 'name', 'language', 'stamp', 'stampDigits'],
 }
 
-Deno.serve(async (req) => {
+Deno.serve(discardingBody(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Método no permitido.' }, 405)
 
@@ -155,7 +155,7 @@ Deno.serve(async (req) => {
     }
     return json({ error: 'No pude leer la carta. Intenta con más luz y la carta dentro del marco.' }, 502)
   }
-})
+}))
 
 function cleanScanImage(value: string): string {
   const trimmed = value.trim()

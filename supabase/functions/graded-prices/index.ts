@@ -1,5 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { authUser, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
+import { authUser, discardingBody, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
 import { isCardId, resolveCard } from '../_shared/cardSource.ts'
 
 const CACHE_TTL_MS = 72 * 60 * 60 * 1000
@@ -203,7 +203,7 @@ function rowsFromCard(cardId: string, card: TrackerCard, requestedCompany: strin
   return [...rows.values()]
 }
 
-Deno.serve(async (req) => {
+Deno.serve(discardingBody(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ available: false, reason: 'method' }, 405)
 
@@ -280,4 +280,4 @@ Deno.serve(async (req) => {
   } catch {
     return json({ available: false, reason: 'upstream' })
   }
-})
+}))

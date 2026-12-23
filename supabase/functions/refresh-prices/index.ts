@@ -1,6 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { readSetQuotes, stringMap, type SetQuote, type TcgcsvCardImages } from '../../../src/services/setMarket.ts'
-import { authUser, BodyTooLarge, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type Service } from '../_shared/guard.ts'
+import { authUser, BodyTooLarge, discardingBody, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type Service } from '../_shared/guard.ts'
 import { isCardId, resolveCard, type SourceCard } from '../_shared/cardSource.ts'
 import { isFreshPrice, needsMarketImage, priceRow, type Fx, type PriceRow, type StoredPrice } from './prices.ts'
 
@@ -83,7 +83,7 @@ async function pool<T>(items: T[], size: number, task: (item: T) => Promise<void
   )
 }
 
-Deno.serve(async (req) => {
+Deno.serve(discardingBody(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Método no permitido.' }, 405)
 
@@ -169,4 +169,4 @@ Deno.serve(async (req) => {
     console.error('refresh-prices', error instanceof Error ? error.message : 'unknown')
     return json({ error: 'No pude actualizar los precios.' }, 502)
   }
-})
+}))

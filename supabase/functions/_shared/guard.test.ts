@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { authUser, BodyTooLarge, limitFrom, readJsonLimited, reserveQuota } from './guard'
+import { authUser, BodyTooLarge, discardingBody, limitFrom, readJsonLimited, reserveQuota } from './guard'
 
 const service = { url: 'https://db.test', key: 'service' }
 const post = (body: BodyInit, headers: Record<string, string> = {}) =>
@@ -24,6 +24,44 @@ describe('readJsonLimited', () => {
     })
     await assert.rejects(readJsonLimited(post(endless), 100), BodyTooLarge)
     assert.ok(sent < 10, `leyó ${sent} trozos`)
+  })
+})
+
+describe('discardingBody', () => {
+  const upload = (chunks: number) => {
+    const state = { sent: 0, closed: false }
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (state.sent === chunks) {
+          state.closed = true
+          controller.close()
+          return
+        }
+        state.sent += 1
+        controller.enqueue(new Uint8Array(1024 * 1024))
+      },
+    })
+    return { state, req: post(body) }
+  }
+
+  it('termina de leer el cuerpo aunque se rechace antes o a la mitad', async () => {
+    const early = upload(4)
+    assert.equal((await discardingBody(async () => new Response('', { status: 401 }))(early.req)).status, 401)
+    assert.ok(early.state.closed)
+
+    const half = upload(4)
+    const reject = discardingBody(async (req) => {
+      await assert.rejects(readJsonLimited(req, 100), BodyTooLarge)
+      return new Response('', { status: 413 })
+    })
+    assert.equal((await reject(half.req)).status, 413)
+    assert.ok(half.state.closed)
+  })
+
+  it('no lee sin fin', async () => {
+    const huge = upload(1000)
+    await discardingBody(async () => new Response())(huge.req)
+    assert.ok(huge.state.sent < 20, `leyó ${huge.state.sent} MB`)
   })
 })
 
