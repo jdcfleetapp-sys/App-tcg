@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { isAdminEmail } from '../../lib/admin'
 import { inferSealedMeta } from '../../lib/sealedMeta'
+import { sealedSetName, sealedTitle } from '../../lib/sealedTitle'
 import {
   createSealedWatchQuery,
   deleteSealedWatchQuery,
@@ -298,13 +299,15 @@ function SealedCard({ product }: { product: SealedProduct }) {
   const packs = product.packsCount != null && product.packsCount > 0 ? product.packsCount : null
   const perPack = pricePerPack(product)
   const presale = presaleDate(product.releaseDate)
+  const setName = sealedSetName(product.setName)
+  const title = sealedTitle(product.productName, setName)
   const vsMsrp =
     product.bestPriceMxn != null && product.msrpMxn != null && product.msrpMxn > 0
       ? Math.round(((product.bestPriceMxn - product.msrpMxn) / product.msrpMxn) * 100)
       : null
 
   return (
-    <article className="flex h-full flex-col rounded-xl border border-line bg-surface px-3 py-2.5">
+    <article className="flex h-full flex-col rounded-xl border border-line bg-surface px-3 py-2.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-accent-text hover:shadow-sm motion-reduce:transform-none">
       <div className="flex flex-1 flex-col">
         <div className="flex gap-3">
           {product.imageUrl ? (
@@ -337,12 +340,12 @@ function SealedCard({ product }: { product: SealedProduct }) {
               ) : null}
             </div>
             <h3
-              title={product.productName}
+              title={title}
               className="mt-1 line-clamp-2 font-display text-base leading-tight tracking-tight text-paper"
             >
-              {product.productName}
+              {title}
             </h3>
-            {product.setName.trim() ? <p className="mt-0.5 truncate text-xs text-muted">{product.setName}</p> : null}
+            {setName && !title.includes(setName) ? <p className="mt-0.5 truncate text-xs text-muted">{setName}</p> : null}
             {packs != null ? (
               <p className="mt-0.5 text-xs text-muted tabular-nums">
                 {packs} {packs === 1 ? 'sobre' : 'sobres'}
@@ -371,7 +374,7 @@ function SealedCard({ product }: { product: SealedProduct }) {
               href={product.affiliateUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-9 items-center rounded-full border border-line px-3 text-sm text-accent-text"
+              className="flex min-h-10 w-full items-center justify-center rounded-full border border-line px-3 text-sm font-medium text-paper transition-colors hover:border-accent-text hover:text-accent-text"
             >
               Ir al enlace ↗
             </a>

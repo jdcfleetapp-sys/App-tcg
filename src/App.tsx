@@ -31,6 +31,7 @@ import { PageTitle } from './components/PageTitle'
 import { clearCatalogCaches } from './lib/appCache'
 import { safeSetItem } from './lib/storage'
 import { supabase } from './lib/supabase'
+import { accountName } from './lib/accountName'
 import { countPendingApplications, getMyProfile } from './services/profile'
 
 type TabId = AppTabId
@@ -240,7 +241,7 @@ function AppShell() {
     | { avatar_url?: string; picture?: string; full_name?: string; name?: string }
     | undefined
   const avatar = ownAvatar ?? metadata?.avatar_url ?? metadata?.picture
-  const displayName = metadata?.full_name || metadata?.name || session?.user.email || 'Cuenta'
+  const displayName = accountName([metadata?.full_name, metadata?.name], session?.user.email)
   const initial = (displayName || session?.user.email || '?').slice(0, 1).toUpperCase()
   const tradeHint = picking
     ? pendingSide === 'give'

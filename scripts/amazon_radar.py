@@ -154,7 +154,8 @@ def words(value: str) -> str:
 
 
 def find_sets(title: str) -> list[tuple[str, str]]:
-    text = f" {words(title)} "
+    # `151 cartas` es una cantidad, no la expansión 151.
+    text = re.sub(r"\b151 (cartas|tarjetas|cards|piezas)\b", " ", f" {words(title)} ")
     found: list[tuple[str, str]] = []
     for spanish, english, others in SETS:
         if any(f" {words(alias)} " in text for alias in (spanish, english, *others)):
@@ -181,17 +182,46 @@ FILLER_PATTERNS = (
 )
 
 
+# `Pokémon`, `Pokémon TCG:`, `Pokémon JCC`… al inicio. `Pokémon Center` sí dice algo del producto.
+BRAND_PREFIX = re.compile(r"^\s*pok[eé]mon\b(?!\s+cent(?:er|ro)\b),?(?:\s+(?:tcg|jcc)\b)?\s*[:\-–—|]?\s*", re.IGNORECASE)
+TITLE_EDGES = " -–—|,:;"
+
+
 def clean_amazon_title(title: str) -> str:
-    """Quita el relleno de Amazon y deja producto y expansión."""
+    """Quita el relleno de Amazon y pone la expansión primero: `Dominio Delta – Paquete de Sobres`."""
     original = " ".join(title.split())
     text = original
     for pattern in FILLER_PATTERNS:
         text = re.sub(pattern, " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"^\s*pok[eé]mon\s+(tcg|jcc)\s*[:\-–—|]\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\(\s*\)", " ", text)
-    text = re.sub(r"\s+([,.;:)])", r"\1", " ".join(text.split()))
-    text = text.strip(" -–—|,:;")
+    text = BRAND_PREFIX.sub("", text)
+    text = re.sub(r"(\bsobres?)\s+de\s+refuerzo\b", r"\1", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bjcc\b", " ", text, flags=re.IGNORECASE)
+    text = lead_with_set(tidy_title(text))
     return text if len(text) >= 8 else original
+
+
+def tidy_title(text: str) -> str:
+    text = re.sub(r"\(\s*\)", " ", text)
+    return re.sub(r"\s+([,.;:)])", r"\1", " ".join(text.split())).strip(TITLE_EDGES)
+
+
+def lead_with_set(title: str) -> str:
+    """Mueve la expansión al principio. Con dos, ninguna o `151` (también es un número) no toca nada."""
+    found = find_sets(title)
+    if len(found) != 1 or found[0] == ANNIVERSARY_SET or found[0][0] == "151":
+        return title
+    names = next((spanish, english, *others) for spanish, english, others in SETS if (spanish, english) == found[0])
+    lead = ""
+    rest = title
+    for name in names:
+        pattern = re.compile(
+            r"(?:\bde\s+)?(?:\b(?:megaevoluci[oó]n|mega evolution)\s*[-–—]?\s*)?\b" + re.escape(name) + r"\b", re.IGNORECASE
+        )
+        if pattern.search(rest):
+            lead = lead or name
+            rest = pattern.sub(" ", rest)
+    rest = tidy_title(rest)
+    return f"{lead} – {rest}" if lead and rest else title
 
 
 def explicit_packs(name: str) -> int | None:
@@ -754,7 +784,8 @@ def evaluate_item(watch: dict[str, Any], item: dict[str, Any]) -> tuple[str, dic
 
 def same_product_keys(name: str, product_type: str, language: str, packs: Any) -> set[tuple[Any, ...]]:
     """Claves con las que dos publicaciones se consideran el mismo producto."""
-    title = " ".join(word for word in words(name).split() if word not in {"pokemon", "tcg", "jcc", "de", "en"})
+    # Lo guardado antes puede traer el título sin acomodar: se compara ya limpio.
+    title = " ".join(word for word in words(clean_amazon_title(name)).split() if word not in {"pokemon", "tcg", "jcc", "de", "en"})
     keys: set[tuple[Any, ...]] = {("title", title, language)}
     sets = find_sets(name)
     # Latas, colecciones y UPC tienen varios modelos por expansión: ahí solo cuenta el título.

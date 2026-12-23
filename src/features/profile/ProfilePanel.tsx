@@ -12,6 +12,7 @@ import {
   type MyProfile,
   type SellerApplication,
 } from '../../services/profile'
+import { accountName } from '../../lib/accountName'
 import { ApplicationsAdmin } from './ApplicationsAdmin'
 import { loadProfileStats, type ProfileStats } from './profileStats'
 import { formatDay, SellerSection } from './SellerSection'
@@ -112,7 +113,7 @@ export function ProfilePanel({
   const accountAvatar = metadata?.avatar_url ?? metadata?.picture ?? null
   const avatar = profile ? profile.avatarUrl : accountAvatar
   const ownAvatar = Boolean(avatar && avatar !== accountAvatar)
-  const name = metadata?.full_name || metadata?.name || session.user.email || 'Cuenta'
+  const name = accountName([metadata?.full_name, metadata?.name], session.user.email)
   const isAdmin = pending != null
 
   async function changeAvatar(run: () => Promise<string | null>) {

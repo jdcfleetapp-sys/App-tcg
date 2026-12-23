@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Registro de vendedor por secciones y títulos claros en Producto Cerrado
+
+- **Bloque:** Perfil, Mercado, scripts, docs.
+- **Resumen:** El registro de vendedor se divide en tarjetas (`¿Cómo vendes?`, `Contacto y ubicación`, `Links`, `Fotos`, `Sobre ti`), con más contraste en los campos y selección solo con borde de acento. Estado y municipio son listas (32 estados, catálogo del INEGI cargado aparte) con opción `Otra`. Las fotos usan 4 espacios. Sin nombre configurado se muestra lo que va antes de la @. Producto Cerrado tiene botón centrado de ancho completo y hover en la tarjeta. El radar quita `Pokémon TCG/JCC` y pone la expansión al inicio del título; la app aplica lo mismo a lo ya guardado y oculta las expansiones que eran texto de búsqueda, resto de la primera versión del radar. `151 cartas` ya no cuenta como la expansión 151.
+- **Archivos:** `src/features/profile/SellerSection.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/features/profile/ApplicationsAdmin.tsx`, `src/data/mexicoStates.ts`, `src/data/mexicoMunicipalities.ts`, `src/lib/accountName.ts`, `src/lib/sealedTitle.ts`, `src/features/market/SealedRadarPanel.tsx`, `src/App.tsx`, `scripts/amazon_radar.py`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Historial de Cambios alineado a DESIGN.md
 
 - **Bloque:** Cambios, docs.

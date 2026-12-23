@@ -5,6 +5,7 @@ import {
   type ApplicationStatus,
   type ReviewableApplication,
 } from '../../services/profile'
+import { accountName } from '../../lib/accountName'
 import { SellerDetails } from './SellerDetails'
 import { formatDay } from './SellerSection'
 
@@ -66,7 +67,7 @@ function ApplicationCard({ row, onDone }: { row: ReviewableApplication; onDone: 
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const name = row.displayName || row.email
+  const name = accountName([row.displayName], row.email)
 
   async function review(approve: boolean) {
     setBusy(true)
