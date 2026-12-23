@@ -1,4 +1,5 @@
 import { nameWithVariant } from '../../services/cardVariants'
+import { matchesSearch } from '../../lib/searchText'
 import { whatsappHref } from '../../lib/whatsapp'
 import type { MarketListing } from '../../services/market'
 
@@ -6,6 +7,19 @@ import type { MarketListing } from '../../services/market'
 export function listingGrade(listing: MarketListing): string | null {
   if (listing.isGraded) return [listing.gradingCompany, listing.grade].filter(Boolean).join(' ')
   return listing.condition
+}
+
+/** `extra` suma textos propios de cada pantalla, como el nombre de la tienda en Mercado. */
+export function listingMatches(listing: MarketListing, query: string, ...extra: string[]): boolean {
+  return matchesSearch(query, listing.language, [
+    listing.title,
+    listing.setName,
+    listing.localId,
+    listing.sealedType,
+    listing.description,
+    listingGrade(listing),
+    ...extra,
+  ])
 }
 
 /** Con link de compra lleva a la tienda; sin link, abre WhatsApp con el mensaje escrito. */

@@ -3,6 +3,7 @@ import type { MarketListing } from '../../services/market'
 import type { SealedProduct } from '../../services/sealed'
 import { listingAction } from './listingContact'
 import { SealedTypeArt } from './SealedTypeArt'
+import { ActionLink } from './ActionLink'
 import { StoreBadge } from './StoreBadge'
 
 /** Oferta del radar o, con `listing`, producto de una tienda verificada. */
@@ -161,18 +162,7 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
             {product.storeName ? <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p> : null}
           </div>
         </div>
-        {action ? (
-          <div className="mt-auto pt-3">
-            <a
-              href={action.href}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              className="relative z-10 flex min-h-10 w-full items-center justify-center rounded-full border border-line px-3 text-sm font-medium text-paper transition-colors hover:border-accent-text hover:text-accent-text"
-            >
-              {action.label}
-            </a>
-          </div>
-        ) : null}
+        {action ? <ActionLink action={action} /> : null}
       </div>
     </article>
   )

@@ -1,14 +1,16 @@
 import type { Session } from '@supabase/supabase-js'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
 import { usePreferences } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { listMarketListings, MARKET_AVAILABILITY, type MarketListing } from '../../services/market'
 import { ListingCard } from './ListingCard'
+import { listingMatches } from './listingContact'
 import { ListingDetailModal } from './ListingDetailModal'
 import { SealedRadarPanel } from './SealedRadarPanel'
 import { useMarketIntent } from './marketIntent'
+import { storeOptions } from './storeOptions'
 
 type ConditionFilter = CardCondition | 'graded' | 'all'
 
@@ -77,8 +79,8 @@ export function MarketPanel({ session, onSeller }: { session: Session | null; on
 
 function CardMarket({ country, onSeller }: { country: string; onSeller: () => void }) {
   const { filter, clearFilter, revision, canPublish } = useMarketIntent()
-  const [draft, setDraft] = useState('')
-  const [text, setText] = useState('')
+  const [query, setQuery] = useState('')
+  const [storeFilter, setStoreFilter] = useState('all')
   const [condition, setCondition] = useState<ConditionFilter>('all')
   const [language, setLanguage] = useState<CardLanguage | 'all'>('all')
   const [rows, setRows] = useState<MarketListing[] | null>(null)
@@ -88,7 +90,7 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
   useEffect(() => {
     let live = true
     setError(null)
-    void listMarketListings({ category: 'card', cardId: filter?.cardId ?? null, text, condition, language, countryCode: country })
+    void listMarketListings({ category: 'card', cardId: filter?.cardId ?? null, countryCode: country })
       .then((next) => {
         if (live) setRows(next)
       })
@@ -100,7 +102,22 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
     return () => {
       live = false
     }
-  }, [filter, text, condition, language, revision, country])
+  }, [filter, revision, country])
+
+  const stores = useMemo(() => storeOptions((rows ?? []).map((row) => ({ id: row.userId, name: row.storeName }))), [rows])
+  // Si la tienda elegida se queda sin cartas al recargar, se vuelve a mostrar todo.
+  const activeStore = stores.some(([id]) => id === storeFilter) ? storeFilter : 'all'
+
+  const visible = useMemo(
+    () =>
+      (rows ?? []).filter((row) => {
+        if (activeStore !== 'all' && row.userId !== activeStore) return false
+        if (condition === 'graded' ? !row.isGraded : condition !== 'all' && row.condition !== condition) return false
+        if (language !== 'all' && row.language !== language) return false
+        return listingMatches(row, query, row.storeName)
+      }),
+    [rows, activeStore, condition, language, query],
+  )
 
   return (
     <>
@@ -111,33 +128,19 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
         </button>
       </p>
 
-      <form
-        className="mt-3 flex flex-wrap gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          setText(draft.trim())
-        }}
-      >
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <input
           type="search"
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value)
-            if (!event.target.value) setText('')
-          }}
-          placeholder="Buscar carta"
-          aria-label="Buscar en el mercado"
-          className="h-10 min-w-48 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar carta, expansión o tienda..."
+          aria-label="Buscar carta, expansión o tienda"
+          className="h-10 w-full rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80"
         />
-        <button
-          type="submit"
-          className="h-10 rounded-full border border-line px-4 text-sm font-semibold text-paper transition-colors hover:border-accent-text hover:text-accent-text"
-        >
-          Buscar
-        </button>
+        <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
         <FilterSelect label="Condición" value={condition} options={CONDITION_OPTIONS} onChange={setCondition} />
         <FilterSelect label="Idioma" value={language} options={LANGUAGE_OPTIONS} onChange={setLanguage} />
-      </form>
+      </div>
 
       {filter ? (
         <button
@@ -151,9 +154,13 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
 
       {error ? <p className="mt-3 text-sm text-alert">{error}</p> : null}
       {rows == null ? <p className="py-4 text-sm text-muted">Cargando mercado…</p> : null}
-      {rows && rows.length === 0 && !error ? <p className="py-4 text-sm text-muted">No hay publicaciones con esos filtros.</p> : null}
+      {rows && visible.length === 0 && !error ? (
+        <p className="py-4 text-sm text-muted">
+          {rows.length === 0 && !filter ? 'Todavía no hay cartas publicadas.' : 'No hay publicaciones con esos filtros.'}
+        </p>
+      ) : null}
       <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {(rows ?? []).map((listing) => (
+        {visible.map((listing) => (
           <li key={listing.id} className="min-w-0">
             <ListingCard listing={listing} onOpen={() => setSelected(listing)} />
           </li>

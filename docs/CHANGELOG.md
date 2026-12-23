@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Cartas a la par de Producto Cerrado, hover en Vendedor y conteos en Tienda
+
+- **Bloque:** Mercado, Tienda, Perfil, docs.
+- **Resumen:** Las tarjetas de cartas, en `Mercado → Cartas` y en `/tienda/:slug`, llevan al pie `Contactar por WhatsApp` o `Ir al enlace ↗`; el resto de la tarjeta sigue abriendo la ficha y el nombre, la tienda. `Cartas` filtra en vivo por nombre, expansión, tienda, número, idioma y calificación, y suma el filtro `Todas las tiendas`. Se quita el botón `Buscar`, que ya no hacía falta; la búsqueda ocurre en el navegador sobre un máximo de 500 publicaciones. `PSA 10` se busca junto, para no mezclarlo con un PSA 9 cuyo número lleve un 10. En el panel de vendedor cada fila se resalta al pasar el cursor, `Eliminar` avisa en rojo y los botones bloqueados no reaccionan. `FilterSelect` deja la apariencia nativa del navegador para centrar el texto, y las pestañas de la tienda muestran su conteo.
+- **Archivos:** `src/features/market/ActionLink.tsx`, `src/features/market/storeOptions.ts`, `src/features/market/MarketPanel.tsx`, `src/features/market/ListingCard.tsx`, `src/features/market/SealedCard.tsx`, `src/features/market/SealedRadarPanel.tsx`, `src/features/market/listingContact.ts`, `src/features/store/StorePage.tsx`, `src/features/profile/SellerPanel.tsx`, `src/components/FilterSelect.tsx`, `src/services/market.ts`, `src/lib/searchText.ts`, `src/lib/marketText.test.ts`, `src/lib/formStyles.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — Buscador y tiendas en Producto Cerrado, tope visible y ajustes de Tienda y Vendedor
 
 - **Bloque:** Mercado, Tienda, Perfil, tema, radar de Amazon, docs.

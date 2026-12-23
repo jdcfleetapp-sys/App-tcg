@@ -136,7 +136,10 @@ export function SellerPanel({
       {rows && rows.length > 0 ? (
         <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
           {rows.map((row) => (
-            <li key={row.id}>
+            <li
+              key={row.id}
+              className="transition-colors first:rounded-t-[0.9375rem] last:rounded-b-[0.9375rem] hover:bg-subtle dark:hover:bg-subtle-hover"
+            >
               <ListingRow
                 listing={row}
                 canDuplicate={!blocked}
@@ -264,7 +267,7 @@ function ListingRow({
             <RowButton disabled={busy} onClick={onEdit}>
               Editar
             </RowButton>
-            <RowButton disabled={busy} onClick={() => setConfirming(true)}>
+            <RowButton destructive disabled={busy} onClick={() => setConfirming(true)}>
               Eliminar
             </RowButton>
           </>
@@ -283,11 +286,14 @@ function RowButton({
   children,
   disabled,
   danger = false,
+  destructive = false,
   onClick,
 }: {
   children: ReactNode
   disabled: boolean
   danger?: boolean
+  /** Abre la confirmación de borrado: solo avisa en rojo al pasar el cursor. */
+  destructive?: boolean
   onClick: () => void
 }) {
   return (
@@ -295,8 +301,12 @@ function RowButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`min-h-9 rounded-full border px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
-        danger ? 'border-alert text-alert' : 'border-line text-paper hover:border-accent-text hover:text-accent-text'
+      className={`min-h-9 rounded-full border bg-surface px-3 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+        danger
+          ? 'border-alert text-alert'
+          : destructive
+            ? 'border-line text-paper enabled:hover:border-down enabled:hover:text-down'
+            : 'border-line text-paper enabled:hover:border-accent-text enabled:hover:text-accent-text'
       }`}
     >
       {children}

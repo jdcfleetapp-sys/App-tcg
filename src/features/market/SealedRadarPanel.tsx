@@ -21,6 +21,7 @@ import {
 } from '../../services/sealed'
 import { ListingDetailModal } from './ListingDetailModal'
 import { fromListing, moneyMxn, presaleDate, pricePerPack, SealedCard, type SealedOffer } from './SealedCard'
+import { storeOptions, type StoreOption } from './storeOptions'
 
 const TYPE_FILTERS = [
   ['all', 'Todos los tipos'],
@@ -61,7 +62,7 @@ function matchesType(productType: string, filter: string): boolean {
 }
 
 /** Tienda verificada o fuente del radar. null si la oferta no dice de dónde viene. */
-function offerStore(product: SealedOffer): { id: string; name: string } | null {
+function offerStore(product: SealedOffer): StoreOption | null {
   if (product.listing) return { id: `vendedor:${product.listing.userId}`, name: product.listing.storeName }
   return product.storeName ? { id: `fuente:${product.storeName}`, name: product.storeName } : null
 }
@@ -177,15 +178,7 @@ export function SealedRadarPanel({
 
   const available = useMemo(() => (rows ?? []).filter((row) => row.inStock || (admin && showSoldOut)), [rows, admin, showSoldOut])
 
-  const stores = useMemo(() => {
-    const names = new Map<string, string>()
-    for (const row of available) {
-      const store = offerStore(row)
-      if (store) names.set(store.id, store.name)
-    }
-    const sorted = [...names].sort((left, right) => left[1].localeCompare(right[1], 'es'))
-    return [['all', 'Todas las tiendas'] as [string, string], ...sorted]
-  }, [available])
+  const stores = useMemo(() => storeOptions(available.map(offerStore)), [available])
   // Si la tienda elegida se queda sin ofertas al recargar, se vuelve a mostrar todo.
   const activeStore = stores.some(([id]) => id === storeFilter) ? storeFilter : 'all'
 

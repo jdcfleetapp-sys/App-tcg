@@ -12,6 +12,15 @@ describe('buscadores de Mercado', () => {
     assert.ok(matchesSearch('psa 10', 'EN', ['Charizard', 'PSA', '10']))
   })
 
+  it('no confunde la calificación con el número de carta', () => {
+    const psa9 = ['Charizard', '107', 'PSA 9', 'Draco Store']
+    assert.ok(!matchesSearch('PSA 10', 'EN', psa9))
+    assert.ok(matchesSearch('charizard psa 9', 'EN', psa9))
+    assert.ok(matchesSearch('psa9 charizard', 'EN', psa9))
+    assert.ok(!matchesSearch('BGS 9', 'EN', ['Mew', 'BGS 9.5']))
+    assert.ok(matchesSearch('BGS 10', 'EN', ['Mew', 'BGS 10 Black Label']))
+  })
+
   it('distingue el idioma EN de la preposición', () => {
     assert.ok(!matchesSearch('EN', 'ES-LATAM', etb))
     assert.ok(!matchesSearch('en', 'ES-LATAM', ['Blíster de 3 Sobres en Español']))

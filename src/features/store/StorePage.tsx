@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CopyLinkButton } from '../../components/CopyLinkButton'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
-import { matchesSearch } from '../../lib/searchText'
 import { storeUrl } from '../../lib/storePath'
 import { whatsappHref } from '../../lib/whatsapp'
 import { listStoreListings, MARKET_AVAILABILITY, type ListingCategory, type MarketListing } from '../../services/market'
 import { getStore, type PublicStore } from '../../services/stores'
 import { ListingCard } from '../market/ListingCard'
+import { listingMatches } from '../market/listingContact'
 import { ListingDetailModal } from '../market/ListingDetailModal'
 import { fromListing, SealedCard } from '../market/SealedCard'
 import { RatingSummary, StoreReviews, type ReputationState } from '../market/StoreReviews'
@@ -182,17 +182,12 @@ function Catalog({ sellerId }: { sellerId: string }) {
     }
   }, [sellerId])
 
+  const total = (id: Tab) => (rows ?? []).filter((row) => id === 'all' || row.category === id).length
+
   const visible = useMemo(() => {
     return (rows ?? []).filter((row) => {
       if (tab !== 'all' && row.category !== tab) return false
-      return matchesSearch(query, row.language, [
-        row.title,
-        row.setName,
-        row.localId,
-        row.sealedType,
-        row.description,
-        ...(row.isGraded ? [row.gradingCompany, row.grade] : [row.condition]),
-      ])
+      return listingMatches(row, query)
     })
   }, [rows, tab, query])
 
@@ -208,11 +203,11 @@ function Catalog({ sellerId }: { sellerId: string }) {
                 role="tab"
                 aria-selected={tab === id}
                 onClick={() => setTab(id)}
-                className={`min-h-10 rounded-full px-3 py-1.5 text-sm whitespace-nowrap sm:px-4 ${
+                className={`min-h-10 rounded-full px-3 py-1.5 text-sm whitespace-nowrap tabular-nums sm:px-4 ${
                   tab === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
                 }`}
               >
-                {label}
+                {rows ? `${label} (${total(id)})` : label}
               </button>
             ))}
           </div>

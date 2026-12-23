@@ -74,9 +74,6 @@ export type MarketListing = ListingInput & {
 export type MarketBrowseFilter = {
   category: ListingCategory
   cardId?: string | null
-  text?: string
-  condition?: CardCondition | 'graded' | 'all'
-  language?: CardLanguage | 'all'
   countryCode: string
 }
 
@@ -177,10 +174,6 @@ function failure(error: { message: string; code?: string }): Error {
   return new Error(error.message)
 }
 
-function likeTerm(value: string): string {
-  return `%${value.replace(/[%_\\]/g, '').trim()}%`
-}
-
 export async function getCardMarketSummary(cardId: string, countryCode = 'MX'): Promise<MarketSummary> {
   const cacheKey = `${cardId}:${countryCode}`
   const cached = marketSummaryMemory.get(cacheKey)
@@ -203,6 +196,9 @@ export async function getCardMarketSummary(cardId: string, countryCode = 'MX'): 
   })
 }
 
+/** Los buscadores filtran en el navegador, así que se traen todas hasta este máximo. */
+const MARKET_ROWS_MAX = 500
+
 /** Publicaciones que puede ver cualquiera: activas y vigentes. */
 export async function listMarketListings(filter: MarketBrowseFilter): Promise<MarketListing[]> {
   let query = supabase
@@ -213,13 +209,8 @@ export async function listMarketListings(filter: MarketBrowseFilter): Promise<Ma
     .eq('status', 'active')
     .gt('expires_at', new Date().toISOString())
   if (filter.cardId) query = query.eq('card_id', filter.cardId)
-  const text = filter.text?.trim()
-  if (text) query = query.ilike('card_name', likeTerm(text))
-  if (filter.condition === 'graded') query = query.eq('is_graded', true)
-  else if (filter.condition && filter.condition !== 'all') query = query.eq('condition', filter.condition)
-  if (filter.language && filter.language !== 'all') query = query.eq('language', filter.language)
 
-  const { data, error } = await query.order('created_at', { ascending: false }).limit(80)
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(MARKET_ROWS_MAX)
   if (error) throw failure(error)
   return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
 }
