@@ -1,4 +1,4 @@
-import { formatCurrency, mxnToCurrency, type FxRates } from '../services/fx'
+import { formatCurrency, mxnToCurrency, type FxRates } from '../lib/currency'
 
 export type CardCondition = 'NM' | 'LP' | 'MP' | 'HP' | 'DMG'
 

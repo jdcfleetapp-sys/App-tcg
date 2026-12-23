@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — El snapshot diario de precios ya no depende del cliente web
+
+- **Bloque:** scripts, motor de precios, build, docs.
+- **Resumen:** `Daily price snapshot` fallaba desde el 22-dic con `Falta VITE_SUPABASE_URL`. El commit `4d80e14` hizo que `priceEngine.ts` importara `services/fx.ts`, que por `fetchWithTimeout.ts` cargaba `src/lib/supabase.ts`. Las monedas y conversiones pasan a `src/lib/currency.ts`, sin red ni Supabase, e `invokeFunction` a su propio archivo, así que `fetchWithTimeout.ts` tampoco carga ya el cliente. `npm run build` corre `check:scripts`: arranca el snapshot sin variables `VITE_*` y falla si algún import vuelve a llegar al cliente web. El script suma `--dry-run`, que calcula todo sin guardar. El workflow no cambia ni necesita secretos nuevos.
+- **Archivos:** `src/lib/currency.ts`, `src/lib/invokeFunction.ts`, `src/lib/fetchWithTimeout.ts`, `src/services/fx.ts`, `src/engine/priceEngine.ts`, `src/services/gradedPrices.ts`, `src/services/sealed.ts`, `src/services/sets.ts`, `src/services/tcgdex.ts`, `scripts/daily-price-snapshot.ts`, `scripts/check-server-scripts.mjs`, `package.json`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — Correcciones de Explorar, Expansiones, PDF, Tienda, Perfil y radar
 
 - **Bloque:** Explorar, Expansiones, Checklist PDF, Tienda, Perfil, radar de Amazon, Supabase, docs.

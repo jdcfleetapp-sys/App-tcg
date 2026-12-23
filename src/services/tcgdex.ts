@@ -10,7 +10,8 @@ import {
   type VariantSource,
 } from './cardVariants'
 import { CATALOG_TTL_MS } from '../lib/appCache'
-import { fetchWithTimeout, invokeFunction } from '../lib/fetchWithTimeout'
+import { fetchWithTimeout } from '../lib/fetchWithTimeout'
+import { invokeFunction } from '../lib/invokeFunction'
 import { dedupe } from '../lib/inflight'
 import { getFxRates } from './fx'
 import { cardImageFromTcgcsv, listJapaneseSetSeries, listDatedSetSeries, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'

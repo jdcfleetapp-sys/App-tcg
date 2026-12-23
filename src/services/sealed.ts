@@ -1,4 +1,4 @@
-import { invokeFunction } from '../lib/fetchWithTimeout'
+import { invokeFunction } from '../lib/invokeFunction'
 import { supabase } from '../lib/supabase'
 
 export type SealedPriority = 'hot' | 'normal'

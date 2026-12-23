@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && npm run check:scripts && vite build",
     "preview": "vite preview",
     "verify:db": "tsx scripts/verify-supabase.ts",
     "snapshot:prices": "tsx scripts/daily-price-snapshot.ts",
+    "check:scripts": "node scripts/check-server-scripts.mjs",
     "test:engine": "tsx --test src/engine/priceEngine.test.ts"
   },
   "dependencies": {

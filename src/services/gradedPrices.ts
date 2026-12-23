@@ -1,4 +1,4 @@
-import { invokeFunction } from '../lib/fetchWithTimeout'
+import { invokeFunction } from '../lib/invokeFunction'
 
 export type GradedPriceResult = {
   available: boolean

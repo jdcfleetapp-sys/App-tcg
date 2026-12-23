@@ -1,5 +1,6 @@
-// Este script corre en Node (tsx / GitHub Actions). No importa `src/lib/supabase.ts`,
-// que es el cliente del navegador. Usa SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY.
+// Este script corre en Node (tsx / GitHub Actions). Ni él ni lo que importa pueden llegar a
+// `src/lib/supabase.ts`, el cliente del navegador: `npm run check:scripts` lo comprueba en cada build.
+// Usa SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY. Con `--dry-run` calcula todo y no guarda nada.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { calculateCardPrices } from '../src/engine/priceEngine'
 import {
@@ -17,6 +18,7 @@ const POKEMON_JP_CATEGORY = 85
 const UPSERT_BATCH = 500
 const SET_PAUSE_MS = 300
 const PAGE_SIZE = 1000
+const DRY_RUN = process.argv.includes('--dry-run')
 const TCGCSV_HEADERS = {
   accept: 'application/json',
   'user-agent': 'app-tcg/0.1',
@@ -284,6 +286,7 @@ function preferredNormal(rows: HistoryRow[]): HistoryRow | null {
 }
 
 async function upsertHistory(supabase: SupabaseClient, rows: HistoryRow[]): Promise<number> {
+  if (DRY_RUN) return rows.length
   let written = 0
   for (let index = 0; index < rows.length; index += UPSERT_BATCH) {
     const batch = rows.slice(index, index + UPSERT_BATCH)
@@ -375,7 +378,7 @@ async function main() {
   console.log(`Fecha: ${recordedAt}`)
   console.log(`Sets procesados: ${setsProcessed}/${bySet.size}`)
   console.log(`Sets omitidos sin grupo TCGCSV: ${setsSkipped}`)
-  console.log(`Precios guardados/actualizados: ${pricesWritten}`)
+  console.log(`${DRY_RUN ? 'Precios calculados sin guardar' : 'Precios guardados/actualizados'}: ${pricesWritten}`)
   console.log(`Errores: ${errors.length}`)
   for (const error of errors) console.log(`- ${error}`)
   console.log(`Tiempo total: ${seconds}s`)
