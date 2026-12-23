@@ -10,6 +10,7 @@ export type MyProfile = {
   avatarUrl: string | null
   createdAt: string
   isVerifiedSeller: boolean
+  storeSlug: string | null
 }
 
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected'
@@ -92,13 +93,25 @@ export const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/
 export async function getMyProfile(userId: string): Promise<MyProfile> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('username, avatar_url, created_at, is_verified_seller')
+    .select('username, avatar_url, created_at, is_verified_seller, store_slug')
     .eq('id', userId)
     .maybeSingle()
   if (error) throw failure(error)
   if (!data) throw new Error('Tu perfil todavía no está listo. Cierra sesión y vuelve a entrar.')
-  const row = data as { username: string | null; avatar_url: string | null; created_at: string; is_verified_seller: boolean }
-  return { username: row.username, avatarUrl: row.avatar_url?.trim() || null, createdAt: row.created_at, isVerifiedSeller: row.is_verified_seller === true }
+  const row = data as {
+    username: string | null
+    avatar_url: string | null
+    created_at: string
+    is_verified_seller: boolean
+    store_slug: string | null
+  }
+  return {
+    username: row.username,
+    avatarUrl: row.avatar_url?.trim() || null,
+    createdAt: row.created_at,
+    isVerifiedSeller: row.is_verified_seller === true,
+    storeSlug: row.store_slug,
+  }
 }
 
 export async function saveUsername(userId: string, username: string): Promise<void> {

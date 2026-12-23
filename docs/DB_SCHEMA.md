@@ -577,6 +577,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
 
+### `023` — `023_store_pages.sql`
+
+Agrega `profiles.store_slug` (único, con formato fijo). `seller_applications_assign_slug` lo asigna al aprobar una solicitud mediante `assign_store_slug(uuid)` y `slugify(text)`; si ya existe otro igual agrega un número, y una vez asignado no cambia. El cliente no puede editarlo. `get_store(p_slug)` (`SECURITY DEFINER`, execute `anon`, `authenticated`) devuelve solo lo público de una tienda verificada: nombre, tipo, avatar, descripción, ciudad, estado, entregas, WhatsApp y links. Dirección, fotos, correo y notas siguen cerradas en `seller_applications`.
+
 ### `022` — `022_sealed_details_and_reviews.sql`
 
 Agrega a `market_listings` `pack_count`, `description`, `ships`, `meets_in_person` y el tipo `Mystery Box`. Crea `seller_reviews` (`seller_id`, `reviewer_id`, `rating` 1–5, `comment` hasta 240, `created_at`), única por persona y tienda. RLS: lectura pública; cada quien escribe solo la suya, nunca sobre sí mismo, y solo se crea para un vendedor verificado. Los permisos son por columna: una reseña no cambia de tienda ni de fecha. `get_seller_rating(p_seller_id)` devuelve promedio y total.

@@ -1,11 +1,11 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
-import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
+import { usePreferences } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
-import { listMarketListings, type MarketListing } from '../../services/market'
-import { listingGrade } from './listingContact'
+import { listMarketListings, MARKET_AVAILABILITY, type MarketListing } from '../../services/market'
+import { ListingCard } from './ListingCard'
 import { ListingDetailModal } from './ListingDetailModal'
 import { SealedRadarPanel } from './SealedRadarPanel'
 import { useMarketIntent } from './marketIntent'
@@ -40,26 +40,29 @@ export function MarketPanel({ session, onSeller }: { session: Session | null; on
 
   return (
     <section aria-label="Mercado" className="py-3">
-      <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
-        {(
-          [
-            ['sealed', 'Producto Cerrado'],
-            ['p2p', 'Cartas'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={section === id}
-            onClick={() => setSection(id)}
-            className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
-              section === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
+          {(
+            [
+              ['sealed', 'Producto Cerrado'],
+              ['p2p', 'Cartas'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={section === id}
+              onClick={() => setSection(id)}
+              className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+                section === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted">{MARKET_AVAILABILITY}</p>
       </div>
       <div className="mt-3">
         {section === 'sealed' ? (
@@ -158,37 +161,5 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
       </ul>
       {selected ? <ListingDetailModal listing={selected} onClose={() => setSelected(null)} /> : null}
     </>
-  )
-}
-
-function ListingCard({ listing, onOpen }: { listing: MarketListing; onOpen: () => void }) {
-  const money = useFormatMoney()
-  const thumb = listing.photos[0]?.thumbUrl || listing.officialImageUrl
-  const place = [listing.city, listing.state].filter(Boolean).join(', ')
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="flex h-full w-full gap-3 rounded-xl border border-line bg-surface p-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-accent-text hover:shadow-sm motion-reduce:transform-none"
-    >
-      {thumb ? (
-        <img src={thumb} alt="" loading="lazy" className="h-24 w-[4.3rem] shrink-0 rounded-lg bg-subtle object-cover" />
-      ) : (
-        <span className="grid h-24 w-[4.3rem] shrink-0 place-items-center rounded-lg border border-line text-[11px] text-muted">Sin foto</span>
-      )}
-      <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 font-display text-base leading-tight font-semibold tracking-tight text-paper">{listing.title}</span>
-        <span className="mt-0.5 block truncate text-xs text-muted">
-          {[listing.setName, listing.language, listingGrade(listing)].filter(Boolean).join(' · ')}
-        </span>
-        <span className="mt-1.5 block font-display text-xl leading-none font-semibold text-paper tabular-nums">
-          {listing.priceMxn == null ? 'Sin precio' : money(listing.priceMxn)}
-        </span>
-        <span className="mt-1.5 block truncate text-xs text-muted">
-          {listing.storeName}
-          {place ? ` · ${place}` : ''}
-        </span>
-      </span>
-    </button>
   )
 }

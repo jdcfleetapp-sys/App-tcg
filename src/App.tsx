@@ -22,6 +22,7 @@ import { BindersPanel, PublicBinder } from './features/binders'
 import { MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
 import { ProfilePanel } from './features/profile'
 import { ScannerPanel } from './features/scanner'
+import { StorePage } from './features/store'
 import { CardSheet, SearchPanel } from './features/search'
 import { readCardPreview, rememberCardPreview, type CardPreview } from './features/search/cardPreview'
 import { SetExplorer } from './features/sets'
@@ -30,6 +31,7 @@ import { KardexiaLogo } from './components/KardexiaLogo'
 import { PageTitle } from './components/PageTitle'
 import { clearCatalogCaches } from './lib/appCache'
 import { safeSetItem } from './lib/storage'
+import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
 import { accountName } from './lib/accountName'
 import { countPendingApplications, getMyProfile } from './services/profile'
@@ -76,6 +78,7 @@ export default function App() {
 
 function AppShell() {
   const [tab, setTab] = useState<TabId>(() => tabFromPath() ?? 'buscar')
+  const [storeSlug, setStoreSlug] = useState<string | null>(() => storeSlugFromPath())
   const [legalPage, setLegalPage] = useState<LegalPageId | null>(() => legalFromPath())
   const [keptTabs, setKeptTabs] = useState<ReadonlySet<TabId>>(() => new Set([tabFromPath() ?? 'buscar']))
   const tabBeforeScan = useRef<TabId>('buscar')
@@ -165,6 +168,7 @@ function AppShell() {
   useEffect(() => {
     function syncRoute() {
       setLegalPage(legalFromPath())
+      setStoreSlug(storeSlugFromPath())
       if (history.state?.kardexia !== 'card') {
         setCardId(null)
         setCardPreview(null)
@@ -270,7 +274,7 @@ function AppShell() {
         </button>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Secciones">
           {visibleDesktopTabs.map((item) => {
-            const active = item.id === tab
+            const active = !storeSlug && item.id === tab
             return (
               <button
                 key={item.id}
@@ -352,6 +356,8 @@ function AppShell() {
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 sm:px-6 md:pb-10 lg:px-8">
         {shareSlug ? (
           <PublicBinder slug={shareSlug} />
+        ) : storeSlug ? (
+          <StorePage slug={storeSlug} />
         ) : (
           <>
             {cardId && tab !== 'escanear' ? (
@@ -505,7 +511,7 @@ function AppShell() {
           <ul className={`mx-auto grid max-w-md items-end ${visibleMobileTabs.length === 4 ? 'grid-cols-4' : 'grid-cols-5'}`}>
             {visibleMobileTabs.map((item) => {
               const Icon = item.icon
-              const active = item.id === tab || (item.id === 'buscar' && tab === 'expansiones')
+              const active = !storeSlug && (item.id === tab || (item.id === 'buscar' && tab === 'expansiones'))
               const center = item.id === 'escanear'
               return (
                 <li key={item.id}>

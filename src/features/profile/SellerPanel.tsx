@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { CopyLinkButton } from '../../components/CopyLinkButton'
+import { storePath, storeUrl } from '../../lib/storePath'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import {
   deleteListing,
@@ -29,10 +31,13 @@ function stateLabel(state: ListingState, days: number): string {
 /** Inventario de un vendedor verificado. */
 export function SellerPanel({
   userId,
+  storeSlug,
   hasDetails,
   onEditStore,
 }: {
   userId: string
+  /** null mientras no haya datos de tienda aprobados. */
+  storeSlug: string | null
   /** Falso si se verificó sin solicitud: sin WhatsApp solo puede publicar con link. */
   hasDetails: boolean
   onEditStore: () => void
@@ -73,12 +78,26 @@ export function SellerPanel({
           <button type="button" onClick={onEditStore} className={SECONDARY_BUTTON}>
             Editar datos de tienda
           </button>
+          {storeSlug ? (
+            <>
+              <CopyLinkButton url={storeUrl(storeSlug)} label="Compartir tienda" className={SECONDARY_BUTTON} />
+              <a
+                href={storePath(storeSlug)}
+                target="_blank"
+                rel="noopener"
+                className="inline-flex min-h-10 items-center px-2 text-sm text-accent-text hover:underline"
+              >
+                Ver mi tienda ↗
+              </a>
+            </>
+          ) : null}
         </div>
       </div>
 
       {hasDetails ? null : (
         <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">
-          Agrega tus datos de tienda para que puedan contactarte por WhatsApp. Mientras tanto solo puedes publicar con link de compra.
+          Agrega tus datos de tienda para tener tu página pública y que puedan contactarte por WhatsApp. Mientras tanto solo puedes
+          publicar con link de compra.
         </p>
       )}
       {error ? (

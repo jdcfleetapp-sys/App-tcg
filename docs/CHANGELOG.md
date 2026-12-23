@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-22 — Página pública de tienda
+
+- **Bloque:** Tienda, Mercado, Perfil, Legal, Supabase, docs.
+- **Resumen:** Cada vendedor verificado tiene `/tienda/:slug`, visible sin sesión: datos, WhatsApp, redes, `Compartir tienda`, catálogo activo con pestañas y buscador, y reseñas. Usa las mismas tarjetas y ficha de Mercado. El Panel de Vendedor suma `Compartir tienda` y `Ver mi tienda`, y el nombre de la tienda en tarjetas y fichas lleva a su página. Mercado y el registro avisan `Disponible actualmente solo en México (MXN)`. El registro y el Aviso de Privacidad dicen qué datos son públicos.
+- **Archivos:** `supabase/migrations/023_store_pages.sql`, `src/features/store/*`, `src/services/stores.ts`, `src/services/market.ts`, `src/services/profile.ts`, `src/lib/storePath.ts`, `src/components/CopyLinkButton.tsx`, `src/features/market/*`, `src/features/profile/SellerPanel.tsx`, `src/features/profile/SellerSection.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/features/legal/PrivacyPage.tsx`, `src/App.tsx`, `docs/DB_SCHEMA.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Ficha de producto sellado y calificaciones de tienda
 
 - **Bloque:** Mercado, Perfil, Legal, Supabase, docs.

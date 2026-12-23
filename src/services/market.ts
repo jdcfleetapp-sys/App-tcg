@@ -4,6 +4,8 @@ import { readStoredCountry } from '../lib/geo'
 import { supabase } from '../lib/supabase'
 import { deleteListingPhotos, listingPhotoFromPaths, type ListingPhotoAsset } from './mediaStorage'
 
+export const MARKET_AVAILABILITY = 'Disponible actualmente solo en México (MXN)'
+
 /** Igual que `free_active_limit` en `enforce_free_listing_cap()`. Sube ambos para Plan PRO. */
 export const FREE_ACTIVE_LISTING_LIMIT = 15
 
@@ -57,6 +59,8 @@ export type ListingInput = {
 
 export type MarketListing = ListingInput & {
   storeName: string
+  /** null si la cuenta no tiene página de tienda. */
+  storeSlug: string | null
   city: string | null
   state: string | null
   contactWhatsapp: string | null
@@ -77,7 +81,7 @@ export type MarketBrowseFilter = {
 }
 
 const LISTING_COLUMNS =
-  'id,user_id,category,card_id,card_name,set_name,local_id,official_image_url,binder_card_id,language,condition,variant,is_graded,grading_company,grade,sealed_type,pack_count,description,ships,meets_in_person,price_mxn,stock,purchase_url,photos,store_name,city,state,contact_whatsapp,status,expires_at,created_at'
+  'id,user_id,category,card_id,card_name,set_name,local_id,official_image_url,binder_card_id,language,condition,variant,is_graded,grading_company,grade,sealed_type,pack_count,description,ships,meets_in_person,price_mxn,stock,purchase_url,photos,store_name,city,state,contact_whatsapp,status,expires_at,created_at,seller:profiles!market_listings_user_id_fkey(store_slug)'
 
 function asNumber(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -125,6 +129,7 @@ function mapPhotos(value: unknown): ListingPhotoAsset[] {
 }
 
 function mapListing(row: Record<string, unknown>): MarketListing {
+  const seller = (Array.isArray(row.seller) ? row.seller[0] : row.seller) as { store_slug?: unknown } | null | undefined
   const isGraded = row.is_graded === true
   const category: ListingCategory = row.category === 'sealed' ? 'sealed' : 'card'
   return {
@@ -153,6 +158,7 @@ function mapListing(row: Record<string, unknown>): MarketListing {
     purchaseUrl: asText(row.purchase_url),
     photos: mapPhotos(row.photos),
     storeName: asText(row.store_name) ?? 'Vendedor verificado',
+    storeSlug: asText(seller?.store_slug),
     city: asText(row.city),
     state: asText(row.state),
     contactWhatsapp: asText(row.contact_whatsapp),
@@ -166,7 +172,7 @@ function failure(error: { message: string; code?: string }): Error {
   if (error.code === '42501') return new Error('Solo los vendedores verificados pueden publicar o editar publicaciones.')
   if (error.code === '23514') return new Error('Revisa los datos: alguno no tiene el formato esperado.')
   if (error.code === 'PGRST205' || error.message.includes('schema cache')) {
-    return new Error('Falta aplicar la migración 022 en Supabase.')
+    return new Error('Falta aplicar la migración 023 en Supabase.')
   }
   return new Error(error.message)
 }
@@ -214,6 +220,20 @@ export async function listMarketListings(filter: MarketBrowseFilter): Promise<Ma
   if (filter.language && filter.language !== 'all') query = query.eq('language', filter.language)
 
   const { data, error } = await query.order('created_at', { ascending: false }).limit(80)
+  if (error) throw failure(error)
+  return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
+}
+
+/** Catálogo público de una tienda: cartas y sellado, activas y vigentes. */
+export async function listStoreListings(sellerId: string): Promise<MarketListing[]> {
+  const { data, error } = await supabase
+    .from('market_listings')
+    .select(LISTING_COLUMNS)
+    .eq('user_id', sellerId)
+    .eq('status', 'active')
+    .gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false })
+    .limit(200)
   if (error) throw failure(error)
   return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
 }

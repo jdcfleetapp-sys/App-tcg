@@ -12,6 +12,7 @@ import {
   type SellerType,
 } from '../../services/profile'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
+import { MARKET_AVAILABILITY } from '../../services/market'
 import { SellerDetails } from './SellerDetails'
 import { SellerPanel } from './SellerPanel'
 import { hasStorefront, normalizeSocial, normalizeWebsite, SELLER_TYPES, sellerTypeLabel } from './sellerForm'
@@ -23,11 +24,13 @@ const PHOTO_SLOT = 'aspect-square w-full rounded-lg sm:aspect-[4/3]'
 export function SellerSection({
   userId,
   verified,
+  storeSlug,
   application,
   onChanged,
 }: {
   userId: string
   verified: boolean
+  storeSlug: string | null
   application: SellerApplication | null
   onChanged: () => void
 }) {
@@ -38,7 +41,14 @@ export function SellerSection({
   }
 
   if (verified && !editing) {
-    return <SellerPanel userId={userId} hasDetails={application?.status === 'approved'} onEditStore={() => setEditing(true)} />
+    return (
+      <SellerPanel
+        userId={userId}
+        storeSlug={storeSlug}
+        hasDetails={application?.status === 'approved'}
+        onEditStore={() => setEditing(true)}
+      />
+    )
   }
 
   if (application?.status === 'pending' && !editing) {
@@ -81,6 +91,7 @@ export function SellerSection({
           Para publicar en Mercado revisamos cada cuenta. Así quien compra sabe con quién trata.
         </p>
       )}
+      {verified ? null : <p className="mt-1 text-xs text-muted">{MARKET_AVAILABILITY}</p>}
       <ApplicationForm
         userId={userId}
         initial={application}
@@ -336,7 +347,7 @@ function ApplicationForm({
 
       <FormSection title="Sobre ti">
         <label className="block text-xs text-muted">
-          ¿Qué vendes y dónde has vendido antes?
+          Descripción de tu tienda. Se muestra en tu página: qué vendes y desde cuándo.
           <textarea
             rows={4}
             maxLength={ABOUT_MAX}
@@ -349,8 +360,8 @@ function ApplicationForm({
       </FormSection>
 
       <p className="text-xs text-muted">
-        En tus publicaciones se ven el nombre de tu tienda, tu ciudad y, si no pones link de compra, tu WhatsApp. Lo demás solo lo
-        vemos tú y el equipo de Kardexia.{' '}
+        {verified ? 'Tu tienda tiene' : 'Al aprobarse, tu tienda tendrá'} una página pública con tu nombre, ciudad, tipo, entregas, WhatsApp, links
+        y descripción. La dirección y las fotos solo las vemos tú y el equipo de Kardexia.{' '}
         <a href="/privacidad" className="text-accent-text hover:underline">
           Aviso de Privacidad
         </a>
