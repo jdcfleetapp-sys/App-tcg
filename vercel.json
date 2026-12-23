@@ -26,6 +26,17 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/tienda/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*([Ww]hats[Aa]pp|facebookexternalhit|[Ff]acebot|[Tt]witterbot|[Tt]elegram[Bb]ot|[Dd]iscordbot|[Ss]lackbot|[Ll]inked[Ii]n[Bb]ot).*"
+        }
+      ],
+      "destination": "/api/og-store?slug=:slug"
+    },
     { "source": "/((?!api/|logos/|brand/|icons/|assets/|favicon|apple-touch-icon|manifest\\.webmanifest|sw\\.js|registerSW).*)", "destination": "/index.html" }
   ]
 }

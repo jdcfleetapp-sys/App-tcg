@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Vista previa de cada tienda al compartir
+
+- **Bloque:** Tienda, Vercel, marca, docs.
+- **Resumen:** Al compartir `/tienda/:slug` en WhatsApp, Facebook, Telegram, X, Discord, Slack o LinkedIn, la tarjeta muestra el nombre, la ciudad y la descripción de la tienda. `vercel.json` manda solo a esos bots a `api/og-store.ts`, que devuelve el `index.html` publicado con otros meta tags a partir de `get_store`; los navegadores siguen recibiendo la app sin cambios. Si la tienda no existe o falla la consulta, sale la vista general. `index.html` suma meta tags Open Graph, así que los demás enlaces también tienen imagen. Imagen nueva de 1200×630.
+- **Archivos:** `api/og-store.ts`, `vercel.json`, `index.html`, `public/brand/kardexia-og.png`, `docs/CHANGELOG.md`.
+
 ## 2026-12-22 — Página pública de tienda
 
 - **Bloque:** Tienda, Mercado, Perfil, Legal, Supabase, docs.
