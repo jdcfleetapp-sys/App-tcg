@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { variantLabel } from '../services/cardVariants'
 import { safeGetItem, safeSetItem } from '../lib/storage'
-import type { ListingPhotoAsset } from '../services/mediaStorage'
+import { listingPhotosFrom, type ListingPhotoAsset } from '../services/mediaStorage'
 
 const STORAGE_KEY = 'app-tcg.trade.v1'
 
@@ -95,26 +95,6 @@ function asCondition(value: unknown): CardCondition {
   return typeof value === 'string' && CONDITIONS.has(value as CardCondition) ? (value as CardCondition) : 'NM'
 }
 
-function asPhotos(value: unknown): TradePhoto[] {
-  if (!Array.isArray(value)) return []
-  const photos: TradePhoto[] = []
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue
-    const row = item as Record<string, unknown>
-    const fullUrl = typeof row.fullUrl === 'string' ? row.fullUrl : ''
-    const thumbUrl = typeof row.thumbUrl === 'string' ? row.thumbUrl : ''
-    if (!fullUrl && !thumbUrl) continue
-    photos.push({
-      fullPath: typeof row.fullPath === 'string' ? row.fullPath : '',
-      thumbPath: typeof row.thumbPath === 'string' ? row.thumbPath : '',
-      fullUrl,
-      thumbUrl,
-      provider: row.provider === 'r2' ? 'r2' : 'supabase',
-    })
-  }
-  return photos
-}
-
 function asLine(value: unknown): TradeLine | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
@@ -138,7 +118,7 @@ function asLine(value: unknown): TradeLine | null {
     imageUrl: typeof row.imageUrl === 'string' ? row.imageUrl : null,
     imageFallbackUrl: typeof row.imageFallbackUrl === 'string' ? row.imageFallbackUrl : null,
     binderCardId: typeof row.binderCardId === 'string' ? row.binderCardId : null,
-    photos: asPhotos(row.photos),
+    photos: listingPhotosFrom(row.photos),
   }
 }
 

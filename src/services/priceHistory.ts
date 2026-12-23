@@ -1,6 +1,7 @@
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
 import { variantOfPrice } from './cardVariants'
 import { dedupe } from '../lib/inflight'
+import { readAllRows } from '../lib/readAllRows'
 import { supabase } from '../lib/supabase'
 import { getFxRates } from './fx'
 
@@ -59,7 +60,7 @@ async function readHistory(
   for (const row of data ?? []) {
     const latam = asNumber(row.latam_mxn)
     const base = asNumber(row.base_en_mxn)
-    const mxn = language === 'ES-LATAM' ? (latam ?? base) : (base ?? latam)
+    const mxn = priceFor(language, base, latam)
     if (mxn == null || typeof row.recorded_at !== 'string') continue
     points.push({ recordedAt: row.recorded_at, mxn })
   }
@@ -97,6 +98,43 @@ type HistoryLine = {
   quantity: number
 }
 
+/** El precio LATAM solo es de las cartas ES-LATAM: EN y JP usan el base. */
+function priceFor(language: CardLanguage, base: number | null, latam: number | null): number | null {
+  return language === 'ES-LATAM' ? (latam ?? base) : (base ?? latam)
+}
+
+type SeriesPoint = { day: string; en: number | null; latam: number | null }
+
+/** Historial por `carta:variante`, del día más viejo al más nuevo. */
+async function readSeries(cardIds: string[], sinceDay: string): Promise<Map<string, SeriesPoint[]>> {
+  const grouped = new Map<string, SeriesPoint[]>()
+  for (const slice of chunks(cardIds, 40)) {
+    const rows = await readAllRows((from, to) =>
+      supabase
+        .from('card_price_history')
+        .select('card_id, variant, recorded_at, base_en_mxn, latam_mxn')
+        .in('card_id', slice)
+        .gte('recorded_at', sinceDay)
+        .order('recorded_at', { ascending: true })
+        .order('card_id', { ascending: true })
+        .order('variant', { ascending: true })
+        .range(from, to)
+        .abortSignal(AbortSignal.timeout(9000)),
+    ).catch((error: { message: string }) => {
+      throw new Error(error.message)
+    })
+    for (const row of rows) {
+      if (typeof row.card_id !== 'string' || typeof row.recorded_at !== 'string') continue
+      const variant = typeof row.variant === 'string' && row.variant.trim() ? row.variant : 'normal'
+      const key = `${row.card_id}:${variant}`
+      const series = grouped.get(key) ?? []
+      series.push({ day: row.recorded_at, en: asNumber(row.base_en_mxn), latam: asNumber(row.latam_mxn) })
+      grouped.set(key, series)
+    }
+  }
+  return grouped
+}
+
 const portfolioHistoryMemory = new Map<string, PriceHistoryPoint[]>()
 
 export async function loadPortfolioHistory(lines: HistoryLine[]): Promise<PriceHistoryPoint[]> {
@@ -112,37 +150,7 @@ export async function loadPortfolioHistory(lines: HistoryLine[]): Promise<PriceH
   const since = new Date()
   since.setUTCDate(since.getUTCDate() - 370)
   const sinceDay = since.toISOString().slice(0, 10)
-  const grouped = new Map<string, { day: string; en: number | null; latam: number | null }[]>()
-
-  for (const slice of chunks(cardIds, 40)) {
-    let from = 0
-    for (;;) {
-      const { data, error } = await supabase
-        .from('card_price_history')
-        .select('card_id, variant, recorded_at, base_en_mxn, latam_mxn')
-        .in('card_id', slice)
-        .gte('recorded_at', sinceDay)
-        .order('recorded_at', { ascending: true })
-        .range(from, from + 999)
-        .abortSignal(AbortSignal.timeout(9000))
-      if (error) throw new Error(error.message)
-      const page = data ?? []
-      for (const row of page) {
-        if (typeof row.card_id !== 'string' || typeof row.recorded_at !== 'string') continue
-        const variant = typeof row.variant === 'string' && row.variant.trim() ? row.variant : 'normal'
-        const seriesKey = `${row.card_id}:${variant}`
-        const series = grouped.get(seriesKey) ?? []
-        series.push({
-          day: row.recorded_at,
-          en: asNumber(row.base_en_mxn),
-          latam: asNumber(row.latam_mxn),
-        })
-        grouped.set(seriesKey, series)
-      }
-      if (page.length < 1000) break
-      from += 1000
-    }
-  }
+  const grouped = await readSeries(cardIds, sinceDay)
 
   const days = [...new Set([...grouped.values()].flatMap((series) => series.map((point) => point.day)))].sort()
   const points: PriceHistoryPoint[] = []
@@ -153,7 +161,7 @@ export async function loadPortfolioHistory(lines: HistoryLine[]): Promise<PriceH
       const series = grouped.get(`${line.cardId}:${line.variant}`) ?? grouped.get(`${line.cardId}:normal`) ?? []
       const point = [...series].reverse().find((item) => item.day <= day)
       if (!point) continue
-      const mxn = line.language === 'EN' ? (point.en ?? point.latam) : (point.latam ?? point.en)
+      const mxn = priceFor(line.language, point.en, point.latam)
       if (mxn == null) continue
       total += mxn * line.quantity
       covered += 1
@@ -168,7 +176,6 @@ export async function loadPortfolioHistory(lines: HistoryLine[]): Promise<PriceH
 export async function loadPortfolioMonthChange(lines: HistoryLine[]): Promise<PortfolioMonthChange | null> {
   if (lines.length === 0) return null
   const cardIds = [...new Set(lines.map((line) => line.cardId).filter(Boolean))]
-  const grouped = new Map<string, { day: string; en: number | null; latam: number | null }[]>()
   const since = new Date()
   since.setUTCDate(since.getUTCDate() - 40)
   const sinceDay = since.toISOString().slice(0, 10)
@@ -176,28 +183,7 @@ export async function loadPortfolioMonthChange(lines: HistoryLine[]): Promise<Po
   target.setUTCDate(target.getUTCDate() - 30)
   const targetDay = target.toISOString().slice(0, 10)
 
-  for (const slice of chunks(cardIds, 30)) {
-    const { data, error } = await supabase
-      .from('card_price_history')
-      .select('card_id, variant, recorded_at, base_en_mxn, latam_mxn')
-      .in('card_id', slice)
-      .gte('recorded_at', sinceDay)
-      .order('recorded_at', { ascending: true })
-      .abortSignal(AbortSignal.timeout(9000))
-    if (error) throw new Error(error.message)
-    for (const row of data ?? []) {
-      if (typeof row.card_id !== 'string' || typeof row.recorded_at !== 'string') continue
-      const variant = typeof row.variant === 'string' && row.variant.trim() ? row.variant : 'normal'
-      const key = `${row.card_id}:${variant}`
-      const series = grouped.get(key) ?? []
-      series.push({
-        day: row.recorded_at,
-        en: asNumber(row.base_en_mxn),
-        latam: asNumber(row.latam_mxn),
-      })
-      grouped.set(key, series)
-    }
-  }
+  const grouped = await readSeries(cardIds, sinceDay)
 
   let past = 0
   let current = 0
@@ -207,8 +193,8 @@ export async function loadPortfolioMonthChange(lines: HistoryLine[]): Promise<Po
     const latest = series[series.length - 1]
     const earlier = [...series].reverse().find((point) => point.day <= targetDay)
     if (!latest || !earlier || latest.day === earlier.day) continue
-    const latestMxn = line.language === 'EN' ? (latest.en ?? latest.latam) : (latest.latam ?? latest.en)
-    const earlierMxn = line.language === 'EN' ? (earlier.en ?? earlier.latam) : (earlier.latam ?? earlier.en)
+    const latestMxn = priceFor(line.language, latest.en, latest.latam)
+    const earlierMxn = priceFor(line.language, earlier.en, earlier.latam)
     if (latestMxn == null || earlierMxn == null) continue
     past += earlierMxn * line.quantity
     current += latestMxn * line.quantity
@@ -243,23 +229,29 @@ export async function loadPriceDeltas(cardIds: string[], language: CardLanguage)
     const sinceDay = since.toISOString().slice(0, 10)
     let failed = false
     for (const slice of chunks(cardIds, 30)) {
-      const { data, error } = await supabase
-        .from('card_price_history')
-        .select('card_id, recorded_at, base_en_mxn, latam_mxn')
-        .in('card_id', slice)
-        .eq('variant', 'normal')
-        .gte('recorded_at', sinceDay)
-        .order('recorded_at', { ascending: false })
-        .abortSignal(AbortSignal.timeout(9000))
-      if (error) {
+      let rows: Record<string, unknown>[]
+      try {
+        rows = await readAllRows((from, to) =>
+          supabase
+            .from('card_price_history')
+            .select('card_id, recorded_at, base_en_mxn, latam_mxn')
+            .in('card_id', slice)
+            .eq('variant', 'normal')
+            .gte('recorded_at', sinceDay)
+            .order('recorded_at', { ascending: false })
+            .order('card_id', { ascending: true })
+            .range(from, to)
+            .abortSignal(AbortSignal.timeout(9000)),
+        )
+      } catch {
         failed = true
         continue
       }
-      for (const row of data ?? []) {
+      for (const row of rows) {
         if (typeof row.card_id !== 'string' || typeof row.recorded_at !== 'string') continue
         const latam = asNumber(row.latam_mxn)
         const base = asNumber(row.base_en_mxn)
-        const mxn = language === 'ES-LATAM' ? (latam ?? base) : (base ?? latam)
+        const mxn = priceFor(language, base, latam)
         if (mxn == null) continue
         const series = grouped.get(row.card_id) ?? []
         if (series.some((point) => point.day === row.recorded_at)) continue
@@ -319,9 +311,7 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
                 condition: 'NM',
                 language,
               }).intercambio
-            : language === 'ES-LATAM'
-              ? (latam ?? base)
-              : (base ?? latam)
+            : priceFor(language, base, latam)
         quotes.set(row.card_id, {
           priceMxn,
           rarity,

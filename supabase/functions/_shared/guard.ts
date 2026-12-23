@@ -122,3 +122,68 @@ export function limitFrom(raw: string | undefined, fallback: number): number {
   const value = Number(raw?.trim() || Number.NaN)
   return Number.isInteger(value) && value > 0 ? value : fallback
 }
+
+function bearer(req: Request): string {
+  return req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '').trim() ?? ''
+}
+
+function jwtRole(token: string): unknown {
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    return (JSON.parse(atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4))) as { role?: unknown }).role
+  } catch {
+    return null
+  }
+}
+
+/** Llamada de servidor a servidor. Mira el rol del JWT sin comprobar su firma: solo vale con `verify_jwt = true`. */
+export function isServiceCall(req: Request, serviceKey: string): boolean {
+  const token = bearer(req)
+  return token !== '' && (token === serviceKey || jwtRole(token) === 'service_role')
+}
+
+/** Administrador con la sesión abierta: Auth valida el token y la base dice si está en `app_admins`. */
+export async function isAdmin(req: Request, service: Service, fetcher: Fetcher = fetch): Promise<boolean> {
+  if (!(await authUser(req, service, fetcher))) return false
+  // `is_admin()` usa auth.uid(): va con el token de la persona, no con la clave de servicio.
+  const response = await fetcher(`${service.url}/rest/v1/rpc/is_admin`, {
+    method: 'POST',
+    headers: { apikey: service.key, Authorization: `Bearer ${bearer(req)}`, 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new Error(`is_admin ${response.status}`)
+  }
+  return (await response.json()) === true
+}
+
+const APP_ORIGINS = new Set(['https://kardexia.app', 'https://www.kardexia.app', 'https://app-tcg-one.vercel.app'])
+
+/** CORS solo para la app; a cualquier otro sitio no se le manda el permiso. */
+export function appCors(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? ''
+  const allowed = APP_ORIGINS.has(origin) || /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)
+  if (!allowed) return { Vary: 'Origin' }
+  return {
+    Vary: 'Origin',
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  }
+}
+
+/** Enlace externo utilizable: `https://` con dominio y sin usuario ni contraseña. Cualquier otro da null. */
+export function httpsUrl(value: unknown, max = 500): string | null {
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  if (text.length > max || !/^https:\/\//i.test(text)) return null
+  try {
+    const url = new URL(text)
+    return url.hostname.includes('.') && !url.username && !url.password ? text : null
+  } catch {
+    return null
+  }
+}

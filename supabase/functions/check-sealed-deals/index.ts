@@ -1,10 +1,8 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import { appCors, discardingBody, httpsUrl, isAdmin, isServiceCall, readJsonLimited } from '../_shared/guard.ts'
 import { inferSealedMeta } from '../_shared/sealedMeta.ts'
 
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+const MAX_BODY_BYTES = 1024
 
 const TCGCSV_HEADERS = {
   accept: 'application/json',
@@ -76,7 +74,7 @@ type ExistingSealed = {
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...cors, 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json' },
   })
 }
 
@@ -100,44 +98,6 @@ function foldTitle(value: string): string {
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
-}
-
-function bearerToken(req: Request): string {
-  const header = req.headers.get('Authorization') ?? ''
-  return header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : ''
-}
-
-function jwtPayload(token: string): { role?: unknown; email?: unknown } | null {
-  const payload = token.split('.')[1]
-  if (!payload) return null
-  try {
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
-    return JSON.parse(atob(padded)) as { role?: unknown; email?: unknown }
-  } catch {
-    return null
-  }
-}
-
-function adminEmails(): Set<string> {
-  const raw = Deno.env.get('ADMIN_EMAILS') ?? Deno.env.get('SCAN_UNLIMITED_EMAILS') ?? ''
-  return new Set(
-    raw
-      .split(',')
-      .map((item) => item.trim().toLowerCase())
-      .filter((item) => item.length > 0),
-  )
-}
-
-function authorized(req: Request, serviceKey: string): boolean {
-  const token = bearerToken(req)
-  if (!token) return false
-  if (token === serviceKey) return true
-  const payload = jwtPayload(token)
-  if (!payload) return false
-  if (payload.role === 'service_role') return true
-  if (payload.role !== 'authenticated' || typeof payload.email !== 'string') return false
-  return adminEmails().has(payload.email.trim().toLowerCase())
 }
 
 function restHeaders(serviceKey: string, extra: Record<string, string> = {}): Record<string, string> {
@@ -227,11 +187,8 @@ async function searchMercadoLibre(query: string): Promise<{ items: MlItem[]; err
     { headers },
   )
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 180)
-    return {
-      items: [],
-      error: `Mercado Libre respondió ${response.status}${detail ? `: ${detail}` : ''}`,
-    }
+    console.error('mercadolibre', response.status, (await response.text().catch(() => '')).slice(0, 180))
+    return { items: [], error: `Mercado Libre respondió ${response.status}` }
   }
   const body = (await response.json()) as { results?: MlItem[] }
   return { items: body.results ?? [], error: null }
@@ -268,7 +225,7 @@ async function upsertMlProduct(
     packs_count: packsCount,
     best_price_mxn: price,
     store_name: 'Mercado Libre MX',
-    affiliate_url: item.permalink?.trim() || null,
+    affiliate_url: httpsUrl(item.permalink),
     image_url: hiResImage(item.thumbnail),
     seller_badge: sellerBadge,
     fulfillment_type: fulfillmentType,
@@ -286,7 +243,10 @@ async function upsertMlProduct(
     }),
     body: JSON.stringify(payload),
   })
-  if (!upsert.ok) return null
+  if (!upsert.ok) {
+    console.error('upsert', upsert.status, (await upsert.text().catch(() => '')).slice(0, 180))
+    return null
+  }
   const rows = (await upsert.json()) as { id?: string }[]
   const id = rows[0]?.id ?? existing?.id
   if (!id) return null
@@ -365,18 +325,31 @@ async function scanWatchQueries(
   return { scanned: watches.length, upserted, skipped, errors }
 }
 
-Deno.serve(async (req) => {
+// La llaman el botón de administrador de la app y las tareas del servidor: CORS solo para la app.
+Deno.serve(discardingBody(async (req) => {
+  const cors = appCors(req)
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  const response = await scan(req)
+  for (const [name, value] of Object.entries(cors)) response.headers.set(name, value)
+  return response
+}))
 
+async function scan(req: Request): Promise<Response> {
   const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
-  if (!url || !serviceKey || !authorized(req, serviceKey)) {
-    return json({ error: 'No autorizado' }, 401)
+  if (!url || !serviceKey) return json({ error: 'Servidor sin configurar' }, 500)
+  try {
+    if (!isServiceCall(req, serviceKey) && !(await isAdmin(req, { url, key: serviceKey }))) {
+      return json({ error: 'No autorizado' }, 401)
+    }
+  } catch (error) {
+    console.error('admin', error instanceof Error ? error.message : 'unknown')
+    return json({ error: 'No pude comprobar tu cuenta. Intenta otra vez.' }, 503)
   }
 
   let priority: 'hot' | 'normal' | 'all' = 'hot'
   try {
-    const body = (await req.json()) as { priority?: unknown }
+    const body = await readJsonLimited(req, MAX_BODY_BYTES)
     if (body.priority === 'normal') priority = 'normal'
     if (body.priority === 'all') priority = 'all'
   } catch {
@@ -422,16 +395,16 @@ Deno.serve(async (req) => {
     }
   }
 
-  const scan = await scanWatchQueries(url, serviceKey, priority)
+  const found = await scanWatchQueries(url, serviceKey, priority)
   return json({
     priority,
     checked: rows.length,
     updated,
     // Telegram solo avisa de Amazon MX, y eso lo decide el radar local.
     alerted: 0,
-    queries: scan.scanned,
-    upserted: scan.upserted,
-    skipped: scan.skipped,
-    errors: scan.errors,
+    queries: found.scanned,
+    upserted: found.upserted,
+    skipped: found.skipped,
+    errors: found.errors,
   })
-})
+}

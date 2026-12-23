@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { selectActiveBinder, useActiveBinder } from '../../context/activeBinder'
 
 export function ActiveBinderBar({ placement = 'page' }: { placement?: 'page' | 'sheet' }) {
-  const { session, binders, active, bindersReady } = useActiveBinder()
+  const { session, binders, active, bindersReady, bindersFailed } = useActiveBinder()
   const [error, setError] = useState<string | null>(null)
   const position = placement === 'page' ? 'sticky top-16 z-10' : ''
 
@@ -32,7 +32,7 @@ export function ActiveBinderBar({ placement = 'page' }: { placement?: 'page' | '
           ))}
         </select>
       </div>
-      {bindersReady && binders.length === 0 ? (
+      {bindersReady && !bindersFailed && binders.length === 0 ? (
         <p className="mt-1 font-mono text-[11px] text-muted">Principal se crea al agregar la primera carta.</p>
       ) : null}
       {error ? <p className="mt-1 font-mono text-[11px] text-alert">{error}</p> : null}

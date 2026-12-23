@@ -437,7 +437,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
           giveTotal={giveValue}
           receiveTotal={receiveValue}
           onClose={() => setCloseOpen(false)}
-          onSaved={(result, warning) => {
+          onSaved={(result) => {
             const draftId = activeDraftId
             const userId = session?.user.id ?? null
             setCloseOpen(false)
@@ -450,10 +450,9 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
               void deleteTradeDraft(null, draftId).then(() => setDraftCount((count) => Math.max(0, count - 1)))
             }
             setNotice(
-              warning ??
-                (result.giveNotInBinder > 0
-                  ? 'Intercambio guardado. Algunas cartas de Yo doy no estaban en la carpeta.'
-                  : 'Intercambio guardado.'),
+              result.giveNotInBinder > 0
+                ? 'Intercambio guardado. Algunas cartas de Yo doy no estaban en la carpeta.'
+                : 'Intercambio guardado.',
             )
           }}
         />
@@ -775,11 +774,13 @@ function CloseTradeDialog({
   giveTotal: number
   receiveTotal: number
   onClose: () => void
-  onSaved: (result: CloseTradeResult, warning?: string) => void
+  onSaved: (result: CloseTradeResult) => void
 }) {
   const trade = useTrade()
   const money = useFormatMoney()
   const { currency } = usePreferences()
+  // El mismo id en cada reintento: si el primero sí llegó, la base no lo guarda dos veces.
+  const [tradeId] = useState(() => crypto.randomUUID())
   const [name, setName] = useState('')
   const [notes, setNotes] = useState('')
   const [sync, setSync] = useState(false)
@@ -819,7 +820,7 @@ function CloseTradeDialog({
         ...trade.give.map((line) => ({ line, side: 'give' as const })),
         ...trade.receive.map((line) => ({ line, side: 'receive' as const })),
       ]
-      const result = await closeTrade({
+      const result = await closeTrade(tradeId, {
         counterpartyName: name.trim() || null,
         givePercent: trade.givePercent,
         receivePercent: trade.receivePercent,
@@ -846,12 +847,7 @@ function CloseTradeDialog({
       })
       onSaved(result)
     } catch (reason: unknown) {
-      const message = reason instanceof Error ? reason.message : 'No pude guardar el intercambio.'
-      if (message.startsWith('El intercambio quedó guardado')) {
-        onSaved({ tradeId: '', giveNotInBinder: 0 }, message)
-        return
-      }
-      setError(message)
+      setError(reason instanceof Error ? reason.message : 'No pude guardar el intercambio.')
       setBusy(false)
     }
   }

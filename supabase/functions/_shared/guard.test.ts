@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { authUser, BodyTooLarge, discardingBody, limitFrom, readJsonLimited, reserveQuota } from './guard'
+import {
+  appCors,
+  authUser,
+  BodyTooLarge,
+  discardingBody,
+  httpsUrl,
+  isAdmin,
+  isServiceCall,
+  limitFrom,
+  readJsonLimited,
+  reserveQuota,
+} from './guard'
 
 const service = { url: 'https://db.test', key: 'service' }
 const post = (body: BodyInit, headers: Record<string, string> = {}) =>
@@ -95,5 +106,58 @@ describe('topes', () => {
   it('ignora una variable mal escrita', () => {
     assert.equal(limitFrom('200', 5), 200)
     for (const raw of [undefined, '', ' ', 'x', '0', '-3', '1.5']) assert.equal(limitFrom(raw, 5), 5)
+  })
+})
+
+describe('isAdmin', () => {
+  const req = new Request('https://fn.test', { headers: { Authorization: 'Bearer persona' } })
+  const server = (user: Response, admin: Response, calls: [string, string][] = []) => async (url: string, init?: RequestInit) => {
+    calls.push([url, new Headers(init?.headers).get('Authorization') ?? ''])
+    return url.includes('/auth/') ? user : admin
+  }
+
+  it('pregunta a la base con el token de la persona, no con la clave de servicio', async () => {
+    const calls: [string, string][] = []
+    assert.equal(await isAdmin(req, service, server(Response.json({ id: 'u1' }), Response.json(true), calls)), true)
+    assert.deepEqual(calls[1], ['https://db.test/rest/v1/rpc/is_admin', 'Bearer persona'])
+  })
+
+  it('rechaza sesión inválida y cuenta normal; si la base falla, avisa en vez de decidir', async () => {
+    assert.equal(await isAdmin(req, service, server(new Response('', { status: 403 }), Response.json(true))), false)
+    assert.equal(await isAdmin(req, service, server(Response.json({ id: 'u1' }), Response.json(false))), false)
+    await assert.rejects(isAdmin(req, service, server(Response.json({ id: 'u1' }), new Response('', { status: 500 }))))
+  })
+})
+
+describe('isServiceCall', () => {
+  const withToken = (token: string) => new Request('https://fn.test', { headers: { Authorization: `Bearer ${token}` } })
+  const jwt = (role: string) => `x.${btoa(JSON.stringify({ role })).replace(/=+$/, '')}.x`
+
+  it('acepta la clave de servicio o un JWT de servicio, y nada más', () => {
+    assert.equal(isServiceCall(withToken('service'), 'service'), true)
+    assert.equal(isServiceCall(withToken(jwt('service_role')), 'service'), true)
+    assert.equal(isServiceCall(withToken(jwt('authenticated')), 'service'), false)
+    assert.equal(isServiceCall(new Request('https://fn.test'), ''), false)
+  })
+})
+
+describe('appCors', () => {
+  const allowed = (origin: string) =>
+    appCors(new Request('https://fn.test', { headers: { Origin: origin } }))['Access-Control-Allow-Origin']
+
+  it('solo da permiso a la app', () => {
+    assert.equal(allowed('https://app-tcg-one.vercel.app'), 'https://app-tcg-one.vercel.app')
+    assert.equal(allowed('http://localhost:5173'), 'http://localhost:5173')
+    assert.equal(allowed('https://kardexia.app.evil.test'), undefined)
+    assert.equal(allowed('http://localhost:5173.evil.test'), undefined)
+  })
+})
+
+describe('httpsUrl', () => {
+  it('solo deja pasar enlaces https con dominio', () => {
+    assert.equal(httpsUrl(' https://www.amazon.com.mx/dp/B0 '), 'https://www.amazon.com.mx/dp/B0')
+    for (const bad of ['http://a.com', 'javascript:alert(1)', 'https://', 'https://a.com@evil.test/', 'https://localhost', '', null]) {
+      assert.equal(httpsUrl(bad), null, String(bad))
+    }
   })
 })

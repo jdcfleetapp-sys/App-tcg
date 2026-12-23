@@ -36,11 +36,9 @@ function loadEnv(filePath: string): Env {
   return { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: anonKey }
 }
 
-function isRlsRejection(code: string, message: string): boolean {
-  return (
-    code === '42501' &&
-    /row-level security|row level security|seguridad de nivel de fila/i.test(message)
-  )
+/** Sin sesión, la base niega por permisos de tabla (027) o por RLS; las dos responden 42501. */
+function isDenied(code: string): boolean {
+  return code === '42501'
 }
 
 async function main() {
@@ -95,11 +93,11 @@ async function main() {
   if (error.details) console.log(`  details: ${error.details}`)
   if (error.hint) console.log(`  hint: ${error.hint}`)
 
-  if (!isRlsRejection(code, message)) {
-    throw new Error('El rechazo no es un error de RLS.')
+  if (!isDenied(code)) {
+    throw new Error('El rechazo no es por falta de permisos.')
   }
 
-  console.log('INSERT binders sin auth: RECHAZADO por RLS')
+  console.log('INSERT binders sin auth: RECHAZADO')
   console.log('verify:db OK')
 }
 

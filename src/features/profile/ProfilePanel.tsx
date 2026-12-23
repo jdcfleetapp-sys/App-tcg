@@ -13,6 +13,7 @@ import {
   type SellerApplication,
 } from '../../services/profile'
 import { accountName } from '../../lib/accountName'
+import { trustedAvatarUrl } from '../../lib/trustedAvatar'
 import { ApplicationsAdmin } from './ApplicationsAdmin'
 import { DeleteAccount } from './DeleteAccount'
 import { loadProfileStats, type ProfileStats } from './profileStats'
@@ -109,7 +110,7 @@ export function ProfilePanel({
   const metadata = session.user.user_metadata as
     | { avatar_url?: string; picture?: string; full_name?: string; name?: string }
     | undefined
-  const accountAvatar = metadata?.avatar_url ?? metadata?.picture ?? null
+  const accountAvatar = trustedAvatarUrl(metadata?.avatar_url ?? metadata?.picture)
   const avatar = profile ? profile.avatarUrl : accountAvatar
   const ownAvatar = Boolean(avatar && avatar !== accountAvatar)
   const name = accountName([metadata?.full_name, metadata?.name], session.user.email)

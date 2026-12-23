@@ -1,9 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import { httpsUrl, isServiceCall } from '../_shared/guard.ts'
 
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+// Solo la llama el servidor (radar local y watch-sealed-product): sin CORS, un navegador no puede usarla.
 
 type SealedRow = {
   id: string
@@ -31,7 +29,7 @@ const EVENTS: Record<string, string> = {
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...cors, 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json' },
   })
 }
 
@@ -57,32 +55,12 @@ function presaleDate(value: string | null): string | null {
   return new Date(`${value}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-function jwtRole(token: string): unknown {
-  const payload = token.split('.')[1]
-  if (!payload) return null
-  try {
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
-    return (JSON.parse(atob(padded)) as { role?: unknown }).role
-  } catch {
-    return null
-  }
-}
-
-// El gateway ya valida la firma del JWT: esta función debe desplegarse con verify_jwt = true.
-function authorized(req: Request, serviceKey: string): boolean {
-  const header = req.headers.get('Authorization') ?? ''
-  const token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : ''
-  if (!token) return false
-  return token === serviceKey || jwtRole(token) === 'service_role'
-}
-
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (req.method !== 'POST') return json({ error: 'Método no permitido' }, 405)
 
   const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
-  if (!url || !serviceKey || !authorized(req, serviceKey)) {
+  if (!url || !serviceKey || !isServiceCall(req, serviceKey)) {
     return json({ error: 'No autorizado' }, 401)
   }
 
@@ -139,8 +117,9 @@ Deno.serve(async (req) => {
     product.store_name ? `Tienda: ${escapeHtml(product.store_name)}` : null,
   ].filter((line): line is string => Boolean(line))
 
-  const replyMarkup = product.affiliate_url
-    ? { inline_keyboard: [[{ text: 'Ver oferta', url: product.affiliate_url }]] }
+  const offerUrl = httpsUrl(product.affiliate_url, 2000)
+  const replyMarkup = offerUrl
+    ? { inline_keyboard: [[{ text: 'Ver oferta', url: offerUrl }]] }
     : undefined
 
   const image = product.image_url?.trim() ?? ''
@@ -169,8 +148,8 @@ Deno.serve(async (req) => {
     body: JSON.stringify(payload),
   })
   if (!telegram.ok) {
-    const detail = await telegram.text()
-    return json({ sent: false, reason: 'telegram_error', detail: detail.slice(0, 240) }, 502)
+    console.error('telegram', telegram.status, (await telegram.text().catch(() => '')).slice(0, 240))
+    return json({ sent: false, reason: 'telegram_error' }, 502)
   }
 
   if (price != null) {

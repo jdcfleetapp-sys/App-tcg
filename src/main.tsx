@@ -3,11 +3,13 @@ import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import { ErrorBoundary, ErrorScreen } from './components/ErrorBoundary'
 import { purgeObsoleteCaches } from './lib/appCache'
+import { restoreReturnPath } from './lib/authReturn'
 import { checkForNewVersion, listenForDeployReloads } from './lib/deployReload'
 import { listenForErrors, reportError } from './lib/errorReport'
 import './index.css'
 
 listenForErrors()
+restoreReturnPath()
 purgeObsoleteCaches()
 listenForDeployReloads()
 registerSW({

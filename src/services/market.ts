@@ -2,7 +2,7 @@ import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { dedupe } from '../lib/inflight'
 import { readStoredCountry } from '../lib/geo'
 import { supabase } from '../lib/supabase'
-import { deleteListingPhotos, listingPhotoFromPaths, type ListingPhotoAsset } from './mediaStorage'
+import { deleteListingPhotos, listingPhotosFrom, type ListingPhotoAsset } from './mediaStorage'
 
 export const MARKET_AVAILABILITY = 'Disponible actualmente solo en México (MXN)'
 
@@ -108,23 +108,6 @@ function asStatus(value: unknown): ListingStatus {
   return 'active'
 }
 
-function mapPhotos(value: unknown): ListingPhotoAsset[] {
-  if (!Array.isArray(value)) return []
-  const photos: ListingPhotoAsset[] = []
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue
-    const row = item as Record<string, unknown>
-    const fullPath = typeof row.fullPath === 'string' ? row.fullPath : ''
-    const thumbPath = typeof row.thumbPath === 'string' ? row.thumbPath : ''
-    const fullUrl = typeof row.fullUrl === 'string' ? row.fullUrl : ''
-    const thumbUrl = typeof row.thumbUrl === 'string' ? row.thumbUrl : ''
-    if (!fullPath && !thumbPath && !fullUrl && !thumbUrl) continue
-    if (row.provider === 'r2') photos.push({ fullPath, thumbPath, fullUrl, thumbUrl, provider: 'r2' })
-    else photos.push(listingPhotoFromPaths(fullPath, thumbPath))
-  }
-  return photos
-}
-
 function mapListing(row: Record<string, unknown>): MarketListing {
   const seller = (Array.isArray(row.seller) ? row.seller[0] : row.seller) as { store_slug?: unknown } | null | undefined
   const isGraded = row.is_graded === true
@@ -153,7 +136,7 @@ function mapListing(row: Record<string, unknown>): MarketListing {
     priceMxn: asNumber(row.price_mxn),
     stock: Math.max(1, Math.trunc(asNumber(row.stock) ?? 1)),
     purchaseUrl: asText(row.purchase_url),
-    photos: mapPhotos(row.photos),
+    photos: listingPhotosFrom(row.photos),
     storeName: asText(row.store_name) ?? 'Vendedor verificado',
     storeSlug: asText(seller?.store_slug),
     city: asText(row.city),

@@ -102,12 +102,14 @@ function ApplicationCard({ row, onDone }: { row: ReviewableApplication; onDone: 
     setBusy(true)
     setError(null)
     try {
-      await reviewSellerApplication(row.userId, approve, approve ? '' : note)
+      await reviewSellerApplication(row.userId, approve, approve ? '' : note, row.submittedAt)
       setRejecting(false)
       setNote('')
       await onDone()
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : 'No pude guardar la revisión.')
+      // Puede que la solicitud ya sea otra: se recarga para revisar la vigente.
+      void onDone()
     } finally {
       setBusy(false)
     }

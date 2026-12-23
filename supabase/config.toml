@@ -1,0 +1,33 @@
+# Configuración versionada del proyecto. `supabase functions deploy` toma de aquí `verify_jwt`.
+project_id = "app-tcg"
+
+# verify_jwt = true: el gateway rechaza cualquier llamada sin un JWT firmado por el proyecto.
+# notify-sealed-telegram y check-sealed-deals leen el rol del JWT sin volver a validar la firma: no lo apagues ahí.
+
+[functions.check-sealed-deals]
+verify_jwt = true
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.graded-prices]
+verify_jwt = true
+
+[functions.notify-sealed-telegram]
+verify_jwt = true
+
+[functions.refresh-prices]
+verify_jwt = true
+
+[functions.scan-card]
+verify_jwt = true
+
+[functions.snapshot-prices]
+verify_jwt = true
+
+[functions.watch-sealed-product]
+verify_jwt = true
+
+# Pública: precios de catálogo que también se leen sin sesión. Tiene su propio límite por IP.
+[functions.tcgcsv-prices]
+verify_jwt = false

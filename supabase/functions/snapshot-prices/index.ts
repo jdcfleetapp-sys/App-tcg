@@ -4,14 +4,10 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 // POST /functions/v1/snapshot-prices
 // Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>
 // Copia card_prices_cache → card_price_history del día. No inventa precios.
-
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+// Solo la llama el servidor: sin CORS, un navegador no puede usarla.
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (req.method !== 'POST') return json({ error: 'Método no permitido' }, 405)
 
   const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
@@ -30,8 +26,8 @@ Deno.serve(async (req) => {
     body: '{}',
   })
   if (!response.ok) {
-    const detail = await response.text()
-    return json({ error: 'No pude guardar el snapshot', detail: detail.slice(0, 240) }, 502)
+    console.error('snapshot', response.status, (await response.text().catch(() => '')).slice(0, 240))
+    return json({ error: 'No pude guardar el snapshot' }, 502)
   }
   const written = await response.json()
   return json({ snapshotted: written, source: 'card_prices_cache' })
@@ -40,6 +36,6 @@ Deno.serve(async (req) => {
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...cors, 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json' },
   })
 }

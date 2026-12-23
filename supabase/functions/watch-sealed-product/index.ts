@@ -1,5 +1,8 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import { BodyTooLarge, discardingBody, httpsUrl, isAdmin, readJsonLimited } from '../_shared/guard.ts'
 import { inferSealedMeta } from '../_shared/sealedMeta.ts'
+
+const MAX_BODY_BYTES = 16 * 1024
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -60,8 +63,8 @@ async function handleWatchQuery(
       }),
     })
     if (!insert.ok) {
-      const detail = await insert.text()
-      return json({ error: 'No pude guardar la búsqueda', detail: detail.slice(0, 240) }, 502)
+      await logFailure('create-query', insert)
+      return json({ error: 'No pude guardar la búsqueda' }, 502)
     }
     const rows = (await insert.json()) as { id?: string }[]
     const id = rows[0]?.id
@@ -90,45 +93,38 @@ async function handleWatchQuery(
   return json({ id, isActive: action === 'resume-query' })
 }
 
-function adminEmails(): Set<string> {
-  const raw = Deno.env.get('ADMIN_EMAILS') ?? Deno.env.get('SCAN_UNLIMITED_EMAILS') ?? ''
-  return new Set(
-    raw
-      .split(',')
-      .map((item) => item.trim().toLowerCase())
-      .filter((item) => item.length > 0),
-  )
+const FULFILLMENT = new Set(['full', 'official_store', 'amazon_mx', 'third_party'])
+
+/** Lo que diga el formulario; si no lo dice, un enlace de Amazon México cuenta como Amazon. */
+function fulfillmentOf(value: unknown, affiliateUrl: string | null): string | null {
+  if (typeof value === 'string' && FULFILLMENT.has(value)) return value
+  if (!affiliateUrl) return null
+  return /(^|\.)amazon\.com\.mx$/.test(new URL(affiliateUrl).hostname) ? 'amazon_mx' : null
 }
 
-function emailFromAuthorization(header: string | null): string | null {
-  if (!header?.toLowerCase().startsWith('bearer ')) return null
-  const payload = header.slice(7).trim().split('.')[1]
-  if (!payload) return null
-  try {
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
-    const jsonBody = JSON.parse(atob(padded)) as { role?: unknown; email?: unknown }
-    if (jsonBody.role !== 'authenticated' || typeof jsonBody.email !== 'string') return null
-    return jsonBody.email.trim().toLowerCase()
-  } catch {
-    return null
-  }
+async function logFailure(step: string, response: Response): Promise<void> {
+  console.error(step, response.status, (await response.text().catch(() => '')).slice(0, 240))
 }
 
-Deno.serve(async (req) => {
+Deno.serve(discardingBody(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
 
   const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
   if (!url || !serviceKey) return json({ error: 'Servidor sin configurar' }, 500)
 
-  const email = emailFromAuthorization(req.headers.get('Authorization'))
-  if (!email || !adminEmails().has(email)) return json({ error: 'No autorizado' }, 401)
+  try {
+    if (!(await isAdmin(req, { url, key: serviceKey }))) return json({ error: 'No autorizado' }, 401)
+  } catch (error) {
+    console.error('admin', error instanceof Error ? error.message : 'unknown')
+    return json({ error: 'No pude comprobar tu cuenta. Intenta otra vez.' }, 503)
+  }
 
   let body: Record<string, unknown> = {}
   try {
-    body = (await req.json()) as Record<string, unknown>
-  } catch {
+    body = await readJsonLimited(req, MAX_BODY_BYTES)
+  } catch (error) {
+    if (error instanceof BodyTooLarge) return json({ error: 'Cuerpo demasiado grande' }, 413)
     return json({ error: 'Cuerpo inválido' }, 400)
   }
 
@@ -141,6 +137,11 @@ Deno.serve(async (req) => {
   const setName = clip(body.setName, 120)
   const language = clip(body.language, 16) || 'ES-LATAM'
   if (!productName || !setName) return json({ error: 'Faltan nombre o expansión' }, 400)
+
+  const affiliateUrl = httpsUrl(body.affiliateUrl)
+  if (!affiliateUrl && clip(body.affiliateUrl, 500)) return json({ error: 'El enlace debe empezar con https://' }, 400)
+  const imageUrl = httpsUrl(body.imageUrl)
+  if (!imageUrl && clip(body.imageUrl, 500)) return json({ error: 'La imagen debe empezar con https://' }, 400)
 
   const inferred = inferSealedMeta(productName, language)
   const productType = clip(body.productType, 40) || inferred.productType || 'Collection'
@@ -170,16 +171,17 @@ Deno.serve(async (req) => {
       msrp_mxn: asMoney(body.msrpMxn),
       best_price_mxn: asMoney(body.bestPriceMxn),
       store_name: clip(body.storeName, 80) || null,
-      affiliate_url: clip(body.affiliateUrl, 500) || null,
-      image_url: clip(body.imageUrl, 500) || null,
+      affiliate_url: affiliateUrl,
+      image_url: imageUrl,
+      fulfillment_type: fulfillmentOf(body.fulfillmentType, affiliateUrl),
       country_code: 'MX',
       priority,
       in_stock: true,
     }),
   })
   if (!insert.ok) {
-    const detail = await insert.text()
-    return json({ error: 'No pude guardar el producto', detail: detail.slice(0, 240) }, 502)
+    await logFailure('create-product', insert)
+    return json({ error: 'No pude guardar el producto' }, 502)
   }
   const rows = (await insert.json()) as { id?: string }[]
   const id = rows[0]?.id
@@ -194,13 +196,15 @@ Deno.serve(async (req) => {
         Authorization: `Bearer ${serviceKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ id }),
+      body: JSON.stringify({ id, event: 'new' }),
     })
-    if (notify.ok) {
+    if (!notify.ok) {
+      await logFailure('notify', notify)
+    } else {
       const result = (await notify.json()) as { sent?: boolean }
       notified = result.sent === true
     }
   }
 
   return json({ id, notified })
-})
+}))

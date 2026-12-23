@@ -4,6 +4,7 @@ import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../cont
 import { usePreferences } from '../../context/PreferencesContext'
 import { formatDisplayAmount, type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { supabase } from '../../lib/supabase'
 import { preferredVariant, variantLabel, type CardVariantPrice } from '../../services/cardVariants'
 import { requestPriceRefresh } from '../../services/refreshPrices'
@@ -14,7 +15,16 @@ import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { applyContinuousFocus, applyTorch, readCameraCaps, refocusTrack } from './camera'
 import { captureFile, captureGuide, guideLuma, lumaVariance, meanAbsDiff } from './crop'
-import { isJapaneseCardId } from '../../lib/cardLanguage'
+import {
+  forgetScanBatch,
+  languageForCard,
+  readyToAdd,
+  recallScanBatch,
+  rememberScanBatch,
+  saveScanItems,
+  type ScanItem,
+  type VariantChoice,
+} from './scanBatch'
 import { matchScan, normalizeScanLanguage, printedNumber, scanLanguageFor, type ScanRead, type ScanStamp } from './matchScan'
 
 const STABLE_DIFF = 28
@@ -27,25 +37,6 @@ const SAMPLE_MS = 120
 const QUOTA_MESSAGE = 'Se agotaron las lecturas de hoy. El escaneo automático se apagó.'
 
 type Screen = 'camera' | 'review'
-
-type VariantChoice = { id: string; label: string; priceMxn: number | null }
-
-type ScanItem = {
-  id: string
-  status: 'reading' | 'ready' | 'error'
-  previewUrl: string
-  message: string
-  read: ScanRead | null
-  candidates: CardHit[]
-  selectedId: string | null
-  confidence: 'high' | 'review'
-  priceMxn: number | null
-  variants: VariantChoice[]
-  language: CardLanguage
-  condition: CardCondition
-  variant: string
-  quantity: number
-}
 
 type Quote = { priceMxn: number | null; variants: VariantChoice[]; variant: string }
 
@@ -68,8 +59,8 @@ export function ScannerPanel({
   const trackRef = useRef<MediaStreamTrack | null>(null)
   const recentAutoIds = useRef<Map<string, number>>(new Map())
   const focusTimer = useRef(0)
-  const [screen, setScreen] = useState<Screen>('camera')
-  const [items, setItems] = useState<ScanItem[]>([])
+  const [items, setItems] = useState<ScanItem[]>(recallScanBatch)
+  const [screen, setScreen] = useState<Screen>(() => (items.length > 0 ? 'review' : 'camera'))
   const [auto, setAuto] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
   const [torchAvailable, setTorchAvailable] = useState(false)
@@ -121,6 +112,8 @@ export function ScannerPanel({
     if (!tray) return
     tray.scrollTo({ left: tray.scrollWidth, behavior: 'smooth' })
   }, [items.length])
+
+  useEffect(() => rememberScanBatch(items), [items])
 
   useEffect(() => {
     if (screen !== 'camera' || !auto) setAwaitingSwap(false)
@@ -298,10 +291,8 @@ export function ScannerPanel({
         showBrief('Ya está en el lote')
         return
       }
-      const language =
-        matched.selected && isJapaneseCardId(matched.selected.id)
-          ? 'JP'
-          : scanLanguageFor(read.language, langRef.current)
+      const readLanguage = scanLanguageFor(read.language, langRef.current)
+      const language = matched.selected && isJapaneseCardId(matched.selected.id) ? 'JP' : readLanguage
       const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
       patchItem(id, {
         status: 'ready',
@@ -399,9 +390,10 @@ export function ScannerPanel({
 
   async function chooseCandidate(item: ScanItem, hit: CardHit) {
     const confidence = 'high'
-    patchItem(item.id, { selectedId: hit.id, confidence, status: 'ready', message: '', priceMxn: null })
+    const language = languageForCard(hit.id, item.language, cardLang)
+    patchItem(item.id, { selectedId: hit.id, language, confidence, status: 'ready', message: '', priceMxn: null })
     try {
-      const quote = await loadQuote(hit.id, item.language, fx)
+      const quote = await loadQuote(hit.id, language, fx)
       patchItem(item.id, { priceMxn: quote.priceMxn, variants: quote.variants, variant: quote.variant })
     } catch {
       patchItem(item.id, { message: 'No pude cargar el precio de esa carta.' })
@@ -417,28 +409,34 @@ export function ScannerPanel({
       }
       return
     }
-    const batch = itemsRef.current.filter((item) => item.status === 'ready' && item.selectedId)
-    if (!batch.length) return
+    const batch = itemsRef.current.filter(readyToAdd)
+    if (!batch.length || saving) return
+    const saved: string[] = []
     setSaving(true)
     setNotice('')
     try {
-      for (const item of batch) {
-        await addToActiveBinder({
-          cardId: item.selectedId!,
-          language: item.language,
-          condition: item.condition,
-          variant: item.variant,
-          quantity: item.quantity,
-        })
-      }
-      requestPriceRefresh(batch.map((item) => item.selectedId!))
-      batch.forEach((item) => URL.revokeObjectURL(item.previewUrl))
-      const saved = new Set(batch.map((item) => item.id))
-      setItems((current) => current.filter((item) => !saved.has(item.id)))
+      await saveScanItems(
+        batch,
+        (item) =>
+          addToActiveBinder({
+            rowId: /^[0-9a-f-]{36}$/.test(item.id) ? item.id : undefined,
+            cardId: item.selectedId!,
+            language: item.language,
+            condition: item.condition,
+            variant: item.variant,
+            quantity: item.quantity,
+          }),
+        (item) => {
+          saved.push(item.selectedId!)
+          dropItem(item.id)
+        },
+      )
       setScreen('camera')
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'No pude agregar el lote.')
+      const reason = error instanceof Error ? error.message : 'No pude agregar el lote.'
+      setNotice(saved.length > 0 ? `Se agregaron ${saved.length}; aquí quedan las que faltan. ${reason}` : reason)
     } finally {
+      requestPriceRefresh(saved)
       setSaving(false)
     }
   }
@@ -539,7 +537,13 @@ export function ScannerPanel({
       </div>
 
       <header className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-full bg-black/45 text-xl" aria-label="Salir del escáner">
+        <button
+          type="button"
+          onClick={() => {
+            forgetScanBatch()
+            onClose()
+          }}
+          className="grid h-10 w-10 place-items-center rounded-full bg-black/45 text-xl" aria-label="Salir del escáner">
           ←
         </button>
         <p className="min-w-0 flex-1 truncate text-center text-sm text-white/80">Escáner Pokémon TCG</p>
@@ -709,7 +713,11 @@ function ScanDetail({
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3">
           <figure>
-            <img src={item.previewUrl} alt="Tu foto" className="aspect-[2.5/3.5] w-full rounded-xl object-cover" />
+            {item.previewUrl ? (
+              <img src={item.previewUrl} alt="Tu foto" className="aspect-[2.5/3.5] w-full rounded-xl object-cover" />
+            ) : (
+              <div className="grid aspect-[2.5/3.5] w-full place-items-center rounded-xl bg-subtle text-xs text-muted">Sin foto</div>
+            )}
             <figcaption className="mt-1 text-center font-mono text-[10px] tracking-wide text-muted uppercase">Tu foto</figcaption>
           </figure>
           <figure>
@@ -885,10 +893,6 @@ function ReviewRow({
       )}
     </li>
   )
-}
-
-function readyToAdd(item: ScanItem): boolean {
-  return item.status === 'ready' && item.selectedId != null
 }
 
 function selectedHit(item: ScanItem): CardHit | null {

@@ -30,10 +30,12 @@ import { TradePanel, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
 import { PageTitle } from './components/PageTitle'
 import { UpdateNotice } from './components/UpdateNotice'
+import { claimPersonalData, erasePersonalData, onSignedOutElsewhere } from './lib/personalData'
 import { safeSetItem } from './lib/storage'
 import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
 import { accountName } from './lib/accountName'
+import { trustedAvatarUrl } from './lib/trustedAvatar'
 import { forgetAccountDeleted, wasAccountDeleted } from './services/account'
 import { countPendingApplications, getMyProfile } from './services/profile'
 
@@ -98,7 +100,9 @@ function AppShell() {
   const [ownAvatar, setOwnAvatar] = useState<string | null>(null)
   const [sellerRequest, setSellerRequest] = useState(0)
   const [pendingSellers, setPendingSellers] = useState<number | null>(null)
-  const { picking, pendingSide, cardCount } = useTrade()
+  /** Cambia al limpiar los datos de la persona: vuelve a montar las secciones para que no los guarden en memoria. */
+  const [personalEpoch, setPersonalEpoch] = useState(0)
+  const { picking, pendingSide, cardCount, clear: clearTrade } = useTrade()
   const { cardLang, currency, country, marketEnabled, setCardLang, setCurrency, setCountry } = usePreferences()
   const visibleDesktopTabs = desktopTabs.filter((item) => item.id !== 'mercado' || marketEnabled)
   const visibleMobileTabs = tabs.filter((item) => item.id !== 'mercado' || marketEnabled)
@@ -139,6 +143,18 @@ function AppShell() {
   }, [session?.user.id, country])
 
   const userId = session?.user.id ?? null
+  const forgetPerson = useCallback(() => {
+    clearTrade()
+    setCatalogQuery('')
+    setPersonalEpoch((value) => value + 1)
+  }, [clearTrade])
+
+  useEffect(() => onSignedOutElsewhere(forgetPerson), [forgetPerson])
+
+  useEffect(() => {
+    if (userId && claimPersonalData(userId)) forgetPerson()
+  }, [userId, forgetPerson])
+
   const refreshPending = useCallback(() => {
     if (!userId) {
       setPendingSellers(null)
@@ -200,7 +216,12 @@ function AppShell() {
   async function signOut() {
     setAuthError(null)
     const { error } = await supabase.auth.signOut()
-    if (error) setAuthError(error.message)
+    if (error) {
+      setAuthError(error.message)
+      return
+    }
+    erasePersonalData()
+    forgetPerson()
   }
 
   function openCard(id: string, language: CardLanguage | null, preview?: CardPreview | null) {
@@ -256,7 +277,7 @@ function AppShell() {
   const metadata = session?.user.user_metadata as
     | { avatar_url?: string; picture?: string; full_name?: string; name?: string }
     | undefined
-  const avatar = ownAvatar ?? metadata?.avatar_url ?? metadata?.picture
+  const avatar = ownAvatar ?? trustedAvatarUrl(metadata?.avatar_url ?? metadata?.picture) ?? undefined
   const displayName = accountName([metadata?.full_name, metadata?.name], session?.user.email)
   const initial = (displayName || session?.user.email || '?').slice(0, 1).toUpperCase()
   const tradeHint = picking
@@ -391,7 +412,7 @@ function AppShell() {
               />
             ) : null}
             {tab === 'escanear' ? null : (
-              <div hidden={Boolean(cardId)}>
+              <div key={personalEpoch} hidden={Boolean(cardId)}>
                 {tab === 'buscar' || tab === 'expansiones' ? (
                   <div className="mt-3 flex md:hidden">
                     <div className="inline-flex rounded-full border border-line bg-subtle p-0.5" role="tablist" aria-label="Explorar o expansiones">

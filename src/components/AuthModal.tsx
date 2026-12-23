@@ -1,5 +1,6 @@
 import type { Provider } from '@supabase/supabase-js'
 import { useEffect, useId, useState, type FormEvent } from 'react'
+import { rememberReturnPath } from '../lib/authReturn'
 import { supabase } from '../lib/supabase'
 
 type Mode = 'signin' | 'signup'
@@ -96,6 +97,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
       setBusy(false)
       return
     }
+    rememberReturnPath()
     window.location.assign(data.url)
   }
 

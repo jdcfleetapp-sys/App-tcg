@@ -1,6 +1,15 @@
 {
   "headers": [
     {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Content-Security-Policy-Report-Only", "value": "default-src 'self'; script-src 'self' 'sha256-0Hn9rz74M1u0SMdTBUsbjOUPA/NhHWXHmfrdUR8bP6c='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://api.tcgdex.net https://assets.tcgdex.net https://tcgplayer-cdn.tcgplayer.com https://open.er-api.com https://*.sentry.io; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com https://*.supabase.co" }
+      ]
+    },
+    {
       "source": "/((?!api/|tienda/|assets/|logos/|brand/|icons/|favicon|apple-touch-icon|workbox-|manifest\\.webmanifest|version\\.json|sw\\.js|registerSW).*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
     },

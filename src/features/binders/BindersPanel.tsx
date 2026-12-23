@@ -146,7 +146,7 @@ export function BindersPanel({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 py-4">
             <p className="font-mono text-xs text-muted tabular-nums">
-              {store.binders.length} / {FREE_BINDER_LIMIT} carpetas
+              {store.bindersFailed ? null : `${store.binders.length} / ${FREE_BINDER_LIMIT} carpetas`}
             </p>
             <button
               type="button"
@@ -171,7 +171,7 @@ export function BindersPanel({
               ))}
             </ul>
           ) : null}
-          {store.bindersReady && store.binders.length === 0 ? (
+          {store.bindersReady && !store.bindersFailed && store.binders.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line bg-surface px-4 py-10 text-center">
               <p className="text-sm text-muted">Aún no tienes carpetas. Crea una vacía o desde un set.</p>
             </div>

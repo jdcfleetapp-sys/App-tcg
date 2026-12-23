@@ -5,10 +5,9 @@ dist-ssr
 dev-dist
 
 # Secretos locales. .env.example sí se versiona.
-.env
-.env.local
-.env.*.local
-.env.radar
+.env*
+!.env.example
+!.env.radar.example
 .radar-chrome-profile
 
 # Logs y sistema
@@ -19,6 +18,9 @@ __pycache__
 npm-debug.log*
 .DS_Store
 *.local
+
+# Archivos que deja Claude fuera del código
+Claude outputs/
 
 # Estado local de la CLI de Supabase
 supabase/.temp

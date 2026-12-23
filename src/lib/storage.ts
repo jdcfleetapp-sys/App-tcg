@@ -9,6 +9,7 @@ const PROTECTED_KEYS = new Set([
   'app-tcg.trade-drafts.v1',
   'app-tcg.recentSearches.v1',
   'app-tcg.fx.v1',
+  'app-tcg.dataOwner',
   'kardexia.cache.version',
 ])
 

@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `026_security_wave1.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `027_security_wave2.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
@@ -18,7 +18,7 @@ Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_u
 | --- | --- | --- | --- |
 | `id` | `uuid` | — | **PK.** FK → `auth.users(id)` `ON DELETE CASCADE` |
 | `username` | `text` | — | **Único** (varios `NULL` permitidos) |
-| `avatar_url` | `text` | — | |
+| `avatar_url` | `text` | — | Check `profiles_avatar_url_trusted` (`027`): `NULL`, foto propia en el bucket `avatars` o `*.googleusercontent.com` |
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` |
 | `country_code` | `text` | `'MX'` | `NOT NULL` (`014`). ISO 3166-1 alpha-2 |
 | `is_verified_seller` | `boolean` | `false` | `NOT NULL` (`019`). Puede publicar cartas. El cliente no lo puede editar |
@@ -28,7 +28,7 @@ Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_u
 **Triggers:** ninguno sobre esta tabla. La fila nace en `auth.users`:
 
 - Trigger `on_auth_user_created` — `AFTER INSERT` en `auth.users`, por fila, ejecuta `public.handle_new_user()`.
-- `handle_new_user()` es `SECURITY DEFINER`, `search_path = ''`. Copia `id` y, si viene, `avatar_url` o `picture` de `raw_user_meta_data`. `ON CONFLICT (id) DO NOTHING`.
+- `handle_new_user()` es `SECURITY DEFINER`, `search_path = ''`. Copia `id` y, si viene, `avatar_url` o `picture` de `raw_user_meta_data`; una foto que no sea de confianza se guarda como `NULL` para no impedir el registro (`027`). `ON CONFLICT (id) DO NOTHING`.
 - `EXECUTE` revocado a `public`, `anon` y `authenticated`; concedido solo a `supabase_auth_admin`.
 
 **RLS:** activa.
@@ -38,13 +38,13 @@ Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_u
 | `profiles_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
 | `profiles_update_own` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) = id` |
 
-**Privilegios:** `SELECT` para `anon` y `authenticated`; `UPDATE` para `authenticated` solo en `username`, `avatar_url` y `country_code` (`019`). `INSERT`/`DELETE` del cliente no están concedidos. `service_role`: `SELECT`, `INSERT`, `UPDATE`, `DELETE`.
+**Privilegios:** `SELECT` completo para `authenticated`; `anon` solo lee `id` y `username`, que acompañan a las reseñas (`027`). `UPDATE` para `authenticated` solo en `username`, `avatar_url` y `country_code` (`019`). `INSERT`/`DELETE` del cliente no están concedidos. `service_role`: `SELECT`, `INSERT`, `UPDATE`, `DELETE`.
 
 ---
 
 ## `binders`
 
-Carpetas del usuario. El slug público alimenta `/c/:share_slug`, que lee `get_public_binder(slug)` (`026`): cartas sin precio pagado, certificado ni valor gradeado. La lectura directa de carpetas públicas sigue abierta hasta la `027`.
+Carpetas del usuario. El slug público alimenta `/c/:share_slug`, que lee `get_public_binder(slug)` (`026`): cartas sin precio pagado, certificado ni valor gradeado. La tabla solo la lee su dueño (`027`).
 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
@@ -68,12 +68,12 @@ Carpetas del usuario. El slug público alimenta `/c/:share_slug`, que lee `get_p
 
 | Política | Comando | Roles | Regla |
 | --- | --- | --- | --- |
-| `binders_select_public_or_owner` | `SELECT` | `anon`, `authenticated` | `is_public` o `(select auth.uid()) = user_id` |
+| `binders_select_own` | `SELECT` | `authenticated` | `(select auth.uid()) = user_id` (`027`) |
 | `binders_insert_own` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) = user_id` |
 | `binders_update_own` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) = user_id` |
 | `binders_delete_own` | `DELETE` | `authenticated` | `using`: `(select auth.uid()) = user_id` |
 
-**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT`, `UPDATE`, `DELETE` para `authenticated`. `anon` también tiene `INSERT` para que un cliente sin sesión reciba el rechazo de RLS y no un *permission denied*. `service_role`: CRUD completo.
+**Privilegios:** CRUD para `authenticated`. `anon` no lee (`027`); conserva `INSERT`, pero ninguna política se lo permite. `service_role`: CRUD completo.
 
 ---
 
@@ -101,16 +101,16 @@ Cartas dentro de una carpeta. `card_id` es el id de TCGdex (texto); las cartas j
 
 **Triggers:** ninguno.
 
-**RLS:** activa. Todas las políticas comprueban la carpeta dueña (`binders.user_id`) o, en lectura, que la carpeta sea pública.
+**RLS:** activa. Todas las políticas comprueban la carpeta dueña (`binders.user_id`); las carpetas públicas se leen con `get_public_binder()`.
 
 | Política | Comando | Roles | Regla |
 | --- | --- | --- | --- |
-| `binder_cards_select_public_or_owner` | `SELECT` | `anon`, `authenticated` | Existe un `binders` con ese `binder_id` y (`is_public` o `user_id = auth.uid()`) |
+| `binder_cards_select_own` | `SELECT` | `authenticated` | La carpeta pertenece a `auth.uid()` (`027`) |
 | `binder_cards_insert_own` | `INSERT` | `authenticated` | `with check`: la carpeta pertenece a `auth.uid()` |
 | `binder_cards_update_own` | `UPDATE` | `authenticated` | `using` y `with check`: la carpeta pertenece a `auth.uid()` |
 | `binder_cards_delete_own` | `DELETE` | `authenticated` | `using`: la carpeta pertenece a `auth.uid()` |
 
-**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT`, `UPDATE`, `DELETE` para `authenticated`. `service_role`: CRUD completo.
+**Privilegios:** CRUD para `authenticated`; `anon` no tiene `GRANT` (`027`). `service_role`: CRUD completo.
 
 ---
 
@@ -143,19 +143,15 @@ Una fila por carta. El comentario de `003` fija que este caché guarda el precio
 - La función es `SECURITY INVOKER`, `search_path = ''`. Inserta en `card_price_history` con `variant = 'normal'`, `base_en_mxn`, `latam_mxn` y `recorded_at = current_date`. Si ya existe la fila del día, actualiza los dos precios (`ON CONFLICT (card_id, variant, recorded_at)`).
 - `EXECUTE` revocado a `public` y `anon`; concedido a `authenticated` y `service_role`.
 
-**Escritura:** la app ya no escribe esta tabla. Manda los ids a la Edge Function `refresh-prices`, que lee TCGdex y TCGCSV, calcula los precios y guarda con `service_role`. Una fila con menos de 24 h no se vuelve a calcular. Los permisos de escritura de `authenticated` siguen vigentes hasta la `027`, para no romper clientes con la versión anterior.
+**Escritura:** la app ya no escribe esta tabla. Manda los ids a la Edge Function `refresh-prices`, que lee TCGdex y TCGCSV, calcula los precios y guarda con `service_role`. Una fila con menos de 24 h no se vuelve a calcular. Ningún cliente puede escribirla desde la `027`.
 
 **RLS:** activa.
 
 | Política | Comando | Roles | Regla |
 | --- | --- | --- | --- |
 | `card_prices_cache_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
-| `card_prices_cache_insert_authenticated` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) is not null` (`002`) |
-| `card_prices_cache_update_authenticated` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) is not null` (`002`) |
 
-No hay política de `DELETE` para el cliente.
-
-**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT` y `UPDATE` solo para `authenticated` (`002`; `anon` no los recibe). `service_role`: CRUD completo.
+**Privilegios:** `SELECT` para `anon` y `authenticated`; solo `service_role` escribe (`027`). `service_role`: CRUD completo.
 
 ---
 
@@ -181,12 +177,8 @@ Snapshot diario del caché. Comentario de tabla: una fila por carta, variante y 
 | Política | Comando | Roles | Regla |
 | --- | --- | --- | --- |
 | `card_price_history_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
-| `card_price_history_insert_authenticated` | `INSERT` | `authenticated` | `with check`: `(select auth.uid()) is not null` |
-| `card_price_history_update_authenticated` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) is not null` |
 
-No hay política de `DELETE` para el cliente.
-
-**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT` y `UPDATE` para `authenticated`. `service_role`: CRUD completo.
+**Privilegios:** `SELECT` para `anon` y `authenticated`; solo `service_role` escribe (`027`). `service_role`: CRUD completo.
 
 ---
 
@@ -344,6 +336,8 @@ Historial de intercambios cerrados (`007`). `cash_diff_mxn` > 0: el usuario reci
 
 **Triggers:** ninguno.
 
+**Escritura:** la app cierra un cambio con `complete_trade(jsonb)` (`027`): guarda `trades` y `trade_items` y ajusta la carpeta en una sola transacción.
+
 **RLS:** activa. `SELECT`, `INSERT`, `UPDATE`, `DELETE` solo para `authenticated` con `(select auth.uid()) = user_id`. `UPDATE` lleva `using` y `with check`.
 
 **Privilegios:** CRUD para `authenticated` y `service_role`. `anon` no tiene `GRANT`.
@@ -434,12 +428,12 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 
 | Política | Comando | Roles | Regla |
 | --- | --- | --- | --- |
-| `market_listings_select_visible` | `SELECT` | `anon`, `authenticated` | Activa y no vencida, o el dueño |
+| `market_listings_select_visible` | `SELECT` | `authenticated` | Activa y no vencida, o el dueño. Sin sesión se usa `get_store_listings()` (`027`) |
 | `market_listings_insert_own` | `INSERT` | `authenticated` | Dueño y `can_publish_listings()` |
 | `market_listings_update_own` | `UPDATE` | `authenticated` | Dueño y `can_publish_listings()`, en `using` y `with check` |
 | `market_listings_delete_own` | `DELETE` | `authenticated` | Dueño y `can_publish_listings()` |
 
-**Privilegios:** `SELECT` para `anon` y `authenticated`. `INSERT`, `UPDATE`, `DELETE` para `authenticated`. `service_role`: CRUD completo.
+**Privilegios:** CRUD para `authenticated`; `anon` no tiene `GRANT` (`027`). `service_role`: CRUD completo.
 
 ---
 
@@ -531,7 +525,10 @@ Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DEL
 | `get_public_binder(text)` | función | `binders` + `binder_cards` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. JSON con la carpeta pública o `NULL` si es privada o no existe (`026`) |
 | `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas, salvo `is_admin()` (`025`) |
 | `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
-| `get_card_market_summary(text)` | función | `market_listings` | `SECURITY INVOKER`; execute `anon`, `authenticated`, `service_role`. Devuelve `active_count`, `min_price_mxn` |
+| `get_card_market_summary(text, text)` | función | `market_listings` | `SECURITY DEFINER` (`027`); solo conteo y mínimo por país, sin filas. Execute `anon`, `authenticated`, `service_role`. Devuelve `active_count`, `min_price_mxn` |
+| `complete_trade(jsonb)` | función | `trades`, `trade_items`, `binder_cards` | `SECURITY INVOKER`; execute `authenticated`. Todo o nada; repetir el mismo `id` no vuelve a descontar (`027`) |
+| `review_seller_application(uuid, boolean, text, timestamptz)` | función | `seller_applications`, `profiles`, `market_listings` | `SECURITY DEFINER`; solo admin. Exige el `submitted_at` revisado (`027`) |
+| `is_trusted_avatar(uuid, text)` | función | `profiles` | `IMMUTABLE`; la usan el check de `avatar_url` y `handle_new_user()` (`027`) |
 | `get_seller_trade_count(uuid)` | función | `trades` | `SECURITY DEFINER`; solo el conteo, sin filas. Execute `anon`, `authenticated`, `service_role` |
 | `purge_expired_listing_photos()` | función | `market_listings` + `storage.objects` | `SECURITY DEFINER`; execute solo `service_role`. Cron semanal |
 | `touch_sealed_product_updated_at()` | función + trigger `sealed_products_set_updated_at` | `sealed_products` | `SECURITY INVOKER`; execute `postgres`, `service_role` |
@@ -603,6 +600,12 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `027` — `027_security_wave2.sql`
+
+Ola 2 de la auditoría. Retira los permisos que la `026` dejó abiertos: `authenticated` ya no escribe precios, `anon` ya no lee `market_listings`, `binders` ni `binder_cards`, y de `profiles` solo ve `id` y `username`. `get_card_market_summary` pasa a `SECURITY DEFINER`. Crea `complete_trade(jsonb)` e `is_trusted_avatar()`, con el check `profiles_avatar_url_trusted`. `review_seller_application` recibe `p_submitted_at` y rechaza la revisión si la solicitud se reenvió. Lleva `ouvqxykjvgbqqvdwcvcq` escrito en la regla de avatares: en otro proyecto hay que cambiarlo.
+
+El historial remoto (`001`–`012`, `018`–`025`) se alineó con estos números el 2026-12-23; `supabase db push` ya sirve para aplicar lo nuevo.
 
 ### `026` — `026_security_wave1.sql`
 

@@ -1,5 +1,6 @@
 import { compressAvatar, compressStorePhoto } from '../lib/imageCompression'
 import { supabase } from '../lib/supabase'
+import { trustedAvatarUrl } from '../lib/trustedAvatar'
 
 const PHOTO_BUCKET = 'seller-photos'
 const AVATAR_BUCKET = 'avatars'
@@ -107,7 +108,7 @@ export async function getMyProfile(userId: string): Promise<MyProfile> {
   }
   return {
     username: row.username,
-    avatarUrl: row.avatar_url?.trim() || null,
+    avatarUrl: trustedAvatarUrl(row.avatar_url),
     createdAt: row.created_at,
     isVerifiedSeller: row.is_verified_seller === true,
     storeSlug: row.store_slug,
@@ -238,17 +239,24 @@ export async function listSellerApplications(): Promise<ReviewableApplication[]>
     email: text(row.email),
     displayName: text(row.display_name).trim() || null,
     username: text(row.username).trim() || null,
-    avatarUrl: text(row.avatar_url).trim() || null,
+    avatarUrl: trustedAvatarUrl(row.avatar_url),
     memberSince: text(row.member_since),
     tradeCount: Number(row.trade_count) || 0,
   }))
 }
 
-export async function reviewSellerApplication(userId: string, approve: boolean, note: string): Promise<void> {
+/** `submittedAt` tal como llegó: si la persona reenvió su solicitud mientras se revisaba, la base no la acepta. */
+export async function reviewSellerApplication(
+  userId: string,
+  approve: boolean,
+  note: string,
+  submittedAt: string,
+): Promise<void> {
   const { error } = await supabase.rpc('review_seller_application', {
     p_user_id: userId,
     p_approve: approve,
     p_note: note.trim() || null,
+    p_submitted_at: submittedAt,
   })
   if (error) throw failure(error)
 }

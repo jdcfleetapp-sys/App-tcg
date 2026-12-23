@@ -31,6 +31,28 @@ export function listingPhotoFromPaths(fullPath: string, thumbPath: string): List
   return { fullPath, thumbPath, fullUrl: publicUrl(fullPath), thumbUrl: publicUrl(thumbPath), provider: 'supabase' }
 }
 
+function safePath(value: unknown): string {
+  return typeof value === 'string' && !value.split('/').includes('..') ? value.trim() : ''
+}
+
+/**
+ * Fotos guardadas en la base o en un borrador. Se ignoran las URL que traigan: solo valen las rutas del
+ * bucket propio. Las `r2` se descartan mientras ese proveedor no exista, porque su URL sería de quien la escribió.
+ */
+export function listingPhotosFrom(value: unknown): ListingPhotoAsset[] {
+  if (!Array.isArray(value)) return []
+  const photos: ListingPhotoAsset[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    if (row.provider === 'r2') continue
+    const fullPath = safePath(row.fullPath)
+    const thumbPath = safePath(row.thumbPath)
+    if (fullPath || thumbPath) photos.push(listingPhotoFromPaths(fullPath || thumbPath, thumbPath || fullPath))
+  }
+  return photos
+}
+
 export const supabaseStorageProvider: MediaStorageProvider = {
   async uploadListingPhoto(file, target) {
     const compressed = await compressListingImage(file)

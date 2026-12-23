@@ -301,7 +301,7 @@ export async function refreshMissingBinderPrices(
         )
         if (!quote) continue
         const existing = current.variants.get(cardId) ?? []
-        if (quote.variants) refreshedVariants.set(cardId, mergeMarketPrices(quote.variants, existing))
+        if (quote.variants) refreshedVariants.set(cardId, withStoredEuro(mergeMarketPrices(quote.variants, existing), row?.cm_eur ?? null))
         const baseUsd = baseQuote(quote).tcgUsd
         if (baseUsd == null) continue
         refreshedCache.set(cardId, {
@@ -318,7 +318,7 @@ export async function refreshMissingBinderPrices(
           updated_at: row?.updated_at ?? null,
         })
         if (!refreshedVariants.has(cardId) && existing.length === 0) {
-          refreshedVariants.set(cardId, [{ id: 'normal', tcgUsd: baseUsd, cmEur: null }])
+          refreshedVariants.set(cardId, [{ id: 'normal', tcgUsd: baseUsd, cmEur: row?.cm_eur ?? null }])
         }
       }
     } catch {
@@ -343,6 +343,16 @@ export async function refreshMissingBinderPrices(
     onSet?.(current)
   }
   return current
+}
+
+/**
+ * El `cm_eur` suelto del caché es el de la variante base. Sin él, ES-LATAM se calcularía solo con TCGplayer
+ * y el precio saltaría hasta la siguiente actualización.
+ */
+export function withStoredEuro(variants: CardVariantPrice[], cmEur: number | null): CardVariantPrice[] {
+  if (cmEur == null || variants.some((variant) => variant.cmEur != null)) return variants
+  const base = preferredVariant(variants)
+  return variants.map((variant) => (variant === base ? { ...variant, cmEur } : variant))
 }
 
 /** Completa los huecos de cada variante con el precio de esa misma variante en la otra fuente. */

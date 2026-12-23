@@ -18,6 +18,8 @@ const POKEMON_JP_CATEGORY = 85
 const UPSERT_BATCH = 500
 const SET_PAUSE_MS = 300
 const PAGE_SIZE = 1000
+/** Una fuente que no contesta no debe dejar colgado el trabajo diario. */
+const FETCH_TIMEOUT_MS = 30_000
 const DRY_RUN = process.argv.includes('--dry-run')
 const TCGCSV_HEADERS = {
   accept: 'application/json',
@@ -120,7 +122,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function fetchJson<T>(url: string, headers?: Record<string, string>): Promise<T> {
-  const response = await fetch(url, { headers })
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
   if (!response.ok) throw new Error(`${response.status} ${url}`)
   return (await response.json()) as T
 }
@@ -305,6 +307,9 @@ async function main() {
   console.log(`Supabase: ${new URL(projectUrl).host}`)
   const supabase = createClient(projectUrl, requiredEnv('SUPABASE_SERVICE_ROLE_KEY'), {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(FETCH_TIMEOUT_MS) }),
+    },
   })
   const recordedAt = mexicoToday()
   const fx = await loadFx()

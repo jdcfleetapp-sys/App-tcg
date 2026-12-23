@@ -102,7 +102,7 @@ function mapRow(row: SealedRow): SealedProduct {
     msrpMxn: asMoney(row.msrp_mxn),
     bestPriceMxn: asMoney(row.best_price_mxn),
     storeName: row.store_name,
-    affiliateUrl: row.affiliate_url,
+    affiliateUrl: /^https:\/\//i.test(row.affiliate_url ?? '') ? row.affiliate_url : null,
     imageUrl: row.image_url,
     countryCode: row.country_code,
     priority: row.priority === 'hot' ? 'hot' : 'normal',

@@ -32,4 +32,8 @@ if (anonKey.includes('service_role')) {
   )
 }
 
-export const supabase = createClient(url, anonKey)
+/**
+ * PKCE: tras entrar con Google la URL trae un código de un solo uso y no el token de la sesión. El código solo
+ * sirve en el navegador que empezó, así que un correo de confirmación abierto en otro equipo pide iniciar sesión.
+ */
+export const supabase = createClient(url, anonKey, { auth: { flowType: 'pkce' } })

@@ -15,6 +15,7 @@ import {
   type BinderCardRow,
   type BinderRow,
 } from '../services/binders'
+import { rememberReturnPath } from '../lib/authReturn'
 import { safeGetItem, safeRemoveItem, safeSetItem } from '../lib/storage'
 import { supabase } from '../lib/supabase'
 
@@ -26,9 +27,12 @@ type Snapshot = {
   authReady: boolean
   binders: BinderRow[]
   bindersReady: boolean
+  /** No se pudieron leer: `binders` vacío no significa que la persona no tenga carpetas. */
+  bindersFailed: boolean
   activeId: string | null
   cards: BinderCardRow[]
   cardsReady: boolean
+  cardsFailed: boolean
   error: string | null
 }
 
@@ -37,16 +41,21 @@ const empty: Snapshot = {
   authReady: false,
   binders: [],
   bindersReady: false,
+  bindersFailed: false,
   activeId: null,
   cards: [],
   cardsReady: false,
+  cardsFailed: false,
   error: null,
 }
 
 let snapshot: Snapshot = empty
 const listeners = new Set<() => void>()
 let started = false
+/** Lectura de la sesión y sus carpetas. */
 let loadToken = 0
+/** Lectura de las cartas de una carpeta: cada elección deja sin efecto a la anterior. */
+let cardsToken = 0
 
 function emit() {
   for (const listener of listeners) listener()
@@ -70,19 +79,20 @@ function message(reason: unknown, fallback: string): string {
   return reason instanceof Error ? reason.message : fallback
 }
 
-async function loadCards(binderId: string, token: number, background = false) {
+async function loadCards(binderId: string, background = false) {
+  const token = ++cardsToken
   if (!background) commit({ cardsReady: false, error: null })
   try {
     const cards = await listBinderCards(binderId)
-    if (token !== loadToken) return
-    commit({ cards, cardsReady: true, activeId: binderId, error: null })
+    if (token !== cardsToken) return
+    commit({ cards, cardsReady: true, cardsFailed: false, activeId: binderId, error: null })
   } catch (reason: unknown) {
-    if (token !== loadToken) return
+    if (token !== cardsToken) return
     if (background && snapshot.cardsReady) {
       commit({ error: message(reason, 'No pude abrir la carpeta.') })
       return
     }
-    commit({ cards: [], cardsReady: true, error: message(reason, 'No pude abrir la carpeta.') })
+    commit({ cards: [], cardsReady: true, cardsFailed: true, error: message(reason, 'No pude abrir la carpeta.') })
   }
 }
 
@@ -94,15 +104,18 @@ async function loadForSession(session: Session | null, background = false) {
     sameUser &&
     snapshot.bindersReady &&
     (background || snapshot.binders.length > 0)
+  if (!sameUser) cardsToken += 1
   commit({ session, authReady: true, error: null })
   if (!session) {
     remember(null)
     commit({
       binders: [],
       bindersReady: true,
+      bindersFailed: false,
       activeId: null,
       cards: [],
       cardsReady: true,
+      cardsFailed: false,
     })
     return
   }
@@ -122,15 +135,15 @@ async function loadForSession(session: Session | null, background = false) {
       null
     if (keepView) {
       const sameFolder = activeId != null && activeId === snapshot.activeId && snapshot.cardsReady
-      commit({ binders, bindersReady: true, activeId })
+      commit({ binders, bindersReady: true, bindersFailed: false, activeId })
       remember(activeId)
-      if (activeId) await loadCards(activeId, token, sameFolder)
+      if (activeId) await loadCards(activeId, sameFolder)
       else commit({ cards: [], cardsReady: true })
       return
     }
-    commit({ binders, bindersReady: true, activeId, cards: [], cardsReady: !activeId })
+    commit({ binders, bindersReady: true, bindersFailed: false, activeId, cards: [], cardsReady: !activeId, cardsFailed: false })
     remember(activeId)
-    if (activeId) await loadCards(activeId, token)
+    if (activeId) await loadCards(activeId)
   } catch (reason: unknown) {
     if (token !== loadToken) return
     if (keepView) {
@@ -140,6 +153,7 @@ async function loadForSession(session: Session | null, background = false) {
     commit({
       binders: [],
       bindersReady: true,
+      bindersFailed: true,
       cards: [],
       cardsReady: true,
       error: message(reason, 'No pude cargar las carpetas.'),
@@ -165,13 +179,13 @@ function ensureStarted() {
   })
 }
 
-function subscribe(listener: () => void) {
+export function subscribe(listener: () => void) {
   ensureStarted()
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-function getSnapshot() {
+export function getSnapshot() {
   return snapshot
 }
 
@@ -203,6 +217,7 @@ export function stackForCard(cards: BinderCardRow[], cardId: string, baseVariant
 }
 
 export async function signInWithGoogle() {
+  rememberReturnPath()
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: window.location.origin },
@@ -212,20 +227,21 @@ export async function signInWithGoogle() {
 
 export async function selectActiveBinder(id: string) {
   if (!snapshot.binders.some((binder) => binder.id === id)) return
-  if (id === snapshot.activeId && snapshot.cardsReady) {
+  if (id === snapshot.activeId && snapshot.cardsReady && !snapshot.cardsFailed) {
     remember(id)
     return
   }
   remember(id)
   commit({ activeId: id })
-  await loadCards(id, loadToken)
+  await loadCards(id)
 }
 
 export async function createNamedBinder(name: string, isPublic = false): Promise<BinderRow> {
   const created = await createBinder(name, isPublic)
   const binders = [created, ...snapshot.binders.filter((binder) => binder.id !== created.id)]
   remember(created.id)
-  commit({ binders, activeId: created.id, cards: [], cardsReady: true, error: null })
+  cardsToken += 1
+  commit({ binders, activeId: created.id, cards: [], cardsReady: true, cardsFailed: false, error: null })
   return created
 }
 
@@ -248,15 +264,27 @@ async function ensureActiveBinder(): Promise<BinderRow> {
     const picked = snapshot.binders.find((binder) => binder.id === snapshot.activeId)
     if (picked) return picked
   }
-  return createNamedBinder(DEFAULT_NAME)
+  defaultBinder ??= openDefaultBinder().finally(() => {
+    defaultBinder = null
+  })
+  return defaultBinder
+}
+
+let defaultBinder: Promise<BinderRow> | null = null
+
+/** Crea "Principal" solo si el servidor confirma que no hay carpetas; si no responde, falla sin crear nada. */
+async function openDefaultBinder(): Promise<BinderRow> {
+  const binders = await listMyBinders()
+  const found = binders.find((binder) => binder.name === DEFAULT_NAME) ?? binders[0]
+  if (!found) return createNamedBinder(DEFAULT_NAME)
+  remember(found.id)
+  commit({ binders, bindersFailed: false, activeId: found.id })
+  await loadCards(found.id)
+  return found
 }
 
 async function reloadCards() {
-  const id = snapshot.activeId
-  if (!id) return
-  const cards = await listBinderCards(id)
-  if (snapshot.activeId !== id) return
-  commit({ cards, cardsReady: true })
+  if (snapshot.activeId) await loadCards(snapshot.activeId, snapshot.cardsReady)
 }
 
 export async function reloadActiveBinder() {
@@ -264,30 +292,54 @@ export async function reloadActiveBinder() {
   await loadForSession(snapshot.session, snapshot.bindersReady)
 }
 
-export async function changeCardQuantity(rowId: string, quantity: number) {
-  const previous = snapshot
-  if (quantity < 1) {
-    commit({ cards: snapshot.cards.filter((card) => card.id !== rowId), error: null })
-    try {
-      await removeBinderCard(rowId)
-    } catch (reason: unknown) {
-      snapshot = previous
-      emit()
-      throw reason
-    }
-    return
-  }
+type RowEdit = { saved: BinderCardRow | null; index: number; pending: number }
+
+const rowEdits = new Map<string, RowEdit>()
+
+/**
+ * Muestra el cambio de una fila antes de guardarlo. Si falla, solo esa fila vuelve a lo último que sí se
+ * guardó: las demás ediciones y la carpeta abierta quedan como están. `change` da null para quitarla.
+ */
+async function editRow(
+  rowId: string,
+  change: (row: BinderCardRow) => BinderCardRow | null,
+  save: () => Promise<void>,
+): Promise<void> {
+  const index = snapshot.cards.findIndex((card) => card.id === rowId)
+  const row = snapshot.cards[index]
+  if (!row) return save()
+  const next = change(row)
+  const edit = rowEdits.get(rowId) ?? { saved: row, index, pending: 0 }
+  edit.pending += 1
+  rowEdits.set(rowId, edit)
   commit({
-    cards: snapshot.cards.map((card) => (card.id === rowId ? { ...card, quantity } : card)),
+    cards: next ? snapshot.cards.map((card) => (card.id === rowId ? next : card)) : snapshot.cards.filter((card) => card.id !== rowId),
     error: null,
   })
   try {
-    await patchBinderCard(rowId, { quantity })
+    await save()
+    edit.saved = next
   } catch (reason: unknown) {
-    snapshot = previous
-    emit()
+    const current = snapshot.cards.find((card) => card.id === rowId) ?? null
+    // Si la fila ya cambió otra vez o se abrió otra carpeta, no hay nada que devolver.
+    if (current === next && edit.saved && snapshot.activeId === edit.saved.binder_id) {
+      const saved = edit.saved
+      commit({
+        cards: current
+          ? snapshot.cards.map((card) => (card.id === rowId ? saved : card))
+          : [...snapshot.cards.slice(0, edit.index), saved, ...snapshot.cards.slice(edit.index)],
+      })
+    }
     throw reason
+  } finally {
+    edit.pending -= 1
+    if (edit.pending === 0) rowEdits.delete(rowId)
   }
+}
+
+export async function changeCardQuantity(rowId: string, quantity: number) {
+  if (quantity < 1) await editRow(rowId, () => null, () => removeBinderCard(rowId))
+  else await editRow(rowId, (row) => ({ ...row, quantity }), () => patchBinderCard(rowId, { quantity }))
 }
 
 async function whenReady(): Promise<void> {
@@ -330,6 +382,8 @@ export function findSameCopy(
 }
 
 export async function addToActiveBinder(input: {
+  /** Id para la fila nueva: reintentar con el mismo no crea otra. */
+  rowId?: string
   cardId: string
   language: CardLanguage
   condition: CardCondition
@@ -346,12 +400,19 @@ export async function addToActiveBinder(input: {
   const variant = input.variant.trim() || 'normal'
   const gradingCompany = input.gradingCompany ?? null
   const grade = gradingCompany ? input.grade?.trim() || null : null
+  // Sin las cartas a la vista no se sabe si ya tiene esta copia, y se guardaría en otra fila.
+  if (snapshot.cardsFailed) {
+    await loadCards(binder.id)
+    if (snapshot.cardsFailed) throw new Error(snapshot.error ?? 'No pude abrir la carpeta.')
+  }
+  if (input.rowId && snapshot.cards.some((card) => card.id === input.rowId)) return binder
   const existing = findSameCopy(snapshot.cards, binder.id, { ...input, variant, gradingCompany, grade })
   if (existing) {
     await changeCardQuantity(existing.id, existing.quantity + (input.quantity ?? 1))
     return binder
   }
-  await addBinderCard({
+  const saved = await addBinderCard({
+    id: input.rowId,
     binderId: binder.id,
     cardId: input.cardId,
     language: input.language,
@@ -364,7 +425,9 @@ export async function addToActiveBinder(input: {
     certNumber: input.certNumber ?? null,
     gradedValueMxn: input.gradedValueMxn ?? null,
   })
-  await reloadCards()
+  if (snapshot.activeId === binder.id && !snapshot.cards.some((card) => card.id === saved.id)) {
+    commit({ cards: [...snapshot.cards, saved], error: null })
+  }
   return binder
 }
 
@@ -395,43 +458,18 @@ export async function saveBinderCard(
     await changeCardQuantity(rowId, 0)
     return
   }
-  const previous = snapshot
-  commit({
-    cards: snapshot.cards.map((card) =>
-      card.id === rowId
-        ? {
-            ...card,
-            language: patch.language,
-            condition: patch.condition,
-            variant: patch.variant.trim() || 'normal',
-            quantity: patch.quantity,
-            price_paid_mxn: patch.pricePaidMxn,
-            grading_company: patch.gradingCompany,
-            grade: patch.gradingCompany ? patch.grade : null,
-            cert_number: patch.certNumber,
-            graded_value_mxn: patch.gradedValueMxn,
-          }
-        : card,
-    ),
-    error: null,
-  })
-  try {
-    await patchBinderCard(rowId, {
-      language: patch.language,
-      condition: patch.condition,
-      variant: patch.variant.trim() || 'normal',
-      quantity: patch.quantity,
-      price_paid_mxn: patch.pricePaidMxn,
-      grading_company: patch.gradingCompany,
-      grade: patch.gradingCompany ? patch.grade : null,
-      cert_number: patch.certNumber,
-      graded_value_mxn: patch.gradedValueMxn,
-    })
-  } catch (reason: unknown) {
-    snapshot = previous
-    emit()
-    throw reason
+  const fields = {
+    language: patch.language,
+    condition: patch.condition,
+    variant: patch.variant.trim() || 'normal',
+    quantity: patch.quantity,
+    price_paid_mxn: patch.pricePaidMxn,
+    grading_company: patch.gradingCompany,
+    grade: patch.gradingCompany ? patch.grade : null,
+    cert_number: patch.certNumber,
+    graded_value_mxn: patch.gradedValueMxn,
   }
+  await editRow(rowId, (row) => ({ ...row, ...fields }), () => patchBinderCard(rowId, fields))
 }
 
 export async function renameActiveBinder(id: string, name: string) {
@@ -448,6 +486,11 @@ export async function removeActiveBinder(id: string) {
   const binders = snapshot.binders.filter((binder) => binder.id !== id)
   const next = snapshot.activeId === id ? (binders[0]?.id ?? null) : snapshot.activeId
   remember(next)
-  commit({ binders, activeId: next, cards: [], cardsReady: !next, error: null })
-  if (next) await loadCards(next, loadToken)
+  if (next === snapshot.activeId) {
+    commit({ binders, error: null })
+    return
+  }
+  cardsToken += 1
+  commit({ binders, activeId: next, cards: [], cardsReady: !next, cardsFailed: false, error: null })
+  if (next) await loadCards(next)
 }

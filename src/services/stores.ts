@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { trustedAvatarUrl } from '../lib/trustedAvatar'
 import type { SellerType } from './profile'
 
 export type PublicStore = {
@@ -34,7 +35,7 @@ export async function getStore(slug: string): Promise<PublicStore | null> {
     slug: text(row.store_slug),
     name: text(row.store_name),
     type: type === 'physical' || type === 'online' || type === 'both' ? type : 'individual',
-    avatarUrl: text(row.avatar_url) || null,
+    avatarUrl: trustedAvatarUrl(row.avatar_url),
     about: text(row.about),
     city: text(row.city),
     state: text(row.state),

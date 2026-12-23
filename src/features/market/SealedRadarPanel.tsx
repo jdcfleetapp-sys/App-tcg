@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
-import { isAdminEmail } from '../../lib/admin'
+import { useIsAdmin } from '../../lib/admin'
 import { inferSealedMeta } from '../../lib/sealedMeta'
 import { sealedSetName, sealedTitle } from '../../lib/sealedTitle'
 import { matchesSearch } from '../../lib/searchText'
@@ -117,7 +117,7 @@ export function SealedRadarPanel({
   /** Cambia cuando se guarda una publicación, para volver a cargar. */
   revision: number
 }) {
-  const admin = isAdminEmail(session?.user.email)
+  const admin = useIsAdmin(session?.user.id)
   const [typeFilter, setTypeFilter] = useState<(typeof TYPE_FILTERS)[number][0]>('all')
   const [langFilter, setLangFilter] = useState<(typeof LANG_FILTERS)[number][0]>('all')
   const [storeFilter, setStoreFilter] = useState('all')

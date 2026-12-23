@@ -1,13 +1,7 @@
 import type { CardCondition, CardLanguage, DisplayCurrency } from '../engine/priceEngine'
 import { isDisplayCurrency } from './fx'
 import { supabase } from '../lib/supabase'
-import {
-  addBinderCard,
-  getBinderCard,
-  listBinderCardsMatching,
-  setBinderCardQuantity,
-} from './binders'
-import type { ListingPhotoAsset } from './mediaStorage'
+import { listingPhotosFrom, type ListingPhotoAsset } from './mediaStorage'
 
 export type TradeItemSide = 'give' | 'receive'
 
@@ -93,26 +87,6 @@ function asCondition(value: unknown): CardCondition {
   return 'NM'
 }
 
-function mapPhotos(value: unknown): ListingPhotoAsset[] {
-  if (!Array.isArray(value)) return []
-  const photos: ListingPhotoAsset[] = []
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue
-    const row = item as Record<string, unknown>
-    const fullUrl = typeof row.fullUrl === 'string' ? row.fullUrl : ''
-    const thumbUrl = typeof row.thumbUrl === 'string' ? row.thumbUrl : ''
-    if (!fullUrl && !thumbUrl) continue
-    photos.push({
-      fullPath: typeof row.fullPath === 'string' ? row.fullPath : '',
-      thumbPath: typeof row.thumbPath === 'string' ? row.thumbPath : '',
-      fullUrl,
-      thumbUrl,
-      provider: row.provider === 'r2' ? 'r2' : 'supabase',
-    })
-  }
-  return photos
-}
-
 function mapItem(row: Record<string, unknown>): ClosedTradeItem {
   return {
     id: String(row.id),
@@ -126,7 +100,7 @@ function mapItem(row: Record<string, unknown>): ClosedTradeItem {
     variant: typeof row.variant === 'string' && row.variant.trim() ? row.variant : 'normal',
     quantity: Math.max(1, Math.trunc(asNumber(row.quantity) ?? 1)),
     unitValueMxn: asNumber(row.unit_value_mxn) ?? 0,
-    photos: mapPhotos(row.photos),
+    photos: listingPhotosFrom(row.photos),
   }
 }
 
@@ -153,63 +127,13 @@ function failure(error: { message: string; code?: string }): Error {
   if (error.code === '23503') {
     return new Error('Tu perfil todavía no está listo. Cierra sesión y vuelve a entrar con Google.')
   }
-  if (error.code === 'PGRST205' || error.message.includes('schema cache')) {
-    return new Error('Falta aplicar la migración 007 en Supabase.')
+  if (error.code === '23514' || error.code === '22P02') {
+    return new Error('Revisa los datos: alguno no tiene el formato esperado.')
+  }
+  if (error.code === 'PGRST202' || error.code === 'PGRST205' || error.message.includes('schema cache')) {
+    return new Error('Falta aplicar la migración 027 en Supabase.')
   }
   return new Error(error.message)
-}
-
-async function consumeCopies(
-  item: TradeDraftItem,
-  binderId: string,
-): Promise<number> {
-  let remaining = item.quantity
-  if (item.binderCardId) {
-    const row = await getBinderCard(item.binderCardId)
-    if (row) {
-      const take = Math.min(row.quantity, remaining)
-      await setBinderCardQuantity(row.id, row.quantity - take)
-      remaining -= take
-    }
-  }
-  if (remaining <= 0) return 0
-  const matches = await listBinderCardsMatching(binderId, {
-    cardId: item.cardId,
-    language: item.language,
-    condition: item.condition,
-    variant: item.variant,
-  })
-  for (const row of matches) {
-    if (remaining <= 0) break
-    if (row.id === item.binderCardId) continue
-    const take = Math.min(row.quantity, remaining)
-    await setBinderCardQuantity(row.id, row.quantity - take)
-    remaining -= take
-  }
-  return remaining
-}
-
-async function receiveCopies(item: TradeDraftItem, binderId: string): Promise<void> {
-  const matches = await listBinderCardsMatching(binderId, {
-    cardId: item.cardId,
-    language: item.language,
-    condition: item.condition,
-    variant: item.variant,
-  })
-  const first = matches[0]
-  if (first) {
-    await setBinderCardQuantity(first.id, first.quantity + item.quantity)
-    return
-  }
-  await addBinderCard({
-    binderId,
-    cardId: item.cardId,
-    language: item.language,
-    condition: item.condition,
-    variant: item.variant,
-    quantity: item.quantity,
-    pricePaidMxn: null,
-  })
 }
 
 export async function listMyTrades(): Promise<ClosedTrade[]> {
@@ -225,63 +149,41 @@ export async function listMyTrades(): Promise<ClosedTrade[]> {
   return (data ?? []).map((row) => mapTrade(row as Record<string, unknown>))
 }
 
-export async function closeTrade(input: CloseTradeInput): Promise<CloseTradeResult> {
-  const { data: userData, error: userError } = await supabase.auth.getUser()
-  if (userError) throw new Error(userError.message)
-  const userId = userData.user?.id
-  if (!userId) throw new Error('Inicia sesión con Google para guardar el intercambio.')
+/**
+ * Guarda el intercambio y ajusta la carpeta en una sola transacción: si algo falla no queda nada a medias.
+ * Repetir el mismo `tradeId` es seguro: la base reconoce el que ya guardó y no vuelve a descontar.
+ */
+export async function closeTrade(tradeId: string, input: CloseTradeInput): Promise<CloseTradeResult> {
   if (input.items.length === 0) throw new Error('Agrega al menos una carta.')
-
-  const tradeId = crypto.randomUUID()
-  const { error } = await supabase.from('trades').insert({
-    id: tradeId,
-    user_id: userId,
-    counterparty_name: input.counterpartyName,
-    give_percent: input.givePercent,
-    receive_percent: input.receivePercent,
-    give_total_mxn: input.giveTotalMxn,
-    receive_total_mxn: input.receiveTotalMxn,
-    cash_diff_mxn: input.cashDiffMxn,
-    currency_display: input.currencyDisplay,
-    notes: input.notes,
-    synced_binder_id: input.syncedBinderId,
+  const { data, error } = await supabase.rpc('complete_trade', {
+    p_trade: {
+      id: tradeId,
+      counterparty_name: input.counterpartyName,
+      give_percent: input.givePercent,
+      receive_percent: input.receivePercent,
+      give_total_mxn: input.giveTotalMxn,
+      receive_total_mxn: input.receiveTotalMxn,
+      cash_diff_mxn: input.cashDiffMxn,
+      currency_display: input.currencyDisplay,
+      notes: input.notes,
+      synced_binder_id: input.syncedBinderId,
+      items: input.items.map((item) => ({
+        side: item.side,
+        card_id: item.cardId,
+        card_name: item.cardName,
+        set_name: item.setName,
+        image_url: item.imageUrl,
+        language: item.language,
+        condition: item.condition,
+        variant: item.variant.trim() || 'normal',
+        quantity: item.quantity,
+        unit_value_mxn: item.unitValueMxn,
+        binder_card_id: item.binderCardId,
+        photos: item.photos,
+      })),
+    },
   })
-  if (error) throw failure(error)
-
-  const { error: itemError } = await supabase.from('trade_items').insert(
-    input.items.map((item) => ({
-      trade_id: tradeId,
-      side: item.side,
-      card_id: item.cardId,
-      card_name: item.cardName,
-      set_name: item.setName,
-      image_url: item.imageUrl,
-      language: item.language,
-      condition: item.condition,
-      variant: item.variant.trim() || 'normal',
-      quantity: item.quantity,
-      unit_value_mxn: item.unitValueMxn,
-      binder_card_id: item.binderCardId,
-      photos: item.photos,
-    })),
-  )
-  if (itemError) {
-    await supabase.from('trades').delete().eq('id', tradeId)
-    throw failure(itemError)
-  }
-
-  let giveNotInBinder = 0
-  if (input.syncedBinderId) {
-    try {
-      for (const item of input.items) {
-        if (item.side === 'give') giveNotInBinder += await consumeCopies(item, input.syncedBinderId)
-        else await receiveCopies(item, input.syncedBinderId)
-      }
-    } catch (reason: unknown) {
-      const message = reason instanceof Error ? reason.message : 'No pude actualizar la carpeta.'
-      throw new Error(`El intercambio quedó guardado, pero la carpeta no se actualizó por completo. ${message}`)
-    }
-  }
-
-  return { tradeId, giveNotInBinder }
+  if (error) throw error.code ? failure(error) : new Error('No pude confirmar si se guardó. Inténtalo otra vez: no se va a duplicar.')
+  const row = (data ?? {}) as { trade_id?: unknown; give_not_in_binder?: unknown }
+  return { tradeId: String(row.trade_id ?? tradeId), giveNotInBinder: asNumber(row.give_not_in_binder) ?? 0 }
 }
