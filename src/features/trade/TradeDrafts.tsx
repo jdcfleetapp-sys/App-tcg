@@ -11,17 +11,15 @@ import {
 
 export function TradeDrafts({
   session,
-  onSignIn,
   onCount,
   onLoaded,
 }: {
-  session: Session | null
-  onSignIn: () => void
+  session: Session
   onCount: (count: number) => void
   onLoaded: (draftId: string) => void
 }) {
   const trade = useTrade()
-  const userId = session?.user.id ?? null
+  const userId = session.user.id
   const [drafts, setDrafts] = useState<NamedTradeDraft[]>([])
   const [name, setName] = useState('')
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -112,16 +110,7 @@ export function TradeDrafts({
 
   return (
     <div className="mt-4">
-      <p className="text-sm text-muted">
-        {userId
-          ? 'Los borradores quedan en tu cuenta.'
-          : 'Sin sesión se guardan en este navegador.'}{' '}
-        {!userId ? (
-          <button type="button" onClick={onSignIn} className="text-accent-text">
-            Iniciar sesión
-          </button>
-        ) : null}
-      </p>
+      <p className="text-sm text-muted">Los borradores quedan en tu cuenta.</p>
       <form
         className="mt-3 flex flex-col gap-2 sm:flex-row"
         onSubmit={(event) => {

@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Acceso en Carpetas y Cambios, carpeta al día tras un cambio y CSP activa
+
+- **Bloque:** Carpetas, Cambios, Mercado, ficha de carta, seguridad, docs.
+- **Resumen:** `/carpetas` y `/cambios` piden iniciar sesión con la misma pantalla que `/mercado` (`AccessGate`) y, sin ella, no consultan Supabase. Ya no se arman cambios ni borradores anónimos: `Agregar a intercambio` abre el acceso y `tradeDrafts` deja de guardar en el navegador; lo que hubiera en `app-tcg.trade-drafts.v1` no se borra, pero ya no se muestra. `/c/:slug` y `/tienda/:slug` siguen públicas. Al entrar con Google o correo se vuelve a la sección que se intentó abrir. Cerrar un cambio que actualiza una carpeta recarga las carpetas, así que las cantidades y los resúmenes salen al día sin recargar la página. La CSP pasa de `Report-Only` a obligatoria. Comprobado en la base: `anon` no tiene permisos sobre `trades`, `trade_items` ni `trade_drafts`; no hay migración.
+- **Archivos:** `src/components/AccessGate.tsx`, `src/features/binders/BindersGate.tsx`, `src/features/trade/TradeGate.tsx`, `src/features/market/MarketGate.tsx`, `src/App.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/binders/activeBinder.test.ts`, `src/features/binders/index.ts`, `src/features/search/CardSheet.tsx`, `src/features/trade/TradeDrafts.tsx`, `src/features/trade/TradePanel.tsx`, `src/features/trade/TradeSources.tsx`, `src/features/trade/index.ts`, `src/lib/authSession.test.ts`, `src/services/tradeDrafts.ts`, `vercel.json`, `docs/ROADMAP.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — Ola 2 de la auditoría: candado de lectura, cambios en una transacción y PKCE
 
 - **Bloque:** seguridad, Supabase, Edge Functions, Cambios, Carpetas, Escáner, Mercado, Perfil, acceso, CI, docs.

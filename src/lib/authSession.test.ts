@@ -9,7 +9,7 @@ describe('returnPath', () => {
   const back = { pathname: '/', search: '?code=abc' }
 
   it('vuelve a la pantalla de la que se salió, también si se canceló en Google', () => {
-    assert.equal(returnPath(saved('/mercado'), back, now), '/mercado')
+    for (const path of ['/mercado', '/carpetas', '/cambios']) assert.equal(returnPath(saved(path), back, now), path)
     assert.equal(returnPath(saved('/escanear'), { pathname: '/', search: '?error=access_denied' }, now), '/escanear')
   })
 

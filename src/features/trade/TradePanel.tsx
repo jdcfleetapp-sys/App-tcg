@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useRef, useState } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
+import { reloadActiveBinder } from '../../context/activeBinder'
 import { useTrade, type TradeLine, type TradeSide } from '../../context/TradeContext'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { amountInCurrency, type CardCondition, type DisplayCurrency } from '../../engine/priceEngine'
@@ -41,7 +42,7 @@ function suggestDraftName(give: TradeLine[], receive: TradeLine[]): string {
   return name.slice(0, 80)
 }
 
-export function TradePanel({ session, onSignIn }: { session: Session | null; onSignIn: () => void }) {
+export function TradePanel({ session }: { session: Session }) {
   const trade = useTrade()
   const money = useFormatMoney()
   const { currency } = usePreferences()
@@ -129,7 +130,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
 
   useEffect(() => {
     let live = true
-    void listTradeDrafts(session?.user.id ?? null)
+    void listTradeDrafts(session.user.id)
       .then((rows) => {
         if (live) setDraftCount(rows.length)
       })
@@ -139,7 +140,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
     return () => {
       live = false
     }
-  }, [session?.user.id, tab])
+  }, [session.user.id, tab])
 
   useEffect(() => {
     if (!notice) return
@@ -189,15 +190,10 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
       ) : null}
 
       {tab === 'historial' ? (
-        session ? (
-          <TradeHistory active={tab === 'historial'} />
-        ) : (
-          <SignedOut onSignIn={onSignIn} />
-        )
+        <TradeHistory active={tab === 'historial'} />
       ) : tab === 'borradores' ? (
         <TradeDrafts
           session={session}
-          onSignIn={onSignIn}
           onCount={setDraftCount}
           onLoaded={(draftId) => {
             setActiveDraftId(draftId)
@@ -285,8 +281,6 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
           </div>
 
           <TradeSources
-            session={session}
-            onSignIn={onSignIn}
             side={addSide}
             onSide={setAddSide}
             searchRef={searchRef}
@@ -363,7 +357,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
                   setDraftBusy(true)
                   setNotice(null)
                   try {
-                    const saved = await saveTradeDraft(session?.user.id ?? null, draftName, {
+                    const saved = await saveTradeDraft(session.user.id, draftName, {
                       give: trade.give,
                       receive: trade.receive,
                       givePercent: trade.givePercent,
@@ -416,13 +410,7 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
           <button
             type="button"
             disabled={!hasCards}
-            onClick={() => {
-              if (!session) {
-                onSignIn()
-                return
-              }
-              setCloseOpen(true)
-            }}
+            onClick={() => setCloseOpen(true)}
             className="mt-3 w-full rounded-lg bg-lime! py-2.5 font-display text-base font-bold tracking-wide text-accent-fg uppercase disabled:opacity-40"
           >
             Guardar / Cerrar intercambio
@@ -433,21 +421,17 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
       <ConditionGuideModal usage open={guideOpen} onClose={() => setGuideOpen(false)} />
       {closeOpen ? (
         <CloseTradeDialog
-          session={session}
           giveTotal={giveValue}
           receiveTotal={receiveValue}
           onClose={() => setCloseOpen(false)}
           onSaved={(result) => {
             const draftId = activeDraftId
-            const userId = session?.user.id ?? null
             setCloseOpen(false)
             setActiveDraftId(null)
             trade.clear()
             setTab('historial')
-            if (draftId && userId) {
-              void deleteTradeDraft(userId, draftId).then(() => setDraftCount((count) => Math.max(0, count - 1)))
-            } else if (draftId) {
-              void deleteTradeDraft(null, draftId).then(() => setDraftCount((count) => Math.max(0, count - 1)))
+            if (draftId) {
+              void deleteTradeDraft(session.user.id, draftId).then(() => setDraftCount((count) => Math.max(0, count - 1)))
             }
             setNotice(
               result.giveNotInBinder > 0
@@ -458,21 +442,6 @@ export function TradePanel({ session, onSignIn }: { session: Session | null; onS
         />
       ) : null}
     </section>
-  )
-}
-
-function SignedOut({ onSignIn }: { onSignIn: () => void }) {
-  return (
-    <div className="py-6">
-      <p className="text-sm text-muted">Inicia sesión para ver tus intercambios cerrados.</p>
-      <button
-        type="button"
-        onClick={onSignIn}
-        className="mt-3 rounded-lg bg-lime! px-3 py-2 font-display text-sm font-bold tracking-wide text-accent-fg uppercase"
-      >
-        Iniciar sesión con Google
-      </button>
-    </div>
   )
 }
 
@@ -764,13 +733,11 @@ function PercentPicker({ value, onChange }: { value: number; onChange: (value: n
 }
 
 function CloseTradeDialog({
-  session,
   giveTotal,
   receiveTotal,
   onClose,
   onSaved,
 }: {
-  session: Session | null
   giveTotal: number
   receiveTotal: number
   onClose: () => void
@@ -790,7 +757,7 @@ function CloseTradeDialog({
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (!sync || !session) return
+    if (!sync) return
     let live = true
     void listMyBinders()
       .then((rows) => {
@@ -805,10 +772,9 @@ function CloseTradeDialog({
     return () => {
       live = false
     }
-  }, [sync, session])
+  }, [sync])
 
   async function confirm() {
-    if (!session) return
     if (sync && !binderId) {
       setError('Elige la carpeta que se va a actualizar.')
       return
@@ -845,6 +811,8 @@ function CloseTradeDialog({
           photos: line.photos,
         })),
       })
+      // Carpetas sigue montada: sin esto mostraría las cantidades de antes del cambio.
+      if (sync) void reloadActiveBinder()
       onSaved(result)
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : 'No pude guardar el intercambio.')

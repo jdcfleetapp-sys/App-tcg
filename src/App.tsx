@@ -18,7 +18,7 @@ import { AppFooter } from './features/legal/AppFooter'
 import { PrivacyPage } from './features/legal/PrivacyPage'
 import { TermsPage } from './features/legal/TermsPage'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
-import { BindersPanel, PublicBinder } from './features/binders'
+import { BindersGate, BindersPanel, PublicBinder } from './features/binders'
 import { MarketGate, MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
 import { ProfilePanel } from './features/profile'
 import { ScannerGate, ScannerPanel } from './features/scanner'
@@ -26,7 +26,7 @@ import { StorePage } from './features/store'
 import { CardSheet, SearchPanel } from './features/search'
 import { readCardPreview, rememberCardPreview, type CardPreview } from './features/search/cardPreview'
 import { SetExplorer } from './features/sets'
-import { TradePanel, TradeProvider, useTrade } from './features/trade'
+import { TradeGate, TradePanel, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
 import { PageTitle } from './components/PageTitle'
 import { UpdateNotice } from './components/UpdateNotice'
@@ -457,14 +457,26 @@ function AppShell() {
                     <SetExplorer onOpenCard={openPreview} />
                   </div>
                 ) : null}
-                {keptTabs.has('carpetas') ? (
+                {tab === 'carpetas' && !session ? (
+                  sessionReady ? (
+                    <BindersGate onSignIn={openAuth} onExplore={goExplore} />
+                  ) : (
+                    <p className="py-4 text-sm text-muted">Cargando carpetas…</p>
+                  )
+                ) : session && keptTabs.has('carpetas') ? (
                   <div hidden={tab !== 'carpetas'}>
-                    <BindersPanel session={session} onSignIn={openAuth} onOpenCard={openPreview} />
+                    <BindersPanel onOpenCard={openPreview} />
                   </div>
                 ) : null}
-                {keptTabs.has('cambios') ? (
+                {tab === 'cambios' && !session ? (
+                  sessionReady ? (
+                    <TradeGate onSignIn={openAuth} onExplore={goExplore} />
+                  ) : (
+                    <p className="py-4 text-sm text-muted">Cargando cambios…</p>
+                  )
+                ) : session && keptTabs.has('cambios') ? (
                   <div hidden={tab !== 'cambios'}>
-                    <TradePanel session={session} onSignIn={openAuth} />
+                    <TradePanel session={session} />
                   </div>
                 ) : null}
                 {tab === 'mercado' && !marketEnabled ? (
@@ -572,7 +584,7 @@ function AppShell() {
                       }
                     >
                       <Icon size={center ? 26 : 22} strokeWidth={2.25} aria-hidden="true" />
-                      {item.id === 'cambios' && cardCount > 0 ? (
+                      {item.id === 'cambios' && session && cardCount > 0 ? (
                         <span className="absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-lime px-1 text-center font-mono text-[10px] leading-4 font-bold text-accent-fg">
                           {cardCount > 99 ? '99+' : cardCount}
                         </span>

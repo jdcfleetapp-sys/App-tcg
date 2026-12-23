@@ -124,6 +124,22 @@ describe('guardar una carta que falla', () => {
   })
 })
 
+describe('al cerrar un cambio', () => {
+  it('trae las cantidades nuevas sin vaciar la pantalla y avisa para rehacer los resúmenes', async () => {
+    const store = await open()
+    const before = store.getSnapshot().binders
+    const fresh = deferred<BinderCardRow[]>()
+    api.listMyBinders.mockResolvedValue([binder('a')])
+    api.listBinderCards.mockReturnValue(fresh.promise)
+    const reload = store.reloadActiveBinder()
+    expect(store.getSnapshot().cardsReady).toBe(true)
+    fresh.resolve([card('a1', 'a', 4)])
+    await reload
+    expect(quantities(store.getSnapshot().cards)).toEqual(['a1:4'])
+    expect(store.getSnapshot().binders).not.toBe(before)
+  })
+})
+
 describe('carpeta Principal', () => {
   it('no se crea si las carpetas no se pudieron leer', async () => {
     api.listMyBinders.mockRejectedValue(new Error('sin red'))

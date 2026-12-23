@@ -1,4 +1,3 @@
-import type { Session } from '@supabase/supabase-js'
 import { Check, FolderOpen, Share2, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -39,12 +38,8 @@ import {
 import { useBinderQuotes } from './useBinderQuotes'
 
 export function BindersPanel({
-  session,
-  onSignIn,
   onOpenCard,
 }: {
-  session: Session | null
-  onSignIn: () => void
   onOpenCard?: (preview: CardPreview) => void
 }) {
   const store = useActiveBinder()
@@ -65,9 +60,9 @@ export function BindersPanel({
   const quotaError = /QuotaExceededError|exceeded the quota/i.test(store.error ?? '')
 
   useEffect(() => {
-    if (!session || !quotaError) return
+    if (!quotaError) return
     void reloadActiveBinder()
-  }, [session, quotaError])
+  }, [quotaError])
 
   useEffect(() => {
     if (openedId || store.binders.length === 0) return
@@ -101,21 +96,6 @@ export function BindersPanel({
     } catch {
       setError('No pude copiar el link.')
     }
-  }
-
-  if (!session && !store.session) {
-    return (
-      <section className="py-6" aria-label="Carpetas">
-        <p className="text-sm text-paper">Inicia sesión con Google para crear carpetas y compartirlas.</p>
-        <button
-          type="button"
-          onClick={onSignIn}
-          className="mt-4 min-h-10 rounded-full bg-lime px-4 py-3 font-display text-lg tracking-wide text-accent-fg"
-        >
-          Iniciar sesión con Google
-        </button>
-      </section>
-    )
   }
 
   return (

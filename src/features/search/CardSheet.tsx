@@ -466,6 +466,10 @@ export function CardSheet({
   }
 
   function addToTrade() {
+    if (!session) {
+      onSignIn()
+      return
+    }
     if (!detail || !quote) return
     add('give', {
       cardId: detail.id,

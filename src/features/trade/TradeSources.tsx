@@ -1,4 +1,3 @@
-import type { Session } from '@supabase/supabase-js'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTrade, type TradeSide } from '../../context/TradeContext'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
@@ -13,14 +12,10 @@ import { CardImage } from '../search/CardImage'
 import { attachTradeSearchImages, pickTradeImages } from './tradeImages'
 
 export function TradeSources({
-  session,
-  onSignIn,
   side,
   onSide,
   searchRef,
 }: {
-  session: Session | null
-  onSignIn: () => void
   side: TradeSide
   onSide: (side: TradeSide) => void
   searchRef: RefObject<HTMLInputElement | null>
@@ -183,10 +178,6 @@ export function TradeSources({
   }
 
   async function openBinder() {
-    if (!session) {
-      onSignIn()
-      return
-    }
     setBinderOpen(true)
     setError(null)
     try {
