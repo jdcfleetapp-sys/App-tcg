@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — Fechas de expansiones sin depender de api.pokemontcg.io
+
+- **Bloque:** Expansiones, scripts, docs.
+- **Resumen:** El navegador pedía a `api.pokemontcg.io` las fechas de lanzamiento y un logo de respaldo. Esa API falla seguido con 500 o 502 (este último sale en consola como error CORS) y entonces las expansiones quedaban sin fecha. Ahora las fechas salen de `src/data/setReleaseDates.ts`, generado desde TCGdex: 208 de 208 expansiones, 33 de ellas antes sin fecha. En 20 la fecha cambia porque ambas fuentes difieren; ahora coincide con la del detalle. Una expansión que aún no esté en el archivo pide su fecha a TCGdex sin frenar el catálogo. El logo de respaldo se quita: las 7 expansiones que lo tenían ya cargan el suyo en local o de TCGdex. `node scripts/update-set-dates.mjs` actualiza el archivo.
+- **Archivos:** `src/data/setReleaseDates.ts`, `src/services/sets.ts`, `scripts/update-set-dates.mjs`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — Imágenes más rápidas y menú de cuenta limpio
 
 - **Bloque:** Expansiones, Explorar, PWA, Vercel, Perfil, docs.

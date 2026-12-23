@@ -1,5 +1,6 @@
 import { japaneseLocalLogo, localLogoUrl } from '../data/localLogoFiles'
 import { upgradeTcgplayerImage } from '../lib/cardImages'
+import { SET_RELEASE_DATES } from '../data/setReleaseDates'
 import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
 import { preferredVariant, sortVariants, variantOfPrice, type CardVariantPrice } from './cardVariants'
@@ -28,7 +29,6 @@ export type CatalogSet = {
   nameSpain: string
   searchTerms: string[]
   logoUrls: string[]
-  logoPtcg: string | null
   symbolUrl: string | null
   releaseDate: string | null
   cardCountOfficial: number | null
@@ -162,16 +162,12 @@ function notifyCatalog(series: SetSerie[]) {
   for (const listener of catalogListeners) listener(series)
 }
 
-function catalogIsComplete(series: SetSerie[]): boolean {
-  return series.some((serie) => serie.sets.some((set) => set.logoPtcg || set.releaseDate))
-}
-
 async function refreshCatalog(): Promise<SetSerie[]> {
   return dedupe('catalog', async () => {
     const series = await loadCatalog()
     if (series.length === 0) throw new Error('No pude consultar las expansiones.')
     memory = { savedAt: Date.now(), series }
-    if (catalogIsComplete(series)) writeStored(memory)
+    writeStored(memory)
     notifyCatalog(series)
     return series
   })
@@ -403,7 +399,6 @@ async function loadJapaneseCatalog(): Promise<SetSerie[]> {
       nameSpain: name,
       searchTerms: unique([name, id]),
       logoUrls: logoChain(logo, logo),
-      logoPtcg: null,
       symbolUrl: symbolAsset(row.symbol || home?.brief?.symbol),
       releaseDate: clean(row.releaseDate) || clean(home?.brief?.releaseDate) || null,
       cardCountOfficial: positive(row.cardCount?.official) ?? positive(home?.brief?.cardCount?.official),
@@ -516,11 +511,6 @@ export function cardImageSources(card: SetCard, language: CardLanguage): string[
 }
 
 async function loadCatalog(): Promise<SetSerie[]> {
-  let marketDates: Map<string, string> | null = null
-  const pendingDates = loadMarketDates().then((dates) => {
-    marketDates = dates
-    return dates
-  })
   const [english, spanish, latam, seriesEn] = await Promise.all([
     fetchJson<RawBrief[]>(`${API}/en/sets`),
     fetchOptional<RawBrief[]>(`${API}/es/sets`),
@@ -532,23 +522,31 @@ async function loadCatalog(): Promise<SetSerie[]> {
   const esById = new Map((spanish ?? []).filter((set) => set.id).map((set) => [set.id as string, set]))
   const mxById = new Map((latam ?? []).filter((set) => set.id).map((set) => [set.id as string, set]))
   const membership = await serieMembership(seriesEn ?? [])
-  const build = (dates: Map<string, string>) => buildCatalog(english, spanish ?? [], esById, mxById, membership, dates)
-  if (marketDates) return build(marketDates)
-  // Las fechas vienen de otra API, a veces lenta: el catálogo se muestra sin ellas y se completa al llegar.
-  pendingCatalogDates = pendingDates.then(
-    (dates) =>
-      new Promise<void>((resolve) => {
-        // En otro turno: `refreshCatalog` guarda antes la versión sin fechas.
-        window.setTimeout(() => {
-          if (dates.size > 0) {
-            memory = { savedAt: Date.now(), series: build(dates) }
-            notifyCatalog(memory.series)
-          }
-          resolve()
-        }, 0)
-      }),
+  const series = buildCatalog(english, spanish ?? [], esById, mxById, membership)
+  pendingCatalogDates = completeReleaseDates(series)
+  return series
+}
+
+/** Una expansión nueva aún no está en `SET_RELEASE_DATES`: su fecha se pide a TCGdex sin frenar el catálogo. */
+async function completeReleaseDates(series: SetSerie[]): Promise<void> {
+  const undated = series.flatMap((serie) => serie.sets).filter((set) => !set.releaseDate)
+  if (undated.length === 0) return
+  const dates = new Map<string, string>()
+  await Promise.all(
+    undated.map(async (set) => {
+      const detail = await fetchOptional<SetDetail>(`${API}/en/sets/${encodeURIComponent(set.id)}`)
+      const date = clean(detail?.releaseDate)
+      if (date) dates.set(set.id, date)
+    }),
   )
-  return build(new Map())
+  if (dates.size === 0) return
+  const dated = series.map((serie) => ({
+    ...serie,
+    sets: serie.sets.map((set) => ({ ...set, releaseDate: set.releaseDate ?? dates.get(set.id) ?? null })),
+  }))
+  memory = { savedAt: Date.now(), series: dated }
+  writeStored(memory)
+  notifyCatalog(dated)
 }
 
 function buildCatalog(
@@ -557,7 +555,6 @@ function buildCatalog(
   esById: Map<string, RawBrief>,
   mxById: Map<string, RawBrief>,
   membership: Map<string, SerieHome>,
-  marketDates: Map<string, string>,
 ): SetSerie[] {
   const seen = new Set<string>()
   const grouped = new Map<string, CatalogSet[]>()
@@ -571,7 +568,7 @@ function buildCatalog(
     if (home.serieId === 'tcgp' || isPocket(id, home.brief?.logo, home.brief?.symbol)) return
     seen.add(id)
     const bucket = grouped.get(home.serieId) ?? []
-    bucket.push(toCatalogSet(id, row, es, mx, home, marketDates))
+    bucket.push(toCatalogSet(id, row, es, mx, home))
     grouped.set(home.serieId, bucket)
   }
 
@@ -595,7 +592,6 @@ function toCatalogSet(
   es: RawBrief | undefined,
   mx: RawBrief | undefined,
   home: SerieHome,
-  marketDates: Map<string, string>,
 ): CatalogSet {
   const enName = clean(en?.name) || clean(home.brief?.name) || clean(es?.name) || id
   const esName = clean(es?.name) || enName
@@ -615,19 +611,12 @@ function toCatalogSet(
     nameSpain: resolved.nameSpain,
     searchTerms: unique([...resolved.searchTerms, clean(mx?.name)]),
     logoUrls: logoChain(apiEsLogo, apiEnLogo),
-    logoPtcg:
-      marketDates.get(`logo-id:${id.toLowerCase()}`) ||
-      marketDates.get(`logo-id:${pokemonTcgSetId(id).toLowerCase()}`) ||
-      marketDates.get(`logo-name:${foldDateName(enName)}`) ||
-      marketDates.get(`logo-name:${foldDateName(enName).replace(/\bcelebration\b/g, '').replace(/\s+/g, ' ').trim()}`) ||
-      null,
     symbolUrl: symbolAsset(en?.symbol || es?.symbol || mx?.symbol || home.brief?.symbol),
     releaseDate:
       clean(en?.releaseDate) ||
       clean(es?.releaseDate) ||
       clean(home.brief?.releaseDate) ||
-      marketDates.get(`id:${id}`) ||
-      marketDates.get(`name:${foldDateName(enName)}`) ||
+      SET_RELEASE_DATES[id] ||
       null,
     cardCountOfficial: positive(en?.cardCount?.official) ?? positive(es?.cardCount?.official) ?? positive(home.brief?.cardCount?.official),
     cardCountTotal: positive(en?.cardCount?.total) ?? positive(es?.cardCount?.total) ?? positive(home.brief?.cardCount?.total),
@@ -678,33 +667,17 @@ export function getSetLogoCandidates(set: CatalogSet, lang: CardLanguage): strin
     push(dexLang === 'en' ? override?.en : override?.es)
     pushCatalogLogos(dexLang)
   }
-  // 1. Local del idioma activo y genérico. 2. API activa. 3. El otro idioma. 4. Logo oficial.
+  // 1. Local del idioma activo y genérico. 2. API activa. 3. El otro idioma.
   pushLocal(active)
   push(localLogoUrl(`${set.id}.webp`))
   pushApi(active)
   pushLocal(other)
   pushApi(other)
-  push(officialPtcgLogo(set.logoPtcg))
   return urls
-}
-
-function officialPtcgLogo(url: string | null): string | null {
-  if (!url || isCardBackUrl(url)) return null
-  return url
 }
 
 function isCardBackUrl(url: string): boolean {
   return url.includes('images.pokemontcg.io/')
-}
-
-function pokemonTcgSetId(setId: string): string {
-  if (setId === '30th') return 'me55'
-  if (setId === '30th-c') return 'me55c'
-  const mega = /^me0*(\d+)(?:\.(\d+))?$/i.exec(setId)
-  if (mega) return mega[2] ? `me${Number(mega[1])}pt${mega[2]}` : `me${Number(mega[1])}`
-  const scarlet = /^sv0*(\d+)(?:\.(\d+))?$/i.exec(setId)
-  if (scarlet) return scarlet[2] ? `sv${Number(scarlet[1])}pt${scarlet[2]}` : `sv${Number(scarlet[1])}`
-  return setId
 }
 
 function logoChain(esLogo: string | null, enLogo: string | null): string[] {
@@ -1451,37 +1424,6 @@ export function quoteForCard(card: SetCard, quotes: SetQuote[]): SetQuote | null
   const byName = quotes.filter((quote) => quote.name === name || quote.name.replace(/\s+\d{1,3}[a-z]?$/, '') === name)
   if (byName.length === 1) return byName[0]
   return byName.find((quote) => quote.marketUsd != null) ?? null
-}
-
-async function loadMarketDates(): Promise<Map<string, string>> {
-  const dates = new Map<string, string>()
-  try {
-    const response = await fetchWithTimeout('https://api.pokemontcg.io/v2/sets?pageSize=250&select=id,name,releaseDate,images')
-    if (!response.ok) return dates
-    const body = (await response.json()) as { data?: { id?: string; name?: string; releaseDate?: string; images?: { logo?: string } }[] }
-    for (const row of body.data ?? []) {
-      const id = clean(row.id).toLowerCase()
-      const name = foldDateName(row.name ?? '')
-      const shortName = name.replace(/\bcelebration\b/g, '').replace(/\s+/g, ' ').trim()
-      const logo = clean(row.images?.logo)
-      if (logo.startsWith('https://') && !logo.includes('images.pokemontcg.io/')) {
-        if (id) dates.set(`logo-id:${id}`, logo)
-        if (name && !dates.has(`logo-name:${name}`)) dates.set(`logo-name:${name}`, logo)
-        if (shortName && !dates.has(`logo-name:${shortName}`)) dates.set(`logo-name:${shortName}`, logo)
-      }
-      const date = clean(row.releaseDate).replace(/\//g, '-')
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
-      if (id) dates.set(`id:${id}`, date)
-      if (name && !dates.has(`name:${name}`)) dates.set(`name:${name}`, date)
-    }
-  } catch {
-    // El explorador sigue sin fecha si el listado de Pokémon TCG no responde.
-  }
-  return dates
-}
-
-function foldDateName(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 }
 
 async function serieMembership(series: RawBrief[]): Promise<Map<string, SerieHome>> {
