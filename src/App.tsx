@@ -29,6 +29,7 @@ import { SetExplorer } from './features/sets'
 import { TradePanel, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
 import { PageTitle } from './components/PageTitle'
+import { UpdateNotice } from './components/UpdateNotice'
 import { clearCatalogCaches } from './lib/appCache'
 import { safeSetItem } from './lib/storage'
 import { storeSlugFromPath } from './lib/storePath'
@@ -70,6 +71,7 @@ export default function App() {
       <TradeProvider>
         <AuthDialogProvider>
           <AppShell />
+          <UpdateNotice />
         </AuthDialogProvider>
       </TradeProvider>
     </PreferencesProvider>

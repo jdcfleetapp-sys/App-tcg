@@ -1,6 +1,9 @@
 /// <reference types="vite/client" />
 /// <reference types="vite-plugin-pwa/client" />
 
+/** Identificador de este build; el mismo que publica `/version.json`. */
+declare const __BUILD_ID__: string
+
 interface WindowEventMap {
   'vite:preloadError': Event
 }

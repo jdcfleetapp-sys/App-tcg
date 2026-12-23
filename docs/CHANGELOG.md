@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-23 — La app ya no se queda en versiones viejas
+
+- **Bloque:** PWA, Vercel, App, docs.
+- **Resumen:** El Service Worker servía primero el `index.html` guardado, así que cada visita abría la versión anterior. Ahora el HTML siempre sale de la red y la copia guardada solo se usa sin conexión. Cada build publica `/version.json`; la app lo compara al abrir, al volver a la pestaña y cada 5 minutos. Si hay versión nueva recarga sola una vez, siempre que la persona no haya tocado nada; si ya la está usando, muestra `Nueva versión disponible · Actualizar`. `vercel.json` fija `Cache-Control` para todo el HTML y `version.json`, y `api/og-store.ts` guarda 60 segundos en el Edge solo las tarjetas completas.
+- **Archivos:** `vite.config.ts`, `vercel.json`, `api/og-store.ts`, `src/lib/deployReload.ts`, `src/components/UpdateNotice.tsx`, `src/main.tsx`, `src/App.tsx`, `src/vite-env.d.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-23 — Vista previa de cada tienda al compartir
 
 - **Bloque:** Tienda, Vercel, marca, docs.

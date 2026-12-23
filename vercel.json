@@ -1,12 +1,12 @@
 {
   "headers": [
     {
-      "source": "/",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
+      "source": "/((?!api/|tienda/|assets/|logos/|brand/|icons/|favicon|apple-touch-icon|workbox-|manifest\\.webmanifest|version\\.json|sw\\.js|registerSW).*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
     },
     {
-      "source": "/index.html",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
+      "source": "/version.json",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     },
     {
       "source": "/sw.js",
@@ -37,6 +37,6 @@
       ],
       "destination": "/api/og-store?slug=:slug"
     },
-    { "source": "/((?!api/|logos/|brand/|icons/|assets/|favicon|apple-touch-icon|manifest\\.webmanifest|sw\\.js|registerSW).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|logos/|brand/|icons/|assets/|favicon|apple-touch-icon|manifest\\.webmanifest|version\\.json|sw\\.js|registerSW).*)", "destination": "/index.html" }
   ]
 }

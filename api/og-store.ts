@@ -24,9 +24,12 @@ const TIMEOUT_MS = 3000
 export default async function handler(req: OgRequest, res: OgResponse) {
   const raw = req.query.slug
   const slug = (Array.isArray(raw) ? raw[0] : raw)?.toLowerCase() ?? ''
-  const [html, store] = await Promise.all([loadIndex(), loadStore(slug)])
+  const [index, store] = await Promise.all([loadIndex(), loadStore(slug)])
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
-  res.setHeader('Cache-Control', 'no-store')
+  // Solo se guarda un minuto la tarjeta completa; una respuesta de respaldo no debe quedarse en el Edge.
+  const complete = store !== null && index !== null
+  res.setHeader('Cache-Control', complete ? 'public, max-age=0, s-maxage=60, must-revalidate' : 'no-store')
+  const html = index ?? FALLBACK_HTML
   res.status(200).send(store ? withStoreTags(html, store) : html)
 }
 
@@ -109,7 +112,7 @@ async function loadStore(slug: string): Promise<StorePreview | null> {
   }
 }
 
-async function loadIndex(): Promise<string> {
+async function loadIndex(): Promise<string | null> {
   try {
     const response = await fetch(`${SITE}/index.html`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
     const html = await response.text()
@@ -117,7 +120,7 @@ async function loadIndex(): Promise<string> {
   } catch (reason) {
     console.error('og-store:', reason instanceof Error ? reason.message : reason)
   }
-  return FALLBACK_HTML
+  return null
 }
 
 function text(value: unknown): string {

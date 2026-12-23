@@ -1,100 +1,90 @@
-const PRELOAD_RELOAD_KEY = 'kardexia.preload-reload'
-const SW_RELOAD_KEY = 'kardexia.sw-reload'
-const UPDATE_CHECK_MS = 60_000
+/**
+ * Detecta despliegues nuevos comparando el `buildId` del bundle con `/version.json`.
+ * Recarga sola únicamente si la persona aún no ha tocado nada; si no, `UpdateNotice` avisa
+ * para no perder un formulario a medias. Como máximo hay una recarga automática por versión.
+ */
+const RELOADED_KEY = 'kardexia.reloaded-for'
+const PRELOAD_KEY = 'kardexia.preload-reload'
+const CHECK_MS = 5 * 60_000
 
-let watchingUpdates = false
-let activeRegistration: ServiceWorkerRegistration | null = null
+let newVersion: string | null = null
+let touched = false
+let checking = false
+const listeners = new Set<() => void>()
 
-function readFlag(key: string): boolean {
+/** Falso si ya se recargó por esto o si no hay dónde anotarlo: sin registro podría repetirse sin fin. */
+function claimReload(key: string, value: string): boolean {
   try {
-    return sessionStorage.getItem(key) === '1'
+    if (sessionStorage.getItem(key) === value) return false
+    sessionStorage.setItem(key, value)
+    return sessionStorage.getItem(key) === value
   } catch {
     return false
   }
 }
 
-function writeFlag(key: string) {
+async function readServerBuild(): Promise<string | null> {
   try {
-    sessionStorage.setItem(key, '1')
+    const response = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' })
+    if (!response.ok) return null
+    const data = (await response.json()) as { buildId?: unknown } | null
+    return typeof data?.buildId === 'string' && data.buildId ? data.buildId : null
   } catch {
-    // Si no hay sessionStorage, igual recargamos una vez en esta carga.
+    return null
   }
 }
 
-function clearFlag(key: string) {
-  try {
-    sessionStorage.removeItem(key)
-  } catch {
-    // El siguiente deploy puede volver a marcar la recarga.
-  }
-}
+export async function checkForNewVersion() {
+  if (!import.meta.env.PROD || checking || document.visibilityState === 'hidden') return
+  checking = true
+  const server = await readServerBuild()
+  checking = false
+  if (!server) return
 
-export function reloadOnce(key: string) {
-  if (readFlag(key)) return
-  writeFlag(key)
-  window.location.reload()
-}
-
-function currentRegistration(): Promise<ServiceWorkerRegistration | undefined> {
-  if (activeRegistration) return Promise.resolve(activeRegistration)
-  return navigator.serviceWorker.getRegistration()
-}
-
-function pingServiceWorkerUpdate() {
-  if (!('serviceWorker' in navigator)) return
-  if (document.visibilityState === 'hidden') return
-  void currentRegistration()
-    .then((registration) => registration?.update())
-    .catch(() => undefined)
-}
-
-function watchServiceWorkerUpdates(registration?: ServiceWorkerRegistration | null) {
-  if (!('serviceWorker' in navigator)) return
-  if (registration) activeRegistration = registration
-  if (watchingUpdates) {
-    pingServiceWorkerUpdate()
+  const next = server === __BUILD_ID__ ? null : server
+  if (next && !touched && claimReload(RELOADED_KEY, next)) {
+    window.location.reload()
     return
   }
-  watchingUpdates = true
+  if (next === newVersion) return
+  newVersion = next
+  for (const listener of listeners) listener()
+}
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') pingServiceWorkerUpdate()
-  })
-  window.addEventListener('focus', pingServiceWorkerUpdate)
-  window.addEventListener('online', pingServiceWorkerUpdate)
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) pingServiceWorkerUpdate()
-  })
+export function subscribeToNewVersion(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
 
-  window.setInterval(pingServiceWorkerUpdate, UPDATE_CHECK_MS)
-  pingServiceWorkerUpdate()
+export function hasNewVersion(): boolean {
+  return newVersion !== null
 }
 
 export function listenForDeployReloads() {
+  // Un archivo del bundle viejo que ya no existe en el servidor: se intenta una vez por versión.
   window.addEventListener('vite:preloadError', (event) => {
+    if (!claimReload(PRELOAD_KEY, __BUILD_ID__)) return
     event.preventDefault()
-    reloadOnce(PRELOAD_RELOAD_KEY)
+    window.location.reload()
   })
 
-  if ('serviceWorker' in navigator) {
-    const hadController = Boolean(navigator.serviceWorker.controller)
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController) return
-      reloadOnce(SW_RELOAD_KEY)
-    })
-    watchServiceWorkerUpdates()
+  const markTouched = () => {
+    touched = true
+  }
+  for (const type of ['pointerdown', 'keydown', 'input']) {
+    window.addEventListener(type, markTouched, { capture: true, once: true, passive: true })
   }
 
-  window.setTimeout(() => {
-    clearFlag(PRELOAD_RELOAD_KEY)
-    clearFlag(SW_RELOAD_KEY)
-  }, 8000)
-}
-
-export function listenForRegisteredServiceWorker(registration: ServiceWorkerRegistration | undefined) {
-  watchServiceWorkerUpdates(registration)
-}
-
-export function reloadForServiceWorkerUpdate() {
-  reloadOnce(SW_RELOAD_KEY)
+  const check = () => void checkForNewVersion()
+  document.addEventListener('visibilitychange', check)
+  window.addEventListener('focus', check)
+  window.addEventListener('online', check)
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) check()
+  })
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', check)
+  window.setInterval(check, CHECK_MS)
+  check()
 }

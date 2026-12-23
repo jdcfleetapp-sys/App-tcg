@@ -2,17 +2,15 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import { purgeObsoleteCaches } from './lib/appCache'
-import { listenForDeployReloads, listenForRegisteredServiceWorker, reloadForServiceWorkerUpdate } from './lib/deployReload'
+import { checkForNewVersion, listenForDeployReloads } from './lib/deployReload'
 import './index.css'
 
 purgeObsoleteCaches()
 listenForDeployReloads()
 registerSW({
   immediate: true,
-  onNeedReload: reloadForServiceWorkerUpdate,
-  onRegisteredSW(_url, registration) {
-    listenForRegisteredServiceWorker(registration)
-  },
+  // Sin esto el plugin recarga por su cuenta y puede borrar un formulario a medias.
+  onNeedReload: () => void checkForNewVersion(),
 })
 
 const root = document.getElementById('root')
