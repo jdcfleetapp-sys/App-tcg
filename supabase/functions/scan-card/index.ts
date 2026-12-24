@@ -53,15 +53,18 @@ const CARD_STAMP =
 
 const DETAIL_RULES = [
   'stampDigits: copia solo los dígitos escritos DENTRO de la silueta de Pikachu, "30" o "25". Si no hay sello o no se leen los dígitos, null. No uses el copyright ni el número de la carta.',
-  'Verifica los dígitos exactos dentro de la silueta. 30 = stamp "30th". 25 = stamp "25th". El primer dígito 3 es 30th; el primer dígito 2 es 25th. No intercambies 25 y 30.',
-  'stamp "30th" si los dígitos son 30, o si el sello de aniversario se ve y el borde es el holográfico dorado de confeti y estrellas de 30th Celebration Classic Collection.',
-  'stamp "25th" si los dígitos son 25, o si el sello de aniversario se ve y el borde es el de Celebrations.',
-  'stampConfidence: "high" si leíste los dígitos con claridad. "low" si ves el sello de aniversario pero los dígitos no se distinguen y elegiste 30th o 25th por el borde. null si no hay sello.',
+  'Verifica los dígitos exactos dentro de la silueta. 30 = aniversario 30 (stamp "30th" o "30th-c"). 25 = aniversario 25 (stamp "25th" o "25th-c"). El primer dígito 3 es 30; el primer dígito 2 es 25. No intercambies 25 y 30.',
+  'El sello es el mismo en dos colecciones distintas. Decide cuál es por el diseño de la carta y por su número, nunca por el sello solo:',
+  'stamp "30th" o "25th" = set principal de aniversario: diseño moderno (ilustración grande, tipografía y símbolos de energía actuales, PS altos) y numeración propia del set, por ejemplo 001/128, 023/161 o 5/25.',
+  'stamp "30th-c" o "25th-c" = Colección Clásica: reimpresión de una carta antigua con su marco retro original (borde y recuadros de la época, PS bajos como 40), con el número de la carta original, por ejemplo 58/102, o con denominador corto como 14/30.',
+  'Nunca pongas "30th-c" ni "25th-c" en una carta de diseño moderno. Si dudas entre las dos colecciones, usa "30th" o "25th" sin "-c".',
+  'Si el sello se ve pero los dígitos no: el borde holográfico dorado de confeti y estrellas es del aniversario 30; el borde de Celebrations es del 25.',
+  'stampConfidence: "high" si leíste los dígitos con claridad. "low" si ves el sello de aniversario pero los dígitos no se distinguen y elegiste 30 o 25 por el borde. null si no hay sello.',
   'Si el dígito no se distingue con claridad y el borde tampoco, stamp es null y stampConfidence es "low". No adivines 25th.',
   'No respondas 25th solo porque la carta parece una reimpresión clásica o porque el código parece CEL.',
   'stamp "1st_edition" si ves el sello Edition 1 a la izquierda del arte.',
   'stamp null si no hay ningún sello especial.',
-  'No te dejes engañar por el número original (por ejemplo 58/102) ni por el copyright 1995, 1996 o 1998. Si hay sello 30th o 25th, es una reimpresión moderna aunque el número y el copyright sean los de la carta clásica.',
+  'No te dejes engañar por el número original (por ejemplo 58/102) ni por el copyright 1995, 1996 o 1998. Si hay sello de aniversario en una carta de marco retro, es la reimpresión "30th-c" o "25th-c", aunque el número y el copyright sean los de la carta original.',
   'stamp y stampDigits son obligatorios. Si no hay sello, ambos son null.',
   'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
   'language: determina el idioma leyendo el texto impreso en la carta. "JP" si ves texto japonés (たね, 1進化, 2進化, 弱点, 抵抗力, にげる, トレーナーズ, サポート, o el nombre en katakana/kanji). "ES-LATAM" si ves términos en español (PS, PI, Pokémon Básico, Fase 1, Fase 2, Debilidad, Resistencia, Coste de retirada, Costo de retirada, Entrenador, Partidario). "EN" si ves términos en inglés (HP, Basic, Stage 1, Stage 2, Weakness, Resistance, Retreat cost, Trainer, Supporter). null si no se distingue con claridad.',
@@ -342,6 +345,8 @@ function extractText(payload: unknown): string {
   return parts.map((part) => part.text ?? '').join('').trim()
 }
 
+type Stamp = '30th' | '30th-c' | '25th' | '25th-c' | '1st_edition'
+
 type Scan = {
   name: string
   number: string | null
@@ -350,7 +355,7 @@ type Scan = {
   hp: number | null
   firstAttack: string | null
   visualRarity: string | null
-  stamp: '30th' | '25th' | '1st_edition' | null
+  stamp: Stamp | null
   stampDigits: string | null
   stampConfidence: 'high' | 'low' | null
   game: 'pokemon' | 'other'
@@ -392,7 +397,7 @@ function readScan(value: Record<string, unknown>): Scan | null {
   const firstAttack = cleanText(value.firstAttack)
   const visualRarity = cleanText(value.visualRarity)
   const stampDigits = cleanText(value.stampDigits)
-  const stamp = cleanStamp(value.stampDigits) ?? cleanStamp(value.stamp ?? value.specialStamp)
+  const stamp = readStamp(value.stampDigits, value.stamp ?? value.specialStamp)
   const stampConfidence = cleanConfidence(value.stampConfidence, stamp, stampDigits)
   const language = normalizeLanguage(value.language)
   const nameJa = cleanText(value.nameJa)
@@ -408,7 +413,16 @@ function cleanConfidence(value: unknown, stamp: string | null, stampDigits: stri
   return null
 }
 
-function cleanStamp(value: unknown): '30th' | '25th' | '1st_edition' | null {
+/** Los dígitos deciden el aniversario; el sello, si es la Colección Clásica. Igual que `readStamp` en `matchScan.ts`. */
+function readStamp(digits: unknown, stamp: unknown): Stamp | null {
+  const named = cleanStamp(stamp)
+  const year = cleanStamp(digits)
+  if (year === '30th') return named?.endsWith('-c') ? '30th-c' : '30th'
+  if (year === '25th') return named?.endsWith('-c') ? '25th-c' : '25th'
+  return year ?? named
+}
+
+function cleanStamp(value: unknown): Stamp | null {
   if (typeof value !== 'string') return null
   const text = value
     .normalize('NFD')
@@ -416,8 +430,9 @@ function cleanStamp(value: unknown): '30th' | '25th' | '1st_edition' | null {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '')
   if (!text || text === 'null' || text === 'none') return null
-  if (text.includes('30')) return '30th'
-  if (text.includes('25')) return '25th'
+  const classic = text.endsWith('thc') || text.includes('classic')
+  if (text.includes('30')) return classic ? '30th-c' : '30th'
+  if (text.includes('25')) return classic ? '25th-c' : '25th'
   if (text.includes('1st') || text.includes('firstedition') || text === 'edition1') return '1st_edition'
   return null
 }

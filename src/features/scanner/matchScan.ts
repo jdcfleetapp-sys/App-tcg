@@ -2,6 +2,7 @@ import type { CardLanguage } from '../../engine/priceEngine'
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
+import { REPRINTED_NUMBERS } from '../../data/classicReprints'
 import { hasJapaneseScript, translateLatinPokemonQuery } from '../../data/pokemonNamesJa'
 import {
   cardImageFromTcgcsv,
@@ -14,7 +15,8 @@ import {
 } from '../../services/sets'
 import { getBilingualSets, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
 
-export type ScanStamp = '30th' | '25th' | '1st_edition'
+/** `-c` es la Colección Clásica (marco retro); sin él, el set principal de ese aniversario. */
+export type ScanStamp = '30th' | '30th-c' | '25th' | '25th-c' | '1st_edition'
 
 export type ScanRead = {
   game: 'pokemon' | 'other'
@@ -32,6 +34,32 @@ export type ScanRead = {
   nameJa: string | null
   remaining: number | null
   unlimited: boolean
+}
+
+/** Los dígitos deciden el aniversario; el sello, si es la Colección Clásica. Sin dígitos, un sello dudoso no cuenta. */
+export function readStamp(digits: unknown, stamp: unknown, confidence: unknown): ScanStamp | null {
+  const named = cleanStamp(stamp)
+  const year = cleanStamp(digits)
+  if (year === '30th') return named?.endsWith('-c') ? '30th-c' : '30th'
+  if (year === '25th') return named?.endsWith('-c') ? '25th-c' : '25th'
+  if (year) return year
+  if (typeof confidence === 'string' && confidence.trim().toLowerCase() === 'low') return null
+  return named
+}
+
+function cleanStamp(value: unknown): ScanStamp | null {
+  if (typeof value !== 'string') return null
+  const text = value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+  if (!text || text === 'null' || text === 'none') return null
+  const classic = text.endsWith('thc') || text.includes('classic')
+  if (text.includes('30')) return classic ? '30th-c' : '30th'
+  if (text.includes('25')) return classic ? '25th-c' : '25th'
+  if (text.includes('1st') || text.includes('firstedition') || text === 'edition1') return '1st_edition'
+  return null
 }
 
 export function normalizeScanLanguage(value: unknown): CardLanguage | null {
@@ -60,6 +88,7 @@ export type ScanMatch = {
 
 type CardHints = { hp: number | null; rarity: string; attack: string }
 
+const MAIN_30TH_SETS = ['30th']
 export const CLASSIC_30TH_SETS = ['30th-c']
 export const CLASSIC_25TH_SETS = ['cel25cc', 'cel25c', 'cel25']
 /** Copian el número impreso de la carta original; el catálogo las numera aparte. */
@@ -101,21 +130,30 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
   if (scan.language === 'JP' || scan.nameJa) return remember(scan, await matchJapaneseScan(scan))
   if (!scan.name && !scan.number) return { selected: null, confidence: 'review', candidates: [] }
 
-  const [numbered, byName, thirtieth, twentyFifth] = await Promise.all([
+  const stamped = anniversaryOf(scan.stamp) != null
+  const [numbered, byName, thirtieth, twentyFifth, thirtiethMain] = await Promise.all([
     scan.number ? searchCards(scan.name ? `${scan.name} ${scan.number}` : scan.number).catch(() => []) : Promise.resolve([]),
     scan.name ? searchCards(scan.name).catch(() => []) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_30TH_SETS) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_25TH_SETS) : Promise.resolve([]),
+    scan.name && stamped ? loadSetNameHits(scan.name, MAIN_30TH_SETS) : Promise.resolve([]),
   ])
-  return remember(scan, await decideMatch(scan, { numbered, byName, thirtieth, twentyFifth }))
+  return remember(scan, await decideMatch(scan, { numbered, byName, thirtieth, twentyFifth, thirtiethMain }))
 }
 
-export type MatchPools = { numbered: CardHit[]; byName: CardHit[]; thirtieth?: CardHit[]; twentyFifth?: CardHit[] }
+export type MatchPools = {
+  numbered: CardHit[]
+  byName: CardHit[]
+  thirtieth?: CardHit[]
+  twentyFifth?: CardHit[]
+  /** Set principal del 30.º aniversario. Solo se usa si se leyó un sello. */
+  thirtiethMain?: CardHit[]
+}
 
 /** El desempate, sin red salvo los datos de las expansiones. Lo comparten el escáner y el importador. */
 export async function decideMatch(
   scan: ScanRead,
-  { numbered, byName, thirtieth = [], twentyFifth = [] }: MatchPools,
+  { numbered, byName, thirtieth = [], twentyFifth = [], thirtiethMain = [] }: MatchPools,
 ): Promise<ScanMatch & { printed: CardHit[] }> {
   const sameNumber = scan.number ? dedupeHits(numbered.filter((hit) => sameCollectorNumber(hit.localId, scan.number ?? ''))) : []
   const { printed, contradicted } = await matchPrintedSet(sameNumber, scan)
@@ -125,14 +163,17 @@ export async function decideMatch(
   const anniversary = dedupeHits([...reprints30, ...reprints25])
   const pool = dedupeHits([...anniversary, ...exact, ...byName, ...numbered])
 
-  if (scan.stamp === '30th' || scan.stamp === '25th') {
-    const stamped = await pickStamped(scan, reprints30, reprints25)
+  if (anniversaryOf(scan.stamp)) {
+    const { ranked, certain } = await rankStamped(scan, dedupeHits([...thirtiethMain, ...reprints30, ...orderHalves(twentyFifth, scan)]))
+    const stamped = ranked[0]
     if (stamped) {
-      const expectedSet = scan.stamp === '30th' ? stamped.setId === '30th-c' : stamped.setId === 'cel25cc' || stamped.setId === 'cel25c' || stamped.setId === 'cel25'
-      const ambiguousHalf = sameNameCount(stamped, anniversary) > 1 && !scan.number
-      return { ...finish(stamped, expectedSet && !ambiguousHalf ? 'high' : 'review', pool, anniversary, exact), printed }
+      // La mejor de cada set va primero: un nombre repetido (30 Pikachus) no debe tapar las otras opciones.
+      const leaders = ranked.filter(
+        (hit, index) => isClassicSet(hit.setId) || ranked.findIndex((item) => item.setId === hit.setId) === index,
+      )
+      return { ...finish(stamped, certain ? 'high' : 'review', dedupeHits([...ranked, ...pool]), leaders, exact), printed }
     }
-    const fallback = exact[0] ?? pool[0] ?? null
+    const fallback = exact.find((hit) => isAnniversarySet(hit.setId)) ?? exact[0] ?? pool.find((hit) => isAnniversarySet(hit.setId)) ?? pool[0] ?? null
     return { ...finish(fallback, 'review', pool, anniversary, exact), printed }
   }
 
@@ -344,20 +385,73 @@ function marketImageFor(hit: CardHit, maps: TcgcsvCardImages, siblings: CardHit[
   return halves[index] ?? direct
 }
 
-async function pickStamped(scan: ScanRead, reprints30: CardHit[], reprints25: CardHit[]): Promise<CardHit | null> {
-  const preferred = scan.stamp === '30th' ? reprints30 : reprints25
-  const chosen = preferred[0] ?? null
-  if (chosen) return chosen
-  if (scan.stamp === '25th') return reprints30[0] ?? null
-  if (scan.stamp === '30th') return reprints25[0] ?? null
+const STAMP_YEAR = 100
+const STAMP_COLLECTION = 10
+const SAME_NUMBER = 60
+
+/**
+ * Con sello solo compiten los sets de aniversario; las expansiones regulares quedan como alternativas.
+ * Manda lo impreso (`23/128`, `58/102`), luego el año del sello, que a veces se lee 25 en vez de 30, y al
+ * final si es set principal o Colección Clásica. Si el número no decide, desempatan PS y ataque.
+ */
+async function rankStamped(scan: ScanRead, hits: CardHit[]): Promise<{ ranked: CardHit[]; certain: boolean }> {
+  if (hits.length === 0) return { ranked: [], certain: false }
+  const year = anniversaryOf(scan.stamp)
+  const sets = scan.totalInSet ? await getBilingualSets().catch(() => []) : []
+  const byId = new Map(sets.map((set) => [set.id, set]))
+  const scored = hits.map((hit) => {
+    const set = byId.get(hit.setId)
+    const print = printScore(scan, hit, set?.officialCount ?? null, set?.cardCount ?? null)
+    const sameYear = yearOfSet(hit.setId) === year
+    const sameCollection = isClassicSet(hit.setId) === Boolean(scan.stamp?.endsWith('-c'))
+    return { hit, print, sameYear, score: print + (sameYear ? STAMP_YEAR : 0) + (sameCollection ? STAMP_COLLECTION : 0) }
+  })
+  let ranked = [...scored].sort((left, right) => right.score - left.score)
+  const wantsHints = scan.hp != null || Boolean(scan.firstAttack) || Boolean(scan.visualRarity)
+  if (ranked.length > 1 && ranked[0]!.print <= 0 && wantsHints) {
+    const hints = await Promise.all(ranked.map((item) => cardHints(item.hit.id)))
+    ranked = ranked
+      .map((item, index) => ({ ...item, score: item.score + hintScore(scan, hints[index]!) }))
+      .sort((left, right) => right.score - left.score)
+  }
+  const best = ranked[0]!
+  const only = !scan.number && scored.filter((item) => item.sameYear).length === 1
+  return { ranked: ranked.map((item) => item.hit), certain: best.sameYear && (best.print > 0 || only) }
+}
+
+/** Qué tanto coincide lo impreso con esa carta de aniversario. */
+function printScore(scan: ScanRead, hit: CardHit, official: number | null, full: number | null): number {
+  const total = totalScore(scan, hit.setId, official, full)
+  const sameNumber = Boolean(scan.number) && sameCollectorNumber(hit.localId, scan.number ?? '')
+  if (isClassicSet(hit.setId)) {
+    // Llevan el número de la carta original (58/102); el catálogo las numera aparte (14/30).
+    if (!scan.number) return total
+    if (scan.totalInSet && REPRINTED_NUMBERS.has(`${scan.number}/${scan.totalInSet}`)) return OFFICIAL_TOTAL + SAME_NUMBER
+    if (sameNumber && (total > 0 || !scan.totalInSet)) return total + SAME_NUMBER
+    return scan.totalInSet ? WRONG_TOTAL : 0
+  }
+  if (!scan.number) return total
+  return total + (sameNumber ? SAME_NUMBER : -SAME_NUMBER)
+}
+
+function anniversaryOf(stamp: ScanStamp | null): 30 | 25 | null {
+  if (stamp === '30th' || stamp === '30th-c') return 30
+  if (stamp === '25th' || stamp === '25th-c') return 25
   return null
+}
+
+function yearOfSet(setId: string): 30 | 25 {
+  return setId.startsWith('30th') ? 30 : 25
+}
+
+function isClassicSet(setId: string): boolean {
+  return CLASSIC_REPRINT_SETS.includes(setId)
 }
 
 function usableTwentyFifth(hit: CardHit, scan: ScanRead): boolean {
   if (hit.setId === 'cel25cc' || hit.setId === 'cel25c') return true
   if (hit.setId !== 'cel25') return false
-  if (scan.number && sameCollectorNumber(hit.localId, scan.number)) return true
-  return scan.stamp === '25th' && scan.totalInSet == null
+  return Boolean(scan.number) && sameCollectorNumber(hit.localId, scan.number ?? '')
 }
 
 function orderHalves(hits: CardHit[], scan: ScanRead): CardHit[] {
@@ -385,11 +479,6 @@ function orderHalves(hits: CardHit[], scan: ScanRead): CardHit[] {
     ordered.push(chosen ?? sorted[0]!, ...sorted.filter((hit) => hit.id !== chosen?.id))
   }
   return ordered
-}
-
-function sameNameCount(hit: CardHit, hits: CardHit[]): number {
-  const key = normalizeCardName(hit.nameEn || hit.name)
-  return hits.filter((item) => item.setId === hit.setId && normalizeCardName(item.nameEn || item.name) === key).length
 }
 
 function localOrder(localId: string): number {

@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Escáner: el sello de aniversario manda, y total sin moneda duplicada
+
+- **Bloque:** Escáner, Edge Functions, docs.
+- **Resumen:** Con un sello de aniversario leído, solo compiten las cartas de esos sets; las expansiones regulares quedan como alternativas. Antes el escáner no buscaba en el set principal `30th`: Exeggcute 1/161 salía como 2/252 de *Chispas Fulgurantes* y los Pikachu modernos caían en la *Colección Clásica*. Ahora decide primero el número impreso (en `30th`, `/128` oficial o `/161` con secretas; en la Clásica, `14/30` o el número original, `58/102`), luego el año del sello y al final si es set principal o Clásica (`30th` / `30th-c`, `25th` / `25th-c`). Si el sello se lee 25 y la carta solo existe en el 30.º, sale la del 30.º marcada como `Revisar`. Sin número legible desempatan los PS y el ataque. `scan-card` distingue ambas colecciones por el diseño de la carta y se despliega antes de publicar la app. El total del escáner ya no repite la moneda: `MX$ 9` en lugar de `MX$ 9 MXN`.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/matchScan.test.ts`, `src/features/scanner/matchScan.ts`, `supabase/functions/scan-card/index.ts`.
+
 ## 2026-12-24 — Rendimiento sin cartas de precio cero, Perfil al día y «Más valiosas» nueva
 
 - **Bloque:** Perfil, Carpetas, Explorar, Cambios, Mercado, Escáner, docs.

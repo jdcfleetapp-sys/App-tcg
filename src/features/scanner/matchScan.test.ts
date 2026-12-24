@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { codeScore, matchScan, totalScore, type ScanRead } from './matchScan'
+import { codeScore, matchScan, readStamp, totalScore, type ScanRead } from './matchScan'
 
 const CLASSIC_30TH: { id: string; name: string; number: string; total: number }[] = [
   { id: '30th-c-014', name: 'Pikachu', number: '58', total: 102 },
@@ -152,6 +152,89 @@ describe('matchScan con el mismo número en varias expansiones', () => {
     )
     expect(match.selected?.id.toLowerCase()).toBe('ja:sv2a-001')
     expect(match.confidence).toBe('high')
+  })
+})
+
+describe('matchScan con sello de aniversario', () => {
+  const scan = (name: string, printed: Partial<ScanRead>): ScanRead => ({
+    ...read({ id: '', name, number: '', total: 0 }, '30th'),
+    number: null,
+    totalInSet: null,
+    ...printed,
+  })
+
+  it.each([
+    ['Exeggcute', '1', '30th-001', 'sv08-002'],
+    ['Cherubi', '6', '30th-006', 'swsh5-7'],
+  ])('%s sale de Celebración 30.° y no de una expansión regular', async (name, number, expected, regular) => {
+    const printed: Partial<ScanRead>[] = [
+      { number, totalInSet: 161 },
+      { number, totalInSet: 128 },
+      { number },
+      {},
+      // Lecturas malas: la carta regular que salía en las pruebas reales, y el sello leído como 25.
+      { number: regular.split('-')[1]!.replace(/^0+/, '') },
+      { stamp: '25th' },
+      { number, totalInSet: 161, stamp: '25th' },
+      { number, totalInSet: 161, stamp: '30th-c' },
+    ]
+    for (const item of printed) {
+      const match = await matchScan(scan(name, item))
+      expect(match.selected?.id, JSON.stringify(item)).toBe(expected)
+      expect(match.candidates.some((hit) => hit.id === regular), JSON.stringify(item)).toBe(true)
+    }
+    expect((await matchScan(scan(name, { number, totalInSet: 161 }))).confidence).toBe('high')
+    expect((await matchScan(scan(name, { stamp: '25th' }))).confidence).toBe('review')
+  })
+
+  it('Pikachu 23/161 y 25/161 no caen en la Colección Clásica, aunque el sello venga como 30th-c', async () => {
+    for (const stamp of ['30th', '30th-c'] as const) {
+      for (const number of ['23', '25']) {
+        for (const totalInSet of [161, 128, null]) {
+          const match = await matchScan(scan('Pikachu', { number, totalInSet, stamp, hp: 70 }))
+          expect(match.selected?.id, `${stamp} ${number}/${totalInSet}`).toBe(`30th-0${number}`)
+          expect(match.candidates.some((hit) => hit.id === '30th-c-014')).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('Pikachu 14/30, o con el 58/102 que lleva impreso, es el de la Colección Clásica', async () => {
+    for (const stamp of ['30th', '30th-c'] as const) {
+      for (const printed of [{ number: '14', totalInSet: 30 }, { number: '58', totalInSet: 102 }]) {
+        const match = await matchScan(scan('Pikachu', { ...printed, stamp, hp: 40 }))
+        expect(match.selected?.id, `${stamp} ${printed.number}`).toBe('30th-c-014')
+        expect(match.confidence).toBe('high')
+      }
+    }
+  })
+
+  it('sin número legible, los PS separan el Pikachu moderno del clásico', async () => {
+    const classic = await matchScan(scan('Pikachu', { hp: 40, firstAttack: 'Gnaw' }))
+    expect(classic.selected?.id).toBe('30th-c-014')
+    const modern = await matchScan(scan('Pikachu', { hp: 70, firstAttack: 'Spark', stamp: '30th-c' }))
+    expect(modern.selected?.setId).toBe('30th')
+    expect(modern.confidence).toBe('review')
+  })
+
+  it('Pikachu 5/25 de Celebrations sigue saliendo con su sello, aunque se lea 30', async () => {
+    for (const stamp of ['25th', '30th'] as const) {
+      const match = await matchScan(scan('Pikachu', { number: '5', totalInSet: 25, stamp }))
+      expect(match.selected?.id).toBe('cel25-5')
+    }
+  })
+})
+
+describe('sello leído', () => {
+  it('los dígitos deciden el año y el sello, si es la Colección Clásica', () => {
+    expect(readStamp('30', '30th', 'high')).toBe('30th')
+    expect(readStamp('30', '30th-c', 'high')).toBe('30th-c')
+    expect(readStamp('30', '25th', 'high')).toBe('30th')
+    expect(readStamp('25', '25th-c', 'high')).toBe('25th-c')
+    expect(readStamp(null, '30th-c', 'high')).toBe('30th-c')
+    expect(readStamp(null, '30th', 'low')).toBeNull()
+    expect(readStamp(null, '1st_edition', 'high')).toBe('1st_edition')
+    expect(readStamp(null, null, null)).toBeNull()
   })
 })
 

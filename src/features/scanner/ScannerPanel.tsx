@@ -35,7 +35,7 @@ import {
   type ScanItem,
   type VariantChoice,
 } from './scanBatch'
-import { matchScan, normalizeScanLanguage, printedNumber, scanLanguageFor, type ScanRead, type ScanStamp } from './matchScan'
+import { matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanRead } from './matchScan'
 
 const STABLE_DIFF = 28
 const SCENE_CHANGE_DIFF = 40
@@ -700,7 +700,7 @@ export function ScannerPanel({
         ) : null}
         <div className="mb-3 flex justify-end">
           <p className="font-mono text-sm text-white/90">
-            Total: {totalLabel} {currency}
+            Total: {totalLabel}
           </p>
         </div>
         {notice ? (
@@ -1204,27 +1204,6 @@ function cleanSetCode(value: unknown): string | null {
   const code = value.trim()
   if (!/^[A-Za-z0-9]{2,10}$/.test(code)) return null
   return code
-}
-
-function readStamp(digits: unknown, stamp: unknown, confidence: unknown): ScanStamp | null {
-  const fromDigits = cleanStamp(digits)
-  if (fromDigits) return fromDigits
-  if (typeof confidence === 'string' && confidence.trim().toLowerCase() === 'low') return null
-  return cleanStamp(stamp)
-}
-
-function cleanStamp(value: unknown): ScanStamp | null {
-  if (typeof value !== 'string') return null
-  const text = value
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '')
-  if (!text || text === 'null' || text === 'none') return null
-  if (text.includes('30')) return '30th'
-  if (text.includes('25')) return '25th'
-  if (text.includes('1st') || text.includes('firstedition') || text === 'edition1') return '1st_edition'
-  return null
 }
 
 function cleanLabel(value: unknown): string | null {
