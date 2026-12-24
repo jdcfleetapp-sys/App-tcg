@@ -11,7 +11,7 @@ import {
   writeExploreBatch,
   type FeaturedCard,
 } from '../../services/sets'
-import { getBilingualSets, searchCards, searchJapaneseCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
+import { getBilingualSets, type BilingualSet, type CardHit } from '../../services/tcgdex'
 import { CompactFolderSelect } from '../binders/ActiveBinderBar'
 import { CardGridSkeleton } from './CardGridSkeleton'
 import { CardImage } from './CardImage'
@@ -21,6 +21,7 @@ import type { CardPreview } from './cardPreview'
 import { collectorLabel } from '../../lib/collectorNumber'
 import { rarityLabel } from '../../lib/rarity'
 import { safeGetItem, safeSetItem } from '../../lib/storage'
+import { fetchCardHits, type ExploreLanguage } from './catalogSearch'
 import { loadSearchQuotes } from './searchQuotes'
 
 const RECENT_KEY = 'app-tcg.recentSearches.v1'
@@ -31,7 +32,6 @@ const FEATURED_QUOTED = 24
 const EXPLORE_SEED_KEY = 'app-tcg.exploreSeed.v1'
 const EXPLORE_SCROLL_KEY = 'app-tcg.exploreScroll.v1'
 type SortKey = 'destacadas' | 'precio-desc' | 'precio-asc' | 'subidas' | 'nombre'
-type ExploreLanguage = 'western' | 'jp'
 
 function freshExploreSeed(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -110,33 +110,6 @@ function rememberSearch(term: string): string[] {
 
 function forgetSearch(term: string): string[] {
   return writeRecent(readRecent().filter((item) => item.toLowerCase() !== term.trim().toLowerCase()))
-}
-
-function fold(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-}
-
-function resolveSearch(query: string, sets: BilingualSet[]): { name: string; setId: string | null } {
-  const trimmed = query.trim()
-  const folded = fold(trimmed)
-  if (folded.length < 2) return { name: trimmed, setId: null }
-  let best: { set: BilingualSet; key: string } | null = null
-  for (const set of sets) {
-    for (const label of [set.nameEs, set.nameEn, set.id]) {
-      const key = fold(label)
-      if (key.length < 3) continue
-      if (folded === key) return { name: '', setId: set.id }
-      const contained = folded.endsWith(` ${key}`) || folded.startsWith(`${key} `)
-      if (contained && (!best || key.length > best.key.length)) best = { set, key }
-    }
-  }
-  if (!best) return { name: trimmed, setId: null }
-  const name = trimmed
-    .replace(new RegExp(best.set.nameEs.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '')
-    .replace(new RegExp(best.set.nameEn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '')
-    .replace(new RegExp(`\\b${best.set.id}\\b`, 'i'), '')
-    .trim()
-  return { name, setId: best.set.id }
 }
 
 export function SearchPanel({
@@ -931,21 +904,6 @@ export function SearchPanel({
 
 function catalogKey(exploreLang: ExploreLanguage, cardLang: CardLanguage, query: string): string {
   return `${exploreLang}:${cardLang}:${query.trim().toLowerCase()}`
-}
-
-async function fetchCardHits(
-  query: string,
-  sets: BilingualSet[],
-  exploreLang: ExploreLanguage,
-  cardLang: CardLanguage,
-): Promise<CardHit[]> {
-  const resolved = resolveSearch(query, sets)
-  if (resolved.name.length < 2 && !resolved.setId) return []
-  const catalogQuery = resolved.setId ? resolved.name : query.trim()
-  if (catalogQuery.length < 2 && !resolved.setId) return []
-  return exploreLang === 'jp'
-    ? searchJapaneseCards(catalogQuery, resolved.setId)
-    : searchCards(catalogQuery, resolved.setId, cardLang)
 }
 
 function boundToMxn(raw: string, currency: DisplayCurrency, fx: FxRates): number | null {

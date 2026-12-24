@@ -109,7 +109,6 @@ function AppShell() {
   const [cardPreview, setCardPreview] = useState<CardPreview | null>(null)
   const [cardLanguage, setCardLanguage] = useState<CardLanguage | null>(null)
   const [openToken, setOpenToken] = useState(0)
-  const [catalogQuery, setCatalogQuery] = useState('')
   const [ownProfile, setOwnProfile] = useState<MyProfile | null>(null)
   const [profileSection, setProfileSection] = useState<ProfileSection>('resumen')
   /** Aumenta cada vez que se pide abrir Watchlist desde otra sección. */
@@ -160,7 +159,6 @@ function AppShell() {
   const userId = session?.user.id ?? null
   const forgetPerson = useCallback(() => {
     clearTrade()
-    setCatalogQuery('')
     setPersonalEpoch((value) => value + 1)
   }, [clearTrade])
 
@@ -510,9 +508,7 @@ function AppShell() {
                 {keptTabs.has('buscar') ? (
                   <div hidden={tab !== 'buscar'}>
                     <SearchPanel
-                      key={catalogQuery || 'buscar'}
                       hint={tradeHint}
-                      initialQuery={catalogQuery}
                       visible={!cardId && tab === 'buscar'}
                       onOpenCard={openPreview}
                     />
@@ -605,10 +601,6 @@ function AppShell() {
         <ScannerPanel
           onClose={() => navigateTab(tabBeforeScan.current, false)}
           onOpenCard={(id, language, preview) => openCard(id, language, preview)}
-            onSearchCatalog={(query) => {
-            setCatalogQuery(query)
-            navigateTab('buscar')
-          }}
         />
       ) : null}
       {!shareSlug && tab === 'escanear' && cardId ? (

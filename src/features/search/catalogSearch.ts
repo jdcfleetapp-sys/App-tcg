@@ -1,0 +1,79 @@
+import type { CardLanguage } from '../../engine/priceEngine'
+import { getSetCards } from '../../services/sets'
+import { searchCards, searchJapaneseCards, type BilingualSet, type CardHit } from '../../services/tcgdex'
+import { hitFromSetCard, sameCollectorNumber } from '../scanner/matchScan'
+
+export type ExploreLanguage = 'western' | 'jp'
+
+function fold(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+export function resolveSearch(query: string, sets: BilingualSet[]): { name: string; setId: string | null } {
+  const trimmed = query.trim()
+  const folded = fold(trimmed)
+  if (folded.length < 2) return { name: trimmed, setId: null }
+  let best: { set: BilingualSet; key: string } | null = null
+  for (const set of sets) {
+    for (const label of [set.nameEs, set.nameEn, set.id]) {
+      const key = fold(label)
+      if (key.length < 3) continue
+      if (folded === key) return { name: '', setId: set.id }
+      const contained = folded.endsWith(` ${key}`) || folded.startsWith(`${key} `)
+      if (contained && (!best || key.length > best.key.length)) best = { set, key }
+    }
+  }
+  if (!best) return { name: trimmed, setId: null }
+  const name = trimmed
+    .replace(new RegExp(best.set.nameEs.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '')
+    .replace(new RegExp(best.set.nameEn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '')
+    .replace(new RegExp(`\\b${best.set.id}\\b`, 'i'), '')
+    .trim()
+  return { name, setId: best.set.id }
+}
+
+export async function fetchCardHits(
+  query: string,
+  sets: BilingualSet[],
+  exploreLang: ExploreLanguage,
+  cardLang: CardLanguage,
+): Promise<CardHit[]> {
+  const resolved = resolveSearch(query, sets)
+  if (resolved.name.length < 2 && !resolved.setId) return []
+  const catalogQuery = resolved.setId ? resolved.name : query.trim()
+  if (catalogQuery.length < 2 && !resolved.setId) return []
+  return exploreLang === 'jp'
+    ? searchJapaneseCards(catalogQuery, resolved.setId)
+    : searchCards(catalogQuery, resolved.setId, cardLang)
+}
+
+const PRINTED = /^(.*?)\s*#?([a-z]{0,4}\d{1,3}[a-z]?)\s*\/\s*[a-z]{0,3}?(\d{1,3})$/i
+const NUMBER_ONLY = /^#?([a-z]{0,4}\d{1,3}[a-z]?)$/i
+const MAX_SETS_BY_TOTAL = 8
+
+/** La búsqueda de Explorar, más lo que se copia de una carta en la mano: `80/128`, `Pikachu 23/128` o `151 205`. */
+export async function findPrintedCards(query: string, sets: BilingualSet[], language: CardLanguage): Promise<CardHit[]> {
+  const text = query.trim().replace(/\s+/g, ' ')
+  if (language === 'JP') return fetchCardHits(text, sets, 'jp', language)
+  const printed = PRINTED.exec(text)
+  if (printed) {
+    const [, name = '', number = '', total = ''] = printed
+    const ofTotal = sets.filter((set) => set.officialCount === Number(total) || set.cardCount === Number(total))
+    if (!name) return (await Promise.all(ofTotal.slice(0, MAX_SETS_BY_TOTAL).map((set) => cardsByNumber(set, number)))).flat()
+    const hits = (await fetchCardHits(name, sets, 'western', language)).filter((hit) => sameCollectorNumber(hit.localId, number))
+    const inTotal = (hit: CardHit) => ofTotal.some((set) => set.id === hit.setId)
+    return [...hits.filter(inTotal), ...hits.filter((hit) => !inTotal(hit))]
+  }
+  const resolved = resolveSearch(text, sets)
+  const number = NUMBER_ONLY.exec(resolved.name)?.[1]
+  const set = resolved.setId ? sets.find((item) => item.id === resolved.setId) : null
+  if (set && number) return cardsByNumber(set, number)
+  return fetchCardHits(text, sets, 'western', language)
+}
+
+async function cardsByNumber(set: BilingualSet, number: string): Promise<CardHit[]> {
+  const { cards } = await getSetCards(set.id).catch(() => ({ cards: [] }))
+  return cards
+    .filter((card) => sameCollectorNumber(card.localId, number))
+    .map((card) => hitFromSetCard(card, set.id, { es: set.nameEs || set.nameEn, en: set.nameEn }))
+}

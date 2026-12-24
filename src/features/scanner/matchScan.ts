@@ -44,6 +44,12 @@ export type ScanRead = {
   unlimited: boolean
 }
 
+/** `Mew` con número `VMAX` es `Mew VMAX` sin número: el lector a veces parte ahí el nombre. */
+export function joinSuffix(name: string, number: string | null): { name: string; number: string | null } {
+  if (!name || !/^(v|vmax|vstar|v-union|ex|gx|break|lv\.?x)$/i.test(number ?? '')) return { name, number }
+  return { name: `${name} ${number}`, number: null }
+}
+
 /** Los dígitos deciden el aniversario; el sello, si es la Colección Clásica. Sin dígitos, un sello dudoso no cuenta. */
 export function readStamp(digits: unknown, stamp: unknown, confidence: unknown): ScanStamp | null {
   const named = cleanStamp(stamp)
@@ -194,7 +200,8 @@ export async function decideMatch(
     if (stamped && backed && !regular) {
       // La mejor de cada set va primero: un nombre repetido (30 Pikachus) no debe tapar las otras opciones.
       // Si el número no la confirma, sus hermanas del mismo set quedan justo al lado para comparar.
-      const siblings = certain ? [] : ranked.filter((hit) => hit.setId === stamped.setId).slice(0, MAX_SIBLINGS + 1)
+      // También las del otro aniversario: 25 y 30 se confunden con el brillo y van antes que una promo cualquiera.
+      const siblings = certain ? [] : ranked.filter((hit) => ranked.filter((item) => item.setId === hit.setId).indexOf(hit) <= MAX_SIBLINGS)
       const leaders = ranked.filter(
         (hit, index) =>
           isClassicSet(hit.setId) || siblings.includes(hit) || ranked.findIndex((item) => item.setId === hit.setId) === index,
@@ -521,7 +528,7 @@ export function yearOfSet(setId: string): 30 | 25 {
   return setId.startsWith('30th') ? 30 : 25
 }
 
-function isClassicSet(setId: string): boolean {
+export function isClassicSet(setId: string): boolean {
   return CLASSIC_REPRINT_SETS.includes(setId)
 }
 
@@ -582,7 +589,7 @@ async function loadOneSet(name: string, setId: string): Promise<CardHit[]> {
   return matchNamesInSet(fallback, name)
 }
 
-function matchNamesInSet(hits: CardHit[], name: string): CardHit[] {
+export function matchNamesInSet(hits: CardHit[], name: string): CardHit[] {
   const full = normalizeCardName(name)
   if (!full) return []
   const exact = hits.filter((hit) => hitNames(hit).some((candidate) => normalizeCardName(candidate) === full))

@@ -1,4 +1,4 @@
-import { ChevronDown, Undo2 } from 'lucide-react'
+import { ChevronDown, LoaderCircle, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
@@ -20,19 +20,21 @@ import { PRO_PAGE_CARDS } from '../../services/subscription'
 import { SUBSCRIPTION_PATH } from '../subscription/checkoutReturn'
 import { useSubscription } from '../subscription/useSubscription'
 import { applyContinuousFocus, applyResolution, applyTorch, readCameraCaps, refocusTrack } from './camera'
-import { captureFile, captureGuide, capturePage, capturePageFile, cropFromPage, guideLuma, lumaVariance, meanAbsDiff, type PageShot } from './crop'
+import { captureFile, captureGuide, capturePage, capturePageFile, cropFromPage, guideLuma, lumaVariance, meanAbsDiff, type CardShot, type PageShot } from './crop'
 import { eachLimited } from './pageBox'
 import {
   applyTodayPrice,
   batchCounts,
+  batchTotal,
+  chooseCard,
   forgetScanBatch,
-  languageForCard,
   lastScanGroup,
   paidOf,
   paidText,
   readyToAdd,
   recallScanBatch,
   rememberScanBatch,
+  replaceWithCards,
   saveScanItems,
   settlePage,
   todayPrice,
@@ -40,7 +42,9 @@ import {
   type ScanItem,
   type VariantChoice,
 } from './scanBatch'
-import { matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanMatch, type ScanRead } from './matchScan'
+import { joinSuffix, matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanMatch, type ScanRead } from './matchScan'
+import { ScanSearch } from './ScanSearch'
+import { CARD_COOLDOWN_MS, createShutter, MAX_PENDING_PAGES, PAGE_COOLDOWN_MS, type Shutter } from './shutter'
 import { settleSets, type PageCard as SettledCard } from './pageConsensus'
 
 const STABLE_DIFF = 28
@@ -64,11 +68,9 @@ type Quote = { rarity: string; priceMxn: number | null; variants: VariantChoice[
 export function ScannerPanel({
   onClose,
   onOpenCard,
-  onSearchCatalog,
 }: {
   onClose: () => void
   onOpenCard: (cardId: string, language: CardLanguage | null, preview?: CardPreview | null) => void
-  onSearchCatalog: (query: string) => void
 }) {
   const { cardLang, currency } = usePreferences()
   const { session } = useActiveBinder()
@@ -85,7 +87,13 @@ export function ScannerPanel({
   const [screen, setScreen] = useState<Screen>(() => (items.length > 0 ? 'review' : 'camera'))
   const [auto, setAuto] = useState(false)
   const [mode, setMode] = useState<ScanMode>('card')
-  const [pageBusy, setPageBusy] = useState(false)
+  /** Se está tomando la foto o acaba de tomarse. */
+  const [shutterBusy, setShutterBusy] = useState(false)
+  /** Hojas enviadas que aún no devuelven sus cartas. */
+  const [pendingPages, setPendingPages] = useState(0)
+  const pendingPagesRef = useRef(0)
+  const shutterRef = useRef<Shutter | null>(null)
+  const shutter = (shutterRef.current ??= createShutter(setShutterBusy))
   const [offerPro, setOfferPro] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
   const [torchAvailable, setTorchAvailable] = useState(false)
@@ -113,8 +121,11 @@ export function ScannerPanel({
   const detail = items.find((item) => item.id === detailId) ?? null
   const resolved = items.filter(readyToAdd)
   const batchCount = resolved.reduce((sum, item) => sum + item.quantity, 0)
-  const totalMxn = resolved.reduce((sum, item) => sum + (item.priceMxn ?? 0) * item.quantity, 0)
+  const totalMxn = batchTotal(items)
   const canNext = resolved.length > 0
+  /** Con dos hojas en análisis se espera a que termine una. */
+  const pagesFull = page && pendingPages >= MAX_PENDING_PAGES
+  const shutterLocked = shutterBusy || pagesFull
   const reading = items.some((item) => item.status === 'reading')
   const counts = batchCounts(items)
   const lastGroup = lastScanGroup(items)
@@ -129,13 +140,12 @@ export function ScannerPanel({
   )
   const detailModal = detail ? (
     <ScanDetail
+      key={detail.id}
       item={detail}
+      currency={currency}
+      fx={fx}
       onClose={() => setDetailId(null)}
       onChoose={(hit) => void chooseCandidate(detail, hit)}
-      onSearch={() => {
-        const query = detail.read?.name || selectedHit(detail)?.name || ''
-        if (query) onSearchCatalog(query)
-      }}
     />
   ) : null
 
@@ -265,7 +275,7 @@ export function ScannerPanel({
           stableFor = 0
         } else {
           stableFor += elapsed
-          if (stableFor >= AUTO_STABLE_MS && lumaVariance(sample) >= MIN_LUMA_VARIANCE) {
+          if (stableFor >= AUTO_STABLE_MS && shutter.ready() && lumaVariance(sample) >= MIN_LUMA_VARIANCE) {
             stableFor = 0
             lastCaptured = sample
             lockedAt = now
@@ -278,7 +288,7 @@ export function ScannerPanel({
         stableFor = 0
       } else {
         stableFor += elapsed
-        if (stableFor >= AUTO_STABLE_MS && lumaVariance(sample) >= MIN_LUMA_VARIANCE) {
+        if (stableFor >= AUTO_STABLE_MS && shutter.ready() && lumaVariance(sample) >= MIN_LUMA_VARIANCE) {
           stableFor = 0
           lastCaptured = sample
           lockedAt = now
@@ -296,20 +306,14 @@ export function ScannerPanel({
   async function captureFromCamera(source: 'auto' | 'manual' = 'manual') {
     const video = videoRef.current
     const frame = frameRef.current
-    if (!video || !frame || !cameraReady) return
+    if (!video || !frame || !cameraReady || !shutter.ready()) return
     setTrayOpen(false)
     if (page) {
       await readPage(() => capturePage(video, frame))
       return
     }
     if (source === 'auto') setAwaitingSwap(true)
-    navigator.vibrate?.(25)
-    try {
-      const shot = await captureGuide(video, frame)
-      await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl, source)
-    } catch (error) {
-      setNotice(scanErrorMessage(error, 'No pude capturar la carta.'))
-    }
+    await readCard(() => captureGuide(video, frame), source, 'No pude capturar la carta.')
   }
 
   async function captureFromFile(file: File) {
@@ -317,20 +321,27 @@ export function ScannerPanel({
       await readPage(() => capturePageFile(file))
       return
     }
-    navigator.vibrate?.(25)
-    try {
-      const shot = await captureFile(file)
-      await readShot(shot.cardBase64, shot.cornerBase64, shot.previewUrl, 'manual')
-    } catch (error) {
-      setNotice(scanErrorMessage(error, 'No pude leer esa foto.'))
-    }
+    await readCard(() => captureFile(file), 'manual', 'No pude leer esa foto.')
   }
 
-  async function readShot(cardImageBase64: string, cornerImageBase64: string, previewUrl: string, source: 'auto' | 'manual') {
+  /** El disparador queda libre cuando la carta ya está en el lote; la lectura sigue aparte. */
+  async function readCard(capture: () => Promise<CardShot>, source: 'auto' | 'manual', failed: string) {
     const id = newItemId()
-    setItems((current) => [...current, { ...blankItem(id, previewUrl, langRef.current), scanGroupId: id }])
+    let shot: CardShot | null
     try {
-      const read = await scanCard(cardImageBase64, cornerImageBase64)
+      shot = await shutter.shoot(CARD_COOLDOWN_MS, async () => {
+        navigator.vibrate?.(25)
+        const taken = await capture()
+        setItems((current) => [...current, { ...blankItem(id, taken.previewUrl, langRef.current), scanGroupId: id }])
+        return taken
+      })
+    } catch (error) {
+      setNotice(scanErrorMessage(error, failed))
+      return
+    }
+    if (!shot) return
+    try {
+      const read = await scanCard(shot.cardBase64, shot.cornerBase64)
       console.info('[scan-card]', { stamp: read.stamp, name: read.name, number: read.number, totalInSet: read.totalInSet, language: read.language })
       showRemaining(read)
       await resolveRead(id, read, source)
@@ -373,6 +384,7 @@ export function ScannerPanel({
   async function applyMatch(id: string, read: ScanRead, matched: ScanMatch, readLanguage: CardLanguage) {
     const language = matched.selected && isJapaneseCardId(matched.selected.id) ? 'JP' : readLanguage
     const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
+    if (itemsRef.current.find((item) => item.id === id)?.chosen) return
     patchItem(id, {
       status: 'ready',
       read,
@@ -390,15 +402,25 @@ export function ScannerPanel({
 
   /** Una foto con varias cartas: cada una entra al lote por separado, con su propio recorte. */
   async function readPage(capture: () => Promise<PageShot>) {
-    if (pageBusy) return
-    navigator.vibrate?.(25)
-    setPageBusy(true)
-    setNotice('')
+    if (pendingPagesRef.current >= MAX_PENDING_PAGES) return
     const pageId = newItemId()
+    const group = { scanGroupId: pageId, fromPage: true }
+    let counted = false
+    const countPage = (change: 1 | -1) => {
+      counted = change === 1
+      pendingPagesRef.current += change
+      setPendingPages(pendingPagesRef.current)
+    }
     try {
-      const shot = await capture()
-      const group = { scanGroupId: pageId, fromPage: true }
-      setItems((current) => [...current, { ...blankItem(pageId, shot.previewUrl, langRef.current), ...group }])
+      const shot = await shutter.shoot(PAGE_COOLDOWN_MS, async () => {
+        navigator.vibrate?.(25)
+        setNotice('')
+        countPage(1)
+        const taken = await capture()
+        setItems((current) => [...current, { ...blankItem(pageId, taken.previewUrl, langRef.current), ...group }])
+        return taken
+      })
+      if (!shot) return
       const result = await scanPage(shot.pageBase64)
       showRemaining(result)
       // Quitó la foto del lote mientras se analizaba.
@@ -415,8 +437,8 @@ export function ScannerPanel({
         found.forEach(({ item }) => URL.revokeObjectURL(item.previewUrl))
         return
       }
-      dropItem(pageId)
-      setItems((current) => [...current, ...found.map((entry) => entry.item)])
+      URL.revokeObjectURL(shot.previewUrl)
+      setItems((current) => replaceWithCards(current, pageId, found.map((entry) => entry.item)))
       setNotice(`${found.length === 1 ? 'Encontré 1 carta' : `Encontré ${found.length} cartas`}. Compáralas con tu página antes de guardar.`)
       const settled: (SettledCard & { id: string })[] = []
       await eachLimited(found, PAGE_LOOKUPS, async ({ item, read }) => {
@@ -434,7 +456,7 @@ export function ScannerPanel({
       if (error instanceof ScanQuotaError) setRemaining(0)
       setNotice(scanErrorMessage(error, 'No pude leer la página.'))
     } finally {
-      setPageBusy(false)
+      if (counted) countPage(-1)
     }
   }
 
@@ -445,7 +467,7 @@ export function ScannerPanel({
       matches.map(async (match, index) => {
         const card = cards[index]!
         const current = itemsRef.current.find((item) => item.id === card.id)
-        if (!match || !current || current.selectedId !== (card.match.selected?.id ?? null)) return
+        if (!match || !current || current.chosen || current.selectedId !== (card.match.selected?.id ?? null)) return
         await applyMatch(card.id, card.read, match, current.language).catch(() => undefined)
       }),
     )
@@ -551,11 +573,12 @@ export function ScannerPanel({
   }
 
   async function chooseCandidate(item: ScanItem, hit: CardHit) {
-    const confidence = 'high'
-    const language = languageForCard(hit.id, item.language, cardLang)
-    patchItem(item.id, { selectedId: hit.id, language, confidence, status: 'ready', message: '', priceMxn: null })
+    const chosen = chooseCard(item, hit, cardLang)
+    setItems((current) => current.map((entry) => (entry.id === item.id ? chooseCard(entry, hit, cardLang) : entry)))
     try {
-      const quote = await loadQuote(hit.id, language, fx)
+      const quote = await loadQuote(hit.id, chosen.language, fx)
+      // Eligió otra mientras llegaba el precio.
+      if (itemsRef.current.find((entry) => entry.id === item.id)?.selectedId !== hit.id) return
       patchItem(item.id, { priceMxn: quote.priceMxn, variants: quote.variants, variant: quote.variant, rarity: quote.rarity })
     } catch {
       patchItem(item.id, { message: 'No pude cargar el precio de esa carta.' })
@@ -690,7 +713,12 @@ export function ScannerPanel({
       {/* El marco vive entre el encabezado y los controles: nada lo tapa mientras la bandeja está cerrada. */}
       <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+3.75rem)] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+12rem)] flex flex-col items-center justify-center px-4">
         <div className="z-10 mb-2 flex max-w-[92vw] flex-col items-center gap-1 text-center text-[11px]">
-          {notice ? (
+          {shutterLocked ? (
+            <p className="flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1 text-white" role="status">
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              {page ? 'Procesando hoja…' : 'Procesando carta…'}
+            </p>
+          ) : notice ? (
             <p className="rounded-2xl bg-black/70 px-3 py-1 text-[#ffb4a4]" role="alert">
               {notice}
             </p>
@@ -833,7 +861,7 @@ export function ScannerPanel({
         ) : null}
         <div className="grid grid-cols-3 items-center">
           <div>
-            <button type="button" disabled={page && pageBusy} onClick={() => fileRef.current?.click()} className="rounded-full bg-white/10 px-3 py-2 text-xs disabled:opacity-40" aria-label="Galería">
+            <button type="button" disabled={shutterLocked} onClick={() => fileRef.current?.click()} className="rounded-full bg-white/10 px-3 py-2 text-xs disabled:opacity-40" aria-label="Galería">
               Galería
             </button>
             <input
@@ -855,11 +883,14 @@ export function ScannerPanel({
               event.stopPropagation()
               void captureFromCamera()
             }}
-            disabled={!cameraReady || (page && pageBusy)}
-            className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-white/85 disabled:opacity-40"
+            disabled={!cameraReady || shutterLocked}
+            aria-busy={shutterLocked}
+            className={`mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-white/85 ${shutterLocked ? '' : 'disabled:opacity-40'}`}
             aria-label="Capturar"
           >
-            <span className="h-14 w-14 rounded-full bg-white" />
+            <span className={`grid h-14 w-14 place-items-center rounded-full ${shutterLocked ? 'bg-white/25' : 'bg-white'}`}>
+              {shutterLocked ? <LoaderCircle className="h-8 w-8 animate-spin text-white" aria-hidden /> : null}
+            </span>
           </button>
           <div className="flex justify-end">
             <button
@@ -938,16 +969,47 @@ function TrayCard({
 
 function ScanDetail({
   item,
+  currency,
+  fx,
   onClose,
   onChoose,
-  onSearch,
 }: {
   item: ScanItem
+  currency: DisplayCurrency
+  fx: FxRates
   onClose: () => void
   onChoose: (hit: CardHit) => void
-  onSearch: () => void
 }) {
   const hit = selectedHit(item)
+  const [searching, setSearching] = useState(false)
+  const visible = useVisibleArea(searching)
+  if (searching) {
+    return (
+      <div
+        style={visible ?? undefined}
+        className="fixed inset-x-0 top-0 z-[60] flex h-dvh items-end bg-black/70 pt-[max(0.75rem,env(safe-area-inset-top))] sm:items-center sm:justify-center"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Buscar carta"
+      >
+        <div className="flex h-full max-h-[48rem] w-full max-w-lg flex-col rounded-t-3xl bg-ink px-4 pt-3 pb-[env(safe-area-inset-bottom)] text-paper sm:rounded-3xl">
+          <ScanSearch
+            initialQuery={item.read?.name || hit?.name || ''}
+            language={item.language}
+            previewUrl={item.previewUrl}
+            currency={currency}
+            fx={fx}
+            onBack={() => setSearching(false)}
+            onClose={onClose}
+            onPick={(picked) => {
+              onChoose(picked)
+              setSearching(false)
+            }}
+          />
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="fixed inset-0 z-[60] flex items-end bg-black/70 sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-label="Detalle de escaneo">
       <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-ink p-4 text-paper sm:rounded-3xl">
@@ -1012,12 +1074,30 @@ function ScanDetail({
             </button>
           ))}
         </div>
-        <button type="button" onClick={onSearch} className="mt-4 w-full border border-line py-2 font-display tracking-wide uppercase">
+        <button type="button" onClick={() => setSearching(true)} className="mt-4 w-full border border-line py-2 font-display tracking-wide uppercase">
           Buscar manualmente
         </button>
       </div>
     </div>
   )
+}
+
+/** La parte de la pantalla que deja libre el teclado. En iOS `dvh` no lo descuenta. */
+function useVisibleArea(active: boolean): { top: number; height: number } | null {
+  const [area, setArea] = useState<{ top: number; height: number } | null>(null)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!active || !viewport) return
+    const update = () => setArea({ top: viewport.offsetTop, height: viewport.height })
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    return () => {
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+    }
+  }, [active])
+  return area
 }
 
 function ReviewRow({
@@ -1278,8 +1358,7 @@ function toScanRead(body: ScanBody): ScanRead {
   const game = String(body?.game ?? '').toLowerCase().includes('pokemon') ? 'pokemon' : 'other'
   return {
     game,
-    name: typeof body?.name === 'string' ? body.name.trim() : '',
-    number: cleanNumber(body?.number),
+    ...joinSuffix(typeof body?.name === 'string' ? body.name.trim() : '', cleanNumber(body?.number)),
     totalInSet: positiveInt(body?.totalInSet),
     setCode: cleanSetCode(body?.setCode),
     hp: positiveInt(body?.hp),

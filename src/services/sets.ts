@@ -906,6 +906,13 @@ function mediaKey(setCode: string, market: 'jp' | 'western'): string {
   return market === 'jp' ? `jp:${key}` : key
 }
 
+/** TCGdex dice `McDonald's Collection 2014` y TCGplayer `McDonald's Promos 2014`. TCGdex no tiene ninguna de esas fotos. */
+export function marketSetName(setNameEn: string): string {
+  const year = /^McDonald['’]s Collection (\d{4})$/i.exec(setNameEn.trim())?.[1]
+  if (!year) return setNameEn
+  return year === '2021' ? "McDonald's 25th Anniversary Promos" : `McDonald's Promos ${year}`
+}
+
 async function fetchMedia(
   setCode: string,
   setNameEn: string,
@@ -921,7 +928,7 @@ async function fetchMedia(
     }>('tcgcsv-prices', {
       mode: 'media',
       setCode,
-      setNameEn,
+      setNameEn: marketSetName(setNameEn),
       needCover,
       needCards,
       ...(market === 'jp' ? { market: 'jp', lang: 'ja' } : {}),

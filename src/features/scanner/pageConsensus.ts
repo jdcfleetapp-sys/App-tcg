@@ -1,11 +1,16 @@
+import { REPRINTED_NUMBERS } from '../../data/classicReprints'
+import { getSetCards } from '../../services/sets'
 import { getBilingualSets, type CardHit } from '../../services/tcgdex'
 import {
   anniversaryOf,
   codeScore,
+  hitFromSetCard,
   hydrateMatch,
   isAnniversarySet,
+  isClassicSet,
   loadSetAbbreviation,
   loadSetNameHits,
+  matchNamesInSet,
   rankByHints,
   sameCollectorNumber,
   totalScore,
@@ -15,31 +20,116 @@ import {
 } from './matchScan'
 
 export type PageCard = { read: ScanRead; match: ScanMatch }
+type Year = 30 | 25
+export type AnniversaryCards = Record<Year, CardHit[]>
 
 const MIN_VOTES = 3
+/** Cuántas cartas del set de la página se ofrecen antes que las demás. */
+const PAGE_CHOICES = 9
+/** El set principal va primero; luego su Colección Clásica. */
+const YEAR_SETS: Record<Year, string[]> = { 30: ['30th', '30th-c'], 25: ['cel25', 'cel25cc'] }
+const PRINTED_TOTALS: Record<string, number[]> = { '30th': [128, 161], '30th-c': [30], cel25: [25], cel25cc: [25] }
+
+const siblingOf = (year: Year): Year => (year === 30 ? 25 : 30)
 
 /** `30th` y `30th-c` llevan el mismo sello: cuentan juntas. */
 function familyOf(setId: string): string {
   return isAnniversarySet(setId) ? `sello-${yearOfSet(setId)}` : setId
 }
 
-/**
- * El set, o los del mismo sello, de al menos la mitad de la página y tres cartas. Cuentan las confirmadas y
- * las que muestran su sello aunque no se lea el número. Una lectura repetida no vota: pudo copiar a la vecina.
- */
-export function dominantSets(cards: PageCard[]): string[] {
-  const votes = new Map<string, Map<string, number>>()
-  for (const { read, match } of cards) {
-    const setId = match.selected?.setId
-    if (!setId || read.repeated) continue
-    const year = anniversaryOf(read.stamp)
-    const stamped = year != null && isAnniversarySet(setId) && yearOfSet(setId) === year
-    if (match.confidence !== 'high' && !stamped) continue
-    const sets = votes.get(familyOf(setId)) ?? new Map<string, number>()
-    sets.set(setId, (sets.get(setId) ?? 0) + 1)
-    votes.set(familyOf(setId), sets)
+/** Las cartas de ambos aniversarios. Null si falta un set: sin él no se puede decir que una carta no existe ahí. */
+async function loadAnniversaryCards(): Promise<AnniversaryCards | null> {
+  try {
+    const load = async (year: Year) =>
+      (
+        await Promise.all(
+          YEAR_SETS[year].map(async (setId) => {
+            const { cards } = await getSetCards(setId)
+            if (cards.length === 0) throw new Error(`Sin cartas de ${setId}`)
+            return cards.map((card) => hitFromSetCard(card, setId))
+          }),
+        )
+      ).flat()
+    const [thirty, twentyFive] = await Promise.all([load(30), load(25)])
+    return { 30: thirty, 25: twentyFive }
+  } catch {
+    return null
   }
-  const ranked = [...votes.values()]
+}
+
+/** Nombre y número (con su denominador, si se leyó) son de una carta que existe entre esas. */
+function printExists(read: ScanRead, hits: CardHit[]): boolean {
+  const number = read.number
+  if (!number) return false
+  return hits.some((hit) => {
+    // Las clásicas llevan impreso el número de la carta original.
+    if (isClassicSet(hit.setId) && read.totalInSet && REPRINTED_NUMBERS.has(`${number}/${read.totalInSet}`)) return true
+    return sameCollectorNumber(hit.localId, number) && (!read.totalInSet || PRINTED_TOTALS[hit.setId]?.includes(read.totalInSet) === true)
+  })
+}
+
+/**
+ * De qué aniversario es cada carta según el catálogo, no según los dígitos del sello: con brillo, 25 y 30 se
+ * confunden, y el lector completa entonces `CEL` y `/25` en toda la hoja. Comfey solo existe en el 30.º, y
+ * cuatro Pikachus distintos no caben en Celebrations, que tiene uno. Null si la carta no lo decide.
+ */
+function provenYears(cards: PageCard[], catalog: AnniversaryCards | null): (Year | null)[] {
+  if (!catalog) return cards.map(() => null)
+  const rows = cards.map(({ read }) => {
+    const year = anniversaryOf(read.stamp)
+    if (!year || !read.name || read.repeated) return null
+    const hits = { 30: matchNamesInSet(catalog[30], read.name), 25: matchNamesInSet(catalog[25], read.name) }
+    return { year, hits, name: read.name.toLowerCase(), impossible: Boolean(read.number) && !printExists(read, hits[year]), read }
+  })
+  return rows.map((row) => {
+    if (!row) return null
+    const { hits, year, read } = row
+    if (hits[30].length === 0 || hits[25].length === 0) return hits[30].length ? 30 : hits[25].length ? 25 : null
+    const real = { 30: printExists(read, hits[30]), 25: printExists(read, hits[25]) }
+    if (real[30] !== real[25]) return real[30] ? 30 : 25
+    const misread = rows.filter((other) => other?.impossible && other.year === year && other.name === row.name).length
+    const other = siblingOf(year)
+    return row.impossible && misread > hits[year].length && misread <= hits[other].length ? other : null
+  })
+}
+
+/**
+ * El set, o los del mismo sello, de al menos la mitad de la página y tres cartas. Cuentan las confirmadas, las
+ * que el catálogo solo permite en ese aniversario y las que muestran su sello aunque no se lea el número. Una
+ * lectura repetida no vota: pudo copiar a la vecina.
+ */
+export function dominantSets(cards: PageCard[], catalog: AnniversaryCards | null = null): string[] {
+  const proven = provenYears(cards, catalog)
+  const votes: { setId: string; firm: boolean }[] = []
+  cards.forEach(({ read, match }, index) => {
+    if (read.repeated) return
+    const year = proven[index]
+    const selected = match.selected
+    if (year && match.confidence !== 'high') {
+      const setId = selected && isAnniversarySet(selected.setId) && yearOfSet(selected.setId) === year ? selected.setId : YEAR_SETS[year][0]!
+      votes.push({ setId, firm: true })
+      return
+    }
+    if (!selected) return
+    const stamp = anniversaryOf(read.stamp)
+    const stamped = stamp != null && isAnniversarySet(selected.setId) && yearOfSet(selected.setId) === stamp
+    if (match.confidence === 'high' || stamped) votes.push({ setId: selected.setId, firm: match.confidence === 'high' })
+  })
+
+  // Con tres cartas probadas de un aniversario y ninguna del otro, los sellos sueltos del otro son del mismo reflejo.
+  const firmOf = (year: Year) => votes.filter((vote) => vote.firm && familyOf(vote.setId) === `sello-${year}`).length
+  const lead = ([30, 25] as const).find((year) => firmOf(year) >= MIN_VOTES && firmOf(siblingOf(year)) === 0)
+  const counted = votes.map(({ setId }) =>
+    lead && familyOf(setId) === `sello-${siblingOf(lead)}` ? YEAR_SETS[lead][0]! : setId,
+  )
+
+  const families = new Map<string, Map<string, number>>()
+  for (const setId of counted) {
+    const sets = families.get(familyOf(setId)) ?? new Map<string, number>()
+    sets.set(setId, (sets.get(setId) ?? 0) + 1)
+    families.set(familyOf(setId), sets)
+  }
+  const ranked = [...families.values()]
     .map((sets) => ({ sets, count: [...sets.values()].reduce((sum, count) => sum + count, 0) }))
     .sort((left, right) => right.count - left.count)
   const [first, second] = ranked
@@ -48,52 +138,96 @@ export function dominantSets(cards: PageCard[]): string[] {
 }
 
 /**
- * Lleva al set de la página las cartas dudosas, que por el brillo cayeron en otra expansión. Una carta con
- * sello, denominador, código o número legibles de otro set no se toca. Null donde no hay nada que cambiar.
+ * Lleva al set de la página las cartas dudosas, que por el brillo cayeron en otra expansión, y las que leyeron
+ * el sello del aniversario hermano. Una carta cuyo número y denominador existen en otro set no cambia. Null
+ * donde no hay nada que cambiar.
  */
 export async function settleSets(cards: PageCard[]): Promise<(ScanMatch | null)[]> {
-  const setIds = dominantSets(cards)
+  const catalog = cards.some(({ read }) => anniversaryOf(read.stamp)) ? await loadAnniversaryCards() : null
+  const setIds = dominantSets(cards, catalog)
   if (setIds.length === 0) return cards.map(() => null)
+  const pageYear = isAnniversarySet(setIds[0]!) ? yearOfSet(setIds[0]!) : null
   const sets = await getBilingualSets().catch(() => [])
   const infoOf = (setId: string) => sets.find((set) => set.id === setId)
   const abbreviations = await Promise.all(setIds.map(loadSetAbbreviation))
   const taken = new Set(cards.filter(({ match }) => match.confidence === 'high').map(({ match }) => match.selected?.id))
+  const proven = provenYears(cards, catalog)
+  /** Al menos tres cartas de la hoja leyeron un aniversario que el catálogo descarta: ese dígito no es confiable aquí. */
+  const stampMisread = cards.filter(({ read }, index) => proven[index] === pageYear && anniversaryOf(read.stamp) !== pageYear).length >= MIN_VOTES
 
   const totalIn = (read: ScanRead, setId: string) =>
     totalScore(read, setId, infoOf(setId)?.officialCount ?? null, infoOf(setId)?.cardCount ?? null)
+  const printedIn = (read: ScanRead, hit: CardHit | null) =>
+    hit != null && totalIn(read, hit.setId) > 0 && sameCollectorNumber(hit.localId, read.number ?? '')
 
   /** Lo impreso dice con claridad que es de otra expansión. */
   const belongsElsewhere = (read: ScanRead, selected: CardHit | null): boolean => {
-    if (read.totalInSet && !setIds.some((setId) => totalIn(read, setId) > 0)) {
-      const printed = selected != null && totalIn(read, selected.setId) > 0 && sameCollectorNumber(selected.localId, read.number ?? '')
-      if (printed || !read.unsure) return true
-    }
+    if (read.totalInSet && !setIds.some((setId) => totalIn(read, setId) > 0) && (printedIn(read, selected) || !read.unsure)) return true
     if (!read.setCode || read.unsure) return false
     return !setIds.some((setId, index) => codeScore(read.setCode, setId, abbreviations[index] ?? null, [infoOf(setId)?.nameEn, infoOf(setId)?.nameEs]) > 0)
   }
 
+  const label = (hit: CardHit): CardHit => {
+    const info = infoOf(hit.setId)
+    return info ? { ...hit, setName: info.nameEs || info.nameEn, setNameEs: info.nameEs ?? null, setNameEn: info.nameEn ?? null } : hit
+  }
+  const rest = (hits: CardHit[], match: ScanMatch) => match.candidates.filter((hit) => !hits.some((item) => item.id === hit.id))
+
   return Promise.all(
     cards.map(async ({ read, match }) => {
       const selected = match.selected
-      if (match.confidence === 'high' || read.stamp || read.nameJa || read.language === 'JP' || !read.name) return null
+      if (read.nameJa || read.language === 'JP' || !read.name) return null
+      const stampYear = anniversaryOf(read.stamp)
+      const sibling = pageYear != null && stampYear != null && stampYear !== pageYear
+
+      if (sibling && catalog) {
+        if (selected && isAnniversarySet(selected.setId) && yearOfSet(selected.setId) === pageYear) return null
+        if (selected && !isAnniversarySet(selected.setId) && printedIn(read, selected)) return null
+        const hits = matchNamesInSet(catalog[pageYear], read.name).map(label)
+        if (hits.length === 0) return null
+        // El denominador del otro aniversario se respeta si esa carta existe con ese número (Lunala 15/25, no 9/25).
+        const explicit = !read.unsure && read.totalInSet != null && printExists(read, matchNamesInSet(catalog[stampYear], read.name))
+        if (explicit && !stampMisread) return null
+        const ranked = await rankForPage(hits, read)
+        if (explicit && selected) {
+          const options = ranked.slice(0, PAGE_CHOICES)
+          return hydrateMatch({ selected, confidence: 'review', candidates: [selected, ...options, ...rest([selected, ...options], match)].slice(0, 12) })
+        }
+        return settle(ranked, read, match)
+      }
+
+      if (match.confidence === 'high' || read.stamp) return null
       if (selected && setIds.includes(selected.setId)) return null
       if (belongsElsewhere(read, selected)) return null
-      const hits = (await loadSetNameHits(read.name, setIds).catch(() => [])).map((hit) => {
-        const info = infoOf(hit.setId)
-        return info ? { ...hit, setName: info.nameEs || info.nameEn, setNameEs: info.nameEs ?? null, setNameEn: info.nameEn ?? null } : hit
-      })
+      const hits = (await loadSetNameHits(read.name, setIds).catch(() => [])).map(label)
       if (hits.length === 0) return null
-      const numbered = read.number ? hits.find((hit) => sameCollectorNumber(hit.localId, read.number ?? '')) : undefined
       // Un número legible que existe en otra expansión y no en la de la página también es evidencia.
-      if (!numbered && !read.unsure && read.number && selected && sameCollectorNumber(selected.localId, read.number)) return null
-      const freeFirst = [...hits.filter((hit) => !taken.has(hit.id)), ...hits.filter((hit) => taken.has(hit.id))]
-      const ranked = numbered ? [numbered, ...freeFirst.filter((hit) => hit !== numbered)] : await rankByHints(freeFirst, read)
-      const known = new Set(ranked.map((hit) => hit.id))
-      return hydrateMatch({
-        selected: ranked[0]!,
-        confidence: numbered && !read.unsure && !read.stampUnsure ? 'high' : 'review',
-        candidates: [...ranked.slice(0, 5), ...match.candidates.filter((hit) => !known.has(hit.id))].slice(0, 12),
-      })
+      const inPage = hits.some((hit) => sameCollectorNumber(hit.localId, read.number ?? ''))
+      if (!inPage && !read.unsure && read.number && selected && sameCollectorNumber(selected.localId, read.number)) return null
+      return settle(await rankForPage(hits, read), read, match)
     }),
   )
+
+  /** Primero la del número leído; si no hay, las que aún no salieron en la página, por PS y rareza. */
+  async function rankForPage(hits: CardHit[], read: ScanRead): Promise<CardHit[]> {
+    const numbered = numberedHit(hits, read)
+    const freeFirst = [...hits.filter((hit) => !taken.has(hit.id)), ...hits.filter((hit) => taken.has(hit.id))]
+    return numbered ? [numbered, ...freeFirst.filter((hit) => hit !== numbered)] : rankByHints(freeFirst, read)
+  }
+
+  function numberedHit(hits: CardHit[], read: ScanRead): CardHit | undefined {
+    return read.number ? hits.find((hit) => !isClassicSet(hit.setId) && sameCollectorNumber(hit.localId, read.number ?? '')) : undefined
+  }
+
+  function settle(ranked: CardHit[], read: ScanRead, match: ScanMatch): Promise<ScanMatch> {
+    const best = ranked[0]!
+    const sameNumber = numberedHit([best], read) != null
+    const totalAgrees = read.totalInSet ? totalIn(read, best.setId) > 0 : !read.unsure
+    const certain = sameNumber && totalAgrees && !read.stampUnsure && !read.repeated
+    return hydrateMatch({
+      selected: best,
+      confidence: certain ? 'high' : 'review',
+      candidates: [...ranked.slice(0, PAGE_CHOICES), ...rest(ranked, match)].slice(0, 12),
+    })
+  }
 }

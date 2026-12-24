@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Escáner: buscar sin salir, sello 25/30 corregido con el catálogo y disparador protegido
+
+- **Bloque:** Escáner, Buscar, Expansiones, Edge Functions, docs.
+- **Resumen:** `Buscar manualmente` abre el buscador dentro de `Detalle de escaneo`, con el nombre ya escrito, foto, set, número y precio. Acepta la carta como viene impresa (`80/128`, `Pikachu 23/128`, `151 205`). Al elegir una, reemplaza esa ranura, quita `Revisar`, actualiza el total y conserva `Tu foto`; una lectura que termine después no la cambia. En una hoja real del 30.º, Gemini leyó `25th`, `CEL` y `/25` en las siete cartas: ahora el catálogo decide el aniversario de la hoja (Comfey solo existe en el 30.º; varios Pikachus distintos no caben en Celebrations) y ese consenso corrige también el sello hermano, en ambos sentidos. Un denominador se respeta si esa carta existe con ese número (Lunala 15/25 sí, 9/25 no). Sin número confirmado siguen en `Revisar`, con las del set de la hoja primero. `Mew` con número `VMAX` se lee como `Mew VMAX`. Las 12 colecciones de McDonald's ya tienen foto: TCGdex no la publica y su nombre no cruzaba con el de TCGplayer. El disparador se bloquea al instante mientras toma la foto y hasta 1.5 s (1 s en `1 carta`), con `Procesando hoja…`; la siguiente hoja puede tomarse mientras la anterior se analiza, máximo dos a la vez. `scan-card` ya no debe deducir número, denominador ni código a partir del sello.
+- **Archivos:** `docs/CHANGELOG.md`, `src/App.tsx`, `src/features/scanner/ScanSearch.tsx`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/matchScan.ts`, `src/features/scanner/pageConsensus.test.ts`, `src/features/scanner/pageConsensus.ts`, `src/features/scanner/scanBatch.test.ts`, `src/features/scanner/scanBatch.ts`, `src/features/scanner/shutter.test.ts`, `src/features/scanner/shutter.ts`, `src/features/search/SearchPanel.tsx`, `src/features/search/catalogSearch.test.ts`, `src/features/search/catalogSearch.ts`, `src/services/sets.ts`, `supabase/functions/scan-card/index.ts`.
+
 ## 2026-12-24 — Escáner: consenso de set por página, sello siempre primero y fotos de Trainer Gallery
 
 - **Bloque:** Escáner, Expansiones, Buscar, Edge Functions, docs.

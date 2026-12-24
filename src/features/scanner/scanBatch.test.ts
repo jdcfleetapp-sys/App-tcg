@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   applyTodayPrice,
   batchCounts,
+  batchTotal,
+  chooseCard,
+  replaceWithCards,
   forgetScanBatch,
   languageForCard,
   lastScanGroup,
@@ -58,6 +61,38 @@ describe('guardar el lote', () => {
     await run()
     expect(stored).toEqual(['a', 'b', 'c'])
     expect(tray).toEqual([])
+  })
+})
+
+describe('cambiar una carta desde el buscador', () => {
+  const lunala = { ...(item('x').candidates[0] ?? {}), id: '30th-080', setId: '30th', name: 'Lunala' } as ScanItem['candidates'][number]
+
+  it('reemplaza esa ranura, conserva su foto, quita Revisar y actualiza el total', () => {
+    const wrong = item('b', { confidence: 'review', selectedId: 'cel25-15', previewUrl: 'blob:recorte', priceMxn: 900, quantity: 2, condition: 'LP', scanGroupId: 'p1' })
+    const lot = [item('a', { priceMxn: 100 }), wrong, item('c', { priceMxn: 50 })]
+    const total = batchTotal(lot)
+    const chosen = lot.map((card) => (card.id === 'b' ? chooseCard(card, lunala, 'ES-LATAM') : card))
+    expect(chosen.map((card) => card.id)).toEqual(['a', 'b', 'c'])
+    expect(chosen[1]).toMatchObject({ previewUrl: 'blob:recorte', selectedId: '30th-080', confidence: 'high', status: 'ready', chosen: true, quantity: 2, condition: 'LP', scanGroupId: 'p1', priceMxn: null })
+    expect(chosen[1]!.candidates[0]).toBe(lunala)
+    expect(batchCounts(lot).alerts - batchCounts(chosen).alerts).toBe(1)
+    expect(batchTotal(chosen)).toBe(total - 1800)
+    expect(batchTotal(chosen.map((card) => (card.id === 'b' ? { ...card, priceMxn: 30 } : card)))).toBe(total - 1800 + 60)
+  })
+
+  it('también arregla una ranura ilegible', () => {
+    const lot = [item('a', { status: 'error', selectedId: null, candidates: [], confidence: 'review', message: 'No pude leer esta carta.' })]
+    expect(batchCounts(lot.map((card) => chooseCard(card, lunala, 'EN')))).toEqual({ cards: 1, alerts: 0 })
+  })
+})
+
+describe('dos hojas en análisis a la vez', () => {
+  it('las cartas ocupan el lugar de su foto y deshacer quita la hoja más reciente', () => {
+    const lot = [item('foto1', { status: 'reading', scanGroupId: 'p1', fromPage: true }), item('foto2', { status: 'reading', scanGroupId: 'p2', fromPage: true })]
+    const second = replaceWithCards(lot, 'foto2', [item('c', { scanGroupId: 'p2' })])
+    const both = replaceWithCards(second, 'foto1', [item('a', { scanGroupId: 'p1' }), item('b', { scanGroupId: 'p1' })])
+    expect(both.map((card) => card.id)).toEqual(['a', 'b', 'c'])
+    expect(lastScanGroup(both)?.id).toBe('p2')
   })
 })
 

@@ -34,6 +34,8 @@ export type ScanItem = {
   /** Las cartas de un mismo disparo, para deshacerlo completo. Solo vive en este dispositivo. */
   scanGroupId?: string
   fromPage?: boolean
+  /** La persona eligió la carta: una lectura que termine después no la cambia. */
+  chosen?: boolean
 }
 
 /**
@@ -46,6 +48,37 @@ export function batchCounts(items: ScanItem[]): { cards: number; alerts: number 
     cards: unique.reduce((sum, item) => sum + (readyToAdd(item) ? Math.max(1, item.quantity) : 1), 0),
     alerts: unique.filter((item) => !readyToAdd(item) || item.confidence === 'review').length,
   }
+}
+
+/**
+ * La carta que la persona eligió, de las alternativas o del buscador. Queda confirmada y conserva su foto, su
+ * condición, su cantidad y su lugar en el lote. El precio anterior se quita: era de otra carta.
+ */
+export function chooseCard(item: ScanItem, hit: CardHit, fallback: CardLanguage): ScanItem {
+  return {
+    ...item,
+    selectedId: hit.id,
+    candidates: item.candidates.some((candidate) => candidate.id === hit.id) ? item.candidates : [hit, ...item.candidates],
+    language: languageForCard(hit.id, item.language, fallback),
+    confidence: 'high',
+    chosen: true,
+    status: 'ready',
+    message: '',
+    priceMxn: null,
+    variant: 'normal',
+    variants: [{ id: 'normal', label: 'Normal', priceMxn: null }],
+    rarity: undefined,
+  }
+}
+
+/** Las cartas de una página ocupan el lugar de su foto: con dos hojas en curso, el lote sigue en orden. */
+export function replaceWithCards(items: ScanItem[], pageId: string, cards: ScanItem[]): ScanItem[] {
+  return items.flatMap((item) => (item.id === pageId ? cards : [item]))
+}
+
+/** Valor de lo que se va a guardar. */
+export function batchTotal(items: ScanItem[]): number {
+  return items.filter(readyToAdd).reduce((sum, item) => sum + (item.priceMxn ?? 0) * item.quantity, 0)
 }
 
 /** El último disparo que sigue en el lote. */
