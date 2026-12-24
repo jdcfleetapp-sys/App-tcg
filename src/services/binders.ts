@@ -214,7 +214,13 @@ export async function getPublicBinder(slug: string): Promise<PublicBinderData | 
     name: String(row.name ?? ''),
     share_slug: String(row.share_slug ?? slug),
     ownerName: typeof row.owner_name === 'string' && row.owner_name ? row.owner_name : null,
-    cards: cards.map((card) => mapCard({ ...card, binder_id: '' })),
+    // Aunque la base llegara a mandarlos, estos tres datos nunca salen de aquí hacia una vista pública.
+    cards: cards.map((card) => ({
+      ...mapCard({ ...card, binder_id: '' }),
+      price_paid_mxn: null,
+      cert_number: null,
+      graded_value_mxn: null,
+    })),
   }
 }
 
@@ -281,6 +287,7 @@ export async function insertBinderCards(
   onProgress?.(0, total)
   for (let start = 0; start < rows.length; start += BINDER_CARD_BATCH) {
     const batch = rows.slice(start, start + BINDER_CARD_BATCH).map((input) => ({
+      ...(input.id ? { id: input.id } : {}),
       binder_id: input.binderId,
       card_id: input.cardId,
       language: input.language,
@@ -293,7 +300,10 @@ export async function insertBinderCards(
       cert_number: input.certNumber?.trim() || null,
       graded_value_mxn: input.gradedValueMxn ?? null,
     }))
-    const { error } = await supabase.from('binder_cards').insert(batch)
+    // Con id propio, repetir un lote que sí llegó no crea otra fila.
+    const { error } = rows.every((input) => input.id)
+      ? await supabase.from('binder_cards').upsert(batch, { onConflict: 'id', ignoreDuplicates: true })
+      : await supabase.from('binder_cards').insert(batch)
     if (error) throw failure(error)
     onProgress?.(Math.min(total, start + batch.length), total)
   }

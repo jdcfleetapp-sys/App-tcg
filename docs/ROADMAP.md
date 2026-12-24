@@ -17,6 +17,7 @@ Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si
 2. **Sprint 2A (Completado, `028`):** Watchlist visible con match en Mercado, filtro Estado/Ciudad y tipos de entrega, telemetría de vistas/clics para vendedores.
 3. **Sprint 2B (Completado, `029`):** fix de CORS en Workbox, banner y logo de tienda independientes de la foto personal, panel Admin de estadísticas (`get_admin_stats` + Vercel Web Analytics) y campana de notificaciones (`announcements` globales/notas de versión + `user_notifications` personales, preparada para push en Expo).
 4. **Sprint 2C (En curso, `031`, antes de Expo): Monetización v1.** Suscripción única `Kardexia PRO` ($79 MXN/mes) con Stripe Checkout + webhook, límites dinámicos, retiro por reembolso o disputa y activación manual en Admin (cortesías y SPEI). Visible solo para administradores hasta `VITE_PRO_PUBLIC=true`, con llaves reales. Falta resolver la facturación RESICO.
+   - **Pack Pre-Lanzamiento (Completado):** página de carpeta en una foto (PRO), importador de colecciones por CSV o lista pegada, y `Cuánto pagaste` con `Usar precio de hoy`.
 5. **Expo v1.0 (Android + iOS):** App nativa compartiendo el backend Supabase, cámara nativa, push notifications y Sign in with Apple.
 6. **Landing Page (`/`):** Portada comercial en `kardexia.app` ya con Web + App estables.
 7. **v1.1 (Web + App):**

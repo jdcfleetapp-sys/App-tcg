@@ -4,6 +4,8 @@ import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../cont
 import { usePreferences } from '../../context/PreferencesContext'
 import { formatDisplayAmount, type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
+import { SECONDARY_BUTTON } from '../../lib/formStyles'
+import { PaidField } from '../binders/PaidField'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { supabase } from '../../lib/supabase'
 import { preferredVariant, variantLabel, type CardVariantPrice } from '../../services/cardVariants'
@@ -20,12 +22,16 @@ import { applyContinuousFocus, applyResolution, applyTorch, readCameraCaps, refo
 import { captureFile, captureGuide, capturePage, capturePageFile, cropFromPage, guideLuma, lumaVariance, meanAbsDiff, type PageShot } from './crop'
 import { eachLimited } from './pageBox'
 import {
+  applyTodayPrice,
   forgetScanBatch,
   languageForCard,
+  paidOf,
+  paidText,
   readyToAdd,
   recallScanBatch,
   rememberScanBatch,
   saveScanItems,
+  todayPrice,
   type ScanItem,
   type VariantChoice,
 } from './scanBatch'
@@ -47,7 +53,7 @@ type Screen = 'camera' | 'review'
 type ScanMode = 'card' | 'page'
 type PageCard = { read: ScanRead; box: unknown }
 
-type Quote = { priceMxn: number | null; variants: VariantChoice[]; variant: string }
+type Quote = { rarity: string; priceMxn: number | null; variants: VariantChoice[]; variant: string }
 
 export function ScannerPanel({
   onClose,
@@ -346,6 +352,7 @@ export function ScannerPanel({
       priceMxn: quote?.priceMxn ?? null,
       variants: quote?.variants ?? [{ id: 'normal', label: 'Normal', priceMxn: null }],
       variant: quote?.variant ?? 'normal',
+      rarity: quote?.rarity,
       language,
       message: matched.selected ? '' : 'No encontré esa carta en el catálogo.',
     })
@@ -475,7 +482,7 @@ export function ScannerPanel({
     if (!patch.language || patch.language === item.language || !item.selectedId) return
     try {
       const quote = await loadQuote(item.selectedId, patch.language, fx)
-      patchItem(item.id, { priceMxn: quote.priceMxn, variants: quote.variants, variant: quote.variant })
+      patchItem(item.id, { priceMxn: quote.priceMxn, variants: quote.variants, variant: quote.variant, rarity: quote.rarity })
     } catch {
       patchItem(item.id, { message: 'No pude cargar el precio de esa carta.' })
     }
@@ -487,7 +494,7 @@ export function ScannerPanel({
     patchItem(item.id, { selectedId: hit.id, language, confidence, status: 'ready', message: '', priceMxn: null })
     try {
       const quote = await loadQuote(hit.id, language, fx)
-      patchItem(item.id, { priceMxn: quote.priceMxn, variants: quote.variants, variant: quote.variant })
+      patchItem(item.id, { priceMxn: quote.priceMxn, variants: quote.variants, variant: quote.variant, rarity: quote.rarity })
     } catch {
       patchItem(item.id, { message: 'No pude cargar el precio de esa carta.' })
     }
@@ -504,21 +511,29 @@ export function ScannerPanel({
     }
     const batch = itemsRef.current.filter(readyToAdd)
     if (!batch.length || saving) return
+    const wrong = batch.find((item) => paidOf(item, fx) === 'invalid')
+    if (wrong) {
+      setNotice(`Revisa cuánto pagaste por ${selectedHit(wrong)?.name ?? 'una carta'}: no es un monto válido.`)
+      return
+    }
     const saved: string[] = []
     setSaving(true)
     setNotice('')
     try {
       await saveScanItems(
         batch,
-        (item) =>
-          addToActiveBinder({
+        (item) => {
+          const paid = paidOf(item, fx)
+          return addToActiveBinder({
             rowId: /^[0-9a-f-]{36}$/.test(item.id) ? item.id : undefined,
             cardId: item.selectedId!,
             language: item.language,
             condition: item.condition,
             variant: item.variant,
             quantity: item.quantity,
-          }),
+            pricePaidMxn: paid === 'invalid' ? null : paid,
+          })
+        },
         (item) => {
           saved.push(item.selectedId!)
           dropItem(item.id)
@@ -547,6 +562,16 @@ export function ScannerPanel({
           <div className="mt-3">
             <ActiveBinderBar placement="sheet" />
           </div>
+          {resolved.length > 0 ? (
+            <button
+              type="button"
+              disabled={saving || !resolved.some((item) => !item.paidToday && !item.paid?.trim() && todayPrice(item, fx) != null)}
+              onClick={() => setItems((current) => applyTodayPrice(current, fx))}
+              className={`${SECONDARY_BUTTON} mt-3`}
+            >
+              Usar precio de hoy como costo pagado
+            </button>
+          ) : null}
           {resolved.length === 0 ? (
             <p className="mt-6 font-mono text-sm text-muted">No hay cartas listas para agregar.</p>
           ) : (
@@ -555,6 +580,7 @@ export function ScannerPanel({
                 <ReviewRow
                   key={item.id}
                   item={item}
+                  fx={fx}
                   onChange={(patch) => void changeReviewItem(item, patch)}
                   onOpen={() => {
                     if (item.selectedId) {
@@ -897,12 +923,14 @@ function ScanDetail({
 
 function ReviewRow({
   item,
+  fx,
   onChange,
   onOpen,
   onChangeCard,
   onRemove,
 }: {
   item: ScanItem
+  fx: FxRates
   onChange: (patch: Partial<ScanItem>) => void
   onOpen: () => void
   onChangeCard: () => void
@@ -997,6 +1025,16 @@ function ReviewRow({
                 className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
               />
             </label>
+            <div className="col-span-2">
+              <PaidField
+                value={paidText(item, fx)}
+                onChange={(paid) => onChange({ paid, paidToday: false })}
+                onToday={() => onChange({ paid: '', paidToday: true })}
+                todayMxn={todayPrice(item, fx)}
+                perCopy={item.quantity > 1}
+                inputClassName="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper tabular-nums"
+              />
+            </div>
           </div>
           <div className="mt-3 flex items-center gap-4">
             <button type="button" onClick={onOpen} className="font-mono text-xs text-lime">
@@ -1064,9 +1102,10 @@ async function loadQuote(cardId: string, language: CardLanguage, fx: FxRates): P
     quoteVariant(variant, { rarity: detail.rarity, condition: 'NM', language, fx }).intercambio
   const source = detail.variants.length ? detail.variants : [{ id: 'normal', tcgUsd: detail.tcgUsd, cmEur: detail.cmEur }]
   return {
+    rarity: detail.rarity,
     priceMxn: price(chosen ?? source[0]),
     variant: chosen?.id ?? 'normal',
-    variants: source.map((item) => ({ id: item.id, label: variantLabel(item.id), priceMxn: price(item) })),
+    variants: source.map((item) => ({ id: item.id, label: variantLabel(item.id), priceMxn: price(item), tcgUsd: item.tcgUsd, cmEur: item.cmEur })),
   }
 }
 

@@ -287,6 +287,7 @@ function AddWatchedCard({ line, onClose, onSaved }: { line: PricedBinderLine; on
       cardId={line.cardId}
       cardName={line.name}
       variants={known?.variants ?? []}
+      rarity={known?.rarity ?? ''}
       initialLanguage={line.language}
       initialCondition="NM"
       initialVariant={line.variant}

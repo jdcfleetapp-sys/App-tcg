@@ -1,5 +1,5 @@
 import { Check, FolderOpen, Share2, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   changeCardQuantity,
   reloadActiveBinder,
@@ -10,6 +10,7 @@ import {
   useActiveBinder,
 } from '../../context/activeBinder'
 import { useFormatMoney } from '../../context/PreferencesContext'
+import { SECONDARY_BUTTON } from '../../lib/formStyles'
 import {
   binderShareUrl,
   FREE_BINDER_LIMIT,
@@ -41,6 +42,8 @@ import { usePlanLimit, useSubscription } from '../subscription/useSubscription'
 import { useWatchlist } from './useWatchlist'
 import { WatchlistPanel } from './WatchlistPanel'
 
+const ImportDialog = lazy(() => import('../import/ImportDialog'))
+
 type View = 'binders' | 'watchlist'
 
 export function BindersPanel({
@@ -56,6 +59,7 @@ export function BindersPanel({
   const watchlist = useWatchlist()
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [sharingId, setSharingId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -177,14 +181,24 @@ export function BindersPanel({
             <p className="font-mono text-xs text-muted tabular-nums">
               {store.bindersFailed ? null : `${store.binders.length}${Number.isFinite(limit) ? ` / ${limit}` : ''} carpetas`}
             </p>
-            <button
-              type="button"
-              disabled={atCap}
-              onClick={() => setCreating(true)}
-              className="min-h-10 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
-            >
-              + Nueva carpeta
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!store.bindersReady || store.bindersFailed}
+                onClick={() => setImporting(true)}
+                className={SECONDARY_BUTTON}
+              >
+                Importar
+              </button>
+              <button
+                type="button"
+                disabled={atCap}
+                onClick={() => setCreating(true)}
+                className="min-h-10 rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
+              >
+                + Nueva carpeta
+              </button>
+            </div>
           </div>
           {atCap ? (
             <p className="mb-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-muted">
@@ -212,7 +226,7 @@ export function BindersPanel({
           ) : null}
           {store.bindersReady && !store.bindersFailed && store.binders.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line bg-surface px-4 py-10 text-center">
-              <p className="text-sm text-muted">Aún no tienes carpetas. Crea una vacía o desde un set.</p>
+              <p className="text-sm text-muted">Aún no tienes carpetas. Crea una vacía, desde un set o importa tu colección.</p>
             </div>
           ) : null}
           <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -240,6 +254,18 @@ export function BindersPanel({
         </>
       )}
       {sharing ? <ShareBinderDialog binder={sharing} onClose={() => setSharingId(null)} /> : null}
+      {importing ? (
+        <Suspense fallback={null}>
+          <ImportDialog
+            onClose={() => setImporting(false)}
+            onOpenBinder={(binderId) => {
+              setImporting(false)
+              setOpenedId(binderId)
+              void selectActiveBinder(binderId)
+            }}
+          />
+        </Suspense>
+      ) : null}
       <CreateBinderModal
         open={creating}
         binderCount={store.binders.length}

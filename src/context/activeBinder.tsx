@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { sameSlab, type GradingCompany } from '../lib/grading'
 import { patchBinderCard } from '../features/binders/binderEdits'
+import { mergePaid } from '../features/binders/paidPrice'
 import {
   addBinderCard,
   createBinder,
@@ -34,6 +35,8 @@ type Snapshot = {
   cardsReady: boolean
   cardsFailed: boolean
   error: string | null
+  /** Carta recién agregada con un clic, para ofrecer anotar cuánto costó. */
+  justAdded: { rowId: string; name: string } | null
 }
 
 const empty: Snapshot = {
@@ -47,6 +50,7 @@ const empty: Snapshot = {
   cardsReady: false,
   cardsFailed: false,
   error: null,
+  justAdded: null,
 }
 
 let snapshot: Snapshot = empty
@@ -342,6 +346,14 @@ export async function changeCardQuantity(rowId: string, quantity: number) {
   else await editRow(rowId, (row) => ({ ...row, quantity }), () => patchBinderCard(rowId, { quantity }))
 }
 
+export async function saveCardPaid(rowId: string, pricePaidMxn: number | null) {
+  await editRow(rowId, (row) => ({ ...row, price_paid_mxn: pricePaidMxn }), () => patchBinderCard(rowId, { price_paid_mxn: pricePaidMxn }))
+}
+
+export function dismissPaidPrompt() {
+  if (snapshot.justAdded) commit({ justAdded: null })
+}
+
 async function whenReady(): Promise<void> {
   if (snapshot.authReady && snapshot.bindersReady && snapshot.cardsReady) return
   await new Promise<void>((resolve) => {
@@ -394,6 +406,8 @@ export async function addToActiveBinder(input: {
   grade?: string | null
   certNumber?: string | null
   gradedValueMxn?: number | null
+  /** Nombre de la carta: si queda en una fila nueva, se ofrece anotar cuánto costó. */
+  askPaidFor?: string
 }) {
   await whenReady()
   const binder = await ensureActiveBinder()
@@ -408,7 +422,14 @@ export async function addToActiveBinder(input: {
   if (input.rowId && snapshot.cards.some((card) => card.id === input.rowId)) return binder
   const existing = findSameCopy(snapshot.cards, binder.id, { ...input, variant, gradingCompany, grade })
   if (existing) {
-    await changeCardQuantity(existing.id, existing.quantity + (input.quantity ?? 1))
+    const added = input.quantity ?? 1
+    const quantity = existing.quantity + added
+    if (input.pricePaidMxn == null) {
+      await changeCardQuantity(existing.id, quantity)
+      return binder
+    }
+    const price_paid_mxn = mergePaid({ quantity: existing.quantity, paid: existing.price_paid_mxn }, { quantity: added, paid: input.pricePaidMxn })
+    await editRow(existing.id, (row) => ({ ...row, quantity, price_paid_mxn }), () => patchBinderCard(existing.id, { quantity, price_paid_mxn }))
     return binder
   }
   const saved = await addBinderCard({
@@ -428,15 +449,17 @@ export async function addToActiveBinder(input: {
   if (snapshot.activeId === binder.id && !snapshot.cards.some((card) => card.id === saved.id)) {
     commit({ cards: [...snapshot.cards, saved], error: null })
   }
+  if (input.askPaidFor) commit({ justAdded: { rowId: saved.id, name: input.askPaidFor } })
   return binder
 }
 
-export async function addDefaultCopy(cardId: string, language: CardLanguage = 'ES-LATAM', variant = 'normal') {
+export async function addDefaultCopy(cardId: string, language: CardLanguage = 'ES-LATAM', variant = 'normal', askPaidFor?: string) {
   return addToActiveBinder({
     cardId,
     language,
     condition: 'NM',
     variant,
+    askPaidFor,
   })
 }
 

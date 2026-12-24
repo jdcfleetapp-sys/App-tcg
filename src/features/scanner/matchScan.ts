@@ -26,6 +26,8 @@ export type ScanRead = {
   firstAttack: string | null
   visualRarity: string | null
   stamp: ScanStamp | null
+  /** Expansiones a las que apunta el nombre del set, si se conoce. El escáner no lo lee. */
+  setIds?: string[]
   language: CardLanguage | null
   nameJa: string | null
   remaining: number | null
@@ -58,8 +60,8 @@ export type ScanMatch = {
 
 type CardHints = { hp: number | null; rarity: string; attack: string }
 
-const CLASSIC_30TH_SETS = ['30th-c']
-const CLASSIC_25TH_SETS = ['cel25cc', 'cel25c', 'cel25']
+export const CLASSIC_30TH_SETS = ['30th-c']
+export const CLASSIC_25TH_SETS = ['cel25cc', 'cel25c', 'cel25']
 /** Copian el número impreso de la carta original; el catálogo las numera aparte. */
 const CLASSIC_REPRINT_SETS = ['30th-c', 'cel25cc', 'cel25c']
 const SET_LABELS: Record<string, { es: string; en: string }> = {
@@ -105,6 +107,16 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
     scan.name ? loadSetNameHits(scan.name, CLASSIC_30TH_SETS) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_25TH_SETS) : Promise.resolve([]),
   ])
+  return remember(scan, await decideMatch(scan, { numbered, byName, thirtieth, twentyFifth }))
+}
+
+export type MatchPools = { numbered: CardHit[]; byName: CardHit[]; thirtieth?: CardHit[]; twentyFifth?: CardHit[] }
+
+/** El desempate, sin red salvo los datos de las expansiones. Lo comparten el escáner y el importador. */
+export async function decideMatch(
+  scan: ScanRead,
+  { numbered, byName, thirtieth = [], twentyFifth = [] }: MatchPools,
+): Promise<ScanMatch & { printed: CardHit[] }> {
   const sameNumber = scan.number ? dedupeHits(numbered.filter((hit) => sameCollectorNumber(hit.localId, scan.number ?? ''))) : []
   const { printed, contradicted } = await matchPrintedSet(sameNumber, scan)
   const exact = dedupeHits([...printed, ...sameNumber.filter((hit) => !contradicted.includes(hit)), ...contradicted])
@@ -118,35 +130,29 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
     if (stamped) {
       const expectedSet = scan.stamp === '30th' ? stamped.setId === '30th-c' : stamped.setId === 'cel25cc' || stamped.setId === 'cel25c' || stamped.setId === 'cel25'
       const ambiguousHalf = sameNameCount(stamped, anniversary) > 1 && !scan.number
-      const match = finish(stamped, expectedSet && !ambiguousHalf ? 'high' : 'review', pool, anniversary, exact)
-      return remember(scan, match)
+      return { ...finish(stamped, expectedSet && !ambiguousHalf ? 'high' : 'review', pool, anniversary, exact), printed }
     }
     const fallback = exact[0] ?? pool[0] ?? null
-    const match = finish(fallback, 'review', pool, anniversary, exact)
-    return remember(scan, match)
+    return { ...finish(fallback, 'review', pool, anniversary, exact), printed }
   }
 
   const classicExact = exact.find((hit) => !isAnniversarySet(hit.setId)) ?? null
   if (classicExact && anniversary.length > 0) {
-    const match = finish(printed[0] ?? classicExact, 'review', pool, anniversary, exact)
-    return remember(scan, match)
+    return { ...finish(printed[0] ?? classicExact, 'review', pool, anniversary, exact), printed }
   }
 
   if (anniversary.length > 0 && exact.length === 0) {
-    const match = finish(anniversary[0] ?? null, 'review', pool, anniversary, exact)
-    return remember(scan, match)
+    return { ...finish(anniversary[0] ?? null, 'review', pool, anniversary, exact), printed }
   }
 
   if (exact.length === 1) {
     const hit = exact[0] ?? null
-    const match = finish(hit, contradicted.length > 0 ? 'review' : 'high', pool, anniversary, exact)
-    return remember(scan, match)
+    return { ...finish(hit, contradicted.length > 0 ? 'review' : 'high', pool, anniversary, exact), printed }
   }
 
   const hinted = await rankByHints(pool, scan)
   const ranked = dedupeHits([...printed, ...hinted])
-  const match = finish(ranked[0] ?? null, 'review', ranked, anniversary, exact)
-  return remember(scan, match)
+  return { ...finish(ranked[0] ?? null, 'review', ranked, anniversary, exact), printed }
 }
 
 const OFFICIAL_TOTAL = 100
@@ -159,7 +165,7 @@ const WRONG_TOTAL = -100
  * cuáles tienen otro denominador (`contradicted`). Sin total ni código leídos, ambas van vacías.
  */
 async function matchPrintedSet(hits: CardHit[], scan: ScanRead): Promise<{ printed: CardHit[]; contradicted: CardHit[] }> {
-  if (hits.length === 0 || (!scan.totalInSet && !scan.setCode)) return { printed: [], contradicted: [] }
+  if (hits.length === 0 || (!scan.totalInSet && !scan.setCode && !scan.setIds?.length)) return { printed: [], contradicted: [] }
   const [sets, codes] = await Promise.all([
     getBilingualSets().catch(() => []),
     scan.setCode && hits.length > 1 ? Promise.all(hits.map((hit) => loadSetAbbreviation(hit.setId))) : Promise.resolve([]),
@@ -170,7 +176,9 @@ async function matchPrintedSet(hits: CardHit[], scan: ScanRead): Promise<{ print
     return {
       hit,
       total: totalScore(scan, hit.setId, set?.officialCount ?? null, set?.cardCount ?? null),
-      code: codeScore(scan.setCode, hit.setId, codes[index] ?? null, [set?.nameEn, set?.nameEs]),
+      code: scan.setIds?.includes(hit.setId)
+        ? SET_CODE
+        : codeScore(scan.setCode, hit.setId, codes[index] ?? null, [set?.nameEn, set?.nameEs]),
     }
   })
   const contradicted = scored.filter((item) => item.total < 0).map((item) => item.hit)
@@ -223,7 +231,7 @@ export function codeScore(
 
 const setAbbreviations = new Map<string, string | null>()
 
-async function loadSetAbbreviation(setId: string): Promise<string | null> {
+export async function loadSetAbbreviation(setId: string): Promise<string | null> {
   const cached = setAbbreviations.get(setId)
   if (cached !== undefined) return cached
   try {
@@ -389,7 +397,7 @@ function localOrder(localId: string): number {
   return digits ? Number(digits) : Number.MAX_SAFE_INTEGER
 }
 
-async function loadSetNameHits(name: string, setIds: string[]): Promise<CardHit[]> {
+export async function loadSetNameHits(name: string, setIds: string[]): Promise<CardHit[]> {
   const groups = await Promise.all(setIds.map((setId) => loadOneSet(name, setId)))
   return dedupeHits(groups.flat())
 }
@@ -419,12 +427,11 @@ function matchNamesInSet(hits: CardHit[], name: string): CardHit[] {
   return loose.length === 1 ? loose : []
 }
 
-function hitNames(hit: CardHit): string[] {
+export function hitNames(hit: CardHit): string[] {
   return [hit.name, hit.nameEn, hit.nameEs, hit.nameJa].filter((value): value is string => Boolean(value))
 }
 
-function hitFromSetCard(card: SetCard, setId: string): CardHit {
-  const labels = SET_LABELS[setId]
+export function hitFromSetCard(card: SetCard, setId: string, labels = SET_LABELS[setId]): CardHit {
   const images = resolveCardImageCandidates(
     { imageEs: card.imageEs, imageEn: card.imageEn, imageMarket: card.imageMarket },
     'ES-LATAM',
@@ -449,7 +456,7 @@ function hitFromSetCard(card: SetCard, setId: string): CardHit {
   }
 }
 
-async function matchJapaneseScan(scan: ScanRead): Promise<ScanMatch> {
+export async function matchJapaneseScan(scan: ScanRead): Promise<ScanMatch> {
   const number = scan.number
   if (scan.setCode && number) {
     const setId = await resolveJapaneseSetId(scan.setCode)

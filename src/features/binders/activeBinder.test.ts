@@ -163,3 +163,28 @@ describe('carpeta Principal', () => {
     expect(api.createBinder).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('costo pagado al agregar', () => {
+  it('sumar a una copia que ya está promedia el costo en lugar de perderlo', async () => {
+    api.listMyBinders.mockResolvedValue([binder('a')])
+    api.listBinderCards.mockResolvedValue([{ ...card('1', 'a', 3), price_paid_mxn: 100 }])
+    api.patchBinderCard.mockResolvedValue(undefined)
+    const store = await open()
+    await store.addToActiveBinder({ ...copy, cardId: 'carta-1', pricePaidMxn: 200 })
+    expect(api.patchBinderCard).toHaveBeenCalledWith('1', { quantity: 4, price_paid_mxn: 125 })
+    expect(store.getSnapshot().cards[0]).toMatchObject({ quantity: 4, price_paid_mxn: 125 })
+  })
+
+  it('una carta nueva ofrece anotar el costo y lo guarda en esa fila', async () => {
+    api.listMyBinders.mockResolvedValue([binder('a')])
+    api.listBinderCards.mockResolvedValue([])
+    api.addBinderCard.mockResolvedValue({ ...card('9', 'a') })
+    api.patchBinderCard.mockResolvedValue(undefined)
+    const store = await open()
+    await store.addDefaultCopy('nueva', 'EN', 'normal', 'Pikachu')
+    expect(store.getSnapshot().justAdded).toEqual({ rowId: '9', name: 'Pikachu' })
+    await store.saveCardPaid('9', 250)
+    expect(api.patchBinderCard).toHaveBeenCalledWith('9', { price_paid_mxn: 250 })
+    expect(store.getSnapshot().cards[0]!.price_paid_mxn).toBe(250)
+  })
+})

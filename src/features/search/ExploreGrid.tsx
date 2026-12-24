@@ -245,6 +245,7 @@ export function ExploreGrid({
               </button>
               <QuickCopy
                 cardId={card.id}
+                name={card.name}
                 language={imageLang}
                 signedIn={Boolean(binder.session)}
                 stack={stackForCard(binder.cards, card.id, card.variantId)}
@@ -272,12 +273,14 @@ export function ExploreGrid({
 
 function QuickCopy({
   cardId,
+  name,
   variantId,
   language,
   signedIn,
   stack,
 }: {
   cardId: string
+  name: string
   variantId: string
   language: CardLanguage
   signedIn: boolean
@@ -318,7 +321,7 @@ function QuickCopy({
               openAuth()
               return
             }
-            void run(() => addDefaultCopy(cardId, language, variantId))
+            void run(() => addDefaultCopy(cardId, language, variantId, name))
           }}
           className="grid h-9 w-9 place-items-center bg-lime font-display text-xl leading-none text-accent-fg"
         >

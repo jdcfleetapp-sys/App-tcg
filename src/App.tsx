@@ -33,6 +33,7 @@ import { TradeGate, TradePanel, TradeProvider, useTrade } from './features/trade
 import { KardexiaLogo } from './components/KardexiaLogo'
 import { PageTitle } from './components/PageTitle'
 import { UpdateNotice } from './components/UpdateNotice'
+import { PaidPrompt } from './features/binders/PaidPrompt'
 import { claimPersonalData, erasePersonalData, onSignedOutElsewhere } from './lib/personalData'
 import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
@@ -82,6 +83,7 @@ export default function App() {
       <TradeProvider>
         <AuthDialogProvider>
           <AppShell />
+          <PaidPrompt />
           <UpdateNotice />
           {/* En desarrollo cargaría un script de otro dominio; solo cuenta visitas del sitio publicado. */}
           {import.meta.env.PROD ? <Analytics beforeSend={cleanVisit} /> : null}

@@ -16,7 +16,8 @@ import {
   PRO_PRICE_MXN,
 } from '../../services/subscription'
 import { clearCheckoutReturn, readCheckoutReturn } from './checkoutReturn'
-import { buildInventoryCsv, downloadCsv } from './inventoryCsv'
+import { buildInventoryCsv } from './inventoryCsv'
+import { downloadCsv } from '../../lib/csv'
 import { lastDay } from './planDates'
 import { refreshSubscription, useSubscription } from './useSubscription'
 import { PRO_PUBLIC } from './visibility'
@@ -124,7 +125,7 @@ export function SubscriptionPanel() {
         window.location.assign(await billingUrl(kind))
         return
       }
-      downloadCsv(await buildInventoryCsv())
+      downloadCsv(await buildInventoryCsv(), `kardexia-inventario-${new Date().toLocaleDateString('sv-SE')}`)
       setBusy(null)
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : 'No pude completar la acción.')

@@ -357,6 +357,7 @@ export function SetDetailView({
                   </p>
                   <CopyStepper
                     cardId={card.id}
+                    name={displayName}
                     variant={variantId ?? 'normal'}
                     signedIn={Boolean(binder.session)}
                     language={viewLang}
@@ -376,6 +377,7 @@ export function SetDetailView({
 
 function CopyStepper({
   cardId,
+  name,
   variant,
   signedIn,
   language,
@@ -383,6 +385,7 @@ function CopyStepper({
   rowId,
 }: {
   cardId: string
+  name: string
   variant: string
   signedIn: boolean
   language: CardLanguage
@@ -406,7 +409,7 @@ function CopyStepper({
         return
       }
       if (!rowId) {
-        await addToActiveBinder({ cardId, language, condition: 'NM', variant, quantity: next })
+        await addToActiveBinder({ cardId, language, condition: 'NM', variant, quantity: next, askPaidFor: name })
         return
       }
       await changeCardQuantity(rowId, next)

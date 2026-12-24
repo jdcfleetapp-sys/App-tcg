@@ -18,6 +18,8 @@ import { loadPriceDeltas, type PriceDelta } from '../../services/priceHistory'
 import { matchesSearchQuery } from '../../services/tcgdex'
 import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
 import { readBinderCardNote, writeBinderCardNote } from './binderNotes'
+import { PaidField, useTodayPrice } from './PaidField'
+import { parsePaid } from './paidPrice'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
 
@@ -936,6 +938,10 @@ function CardEditor({
   const known = useCardVariants(line.cardId)
   const fx = useFxRates()
   const money = useFormatMoney()
+  const today = useTodayPrice({ variants: known?.variants ?? [], variant, rarity: known?.rarity ?? '', condition, language })
+  // De una graduada, la referencia es el valor que anotó su dueño.
+  const estimated = parsePaid(gradedValue)
+  const gradedToday = estimated === 'invalid' ? null : estimated
   const priceOf = (item: CardVariantPrice) => {
     const mxn = quoteVariant(item, { rarity: known?.rarity ?? '', condition, language, fx }).intercambio
     return mxn == null ? 'sin precio' : money(mxn)
@@ -964,15 +970,10 @@ function CardEditor({
             setError('La cantidad tiene que ser un entero mayor que cero.')
             return
           }
-          const trimmed = paid.trim().replace(',', '.')
-          let pricePaidMxn: number | null = null
-          if (trimmed) {
-            const numeric = Number(trimmed)
-            if (!Number.isFinite(numeric) || numeric < 0) {
-              setError('El precio pagado no es válido.')
-              return
-            }
-            pricePaidMxn = numeric
+          const pricePaidMxn = parsePaid(paid)
+          if (pricePaidMxn === 'invalid') {
+            setError('Escribe un monto válido en Cuánto pagaste.')
+            return
           }
           if (gradingCompany && !grade.trim()) {
             setError('Elige el grado del slab.')
@@ -1089,17 +1090,13 @@ function CardEditor({
               <p className="text-xs text-muted">Variante</p>
               <VariantPicker variants={known?.variants ?? []} value={variant} onChange={setVariant} detail={priceOf} />
             </div>
-            <label className="text-xs text-muted">
-              Precio de compra
-              <input
-                inputMode="decimal"
-                value={paid}
-                onChange={(event) => setPaid(event.target.value)}
-                placeholder="MXN"
-                aria-label="Precio de compra"
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums outline-none"
-              />
-            </label>
+            <PaidField
+              value={paid}
+              onChange={setPaid}
+              todayMxn={gradingCompany ? gradedToday : today}
+              perCopy={Number(quantity) > 1}
+              inputClassName="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums outline-none"
+            />
             <div>
               <p className="text-xs text-muted">Certificación</p>
               <div className="mt-1 flex flex-wrap gap-1">

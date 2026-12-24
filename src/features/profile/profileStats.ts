@@ -21,8 +21,9 @@ export type ProfileStats = {
   folders: FolderStat[]
 }
 
-function paidTotals(lines: PricedBinderLine[]): { paidMxn: number | null; paidValueMxn: number } {
-  const paid = lines.filter((line) => line.pricePaid != null)
+/** Una carta sin precio de referencia no cuenta: valdría cero y parecería una pérdida total. */
+export function paidTotals(lines: PricedBinderLine[]): { paidMxn: number | null; paidValueMxn: number } {
+  const paid = lines.filter((line) => line.pricePaid != null && line.intercambio != null)
   if (paid.length === 0) return { paidMxn: null, paidValueMxn: 0 }
   return {
     paidMxn: paid.reduce((sum, line) => sum + (line.pricePaid ?? 0) * line.quantity, 0),

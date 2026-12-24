@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  applyTodayPrice,
   forgetScanBatch,
   languageForCard,
+  paidOf,
   recallScanBatch,
   rememberScanBatch,
   saveScanItems,
+  todayPrice,
   type ScanItem,
 } from './scanBatch'
 
@@ -87,5 +90,25 @@ describe('recuperar el lote después de iniciar sesión', () => {
     rememberScanBatch([item('a')])
     forgetScanBatch()
     expect(data.size).toBe(0)
+  })
+})
+
+describe('costo pagado del lote', () => {
+  const fx = { usdToMxn: 20, eurToMxn: 21 }
+  const priced = (id: string, patch: Partial<ScanItem> = {}) =>
+    item(id, { rarity: 'Rare', variants: [{ id: 'normal', label: 'Normal', priceMxn: 200, tcgUsd: 10, cmEur: null }], ...patch })
+
+  it('usa el precio de hoy en todas menos las que ya tienen costo o no tienen precio', () => {
+    const lot = applyTodayPrice([priced('a'), priced('b', { paid: '50' }), item('c')], fx)
+    expect(lot.map((card) => paidOf(card, fx))).toEqual([todayPrice(priced('a'), fx), 50, null])
+    expect(todayPrice(priced('a'), fx)).toBeGreaterThan(0)
+  })
+
+  it('sigue a la condición hasta que se edita a mano', () => {
+    const [card] = applyTodayPrice([priced('a')], fx)
+    const played = { ...card!, condition: 'MP' as const }
+    expect(paidOf(played, fx)).toBeLessThan(paidOf(card!, fx) as number)
+    expect(paidOf({ ...played, paidToday: false, paid: '80' }, fx)).toBe(80)
+    expect(paidOf({ ...played, paidToday: false, paid: 'x' }, fx)).toBe('invalid')
   })
 })

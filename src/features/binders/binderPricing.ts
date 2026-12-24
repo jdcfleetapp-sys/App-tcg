@@ -94,9 +94,10 @@ export function sumBinderLines(lines: PricedBinderLine[]): BinderTotals {
     quantity += line.quantity
     intercambio += (line.intercambio ?? 0) * line.quantity
     efectivo += (line.efectivo ?? 0) * line.quantity
-    if (line.pricePaid != null) {
+    // Sin precio de referencia no se sabe si ganó o perdió.
+    if (line.pricePaid != null && line.intercambio != null) {
       paid = true
-      balance += ((line.intercambio ?? 0) - line.pricePaid) * line.quantity
+      balance += (line.intercambio - line.pricePaid) * line.quantity
     }
   }
   return { intercambio, efectivo, quantity, balance: paid ? balance : null }

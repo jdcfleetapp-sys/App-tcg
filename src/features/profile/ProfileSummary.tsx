@@ -71,8 +71,8 @@ export function ProfileSummary({
             </>
           ) : (
             <p className="mt-1 text-sm text-muted">
-              Anota cuánto pagaste por tus cartas para ver cuánto ganaste o perdiste. En Carpetas, abre el menú de una carta y elige
-              Editar.
+              Anota cuánto pagaste por tus cartas para ver cuánto ganaste o perdiste. Al
+              agregar una carta, o al editarla en Carpetas, puedes usar el precio de hoy.
             </p>
           )}
         </div>

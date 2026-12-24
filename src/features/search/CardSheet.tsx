@@ -453,6 +453,7 @@ export function CardSheet({
           quantity: next,
           gradingCompany,
           grade,
+          askPaidFor: title,
         })
         setNotice(`Sumada a ${saved.name}.`)
         return
@@ -943,6 +944,7 @@ export function CardSheet({
           cardId={detail.id}
           cardName={title}
           variants={detail.variants}
+          rarity={detail.rarity}
           initialLanguage={language}
           initialCondition={condition}
           initialVariant={activeVariant}

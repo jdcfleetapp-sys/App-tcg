@@ -12,6 +12,8 @@ import {
 } from '../../services/binders'
 import type { CardVariantPrice } from '../../services/tcgdex'
 import { usePlanLimit } from '../subscription/useSubscription'
+import { PaidField, useTodayPrice } from './PaidField'
+import { parsePaid } from './paidPrice'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
 
@@ -24,6 +26,7 @@ export function AddToBinderDialog({
   cardId,
   cardName,
   variants,
+  rarity,
   initialLanguage,
   initialCondition,
   initialVariant,
@@ -38,6 +41,7 @@ export function AddToBinderDialog({
   cardId: string
   cardName: string
   variants: CardVariantPrice[]
+  rarity: string
   initialLanguage: CardLanguage
   initialCondition: CardCondition
   initialVariant: string
@@ -59,6 +63,8 @@ export function AddToBinderDialog({
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  const today = useTodayPrice({ variants, variant, rarity, condition, language, graded: gradingCompany != null })
 
   useEffect(() => {
     if (!open) return
@@ -107,7 +113,7 @@ export function AddToBinderDialog({
     }
     const pricePaid = parsePaid(paid)
     if (pricePaid === 'invalid') {
-      setError('El precio pagado no es válido.')
+      setError('Escribe un monto válido en Cuánto pagaste.')
       return
     }
     if (gradingCompany && !grade.trim()) {
@@ -318,7 +324,7 @@ export function AddToBinderDialog({
             <VariantPicker variants={variants} value={variant || 'normal'} onChange={setVariant} />
 
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <label className="block font-mono text-[10px] tracking-[0.16em] text-muted uppercase" htmlFor="binder-qty">
+              <label className="block text-xs text-muted" htmlFor="binder-qty">
                 Cantidad
                 <input
                   id="binder-qty"
@@ -330,17 +336,13 @@ export function AddToBinderDialog({
                   className="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper outline-none"
                 />
               </label>
-              <label className="block font-mono text-[10px] tracking-[0.16em] text-muted uppercase" htmlFor="binder-paid">
-                Precio pagado MXN
-                <input
-                  id="binder-paid"
-                  inputMode="decimal"
-                  value={paid}
-                  onChange={(event) => setPaid(event.target.value)}
-                  placeholder="Opcional"
-                  className="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper outline-none"
-                />
-              </label>
+              <PaidField
+                value={paid}
+                onChange={setPaid}
+                todayMxn={today}
+                perCopy={Number(quantity) > 1}
+                inputClassName="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper outline-none"
+              />
             </div>
 
             {error ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
@@ -356,12 +358,4 @@ export function AddToBinderDialog({
       </div>
     </div>
   )
-}
-
-function parsePaid(value: string): number | null | 'invalid' {
-  const trimmed = value.trim().replace(',', '.')
-  if (!trimmed) return null
-  const numeric = Number(trimmed)
-  if (!Number.isFinite(numeric) || numeric < 0) return 'invalid'
-  return numeric
 }

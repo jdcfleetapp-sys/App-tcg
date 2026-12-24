@@ -1,4 +1,6 @@
-import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
+import { calculateCardPrices, type CardCondition, type CardLanguage } from '../../engine/priceEngine'
+import type { FxRates } from '../../services/fx'
+import { parsePaid } from '../binders/paidPrice'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import type { CardHit } from '../../services/tcgdex'
 import type { ScanRead } from './matchScan'
@@ -6,7 +8,7 @@ import type { ScanRead } from './matchScan'
 const BATCH_KEY = 'app-tcg.scanBatch.v1'
 const BATCH_TTL_MS = 30 * 60 * 1000
 
-export type VariantChoice = { id: string; label: string; priceMxn: number | null }
+export type VariantChoice = { id: string; label: string; priceMxn: number | null; tcgUsd?: number | null; cmEur?: number | null }
 
 export type ScanItem = {
   id: string
@@ -24,6 +26,41 @@ export type ScanItem = {
   condition: CardCondition
   variant: string
   quantity: number
+  rarity?: string
+  /** Cuánto pagó por copia, tal como lo escribe. */
+  paid?: string
+  /** El costo es el precio de hoy: sigue a la variante, el idioma y la condición hasta que lo edite. */
+  paidToday?: boolean
+}
+
+/** Precio de hoy de esa copia, con su condición. Es el mismo que muestra la carpeta después de guardarla. */
+export function todayPrice(item: ScanItem, fx: Pick<FxRates, 'usdToMxn' | 'eurToMxn'>): number | null {
+  const variant = item.variants.find((option) => option.id === item.variant)
+  if (!item.selectedId || !variant || (variant.tcgUsd == null && variant.cmEur == null)) return null
+  return calculateCardPrices({
+    tcgUsd: variant.tcgUsd ?? null,
+    cmEur: variant.cmEur ?? null,
+    usdToMxn: fx.usdToMxn,
+    eurToMxn: fx.eurToMxn,
+    rarity: item.rarity ?? '',
+    condition: item.condition,
+    language: item.language,
+  }).intercambio
+}
+
+/** Lo que muestra el campo «Cuánto pagaste» de esa carta. */
+export function paidText(item: ScanItem, fx: Pick<FxRates, 'usdToMxn' | 'eurToMxn'>): string {
+  if (item.paidToday) return String(todayPrice(item, fx) ?? '')
+  return item.paid ?? ''
+}
+
+export function paidOf(item: ScanItem, fx: Pick<FxRates, 'usdToMxn' | 'eurToMxn'>): number | null | 'invalid' {
+  return parsePaid(paidText(item, fx))
+}
+
+/** Pone el precio de hoy a todo el lote. Respeta los costos que ya se escribieron a mano. */
+export function applyTodayPrice(items: ScanItem[], fx: Pick<FxRates, 'usdToMxn' | 'eurToMxn'>): ScanItem[] {
+  return items.map((item) => (readyToAdd(item) && !item.paid?.trim() && todayPrice(item, fx) != null ? { ...item, paidToday: true } : item))
 }
 
 export function readyToAdd(item: ScanItem): boolean {
