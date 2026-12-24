@@ -36,6 +36,18 @@ export type ScanItem = {
   fromPage?: boolean
 }
 
+/**
+ * Lo que muestra la píldora del lote. Las dos cifras salen de las mismas cartas, así que nunca hay más avisos
+ * que cartas: una ilegible cuenta en ambas y varios motivos en una carta son un solo aviso.
+ */
+export function batchCounts(items: ScanItem[]): { cards: number; alerts: number } {
+  const unique = [...new Map(items.map((item) => [item.id, item])).values()].filter((item) => item.status !== 'reading')
+  return {
+    cards: unique.reduce((sum, item) => sum + (readyToAdd(item) ? Math.max(1, item.quantity) : 1), 0),
+    alerts: unique.filter((item) => !readyToAdd(item) || item.confidence === 'review').length,
+  }
+}
+
 /** El último disparo que sigue en el lote. */
 export function lastScanGroup(items: ScanItem[]): { id: string; fromPage: boolean } | null {
   const last = [...items].reverse().find((item) => item.scanGroupId)
@@ -66,6 +78,7 @@ export function settlePage(reads: ScanRead[]): ScanRead[] {
       ...read,
       language: majority && doubtful && !read.nameJa ? majority : read.language,
       unsure: read.unsure || repeated,
+      repeated,
     }
   })
 }

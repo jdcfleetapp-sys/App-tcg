@@ -248,11 +248,28 @@ describe('cuándo pedir Revisar', () => {
     expect(await confidence('Charizard', { number: '4', totalInSet: 102, stamp: '25th-c' })).toBe('cel25cc-CC002 high')
   })
 
+  it('113 a 116 del 30.º se confirman con /161 o /128, aunque Gemini dude de su lectura', async () => {
+    const names = { 113: 'Meowth', 114: 'Kangaskhan', 115: 'Ditto', 116: 'Eevee' }
+    await Promise.all(
+      Object.entries(names).flatMap(([number, name]) =>
+        [161, 128].flatMap((totalInSet) =>
+          [null, '30th' as const].map(async (stamp) => {
+            expect(await confidence(name, { number, totalInSet, stamp, unsure: true })).toBe(`30th-${number} high`)
+          }),
+        ),
+      ),
+    )
+    // Meowth no está en la Colección Clásica: un `30th-c` mal leído no deja duda.
+    expect(await confidence('Meowth', { number: '113', totalInSet: 161, stamp: '30th-c' })).toBe('30th-113 high')
+  })
+
   it('lo pide con cualquier duda real', async () => {
     const doubts: [string, Partial<ScanRead>][] = [
       ['número ilegible', {}],
       ['número ilegible con sello', { stamp: '30th' }],
-      ['baja confianza de Gemini', { number: '199', totalInSet: 165, unsure: true }],
+      ['baja confianza de Gemini, sin denominador que la respalde', { number: '199', setCode: 'MEW', unsure: true }],
+      ['datos repetidos de otra carta de la foto', { number: '199', totalInSet: 165, unsure: true, repeated: true }],
+      ['se ve un sello que no se distingue', { number: '199', totalInSet: 165, stampUnsure: true }],
       ['denominador de otra expansión', { number: '199', totalInSet: 999 }],
       ['total y código de expansiones distintas', { number: '4', totalInSet: 165, setCode: 'OBF' }],
     ]
@@ -270,6 +287,30 @@ describe('cuándo pedir Revisar', () => {
     const match = await decideMatch(scan('Blastoise ex', { number: '199', totalInSet: 165 }), { numbered: [mew!], byName: [] })
     expect(match.selected?.id).toBe('sv03.5-199')
     expect(match.confidence).toBe('review')
+  })
+})
+
+describe('Mew ex con sello 30th', () => {
+  const mew = (printed: Partial<ScanRead>): ScanRead => ({
+    ...read({ id: '', name: 'Mew ex', number: '205', total: 207 }, '30th'),
+    ...printed,
+  })
+
+  it('ninguna carta de 151 le gana al sello, aunque el número leído sea 205/207', async () => {
+    for (const printed of [{}, { totalInSet: 165 }, { totalInSet: null }, { hp: 180, setCode: 'MEW' }, { stamp: '30th-c' as const }]) {
+      const match = await matchScan(mew(printed))
+      const ids = match.candidates.map((hit) => hit.id)
+      expect(match.selected?.setId, JSON.stringify(printed)).toBe('30th')
+      expect(match.confidence).toBe('review')
+      expect(ids).toContain('sv03.5-205')
+      // Las otras Mew ex del 30.º quedan antes que cualquier regular.
+      for (const id of ['30th-066', '30th-152', '30th-158']) expect(ids.indexOf(id), id).toBeLessThan(ids.indexOf('sv03.5-205'))
+    }
+  })
+
+  it('con su número, 158/161 sale confirmada', async () => {
+    const match = await matchScan(mew({ number: '158', totalInSet: 161 }))
+    expect(`${match.selected?.id} ${match.confidence}`).toBe('30th-158 high')
   })
 })
 

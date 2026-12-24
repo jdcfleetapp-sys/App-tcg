@@ -1,5 +1,5 @@
 import { japaneseLocalLogo, localLogoUrl } from '../data/localLogoFiles'
-import { upgradeTcgplayerImage } from '../lib/cardImages'
+import { galleryAsset, upgradeTcgplayerImage } from '../lib/cardImages'
 import { SET_RELEASE_DATES } from '../data/setReleaseDates'
 import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
 import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
@@ -1353,8 +1353,9 @@ function addCard(
   if (!id) return
   const localId = clean(row.localId) || (id.includes('-') ? id.slice(id.lastIndexOf('-') + 1) : id)
   const name = clean(row.name) || id
-  const fromApi = Boolean(asset(row.image))
-  const image = asset(row.image) || (lang === 'en' && serieId ? `https://assets.tcgdex.net/en/${serieId}/${setId}/${localId}` : null)
+  const declared = asset(row.image) || galleryAsset(id, lang)
+  const fromApi = Boolean(declared)
+  const image = declared || (lang === 'en' && serieId ? `https://assets.tcgdex.net/en/${serieId}/${setId}/${localId}` : null)
   const current = byId.get(id)
   if (!current) {
     byId.set(id, {

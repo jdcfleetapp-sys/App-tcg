@@ -4,6 +4,7 @@ import { confirmBroken, isBroken } from '../../lib/brokenImages'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { collectorLabel } from '../../lib/collectorNumber'
 import {
+  cardAssetUrl,
   resolveCardImageCandidates,
   tcgplayerOriginalImage,
   upgradeTcgplayerImage,
@@ -92,9 +93,11 @@ export function CardImage({
   )
 }
 
-function expandImageCandidates(urls: string[], size: 'grid' | 'high'): string[] {
+export function expandImageCandidates(urls: string[], size: 'grid' | 'high'): string[] {
   const next: string[] = []
   for (const url of urls) {
+    // En grande se pide primero la versión alta; si no existe, la baja que ya usan las miniaturas.
+    if (size === 'high') addImage(next, cardAssetUrl(url, 'high'))
     const upgraded = upgradeTcgplayerImage(url, size)
     addImage(next, upgraded)
     const original = tcgplayerOriginalImage(upgraded)

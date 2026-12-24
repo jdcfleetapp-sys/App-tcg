@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   applyTodayPrice,
+  batchCounts,
   forgetScanBatch,
   languageForCard,
   lastScanGroup,
@@ -60,6 +61,36 @@ describe('guardar el lote', () => {
   })
 })
 
+describe('contador de la píldora', () => {
+  const unreadable = (id: string, group: string) => item(id, { status: 'error', selectedId: null, confidence: 'review', scanGroupId: group })
+  const doubtful = (id: string, group: string) => item(id, { confidence: 'review', scanGroupId: group })
+
+  it('18 dudosas y una ilegible son 19 cartas con 19 avisos', () => {
+    const lot = [...Array.from({ length: 18 }, (_, index) => doubtful(`d${index}`, 'p1')), unreadable('x', 'p2')]
+    expect(batchCounts(lot)).toEqual({ cards: 19, alerts: 19 })
+  })
+
+  it('nunca hay más avisos que cartas tras varias tomas, ediciones y deshacer', () => {
+    const check = (items: ScanItem[]) => {
+      const { cards, alerts } = batchCounts(items)
+      expect(alerts).toBeLessThanOrEqual(cards)
+      return { cards, alerts }
+    }
+    let lot = [doubtful('a', 'p1'), unreadable('b', 'p1'), item('c', { scanGroupId: 'p1', quantity: 3 })]
+    expect(check(lot)).toEqual({ cards: 5, alerts: 2 })
+    lot = [...lot, item('foto', { status: 'reading', selectedId: null, confidence: 'review', scanGroupId: 'p2' })]
+    expect(check(lot)).toEqual({ cards: 5, alerts: 2 })
+    // Una ficha repetida por error, una sin coincidencia y una cantidad inválida cuentan una vez cada una.
+    lot = [...lot.slice(0, 3), doubtful('d', 'p2'), doubtful('d', 'p2'), item('e', { selectedId: null, scanGroupId: 'p2' }), doubtful('f', 'p2')]
+    lot = lot.map((card) => (card.id === 'f' ? { ...card, quantity: 0 } : card))
+    expect(check(lot)).toEqual({ cards: 8, alerts: 5 })
+    lot = lot.map((card) => (card.id === 'a' ? { ...card, confidence: 'high' } : card))
+    expect(check(lot)).toEqual({ cards: 8, alerts: 4 })
+    expect(check(withoutScanGroup(lot, 'p2'))).toEqual({ cards: 5, alerts: 1 })
+    expect(check([])).toEqual({ cards: 0, alerts: 0 })
+  })
+})
+
 describe('deshacer el último escaneo', () => {
   const lot = [
     item('a', { scanGroupId: 'p1', fromPage: true }),
@@ -97,6 +128,11 @@ describe('lecturas de una misma página', () => {
 
   it('el idioma de la mayoría completa los dudosos', () => {
     expect(languages([read(), read(), read({ language: 'EN', languageUnsure: true }), read({ language: null })])).toEqual(Array(4).fill('ES-LATAM'))
+  })
+
+  it('Meowth y Kangaskhan sin texto legible toman el español de su página', () => {
+    const reads = [read({ name: 'Meowth', language: null }), read({ name: 'Kangaskhan', language: null }), read({ name: 'Ditto' }), read()]
+    expect(languages(reads)).toEqual(Array(4).fill('ES-LATAM'))
   })
 
   it('no pisa una carta claramente en inglés ni una japonesa', () => {

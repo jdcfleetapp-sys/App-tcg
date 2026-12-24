@@ -43,6 +43,18 @@ export function cardAssetPair(url: string | null | undefined): { low: string | n
   }
 }
 
+const GALLERY_CARD = /^(swsh(?:9|10|11|12))tg-(.+)$|^(swsh12\.5)gg-(.+)$|^(swsh4\.5)sv-(.+)$/i
+
+/**
+ * Trainer Gallery, Galarian Gallery y Shiny Vault: TCGdex las lista en un set propio sin imagen, pero guarda
+ * la foto en el set principal (`swsh9tg-TG11` está en `swsh9/TG11`).
+ */
+export function galleryAsset(cardId: string, lang: 'en' | 'es'): string | null {
+  const [, ...parts] = GALLERY_CARD.exec(cardId) ?? []
+  const [setId, localId] = parts.filter(Boolean)
+  return setId && localId ? `https://assets.tcgdex.net/${lang}/swsh/${setId.toLowerCase()}/${localId}` : null
+}
+
 function isTcgdexAsset(url: string): boolean {
   return /assets\.tcgdex\.net/i.test(url)
 }

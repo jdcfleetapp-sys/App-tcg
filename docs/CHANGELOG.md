@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Escáner: consenso de set por página, sello siempre primero y fotos de Trainer Gallery
+
+- **Bloque:** Escáner, Expansiones, Buscar, Edge Functions, docs.
+- **Resumen:** En la píldora, el total de cartas ya incluye las ilegibles, así que nunca hay más avisos que cartas; el monto no se corta y el botón queda como `↶ Deshacer`. Con sello `30th` o `25th`, si ese Pokémon existe en el aniversario, ninguna carta regular sale primero (`Mew ex` 205/207 de 151 pasa a alternativa). Si al menos 3 cartas y la mitad de una página son del mismo set o sello, las dudosas sin sello toman ese set; se respeta un denominador, código o número legible de otro. Si su número no se leyó, siguen en `Revisar` con las alternativas del mismo set al lado. Nombre, número y denominador (oficial o total) que coinciden con el catálogo se confirman aunque Gemini marque baja confianza; una lectura repetida o un sello que no se distingue siguen por revisar. *Trainer Gallery*, *Galarian Gallery* y *Shiny Vault* ya tienen foto en toda la app: TCGdex la guarda en el set principal. El detalle pide la imagen grande y, si falla, usa la pequeña y luego TCGplayer. `scan-card` solo devuelve idioma si copia una palabra impresa que lo pruebe; si no, decide la mayoría de la página. Sus logs guardan lo leído en cada carta. La bandeja se desplaza a la primera carta de la última toma.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/matchScan.test.ts`, `src/features/scanner/matchScan.ts`, `src/features/scanner/pageConsensus.test.ts`, `src/features/scanner/pageConsensus.ts`, `src/features/scanner/scanBatch.test.ts`, `src/features/scanner/scanBatch.ts`, `src/features/search/CardImage.tsx`, `src/features/search/cardImage.test.ts`, `src/lib/cardImages.ts`, `src/services/sets.ts`, `src/services/tcgdex.ts`, `supabase/functions/scan-card/index.ts`, `supabase/functions/scan-card/language.test.ts`, `supabase/functions/scan-card/language.ts`, `vitest.config.ts`.
+
 ## 2026-12-24 — Escáner: visor despejado, deshacer la última toma y menos «Revisar»
 
 - **Bloque:** Escáner, Expansiones, Importar, Edge Functions, docs.

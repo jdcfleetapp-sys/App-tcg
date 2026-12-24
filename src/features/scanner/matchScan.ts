@@ -30,8 +30,12 @@ export type ScanRead = {
   stamp: ScanStamp | null
   /** Expansiones a las que apunta el nombre del set, si se conoce. El escáner no lo lee. */
   setIds?: string[]
-  /** Gemini avisó que no leyó bien esta carta: nunca se da por confirmada. */
+  /** Gemini avisó que no leyó bien esta carta. Solo se confirma si el catálogo respalda nombre, número y denominador. */
   unsure?: boolean
+  /** Se ve un sello de aniversario, pero no se distingue cuál. */
+  stampUnsure?: boolean
+  /** Otra carta de la misma foto trae exactamente los mismos datos. */
+  repeated?: boolean
   language: CardLanguage | null
   /** El idioma salió de texto dudoso: en una página manda el de la mayoría. */
   languageUnsure?: boolean
@@ -182,12 +186,18 @@ export async function decideMatch(
   if (stampYear) {
     const { ranked, certain, backed } = await rankStamped(scan, dedupeHits([...thirtiethMain, ...reprints30, ...orderHalves(twentyFifth, scan)]))
     const stamped = ranked[0]
-    // Una regular con nombre, número y total exactos pesa más que un sello que lo impreso no respalda.
-    const regular = clear && !isAnniversarySet(clear.setId) && !mayBeReprint(scan)
+    // Si ese aniversario tiene la carta, ninguna regular le gana al sello, aunque el número leído sea de otra.
+    // Una regular con nombre, número y total exactos solo gana si ahí no existe (Charizard ex con sello 25).
+    const wanted = normalizeCardName(scan.name)
+    const exists = ranked.some((hit) => yearOfSet(hit.setId) === stampYear && hitNames(hit).some((name) => normalizeCardName(name) === wanted))
+    const regular = clear && !exists && !isAnniversarySet(clear.setId) && !mayBeReprint(scan)
     if (stamped && backed && !regular) {
       // La mejor de cada set va primero: un nombre repetido (30 Pikachus) no debe tapar las otras opciones.
+      // Si el número no la confirma, sus hermanas del mismo set quedan justo al lado para comparar.
+      const siblings = certain ? [] : ranked.filter((hit) => hit.setId === stamped.setId).slice(0, MAX_SIBLINGS + 1)
       const leaders = ranked.filter(
-        (hit, index) => isClassicSet(hit.setId) || ranked.findIndex((item) => item.setId === hit.setId) === index,
+        (hit, index) =>
+          isClassicSet(hit.setId) || siblings.includes(hit) || ranked.findIndex((item) => item.setId === hit.setId) === index,
       )
       return { ...finish(stamped, certain ? 'high' : 'review', dedupeHits([...ranked, ...pool]), leaders, exact), printed }
     }
@@ -198,10 +208,13 @@ export async function decideMatch(
   }
 
   // Un sello que llegó hasta aquí no coincide con lo impreso: la carta queda por revisar.
-  const doubtful = stampYear != null || scan.unsure === true || (anniversary.length > 0 && mayBeReprint(scan))
+  const doubtful = stampYear != null || scan.repeated === true || (anniversary.length > 0 && mayBeReprint(scan))
   const confidenceOf = (hit: CardHit | null): ScanMatch['confidence'] => {
     if (!hit || doubtful || contradicted.includes(hit) || !sameName(scan.name, hit)) return 'review'
-    if (hit === clear) return 'high'
+    if (scan.stampUnsure && !isAnniversarySet(hit.setId)) return 'review'
+    // Nombre, número y denominador se confirman entre sí en el catálogo: pesan más que la duda de Gemini.
+    if (hit === clear && (!scan.unsure || scan.totalInSet)) return 'high'
+    if (scan.unsure) return 'review'
     // Sin denominador, un número que solo existe en una carta con ese nombre basta (`SWSH020`).
     return exact.length === 1 && (anniversary.length === 0 || isAnniversarySet(hit.setId) || /\D/.test(scan.number ?? '')) ? 'high' : 'review'
   }
@@ -231,6 +244,7 @@ export async function decideMatch(
 
 /** Cartas que se consultan una por una para comparar PS y rareza cuando no hay número. */
 const MAX_HINTED = 60
+const MAX_SIBLINGS = 4
 
 /** Lo impreso también está en una reimpresión clásica: sin leer el sello no se sabe cuál es. */
 function mayBeReprint(scan: ScanRead): boolean {
@@ -344,7 +358,7 @@ async function remember(scan: ScanRead, match: ScanMatch): Promise<ScanMatch> {
   return hydrated
 }
 
-async function hydrateMatch(match: ScanMatch): Promise<ScanMatch> {
+export async function hydrateMatch(match: ScanMatch): Promise<ScanMatch> {
   const hits = dedupeHits([...(match.selected ? [match.selected] : []), ...match.candidates])
   const hydrated = await hydrateHits(hits)
   const byId = new Map(hydrated.map((hit) => [hit.id, hit]))
@@ -469,11 +483,15 @@ async function rankStamped(scan: ScanRead, hits: CardHit[]): Promise<{ ranked: C
   }
   const best = ranked[0]!
   const classic = isClassicSet(best.hit.setId)
-  // Una clásica con su número impreso está clara aunque el sello venga sin `-c`; una moderna con `30th-c`, no.
-  const stampAgrees = best.sameYear && (best.sameCollection || classic)
+  // Una clásica con su número impreso está clara aunque el sello venga sin `-c`. Una moderna con `30th-c`, solo
+  // si ese Pokémon no está en la Colección Clásica.
+  const hasClassic = scored.some((item) => item.sameYear && isClassicSet(item.hit.setId))
+  const stampAgrees = best.sameYear && (best.sameCollection || classic || !hasClassic)
+  // Más que el número solo: el denominador también coincide.
+  const fullPrint = best.print > SAME_NUMBER
   return {
     ranked: ranked.map((item) => item.hit),
-    certain: stampAgrees && Boolean(scan.number) && best.print >= SAME_NUMBER && !scan.unsure,
+    certain: stampAgrees && Boolean(scan.number) && best.print >= SAME_NUMBER && (fullPrint || !scan.unsure) && !scan.repeated,
     backed: !classic || best.sameCollection || best.print > 0 || best.hint >= HP_MATCH,
   }
 }
@@ -493,13 +511,13 @@ function printScore(scan: ScanRead, hit: CardHit, official: number | null, full:
   return total + (sameNumber ? SAME_NUMBER : -SAME_NUMBER)
 }
 
-function anniversaryOf(stamp: ScanStamp | null): 30 | 25 | null {
+export function anniversaryOf(stamp: ScanStamp | null): 30 | 25 | null {
   if (stamp === '30th' || stamp === '30th-c') return 30
   if (stamp === '25th' || stamp === '25th-c') return 25
   return null
 }
 
-function yearOfSet(setId: string): 30 | 25 {
+export function yearOfSet(setId: string): 30 | 25 {
   return setId.startsWith('30th') ? 30 : 25
 }
 
@@ -725,7 +743,7 @@ function logMatch(scan: ScanRead, match: ScanMatch) {
   })
 }
 
-function isAnniversarySet(setId: string): boolean {
+export function isAnniversarySet(setId: string): boolean {
   return setId === '30th-c' || setId === 'cel25cc' || setId === 'cel25c' || setId === '30th' || setId === 'cel25'
 }
 
@@ -768,7 +786,7 @@ function placeFirst(hit: CardHit | null, hits: CardHit[]): CardHit[] {
   return [hit, ...hits.filter((item) => item.id !== hit.id)]
 }
 
-async function rankByHints(hits: CardHit[], scan: ScanRead): Promise<CardHit[]> {
+export async function rankByHints(hits: CardHit[], scan: ScanRead): Promise<CardHit[]> {
   if (hits.length < 2) return hits
   const wantsHints = scan.hp != null || Boolean(scan.firstAttack) || Boolean(scan.visualRarity)
   if (!wantsHints) return hits

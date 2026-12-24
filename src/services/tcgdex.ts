@@ -16,7 +16,7 @@ import { requestPriceRefresh } from './refreshPrices'
 import { cardImageFromTcgcsv, listJapaneseSetSeries, listDatedSetSeries, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
 import { supabase } from '../lib/supabase'
 import { foldText, isPocketCard, needsMarketArt, setIdOf } from '../lib/cardIdentity'
-import { cardAssetUrl, resolveCardImageCandidates } from '../lib/cardImages'
+import { cardAssetUrl, galleryAsset, resolveCardImageCandidates } from '../lib/cardImages'
 import { catalogCardId, isJapaneseCardId, toJapaneseCardId } from '../lib/cardLanguage'
 import { hasJapaneseScript, readableJapaneseCardName, translateLatinPokemonQuery } from '../data/pokemonNamesJa'
 import { readableJapaneseSetName } from '../data/japaneseSetNames'
@@ -496,7 +496,7 @@ function mergeCardLists(english: TcgdexListItem[], spanish: TcgdexListItem[]): M
       nameEn: row.name?.trim() || row.id,
       nameEs: null,
       imageEs: null,
-      imageEn: row.image ?? null,
+      imageEn: row.image ?? galleryAsset(row.id, 'en'),
     })
   }
   for (const row of spanish) {
@@ -508,13 +508,13 @@ function mergeCardLists(english: TcgdexListItem[], spanish: TcgdexListItem[]): M
         localId: row.localId ?? '',
         nameEn: '',
         nameEs,
-        imageEs: row.image ?? null,
+        imageEs: row.image ?? galleryAsset(row.id, 'es'),
         imageEn: null,
       })
       continue
     }
     current.nameEs = nameEs
-    current.imageEs = row.image ?? null
+    current.imageEs = row.image ?? galleryAsset(row.id, 'es')
     if (!current.localId && row.localId) current.localId = row.localId
   }
   return [...byId.values()]
@@ -786,7 +786,7 @@ async function cacheToDetail(
     }
   }
   const stored = row.image_url
-  const high = cardAssetUrl(stored, 'high')
+  const high = cardAssetUrl(stored, 'high') ?? sizedAsset(galleryAsset(row.card_id, 'es'), 'high')
   const images =
     high && high.includes('/assets.tcgdex.net/es/')
       ? { imageUrl: high, imageFallbackUrl: withAssetLang(high, 'en') }
@@ -1094,7 +1094,7 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
   const preferred = preferredVariant(variants)
   const setName = setNameEs || setNameEn || expansionId.toUpperCase()
   const total = positive(spanish?.set?.cardCount?.total) ?? positive(english?.set?.cardCount?.total)
-  const images = assetPair(spanish?.image, english?.image, 'high')
+  const images = assetPair(spanish?.image ?? galleryAsset(cardId, 'es'), english?.image ?? galleryAsset(cardId, 'en'), 'high')
   const marketImage = needsMarketArt(expansionId, localId, images.imageUrl)
     ? await marketImageForCard(cardId, localId, nameEn, expansionId, setNameEn || setName)
     : null

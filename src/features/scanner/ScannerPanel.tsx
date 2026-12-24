@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
@@ -24,6 +24,7 @@ import { captureFile, captureGuide, capturePage, capturePageFile, cropFromPage, 
 import { eachLimited } from './pageBox'
 import {
   applyTodayPrice,
+  batchCounts,
   forgetScanBatch,
   languageForCard,
   lastScanGroup,
@@ -39,7 +40,8 @@ import {
   type ScanItem,
   type VariantChoice,
 } from './scanBatch'
-import { matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanRead } from './matchScan'
+import { matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanMatch, type ScanRead } from './matchScan'
+import { settleSets, type PageCard as SettledCard } from './pageConsensus'
 
 const STABLE_DIFF = 28
 const SCENE_CHANGE_DIFF = 40
@@ -114,8 +116,11 @@ export function ScannerPanel({
   const totalMxn = resolved.reduce((sum, item) => sum + (item.priceMxn ?? 0) * item.quantity, 0)
   const canNext = resolved.length > 0
   const reading = items.some((item) => item.status === 'reading')
-  const pending = items.filter((item) => item.status === 'error' || (item.status === 'ready' && item.confidence === 'review')).length
+  const counts = batchCounts(items)
   const lastGroup = lastScanGroup(items)
+  const lastGroupId = lastGroup?.id
+  /** En una página, las cartas reemplazan a la foto cuando termina la lectura. */
+  const lastGroupReady = items.some((item) => item.scanGroupId === lastGroupId && item.status !== 'reading')
   const tone = hold > 0 ? '#3dbe7a' : '#ffffff'
 
   const totalLabel = useMemo(
@@ -141,8 +146,11 @@ export function ScannerPanel({
   useEffect(() => {
     const tray = trayRef.current
     if (!tray) return
-    tray.scrollTo({ left: tray.scrollWidth, behavior: 'smooth' })
-  }, [items.length, trayOpen])
+    const first = [...tray.children].find((card) => card instanceof HTMLElement && card.dataset.scanGroup === lastGroupId)
+    if (!first) return
+    const left = tray.scrollLeft + first.getBoundingClientRect().left - tray.getBoundingClientRect().left
+    tray.scrollTo({ left, behavior: 'smooth' })
+  }, [lastGroupId, lastGroupReady, trayOpen])
 
   useEffect(() => {
     if (items.length === 0) setTrayOpen(false)
@@ -343,22 +351,26 @@ export function ScannerPanel({
   }
 
   /** Busca en el catálogo una carta ya leída y la deja lista en el lote. */
-  async function resolveRead(id: string, read: ScanRead, source: 'auto' | 'manual') {
+  async function resolveRead(id: string, read: ScanRead, source: 'auto' | 'manual'): Promise<ScanMatch | null> {
     if (read.game !== 'pokemon') {
       patchItem(id, { status: 'error', message: 'Esto no parece una carta de Pokémon TCG.', read })
-      return
+      return null
     }
     if (!read.name && !read.number && !read.nameJa) {
       patchItem(id, { status: 'error', message: 'No pude leer esta carta. Repite la toma o usa 1 carta.', read })
-      return
+      return null
     }
     const matched = await matchScan(read)
     if (source === 'auto' && matched.selected && !claimAutoCard(matched.selected.id)) {
       dropItem(id)
       showBrief('Ya está en el lote')
-      return
+      return null
     }
-    const readLanguage = scanLanguageFor(read.language, langRef.current)
+    await applyMatch(id, read, matched, scanLanguageFor(read.language, langRef.current))
+    return matched
+  }
+
+  async function applyMatch(id: string, read: ScanRead, matched: ScanMatch, readLanguage: CardLanguage) {
     const language = matched.selected && isJapaneseCardId(matched.selected.id) ? 'JP' : readLanguage
     const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
     patchItem(id, {
@@ -406,13 +418,17 @@ export function ScannerPanel({
       dropItem(pageId)
       setItems((current) => [...current, ...found.map((entry) => entry.item)])
       setNotice(`${found.length === 1 ? 'Encontré 1 carta' : `Encontré ${found.length} cartas`}. Compáralas con tu página antes de guardar.`)
+      const settled: (SettledCard & { id: string })[] = []
       await eachLimited(found, PAGE_LOOKUPS, async ({ item, read }) => {
         try {
-          await resolveRead(item.id, read, 'manual')
+          const match = await resolveRead(item.id, read, 'manual')
+          settled.push({ id: item.id, read, match: match ?? { selected: null, confidence: 'review', candidates: [] } })
         } catch (error) {
           patchItem(item.id, { status: 'error', message: scanErrorMessage(error, 'No pude buscar la carta.') })
+          settled.push({ id: item.id, read, match: { selected: null, confidence: 'review', candidates: [] } })
         }
       })
+      await applyPageSet(settled)
     } catch (error) {
       dropItem(pageId)
       if (error instanceof ScanQuotaError) setRemaining(0)
@@ -420,6 +436,19 @@ export function ScannerPanel({
     } finally {
       setPageBusy(false)
     }
+  }
+
+  /** Las cartas dudosas de la foto toman el set de la mayoría. Si la persona ya eligió otra, se respeta. */
+  async function applyPageSet(cards: (SettledCard & { id: string })[]) {
+    const matches = await settleSets(cards).catch(() => [])
+    await Promise.all(
+      matches.map(async (match, index) => {
+        const card = cards[index]!
+        const current = itemsRef.current.find((item) => item.id === card.id)
+        if (!match || !current || current.selectedId !== (card.match.selected?.id ?? null)) return
+        await applyMatch(card.id, card.read, match, current.language).catch(() => undefined)
+      }),
+    )
   }
 
   function showRemaining(result: { unlimited: boolean; remaining: number | null }) {
@@ -751,14 +780,14 @@ export function ScannerPanel({
                 onClick={() => setTrayOpen((open) => !open)}
                 aria-expanded={trayOpen}
                 aria-controls="scan-tray"
-                className="flex h-9 min-w-0 items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-3 font-medium text-white tabular-nums"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-3 font-medium text-white tabular-nums"
               >
-                <span className="truncate">
-                  {reading && batchCount === 0 ? 'Analizando…' : `${batchCount} ${batchCount === 1 ? 'carta' : 'cartas'} · ${totalLabel}`}
+                <span>
+                  {reading && counts.cards === 0 ? 'Analizando…' : `${counts.cards} ${counts.cards === 1 ? 'carta' : 'cartas'} · ${totalLabel}`}
                 </span>
-                {pending > 0 ? (
+                {counts.alerts > 0 ? (
                   <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-400 px-1 text-[10px] font-semibold text-black">
-                    {pending}
+                    {counts.alerts}
                     <span className="sr-only"> por revisar</span>
                   </span>
                 ) : null}
@@ -768,9 +797,11 @@ export function ScannerPanel({
                 <button
                   type="button"
                   onClick={undoLastScan}
-                  className="flex h-9 shrink-0 items-center rounded-full bg-white/10 px-2.5 text-[11px] text-white/90"
+                  aria-label={lastGroup.fromPage ? 'Deshacer última página' : 'Deshacer último escaneo'}
+                  className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-white/10 px-2.5 text-[11px] text-white/90"
                 >
-                  {lastGroup.fromPage ? 'Deshacer última página' : 'Deshacer último escaneo'}
+                  <Undo2 className="h-3.5 w-3.5" aria-hidden />
+                  Deshacer
                 </button>
               ) : null}
             </div>
@@ -865,7 +896,7 @@ function TrayCard({
   const name = hit?.name || item.read?.name || 'Carta'
   const number = printedNumber(item.read, hit)
   return (
-    <div className="flex w-40 shrink-0 flex-col rounded-2xl border border-white/15 bg-black/85 p-2 text-left">
+    <div data-scan-group={item.scanGroupId} className="flex w-40 shrink-0 flex-col rounded-2xl border border-white/15 bg-black/85 p-2 text-left">
       <button type="button" onClick={onOpen} className="flex min-h-16 gap-2 text-left">
         {item.status === 'reading' ? (
           <img src={item.previewUrl} alt="" className="h-16 w-11 rounded-md object-cover" />
@@ -1243,8 +1274,7 @@ type ScanBody = {
 
 function toScanRead(body: ScanBody): ScanRead {
   const stamp = readStamp(body?.stampDigits, body?.stamp ?? body?.specialStamp, body?.stampConfidence)
-  // Se ve un sello de aniversario, pero no se distingue cuál es.
-  const unknownStamp = stamp == null && readStamp(null, body?.stamp ?? body?.specialStamp, null) != null
+  const stampUnsure = stamp == null && readStamp(null, body?.stamp ?? body?.specialStamp, null) != null
   const game = String(body?.game ?? '').toLowerCase().includes('pokemon') ? 'pokemon' : 'other'
   return {
     game,
@@ -1256,7 +1286,8 @@ function toScanRead(body: ScanBody): ScanRead {
     firstAttack: cleanLabel(body?.firstAttack),
     visualRarity: cleanLabel(body?.visualRarity),
     stamp,
-    unsure: unknownStamp || isLow(body?.confidence),
+    stampUnsure,
+    unsure: isLow(body?.confidence),
     language: normalizeScanLanguage(body?.language),
     languageUnsure: isLow(body?.languageConfidence),
     nameJa: typeof body?.nameJa === 'string' && body.nameJa.trim() ? body.nameJa.trim() : null,

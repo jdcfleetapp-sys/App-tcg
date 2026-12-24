@@ -1,4 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import { provenLanguage } from './language.ts'
 import { authUser, BodyTooLarge, discardingBody, isPro, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, settingLimit, type AuthUser, type Service } from '../_shared/guard.ts'
 
 const MODELS = ['gemini-3.5-flash-lite']
@@ -67,7 +68,7 @@ const DETAIL_RULES = [
   'No te dejes engañar por el número original (por ejemplo 58/102) ni por el copyright 1995, 1996 o 1998. Si hay sello de aniversario en una carta de marco retro, es la reimpresión "30th-c" o "25th-c", aunque el número y el copyright sean los de la carta original.',
   'stamp y stampDigits son obligatorios. Si no hay sello, ambos son null.',
   'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
-  'language: determina el idioma leyendo el texto impreso en la carta. "JP" si ves texto japonés (たね, 1進化, 2進化, 弱点, 抵抗力, にげる, トレーナーズ, サポート, o el nombre en katakana/kanji). "ES-LATAM" si ves términos en español (PS, PI, Pokémon Básico, Fase 1, Fase 2, Debilidad, Resistencia, Coste de retirada, Costo de retirada, Entrenador, Partidario). "EN" si ves términos en inglés (HP, Basic, Stage 1, Stage 2, Weakness, Resistance, Retreat cost, Trainer, Supporter). null si no se distingue con claridad.',
+  'language: solo si lees en la carta texto de ataques, habilidades, tipo, debilidad o pie en ese idioma. Muchos Pokémon se llaman igual en inglés y en español (Meowth, Kangaskhan, Eevee, Pikachu): si solo lees el nombre, language es null; no supongas "EN". "JP" si ves texto japonés (たね, 1進化, 2進化, 弱点, 抵抗力, にげる, トレーナーズ, サポート, o el nombre en katakana/kanji). "ES-LATAM" si ves términos en español (PS, PI, Pokémon Básico, Fase 1, Fase 2, Debilidad, Resistencia, Coste de retirada, Costo de retirada, Entrenador, Partidario). "EN" si ves términos en inglés (HP, Basic, Stage 1, Stage 2, Weakness, Resistance, Retreat cost, Trainer, Supporter). null si no se distingue con claridad.',
   'name: si la carta es japonesa, traduce el nombre al inglés (ピカチュウ → Pikachu). Si no se lee, cadena vacía.',
   'nameJa: nombre exacto impreso en japonés, por ejemplo "ピカチュウ". null si la carta no es japonesa o no se lee.',
   'setCode: en cartas japonesas es el código de la esquina inferior izquierda, por ejemplo SV2a, SV8a o S12a. Conserva mayúsculas y minúsculas como están impresas.',
@@ -89,6 +90,7 @@ const PAGE_PROMPT = [
   'Cada carta lleva estos campos:',
   ...FIELD_RULES,
   'confidence: "high" si leíste con claridad el nombre y el número de esa carta. "low" si alguno está tapado, borroso o lo dedujiste.',
+  'languageText: copia de 1 a 6 palabras impresas en esa misma carta, distintas del nombre del Pokémon, que muestren su idioma, por ejemplo "Debilidad", "Weakness" o parte del texto de un ataque. null si el brillo no deja leer ninguna; entonces language también es null.',
   'languageConfidence: "high" si leíste en esa carta palabras que solo existen en ese idioma. "low" si lo dedujiste por el nombre del Pokémon, por las cartas vecinas o por poco texto.',
   'stamp: el sello puede estar abajo a la izquierda o abajo a la derecha del arte.',
   'Celebrations Classic Collection (stamp "25th-c") exige ver las dos cosas en esa carta: el marco retro y el sello del aniversario 25. Una carta moderna, Full Art o con mucho brillo nunca es "25th-c", aunque su Pokémon también exista en esa colección. Si no ves el sello, stamp es null.',
@@ -126,6 +128,7 @@ const PAGE_SCHEMA = {
           box: { type: 'ARRAY', items: { type: 'INTEGER' } },
           ...RESPONSE_SCHEMA.properties,
           confidence: { type: 'STRING' },
+          languageText: { type: 'STRING', nullable: true },
           languageConfidence: { type: 'STRING', nullable: true },
         },
         required: ['box', ...RESPONSE_SCHEMA.required, 'confidence'],
@@ -209,7 +212,7 @@ Deno.serve(discardingBody(async (req) => {
         await askGemini(key, service, { prompt: PAGE_PROMPT, schema: PAGE_SCHEMA, maxOutputTokens: 8192, images: [cardImage] }),
       )
       const cards = parsePage(text)
-      console.error('scan-card page', JSON.stringify(cards.length ? { cards: cards.length } : { raw: text.slice(0, 500) }))
+      console.error('scan-card page', JSON.stringify(cards.length ? { cards: cards.length, reads: cards.map(readSummary) } : { raw: text.slice(0, 500) }))
       if (!cards.length) {
         return json({ error: 'No encontré cartas en esa foto. Llena el marco con la página y evita los reflejos.' }, 422)
       }
@@ -391,9 +394,22 @@ function parsePage(text: string): PageScan[] {
       const box = cleanBox(value.box)
       const scan = readScan(value, box != null)
       if (!scan) return []
-      return [{ ...scan, box, confidence: cleanLevel(value.confidence), languageConfidence: cleanLevel(value.languageConfidence) }]
+      const language = provenLanguage(scan.language, value.languageText, scan.name)
+      return [{ ...scan, language, box, confidence: cleanLevel(value.confidence), languageConfidence: cleanLevel(value.languageConfidence) }]
     })
     .slice(0, MAX_PAGE_CARDS)
+}
+
+/** Una línea por carta en los logs: permite saber por qué una quedó en `Revisar`. */
+function readSummary(card: PageScan): string {
+  return [
+    card.name || '-',
+    `${card.number ?? '?'}/${card.totalInSet ?? '?'}`,
+    card.setCode ?? '-',
+    card.stamp ?? '-',
+    card.language ?? '-',
+    card.confidence ?? '-',
+  ].join(' | ')
 }
 
 function cleanBox(value: unknown): number[] | null {
