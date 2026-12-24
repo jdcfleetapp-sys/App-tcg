@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Perfil, PRO y Ajustes a dos columnas, y acceso directo a Mi tienda
+
+- **Bloque:** navegación, Perfil, PRO, Ajustes, administración, Carpetas, docs.
+- **Resumen:** Los vendedores verificados tienen `Mi tienda` en la barra superior desde 1280 px y, en cualquier tamaño, en el menú de la cuenta; la pestaña `Vendedor` se llama igual para ellos. `Resumen` usa dos columnas en escritorio, con acceso a Watchlist y un bloque de accesos rápidos (intercambios, escáner, tienda y su página pública). `PRO` compara Gratis y PRO en una tabla; al lado van las preguntas frecuentes o, con PRO activo, el estado de la suscripción y el CSV. Al volver de un pago confirmado aparece un aviso de bienvenida. `Ajustes` y `Cuentas PRO` también usan dos columnas, y las secciones de administración quedan bajo una sola pestaña `Admin`. `Nombre de usuario` pasa a `Nombre visible`: el encabezado y el menú de la cuenta muestran el nombre guardado en `profiles.username` y, si está vacío, el de Google. El formato del nombre no cambia.
+- **Archivos:** `docs/CHANGELOG.md`, `src/App.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/profile/DeleteAccount.tsx`, `src/features/profile/ProAdmin.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/features/profile/ProfileSettings.tsx`, `src/features/profile/ProfileSummary.tsx`, `src/features/profile/index.ts`, `src/features/subscription/SubscriptionPanel.tsx`, `src/services/profile.ts`.
+
 ## 2026-12-24 — Escáner: 10 lecturas al día gratis, 50 con PRO
 
 - **Bloque:** Escáner, Perfil, Edge Functions, docs.

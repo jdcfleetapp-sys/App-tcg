@@ -77,8 +77,8 @@ export function ProAdmin() {
   }
 
   return (
-    <div className="max-w-3xl space-y-4">
-      <form onSubmit={onSearch} className="rounded-2xl border border-line bg-surface p-4">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-6">
+      <form onSubmit={onSearch} className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <h2 className="font-display text-lg font-semibold tracking-tight text-paper">Cuentas PRO</h2>
         <p className="mt-1 text-sm text-muted">Da PRO por cortesía o por un pago con SPEI.</p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
@@ -99,6 +99,11 @@ export function ProAdmin() {
             Buscar
           </button>
         </div>
+        {notice ? (
+          <p role={notice.ok ? 'status' : 'alert'} className={`mt-3 text-sm ${notice.ok ? 'text-up' : 'text-alert'}`}>
+            {notice.text}
+          </p>
+        ) : null}
       </form>
 
       {account ? (
@@ -108,7 +113,7 @@ export function ProAdmin() {
             event.preventDefault()
             save(account, until, 'Guardado. La cuenta tiene PRO hasta la fecha elegida.')
           }}
-          className="rounded-2xl border border-line bg-surface p-4"
+          className="rounded-2xl border border-line bg-surface p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <p className="min-w-0 text-sm font-semibold break-all text-paper">{account.email}</p>
@@ -162,12 +167,11 @@ export function ProAdmin() {
           </div>
           <p className="mt-3 text-xs text-muted">No cambia la suscripción de Stripe. Para cancelarla o reembolsarla, usa el panel de Stripe.</p>
         </form>
-      ) : null}
-      {notice ? (
-        <p role={notice.ok ? 'status' : 'alert'} className={`text-sm ${notice.ok ? 'text-up' : 'text-alert'}`}>
-          {notice.text}
+      ) : (
+        <p className="rounded-2xl border border-dashed border-line bg-surface px-4 py-10 text-center text-sm text-muted">
+          Busca una cuenta para ver su plan y activar PRO.
         </p>
-      ) : null}
+      )}
     </div>
   )
 }

@@ -22,7 +22,8 @@ import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersGate, BindersPanel, PublicBinder } from './features/binders'
 import { MarketGate, MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
 import { NewsGate, NewsPanel, NotificationBell } from './features/notifications'
-import { ProfilePanel } from './features/profile'
+import { ProfilePanel, type ProfileSection } from './features/profile'
+import { readCheckoutReturn } from './features/subscription'
 import { ScannerGate, ScannerPanel } from './features/scanner'
 import { StorePage } from './features/store'
 import { CardSheet, SearchPanel } from './features/search'
@@ -40,7 +41,7 @@ import { accountName } from './lib/accountName'
 import { trustedAvatarUrl } from './lib/trustedAvatar'
 import { analyticsUrl } from './lib/webAnalytics'
 import { forgetAccountDeleted, wasAccountDeleted } from './services/account'
-import { countPendingApplications, getMyProfile } from './services/profile'
+import { countPendingApplications, getMyProfile, type MyProfile } from './services/profile'
 
 type TabId = AppTabId
 
@@ -107,8 +108,10 @@ function AppShell() {
   const [cardLanguage, setCardLanguage] = useState<CardLanguage | null>(null)
   const [openToken, setOpenToken] = useState(0)
   const [catalogQuery, setCatalogQuery] = useState('')
-  const [ownAvatar, setOwnAvatar] = useState<string | null>(null)
-  const [sellerRequest, setSellerRequest] = useState(0)
+  const [ownProfile, setOwnProfile] = useState<MyProfile | null>(null)
+  const [profileSection, setProfileSection] = useState<ProfileSection>('resumen')
+  /** Aumenta cada vez que se pide abrir Watchlist desde otra sección. */
+  const [watchlistRequest, setWatchlistRequest] = useState(0)
   const [pendingSellers, setPendingSellers] = useState<number | null>(null)
   /** Cambia al limpiar los datos de la persona: vuelve a montar las secciones para que no los guarden en memoria. */
   const [personalEpoch, setPersonalEpoch] = useState(0)
@@ -178,15 +181,16 @@ function AppShell() {
   }, [refreshPending])
 
   useEffect(() => {
-    setOwnAvatar(null)
+    setOwnProfile(null)
+    setProfileSection(userId && readCheckoutReturn() ? 'suscripcion' : 'resumen')
     if (!userId) return
     let active = true
     void getMyProfile(userId)
       .then((profile) => {
-        if (active) setOwnAvatar(profile.avatarUrl)
+        if (active) setOwnProfile(profile)
       })
       .catch(() => {
-        // Se queda la foto de la cuenta.
+        // Se quedan la foto y el nombre de la cuenta.
       })
     return () => {
       active = false
@@ -275,6 +279,16 @@ function AppShell() {
     if (scroll) window.scrollTo(0, 0)
   }
 
+  function openStorePanel() {
+    setProfileSection('vendedor')
+    navigateTab('perfil')
+  }
+
+  function openScanner() {
+    if (tab !== 'escanear') tabBeforeScan.current = tab
+    navigateTab('escanear', false)
+  }
+
   /** Abre la ruta de un aviso sin recargar si es una sección, una tienda o una página legal. */
   function openNotice(path: string, kind: string) {
     const { pathname } = new URL(path, window.location.origin)
@@ -283,7 +297,7 @@ function AppShell() {
       return
     }
     leaveCard()
-    if (kind === 'seller_review') setSellerRequest((value) => value + 1)
+    if (kind === 'seller_review') setProfileSection('vendedor')
     history.pushState({}, '', path)
     window.dispatchEvent(new PopStateEvent('popstate'))
     window.scrollTo(0, 0)
@@ -301,8 +315,10 @@ function AppShell() {
   const metadata = session?.user.user_metadata as
     | { avatar_url?: string; picture?: string; full_name?: string; name?: string }
     | undefined
-  const avatar = ownAvatar ?? trustedAvatarUrl(metadata?.avatar_url ?? metadata?.picture) ?? undefined
-  const displayName = accountName([metadata?.full_name, metadata?.name], session?.user.email)
+  const avatar = ownProfile?.avatarUrl ?? trustedAvatarUrl(metadata?.avatar_url ?? metadata?.picture) ?? undefined
+  const displayName = accountName([ownProfile?.username, metadata?.full_name, metadata?.name], session?.user.email)
+  const isSeller = session != null && ownProfile?.isVerifiedSeller === true
+  const inStorePanel = !storeSlug && tab === 'perfil' && profileSection === 'vendedor'
   const initial = (displayName || session?.user.email || '?').slice(0, 1).toUpperCase()
   const tradeHint = picking
     ? pendingSide === 'give'
@@ -344,6 +360,17 @@ function AppShell() {
               </button>
             )
           })}
+          {/* Por debajo de 1280 px no cabe: ahí queda en el menú de la cuenta. */}
+          {isSeller ? (
+            <button
+              type="button"
+              aria-current={inStorePanel ? 'page' : undefined}
+              onClick={openStorePanel}
+              className={`hidden min-h-10 touch-manipulation rounded-full px-3 py-1 text-sm whitespace-nowrap xl:block ${inStorePanel ? 'font-semibold text-accent-text' : 'text-muted hover:text-paper'}`}
+            >
+              Mi tienda
+            </button>
+          ) : null}
         </nav>
         <div className="ml-auto flex shrink-0 items-center justify-end gap-1 sm:gap-2">
           <PillToggle
@@ -375,7 +402,12 @@ function AppShell() {
               name={displayName}
               email={session.user.email ?? ''}
               pending={pendingSellers ?? 0}
-              onProfile={() => navigateTab('perfil')}
+              onProfile={() => {
+                // Con acceso propio a la tienda, «Mi perfil» siempre lleva al perfil.
+                if (isSeller && profileSection === 'vendedor') setProfileSection('resumen')
+                navigateTab('perfil')
+              }}
+              onStore={isSeller ? openStorePanel : null}
               onSignOut={() => void signOut()}
             />
           ) : (
@@ -497,7 +529,7 @@ function AppShell() {
                   )
                 ) : session && keptTabs.has('carpetas') ? (
                   <div hidden={tab !== 'carpetas'}>
-                    <BindersPanel onOpenCard={openPreview} />
+                    <BindersPanel onOpenCard={openPreview} watchlistRequest={watchlistRequest} />
                   </div>
                 ) : null}
                 {tab === 'cambios' && !session ? (
@@ -523,10 +555,7 @@ function AppShell() {
                   <div hidden={tab !== 'mercado'}>
                     <MarketPanel
                       session={session}
-                      onSeller={() => {
-                        setSellerRequest((value) => value + 1)
-                        navigateTab('perfil')
-                      }}
+                      onSeller={openStorePanel}
                     />
                   </div>
                 ) : null}
@@ -542,13 +571,19 @@ function AppShell() {
                     <ProfileTab
                       session={session}
                       visible={tab === 'perfil' && !cardId}
-                      sellerRequest={sellerRequest}
+                      section={profileSection}
+                      onSection={setProfileSection}
                       pending={pendingSellers}
                       onPending={refreshPending}
-                      onAvatar={setOwnAvatar}
+                      onProfile={setOwnProfile}
                       onSignIn={openAuth}
                       onSignOut={() => void signOut()}
                       onGo={(next) => navigateTab(next)}
+                      onScan={openScanner}
+                      onWatchlist={() => {
+                        setWatchlistRequest((value) => value + 1)
+                        navigateTab('carpetas')
+                      }}
                     />
                   </div>
                 ) : null}
@@ -604,8 +639,8 @@ function AppShell() {
                     type="button"
                     aria-current={active ? 'page' : undefined}
                     onClick={() => {
-                      if (item.id === 'escanear' && tab !== 'escanear') tabBeforeScan.current = tab
-                      navigateTab(item.id, item.id !== 'escanear')
+                      if (item.id === 'escanear') openScanner()
+                      else navigateTab(item.id)
                     }}
                     className={
                       center
@@ -656,13 +691,16 @@ function ProfileTab({
 }: {
   session: Session | null
   visible: boolean
-  sellerRequest: number
+  section: ProfileSection
+  onSection: (section: ProfileSection) => void
   pending: number | null
   onPending: () => void
-  onAvatar: (url: string | null) => void
+  onProfile: (profile: MyProfile) => void
   onSignIn: () => void
   onSignOut: () => void
   onGo: (tab: 'carpetas' | 'cambios' | 'mercado') => void
+  onScan: () => void
+  onWatchlist: () => void
 }) {
   const { refreshSeller } = useMarketIntent()
   const { visible } = props
@@ -840,6 +878,7 @@ function UserMenu({
   email,
   pending,
   onProfile,
+  onStore,
   onSignOut,
 }: {
   avatar?: string
@@ -848,6 +887,8 @@ function UserMenu({
   email: string
   pending: number
   onProfile: () => void
+  /** Solo para vendedores verificados. */
+  onStore: (() => void) | null
   onSignOut: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -920,6 +961,19 @@ function UserMenu({
               </span>
             ) : null}
           </button>
+          {onStore ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                onStore()
+              }}
+              className="flex min-h-10 w-full touch-manipulation items-center rounded-lg px-2 text-left text-sm text-paper hover:bg-subtle"
+            >
+              Mi tienda
+            </button>
+          ) : null}
           {/* En pantallas chicas la campana ocupa el lugar del botón de tema. */}
           <button
             type="button"

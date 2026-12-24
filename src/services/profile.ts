@@ -86,7 +86,7 @@ function mapApplication(row: Record<string, unknown>): SellerApplication {
 }
 
 function failure(error: { message: string; code?: string }): Error {
-  if (error.code === '23505') return new Error('Ese nombre de usuario ya está ocupado.')
+  if (error.code === '23505') return new Error('Ese nombre ya está ocupado.')
   if (error.code === '23514') return new Error('Revisa los datos: alguno no tiene el formato esperado.')
   return new Error(error.message)
 }

@@ -14,7 +14,7 @@ const LOST = [
 export function DeleteAccount() {
   const [open, setOpen] = useState(false)
   return (
-    <section aria-labelledby="danger-title" className="rounded-2xl border border-line bg-surface p-4">
+    <section aria-labelledby="danger-title" className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <h2 id="danger-title" className="font-display text-lg font-semibold tracking-tight text-paper">
         Eliminar cuenta
       </h2>

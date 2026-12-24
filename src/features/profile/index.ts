@@ -1,1 +1,1 @@
-export { ProfilePanel } from './ProfilePanel'
+export { ProfilePanel, type ProfileSection } from './ProfilePanel'

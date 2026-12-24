@@ -45,8 +45,11 @@ type View = 'binders' | 'watchlist'
 
 export function BindersPanel({
   onOpenCard,
+  watchlistRequest = 0,
 }: {
   onOpenCard?: (preview: CardPreview) => void
+  /** Aumenta cada vez que se pide abrir Watchlist. */
+  watchlistRequest?: number
 }) {
   const store = useActiveBinder()
   const [view, setView] = useState<View>('binders')
@@ -68,6 +71,12 @@ export function BindersPanel({
   const { canBuy } = useSubscription()
   const atCap = store.binders.length >= limit
   const quotaError = /QuotaExceededError|exceeded the quota/i.test(store.error ?? '')
+
+  useEffect(() => {
+    if (watchlistRequest === 0) return
+    setOpenedId(null)
+    setView('watchlist')
+  }, [watchlistRequest])
 
   useEffect(() => {
     if (!quotaError) return

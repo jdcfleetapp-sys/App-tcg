@@ -1,5 +1,5 @@
-import { Check } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Check, CircleCheck, Minus } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { FREE_BINDER_LIMIT } from '../../services/binders'
 import { FREE_ACTIVE_LISTING_LIMIT } from '../../services/market'
@@ -20,14 +20,36 @@ import { lastDay } from './planDates'
 import { refreshSubscription, useSubscription } from './useSubscription'
 import { PRO_PUBLIC } from './visibility'
 
-const BENEFITS = [
-  `Carpetas ilimitadas (gratis: ${FREE_BINDER_LIMIT})`,
-  `${PRO_DAILY_SCANS} escaneos al día (gratis: ${FREE_DAILY_SCANS} al día)`,
-  `${PRO_DAILY_GRADED} consultas al día de precios de cartas gradeadas (gratis: ${FREE_DAILY_GRADED} al día)`,
-  `${PRO_LISTING_LIMIT} publicaciones activas para vendedores verificados (gratis: ${FREE_ACTIVE_LISTING_LIMIT})`,
-  'Exportar tu inventario a CSV',
-  'Próximamente: pre-grading, incluido en PRO',
+const CARD = 'rounded-2xl border border-line bg-surface p-4 sm:p-5'
+const SUPPORT_EMAIL = 'soporte@kardexia.app'
+
+/** `true` y `false` se muestran como incluido o no incluido. */
+const PLAN_ROWS: readonly { label: string; hint?: string; free: string | boolean; pro: string | boolean }[] = [
+  { label: 'Carpetas', free: String(FREE_BINDER_LIMIT), pro: 'Ilimitadas' },
+  { label: 'Escaneos al día', free: String(FREE_DAILY_SCANS), pro: String(PRO_DAILY_SCANS) },
+  { label: 'Precios de gradeadas', hint: 'Consultas al día', free: String(FREE_DAILY_GRADED), pro: String(PRO_DAILY_GRADED) },
+  {
+    label: 'Publicaciones activas',
+    hint: 'Vendedores verificados',
+    free: String(FREE_ACTIVE_LISTING_LIMIT),
+    pro: String(PRO_LISTING_LIMIT),
+  },
+  { label: 'Exportar inventario a CSV', free: false, pro: true },
+  { label: 'Pre-grading', free: false, pro: 'Próximamente' },
 ]
+
+const QUESTIONS: readonly [string, string][] = [
+  [
+    '¿Puedo cancelar cuando quiera?',
+    'Sí, desde Administrar suscripción, en el portal de Stripe. Conservas PRO hasta el final del periodo pagado.',
+  ],
+  [
+    '¿Qué pasa con mis carpetas si cancelo?',
+    `No se borra ninguna. Si tienes más de ${FREE_BINDER_LIMIT}, solo no podrás crear nuevas.`,
+  ],
+  ['¿Es seguro el pago?', 'Stripe procesa el cobro. Kardexia no ve ni guarda los datos de tu tarjeta.'],
+]
+
 const CHECKS = 10
 const CHECK_MS = 2000
 
@@ -46,6 +68,7 @@ export function SubscriptionPanel() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [welcome, setWelcome] = useState(false)
 
   useEffect(() => {
     const result = readCheckoutReturn()
@@ -68,7 +91,8 @@ export function SubscriptionPanel() {
         return
       }
       setConfirming(false)
-      setNotice(active ? '¡Listo! Ya tienes Kardexia PRO.' : 'Tu pago se está confirmando. Vuelve a abrir esta página en unos minutos.')
+      if (active) setWelcome(true)
+      else setNotice('Tu pago se está confirmando. Vuelve a abrir esta página en unos minutos.')
     }
     void check(CHECKS)
     return () => {
@@ -110,97 +134,195 @@ export function SubscriptionPanel() {
   const manageable = paying || unpaid
   const message = error ?? loadError
 
+  const statusText = subscriptionStatus()
+
+  function subscriptionStatus(): string | null {
+    if (paying && subscription?.periodEnd) {
+      if (subscription.status === 'past_due') return 'No pudimos cobrar tu último pago. Actualiza tu tarjeta para conservar PRO.'
+      return subscription.cancelAtPeriodEnd
+        ? `Cancelada: conservas PRO hasta el ${day(subscription.periodEnd)}.`
+        : `Activa. Se renueva el ${day(subscription.periodEnd)}.`
+    }
+    if (unpaid) return 'Tu suscripción está detenida por falta de pago. Actualiza tu tarjeta para reactivarla.'
+    if (subscription?.revokedReason && !granted) {
+      return `PRO se desactivó por ${subscription.revokedReason === 'dispute' ? 'una disputa del pago' : 'el reembolso del pago'}.`
+    }
+    return null
+  }
+
   return (
-    <div className="space-y-4">
-      <section aria-labelledby="pro-title" className="rounded-2xl border border-line bg-surface p-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 id="pro-title" className="font-display text-xl font-bold tracking-tight text-paper">
-            Kardexia PRO
-          </h2>
-          <p className="text-sm text-muted tabular-nums">
-            <span className="font-display text-xl font-bold text-paper">${PRO_PRICE_MXN}</span> MXN al mes
+    <div className="space-y-4 lg:space-y-6">
+      {welcome ? (
+        <div role="status" className="flex items-start gap-3 rounded-2xl border border-lime/40 bg-lime/15 p-4 text-paper">
+          <CircleCheck size={22} aria-hidden="true" className="mt-0.5 shrink-0 text-accent-text" />
+          <p>
+            <strong className="font-display font-semibold">¡Bienvenido a Kardexia PRO!</strong> Tu suscripción ya está activa.
           </p>
         </div>
-        <ul className="mt-4 space-y-2 text-sm text-paper">
-          {BENEFITS.map((benefit) => (
-            <li key={benefit} className="flex gap-2">
-              <Check size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-accent-text" />
-              {benefit}
-            </li>
-          ))}
-        </ul>
+      ) : null}
+      {confirming ? (
+        <p role="status" className={`${CARD} text-sm text-muted`}>
+          Confirmando tu pago…
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className={`${CARD} text-sm text-paper`}>
+          {notice}
+        </p>
+      ) : null}
+      {message ? (
+        <p role="alert" className="text-sm text-alert">
+          {message}
+        </p>
+      ) : null}
 
-        {granted && plan.grantUntil ? (
-          <p className="mt-4 text-sm text-muted">Tienes PRO hasta el {day(lastDay(plan.grantUntil))}, sin cobro automático.</p>
-        ) : null}
-        {paying && subscription?.periodEnd ? (
-          <p className="mt-4 text-sm text-muted">
-            {subscription.status === 'past_due'
-              ? 'No pudimos cobrar tu último pago. Actualiza tu tarjeta para conservar PRO.'
-              : subscription.cancelAtPeriodEnd
-                ? `Cancelada: conservas PRO hasta el ${day(subscription.periodEnd)}.`
-                : `Activa. Se renueva el ${day(subscription.periodEnd)}.`}
-          </p>
-        ) : unpaid ? (
-          <p className="mt-4 text-sm text-muted">Tu suscripción está detenida por falta de pago. Actualiza tu tarjeta para reactivarla.</p>
-        ) : subscription?.revokedReason && !granted ? (
-          <p className="mt-4 text-sm text-muted">
-            PRO se desactivó por {subscription.revokedReason === 'dispute' ? 'una disputa del pago' : 'el reembolso del pago'}.
-          </p>
-        ) : null}
-
-        <div className="mt-4">
-          {confirming ? (
-            <p role="status" className="text-sm text-muted">
-              Confirmando tu pago…
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-6">
+        <section aria-labelledby="pro-title" className={CARD}>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 id="pro-title" className="font-display text-xl font-bold tracking-tight text-paper">
+              Kardexia PRO
+            </h2>
+            <p className="text-sm text-muted tabular-nums">
+              <span className="font-display text-2xl font-bold text-paper">${PRO_PRICE_MXN}</span> MXN al mes
             </p>
-          ) : !ready ? (
-            loadError ? (
-              <button type="button" onClick={() => void refreshSubscription()} className={SECONDARY_BUTTON}>
-                Reintentar
-              </button>
-            ) : (
-              <p className="text-sm text-muted">Cargando…</p>
-            )
-          ) : manageable ? (
-            <button type="button" disabled={busy != null} onClick={() => void run('portal')} className={SECONDARY_BUTTON}>
-              {busy === 'portal' ? 'Abriendo…' : 'Administrar suscripción'}
-            </button>
-          ) : granted || !canBuy ? null : (
-            <>
-              <button type="button" disabled={busy != null} onClick={() => void run('checkout')} className={PRIMARY_BUTTON}>
+          </div>
+
+          <PlanTable />
+
+          {ready && !confirming && !pro && !manageable && canBuy ? (
+            <div className="mt-5">
+              <button
+                type="button"
+                disabled={busy != null}
+                onClick={() => void run('checkout')}
+                className={`w-full sm:w-auto sm:px-8 ${PRIMARY_BUTTON}`}
+              >
                 {busy === 'checkout' ? 'Abriendo…' : 'Suscribirme'}
               </button>
-              <p className="mt-2 text-xs text-muted">
-                Se renueva cada mes. Cancela cuando quieras desde aquí. Pago seguro con Stripe.
-              </p>
+              <p className="mt-2 text-xs text-muted">Se renueva cada mes hasta que canceles.</p>
               {PRO_PUBLIC ? null : <p className="mt-1 text-xs text-muted">Solo los administradores ven este botón por ahora.</p>}
-            </>
-          )}
-        </div>
-        {message ? (
-          <p role="alert" className="mt-3 text-sm text-alert">
-            {message}
-          </p>
-        ) : null}
-        {notice ? (
-          <p role="status" className="mt-3 text-sm text-paper">
-            {notice}
-          </p>
-        ) : null}
-      </section>
+            </div>
+          ) : null}
 
-      {pro ? (
-        <section aria-labelledby="csv-title" className="rounded-2xl border border-line bg-surface p-4">
-          <h2 id="csv-title" className="font-display text-lg font-semibold tracking-tight text-paper">
-            Exportar inventario
-          </h2>
-          <p className="mt-1 text-sm text-muted">Todas tus carpetas con precios de hoy, para Excel o Google Sheets.</p>
-          <button type="button" disabled={busy != null} onClick={() => void run('csv')} className={`mt-3 ${SECONDARY_BUTTON}`}>
-            {busy === 'csv' ? 'Preparando…' : 'Descargar CSV'}
-          </button>
+          <p className="mt-5 border-t border-line pt-4 text-xs text-muted">
+            ¿Necesitas factura (CFDI)? Solicítala a{' '}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent-text hover:underline">
+              {SUPPORT_EMAIL}
+            </a>
+            .
+          </p>
         </section>
-      ) : null}
+
+        <div className="space-y-4 lg:space-y-6">
+          {!ready ? (
+            <div className={CARD}>
+              {loadError ? (
+                <button type="button" onClick={() => void refreshSubscription()} className={SECONDARY_BUTTON}>
+                  Reintentar
+                </button>
+              ) : (
+                <p className="text-sm text-muted">Cargando…</p>
+              )}
+            </div>
+          ) : null}
+
+          {ready && (statusText || granted) ? (
+            <section aria-labelledby="plan-title" className={CARD}>
+              <h2 id="plan-title" className="font-display text-lg font-semibold tracking-tight text-paper">
+                Tu suscripción
+              </h2>
+              {statusText ? <p className="mt-1 text-sm text-muted">{statusText}</p> : null}
+              {granted && plan.grantUntil ? (
+                <p className="mt-1 text-sm text-muted">Tienes PRO hasta el {day(lastDay(plan.grantUntil))}, sin cobro automático.</p>
+              ) : null}
+              {manageable ? (
+                <button
+                  type="button"
+                  disabled={busy != null}
+                  onClick={() => void run('portal')}
+                  className={`mt-4 ${SECONDARY_BUTTON}`}
+                >
+                  {busy === 'portal' ? 'Abriendo…' : 'Administrar suscripción'}
+                </button>
+              ) : null}
+            </section>
+          ) : null}
+
+          {pro ? (
+            <section aria-labelledby="csv-title" className={CARD}>
+              <h2 id="csv-title" className="font-display text-lg font-semibold tracking-tight text-paper">
+                Exportar inventario (CSV)
+              </h2>
+              <p className="mt-1 text-sm text-muted">Todas tus carpetas con precios de hoy, para Excel o Google Sheets.</p>
+              <button type="button" disabled={busy != null} onClick={() => void run('csv')} className={`mt-4 ${SECONDARY_BUTTON}`}>
+                {busy === 'csv' ? 'Preparando…' : 'Descargar CSV'}
+              </button>
+            </section>
+          ) : ready ? (
+            <section aria-labelledby="faq-title" className={CARD}>
+              <h2 id="faq-title" className="font-display text-lg font-semibold tracking-tight text-paper">
+                Preguntas frecuentes
+              </h2>
+              <dl className="mt-1 divide-y divide-line">
+                {QUESTIONS.map(([question, answer]) => (
+                  <div key={question} className="py-4 last:pb-0">
+                    <dt className="text-sm font-semibold text-paper">{question}</dt>
+                    <dd className="mt-1 text-sm text-muted">{answer}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ) : null}
+        </div>
+      </div>
     </div>
+  )
+}
+
+function PlanTable() {
+  return (
+    <table className="mt-4 w-full text-sm">
+      <caption className="sr-only">Qué incluye la cuenta gratuita y qué incluye PRO</caption>
+      <thead>
+        <tr className="border-b border-line text-xs text-muted">
+          <th scope="col" className="pb-2 text-left font-normal">
+            <span className="sr-only">Función</span>
+          </th>
+          <th scope="col" className="w-16 pb-2 text-center font-normal sm:w-24">
+            Gratis
+          </th>
+          <th scope="col" className="w-28 pb-2 text-center font-semibold text-accent-text sm:w-32">
+            PRO
+          </th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-line">
+        {PLAN_ROWS.map((row) => (
+          <tr key={row.label}>
+            <th scope="row" className="py-2.5 pr-2 text-left font-normal text-paper">
+              {row.label}
+              {row.hint ? <span className="block text-xs text-muted">{row.hint}</span> : null}
+            </th>
+            <td className="py-2.5 text-center text-muted tabular-nums">
+              <PlanValue value={row.free} />
+            </td>
+            <td className="py-2.5 text-center font-semibold text-paper tabular-nums">
+              <PlanValue value={row.pro} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function PlanValue({ value }: { value: string | boolean }): ReactNode {
+  if (typeof value === 'string') return value
+  const Icon = value ? Check : Minus
+  return (
+    <>
+      <Icon size={18} aria-hidden="true" className={`mx-auto ${value ? 'text-accent-text' : 'text-muted'}`} />
+      <span className="sr-only">{value ? 'Incluido' : 'No incluido'}</span>
+    </>
   )
 }
