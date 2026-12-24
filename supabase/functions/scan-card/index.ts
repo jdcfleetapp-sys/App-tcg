@@ -1,5 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { provenLanguage } from './language.ts'
+import { printedLanguage } from './language.ts'
 import { cleanTraits, type Traits } from './traits.ts'
 import { authUser, BodyTooLarge, discardingBody, isPro, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, settingLimit, type AuthUser, type Service } from '../_shared/guard.ts'
 
@@ -48,9 +48,10 @@ const FIELD_RULES = [
   'totalInSet: parte derecha de la barra, entero, o null. Copia los dígitos impresos: nunca lo completes a partir del sello, del set que crees que es ni de otra carta.',
   'setCode: código corto impreso con claridad, o null. No lo deduzcas del sello ni del diseño: si no lees las letras, es null.',
   'hp: puntos de vida impresos arriba a la derecha, entero, o null.',
+  'hpLabel: las dos letras impresas junto a los puntos de vida, copiadas tal cual: "PS" en las cartas en español, "HP" en las cartas en inglés. Míralas en cada carta; no las supongas. null si no se leen.',
   'firstAttack: nombre del primer ataque, copiado como está impreso y en su idioma, o cadena vacía si no se lee. Es el dato que mejor distingue dos cartas del mismo Pokémon: léelo siempre que se pueda.',
   'energyType: tipo de energía de la carta, en inglés (Grass, Fire, Water, Lightning, Psychic, Fighting, Darkness, Metal, Dragon, Fairy, Colorless), o null.',
-  'borderColor: color del marco exterior de la carta, no de la mica: "silver" (gris o plateado), "yellow" (amarillo), "gold" (dorado) u "other". null si no se distingue.',
+  'borderColor: color de la franja más externa de la carta, la que la rodea por los cuatro lados hasta el corte: "silver" (gris o plateado, cartas de 2023 en adelante), "yellow" (amarillo brillante y parejo, cartas anteriores), "gold" (dorado) u "other". Mira solo esa franja, no lo que hay dentro: el fondo verde o amarillento de una carta de tipo Planta, el fondo de una de tipo Rayo y la mica no son el borde. Una luz cálida o el reflejo de un foco amarillean el gris: si toda la foto se ve cálida, compáralo con algo blanco. Si no lo distingues con claridad, null; nunca elijas "yellow" por descarte.',
   'cardMechanic: "ex" (minúsculas), "EX" (mayúsculas), "V", "VMAX", "VSTAR", "GX", "Mega" (Mega Evolución), "Trainer", "Energy" o "standard" si es un Pokémon sin nada de eso. Solo lo que lleva impreso el nombre. null si no se lee.',
   'artStyle: "standard" si la ilustración está en su recuadro o si se ven el marco y las cajas de texto normales, aunque sea un ex o V cuyo dibujo se sale un poco. "full_art" si el Pokémon cubre toda la carta sobre un fondo liso o texturizado. "illustration" si una escena dibujada cubre toda la carta. "gold" si toda la carta es dorada. null si dudas.',
   'visualRarity: rareza que se ve (Full Art, Special Illustration Rare, Hyper Rare, Illustration Rare, Ultra Rare, Rare, Common) o cadena vacía.',
@@ -76,7 +77,7 @@ const DETAIL_RULES = [
   'No te dejes engañar por el número original (por ejemplo 58/102) ni por el copyright 1995, 1996 o 1998. Si hay sello de aniversario en una carta de marco retro, es la reimpresión "30th-c" o "25th-c", aunque el número y el copyright sean los de la carta original.',
   'stamp y stampDigits son obligatorios. Si no hay sello, ambos son null.',
   'game: "pokemon" si es Pokémon TCG. Si es otro juego, "other".',
-  'language: solo si lees en la carta texto de ataques, habilidades, tipo, debilidad o pie en ese idioma. Muchos Pokémon se llaman igual en inglés y en español (Meowth, Kangaskhan, Eevee, Pikachu): si solo lees el nombre, language es null; no supongas "EN". "JP" si ves texto japonés (たね, 1進化, 2進化, 弱点, 抵抗力, にげる, トレーナーズ, サポート, o el nombre en katakana/kanji). "ES-LATAM" si ves términos en español (PS, PI, Pokémon Básico, Fase 1, Fase 2, Debilidad, Resistencia, Coste de retirada, Costo de retirada, Entrenador, Partidario). "EN" si ves términos en inglés (HP, Basic, Stage 1, Stage 2, Weakness, Resistance, Retreat cost, Trainer, Supporter). null si no se distingue con claridad.',
+  'language: la señal principal es hpLabel: "PS" es "ES-LATAM" y "HP" es "EN". Confírmala con el resto: Básico, Fase 1, Debilidad son español; Basic, Stage 1, Weakness son inglés. Solo si lees en la carta texto de ataques, habilidades, tipo, debilidad o pie en ese idioma. Muchos Pokémon se llaman igual en inglés y en español (Meowth, Kangaskhan, Eevee, Pikachu): si solo lees el nombre, language es null; no supongas "EN". "JP" si ves texto japonés (たね, 1進化, 2進化, 弱点, 抵抗力, にげる, トレーナーズ, サポート, o el nombre en katakana/kanji). "ES-LATAM" si ves términos en español (PS, PI, Pokémon Básico, Fase 1, Fase 2, Debilidad, Resistencia, Coste de retirada, Costo de retirada, Entrenador, Partidario). "EN" si ves términos en inglés (HP, Basic, Stage 1, Stage 2, Weakness, Resistance, Retreat cost, Trainer, Supporter). null si no se distingue con claridad.',
   'name: si la carta es japonesa, traduce el nombre al inglés (ピカチュウ → Pikachu). Si no se lee, cadena vacía.',
   'nameJa: nombre exacto impreso en japonés, por ejemplo "ピカチュウ". null si la carta no es japonesa o no se lee.',
   'setCode: en cartas japonesas es el código de la esquina inferior izquierda, por ejemplo SV2a, SV8a o S12a. Conserva mayúsculas y minúsculas como están impresas.',
@@ -117,6 +118,7 @@ const RESPONSE_SCHEMA = {
     totalInSet: { type: 'INTEGER', nullable: true },
     setCode: { type: 'STRING', nullable: true },
     hp: { type: 'INTEGER', nullable: true },
+    hpLabel: { type: 'STRING', nullable: true },
     firstAttack: { type: 'STRING' },
     visualRarity: { type: 'STRING' },
     energyType: { type: 'STRING', nullable: true },
@@ -419,10 +421,13 @@ type Scan = Traits & {
 
 function parseScan(text: string): Scan | null {
   const value = parseJsonObject(text)
-  return value ? readScan(value) : null
+  const scan = value ? readScan(value) : null
+  if (!value || !scan) return null
+  const printed = printedLanguage({ language: scan.language, name: scan.name, hpLabel: value.hpLabel })
+  return printed.certain || !scan.language ? { ...scan, language: printed.language } : scan
 }
 
-type PageScan = Scan & { box: number[] | null; confidence: 'high' | 'low' | null; languageConfidence: 'high' | 'low' | null }
+type PageScan = Scan & { box: number[] | null; confidence: 'high' | 'low' | null; languageConfidence: 'high' | 'low' | null; hpLabel: string | null }
 
 /** Las cartas de una página, en el orden de la foto. Una ilegible se conserva si se sabe dónde está, para avisar cuál fue. */
 function parsePage(text: string): PageScan[] {
@@ -435,8 +440,9 @@ function parsePage(text: string): PageScan[] {
       const box = cleanBox(value.box)
       const scan = readScan(value, box != null)
       if (!scan) return []
-      const language = provenLanguage(scan.language, value.languageText, scan.name)
-      return [{ ...scan, language, box, confidence: cleanLevel(value.confidence), languageConfidence: cleanLevel(value.languageConfidence) }]
+      const { language, certain } = printedLanguage({ language: scan.language, text: value.languageText, name: scan.name, hpLabel: value.hpLabel })
+      const languageConfidence = certain == null ? cleanLevel(value.languageConfidence) : certain ? 'high' : 'low'
+      return [{ ...scan, language, box, confidence: cleanLevel(value.confidence), languageConfidence, hpLabel: cleanText(value.hpLabel) }]
     })
     .slice(0, MAX_PAGE_CARDS)
 }
@@ -448,10 +454,10 @@ function readSummary(card: PageScan): string {
     `${card.number ?? '?'}/${card.totalInSet ?? '?'}`,
     card.setCode ?? '-',
     card.stamp ?? '-',
-    `${card.hp ?? '?'} PS`,
+    `${card.hp ?? '?'} ${card.hpLabel?.slice(0, 4) ?? '(sin etiqueta)'}`,
     card.firstAttack ?? '-',
     [card.borderColor, card.cardMechanic, card.artStyle].map((item) => item ?? '?').join('/'),
-    card.language ?? '-',
+    `${card.language ?? '-'} ${card.languageConfidence ?? ''}`.trim(),
     card.confidence ?? '-',
   ].join(' | ')
 }

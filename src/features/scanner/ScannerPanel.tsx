@@ -44,7 +44,8 @@ import {
 } from './scanBatch'
 import { joinSuffix, matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanMatch, type ScanRead } from './matchScan'
 import { ScanSearch } from './ScanSearch'
-import { savedScanMode, saveScanMode, type ScanMode } from './scanMode'
+import { droppedPhoto } from './galleryPhoto'
+import { activeScanMode, savedScanMode, saveScanMode, type ScanMode } from './scanMode'
 import { dropPhoto, keepOnlyPhotos, keepPhoto, livePhoto, recallPhotos } from './scanPhotos'
 import { cleanArtStyle, cleanBorder, cleanMechanic } from './traits'
 import { CARD_COOLDOWN_MS, createShutter, MAX_PENDING_PAGES, PAGE_COOLDOWN_MS, type Shutter } from './shutter'
@@ -113,8 +114,7 @@ export function ScannerPanel({
   const [trayOpen, setTrayOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
-  // El modo guardado solo aplica con PRO; mientras se confirma el plan, la cámara sirve para una carta.
-  const page = mode === 'page' && pro
+  const page = activeScanMode(mode, { ready: planReady, pro }) === 'page'
   const tunedForPage = useRef(false)
   const fxRef = useRef(fx)
   const langRef = useRef(cardLang)
@@ -337,12 +337,45 @@ export function ScannerPanel({
   }
 
   async function captureFromFile(file: File) {
+    setTrayOpen(false)
+    setSuggestPage(false)
     if (page) {
       await readPage(() => capturePageFile(file))
       return
     }
     await readCard(() => captureFile(file), 'manual', 'No pude leer esa foto.')
   }
+
+  /** En computadora: soltar una foto sobre el escáner o pegarla con Ctrl+V. Sigue el mismo camino que Galería. */
+  const takeFileRef = useRef<(file: File | null) => void>(() => undefined)
+  takeFileRef.current = (file) => {
+    if (file && !detail && !shutterLocked) void captureFromFile(file)
+  }
+  useEffect(() => {
+    if (screen !== 'camera') return
+    const onPaste = (event: ClipboardEvent) => {
+      const file = droppedPhoto(event.clipboardData?.files)
+      if (file) takeFileRef.current(file)
+    }
+    // Sin esto el navegador abre la foto y se sale de la app.
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+    }
+    const onDrop = (event: DragEvent) => {
+      const file = droppedPhoto(event.dataTransfer?.files)
+      if (!file) return
+      event.preventDefault()
+      takeFileRef.current(file)
+    }
+    window.addEventListener('paste', onPaste)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('paste', onPaste)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [screen])
 
   /** El disparador queda libre cuando la carta ya está en el lote; la lectura sigue aparte. */
   async function readCard(capture: () => Promise<CardShot>, source: 'auto' | 'manual', failed: string) {
@@ -502,7 +535,7 @@ export function ScannerPanel({
 
   function changeMode(next: ScanMode) {
     setSuggestPage(false)
-    if (next === 'page' && !pro) {
+    if (next === 'page' && planReady && !pro) {
       setOfferPro(true)
       return
     }
@@ -884,17 +917,17 @@ export function ScannerPanel({
             .
           </p>
         ) : null}
-        {pro || (planReady && canBuy) ? (
+        {pro || page || (planReady && canBuy) ? (
           <div role="group" aria-label="Qué escanear" className="mx-auto mb-3 flex w-fit rounded-full bg-white/10 p-1 text-xs">
             {(['card', 'page'] as const).map((option) => (
               <button
                 key={option}
                 type="button"
                 onClick={() => changeMode(option)}
-                aria-pressed={mode === option}
-                className={`rounded-full px-3 py-1.5 ${mode === option ? 'bg-white text-black' : 'text-white/80'}`}
+                aria-pressed={page === (option === 'page')}
+                className={`rounded-full px-3 py-1.5 ${page === (option === 'page') ? 'bg-white text-black' : 'text-white/80'}`}
               >
-                {option === 'card' ? '1 carta' : pro ? 'Página' : 'Página · PRO'}
+                {option === 'card' ? '1 carta' : pro || !planReady ? 'Página' : 'Página · PRO'}
               </button>
             ))}
           </div>

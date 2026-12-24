@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Escáner: sin fallos silenciosos en borde amarillo, idioma por PS/HP y Galería auditada
+
+- **Bloque:** Escáner, Edge Functions, docs.
+- **Resumen:** En una hoja real de Dominio Delta, Gemini vio amarillo el borde de las ocho cartas, y Heracross, Surskit y Combee salieron de `swsh` sin `Revisar`. Dos causas: "un solo resultado con ese número" confirmaba cualquier carta elegida, no la de ese número; y el color del borde pesaba más que los PS y el ataque leídos. Ahora los PS y el ataque pesan más, y si tres o más cartas de un set plateado se leyeron amarillas, ese color no cuenta en esa hoja. En Página, una carta de borde amarillo (2022 o antes) solo sale sin alerta con su número y denominador, o con el borde amarillo visto en una hoja que no sea de un set moderno. Un código de set legible que coincide con la hoja vale aunque el denominador tenga un dígito mal. Con sello 30, un `Gholdengo ex` que ahí no existe propone las de Gholdengo del 30.º, siempre por revisar. `scan-card` lee la etiqueta de vida (`hpLabel`): `PS` es español; `HP` es inglés, pero sin otra palabra en inglés queda dudoso y decide la hoja, ahora con el 75 % de mayoría (antes la mitad más una). El modo guardado se aplica desde el primer momento: mientras se confirmaba el plan, Página aparecía como 1 carta. Galería abre la foto con su tamaño real y su orientación EXIF, explica por qué un archivo no sirve, y en computadora se puede soltar o pegar una foto con Ctrl+V.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/crop.ts`, `src/features/scanner/galleryPhoto.test.ts`, `src/features/scanner/galleryPhoto.ts`, `src/features/scanner/matchScan.ts`, `src/features/scanner/pageConsensus.test.ts`, `src/features/scanner/pageConsensus.ts`, `src/features/scanner/scanBatch.test.ts`, `src/features/scanner/scanBatch.ts`, `src/features/scanner/scanMode.test.ts`, `src/features/scanner/scanMode.ts`, `src/features/scanner/traits.ts`, `supabase/functions/scan-card/index.ts`, `supabase/functions/scan-card/language.test.ts`, `supabase/functions/scan-card/language.ts`.
+
 ## 2026-12-24 — Escáner: cada carta se identifica por sus rasgos, Revisar calibrado y Tu foto persistente
 
 - **Bloque:** Escáner, Buscar, Edge Functions, docs.

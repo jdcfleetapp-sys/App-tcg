@@ -99,11 +99,17 @@ export type Verdict = {
 
 const POINTS = { hp: 16, attack: 40, art: 12, artNear: 6, border: 6, type: 4 }
 const PENALTY: Record<Conflict, number> = { hp: 60, mechanic: 80, border: 50, art: 20, type: 12 }
+const MISSEEN_BORDER = 10
 /** Estas contradicciones dicen que es otra carta. Un estilo de arte o una energía mal vistos solo piden revisar. */
 const HARD: Conflict[] = ['hp', 'mechanic', 'border']
 
 export function isRuledOut(verdict: Verdict): boolean {
-  return verdict.conflicts.some((conflict) => HARD.includes(conflict))
+  return verdict.conflicts.some((conflict) => HARD.includes(conflict) && !(conflict === 'border' && textProves(verdict)))
+}
+
+/** PS y ataque impresos son de esta carta: pesan más que un color de borde, que cambia con el foco y el reflejo. */
+function textProves(verdict: Pick<Verdict, 'hp' | 'attack'>): boolean {
+  return verdict.hp === true && verdict.attack === true
 }
 
 export function judgeCard(read: TraitRead, hit: CardHit, facts: CardFacts, official: number | null): Verdict {
@@ -153,7 +159,7 @@ export function judgeCard(read: TraitRead, hit: CardHit, facts: CardFacts, offic
     attack = facts.attacks.some((name) => sameText(name, read.firstAttack!))
     if (attack) score += POINTS.attack
   }
-  for (const conflict of conflicts) score -= PENALTY[conflict]
+  for (const conflict of conflicts) score -= conflict === 'border' && textProves({ hp, attack }) ? MISSEEN_BORDER : PENALTY[conflict]
   return { score, conflicts, hp, attack, art, border: sameBorder }
 }
 

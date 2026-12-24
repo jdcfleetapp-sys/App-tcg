@@ -176,6 +176,8 @@ describe('lecturas de una misma página', () => {
   })
 
   it('sin mayoría clara no cambia nada', () => {
+    // Dos de tres no llega al 75 %: puede ser una carpeta mixta.
+    expect(languages([read(), read(), read({ language: 'EN' }), read({ language: 'EN', languageUnsure: true })])).toEqual(['ES-LATAM', 'ES-LATAM', 'EN', 'EN'])
     expect(languages([read(), read({ language: 'EN' }), read({ language: null })])).toEqual(['ES-LATAM', 'EN', null])
     expect(languages([read(), read({ language: null })])).toEqual(['ES-LATAM', null])
   })

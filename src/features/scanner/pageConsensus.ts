@@ -11,6 +11,7 @@ import {
   judgeHits,
   loadSetAbbreviation,
   loadSetNameHits,
+  loadStampedHits,
   matchNamesInSet,
   rankByHints,
   sameCollectorNumber,
@@ -19,7 +20,7 @@ import {
   type ScanMatch,
   type ScanRead,
 } from './matchScan'
-import { isRuledOut } from './traits'
+import { borderOfSet, isRuledOut } from './traits'
 
 export type PageCard = { read: ScanRead; match: ScanMatch }
 type Year = 30 | 25
@@ -167,10 +168,45 @@ function sharedSet(cards: PageCard[]): string[] {
  * ataque, mecánica o borde no son de la carta de ese set, no cambia. Null donde no hay nada que cambiar.
  */
 export async function settleSets(page: PageCard[]): Promise<(ScanMatch | null)[]> {
-  const cards = page.map(({ read, match }) => ({ read: match.read ?? read, match }))
+  const cards = trustBorders(page.map(({ read, match }) => ({ read: match.read ?? read, match })))
+  // Si el catálogo falla a medias, la hoja no se reordena, pero lo dudoso igual pide revisar.
+  const moved = await moveToPageSet(cards).catch(() => cards.map(() => null))
+  const modern = borderOfSet(dominantSets(cards)[0] ?? '') === 'silver'
+  const sets = await getBilingualSets().catch(() => [])
+  return cards.map(({ read, match }, index) => {
+    const final = moved[index] ?? match
+    const hit = final.selected
+    if (!hit || final.confidence !== 'high' || !isOldFrame(hit)) return moved[index] ?? null
+    const set = sets.find((item) => item.id === hit.setId)
+    if (printedFull(read, hit, set?.officialCount ?? null, set?.cardCount ?? null)) return moved[index] ?? null
+    return !modern && read.borderColor === 'yellow' ? moved[index] ?? null : { ...final, confidence: 'review' }
+  })
+}
+
+/** Una expansión de borde amarillo (hasta 2022). Los aniversarios tienen sus propias reglas: ahí manda el sello. */
+const isOldFrame = (hit: CardHit) => !isAnniversarySet(hit.setId) && borderOfSet(hit.setId) === 'yellow'
+
+/** Número y denominador leídos son los de esa carta. `SWSH020` no lleva denominador: basta el número. */
+function printedFull(read: ScanRead, hit: CardHit, official: number | null, full: number | null): boolean {
+  if (!read.number || !sameCollectorNumber(hit.localId, read.number)) return false
+  return /\D/.test(read.number) || totalScore(read, hit.setId, official, full) > 0
+}
+
+/**
+ * Con luz cálida Gemini vio amarillo el borde plateado de las ocho cartas de una hoja. Si tres o más leídas así
+ * son, por su propio texto, de un set plateado, en esta hoja ese color no cuenta para ninguna.
+ */
+function trustBorders(cards: PageCard[]): PageCard[] {
+  const misseen = cards.filter(({ read, match }) => read.borderColor === 'yellow' && borderOfSet(match.selected?.setId ?? '') === 'silver').length
+  if (misseen < MIN_VOTES) return cards
+  return cards.map((card) => (card.read.borderColor === 'yellow' ? { ...card, read: { ...card.read, borderColor: null } } : card))
+}
+
+async function moveToPageSet(cards: PageCard[]): Promise<(ScanMatch | null)[]> {
   const catalog = cards.some(({ read }) => anniversaryOf(read.stamp)) ? await loadAnniversaryCards() : null
   const setIds = dominantSets(cards, catalog)
   if (setIds.length === 0) return cards.map(() => null)
+  const modern = borderOfSet(setIds[0]!) === 'silver'
   const pageYear = isAnniversarySet(setIds[0]!) ? yearOfSet(setIds[0]!) : null
   const sets = await getBilingualSets().catch(() => [])
   const infoOf = (setId: string) => sets.find((set) => set.id === setId)
@@ -185,11 +221,15 @@ export async function settleSets(page: PageCard[]): Promise<(ScanMatch | null)[]
   const printedIn = (read: ScanRead, hit: CardHit | null) =>
     hit != null && totalIn(read, hit.setId) > 0 && sameCollectorNumber(hit.localId, read.number ?? '')
 
+  const codeOfPage = (read: ScanRead) =>
+    setIds.some((setId, index) => codeScore(read.setCode, setId, abbreviations[index] ?? null, [infoOf(setId)?.nameEn, infoOf(setId)?.nameEs]) > 0)
+
   /** Lo impreso dice con claridad que es de otra expansión. */
   const belongsElsewhere = (read: ScanRead, selected: CardHit | null): boolean => {
+    // Su código es el de la hoja: un denominador con un dígito mal leído (102 por 103) no la saca de ahí.
+    if (codeOfPage(read)) return printedIn(read, selected)
     if (read.totalInSet && !setIds.some((setId) => totalIn(read, setId) > 0) && (printedIn(read, selected) || !read.unsure)) return true
-    if (!read.setCode || read.unsure) return false
-    return !setIds.some((setId, index) => codeScore(read.setCode, setId, abbreviations[index] ?? null, [infoOf(setId)?.nameEn, infoOf(setId)?.nameEs]) > 0)
+    return Boolean(read.setCode) && !read.unsure
   }
 
   const label = (hit: CardHit): CardHit => {
@@ -220,10 +260,13 @@ export async function settleSets(page: PageCard[]): Promise<(ScanMatch | null)[]
         return settle(await rankForPage(possible, read), read, match)
       }
 
-      if (match.confidence === 'high' || read.stamp) return null
+      // En una hoja moderna, una carta de borde amarillo sin su número completo todavía puede ser de la hoja.
+      const silent = modern && selected != null && isOldFrame(selected) && !printedIn(read, selected)
+      if ((match.confidence === 'high' && !silent) || read.stamp) return null
       if (selected && setIds.includes(selected.setId)) return null
       if (belongsElsewhere(read, selected)) return null
-      const hits = await possibleHere((await loadSetNameHits(read.name, setIds).catch(() => [])).map(label), read)
+      const named = await possibleHere((await loadSetNameHits(read.name, setIds).catch(() => [])).map(label), read)
+      const hits = named.length > 0 || pageYear !== 30 ? named : await sameAttackIn30(read)
       if (hits.length === 0) return null
       // Sus propios rasgos señalan mejor a la que ya tiene que a cualquiera de este set.
       if (selected && hasOwnEvidence(read)) {
@@ -236,6 +279,12 @@ export async function settleSets(page: PageCard[]): Promise<(ScanMatch | null)[]
       return settle(await rankForPage(hits, read), read, match)
     }),
   )
+
+  /** En una hoja del 30.º, un `ex` que ahí no existe pero cuyo ataque es de ese mismo Pokémon en el 30.º. */
+  async function sameAttackIn30(read: ScanRead): Promise<CardHit[]> {
+    const judged = await judgeHits(read, await loadStampedHits(read.name))
+    return judged.filter(({ verdict }) => verdict.attack === true).map(({ hit }) => label(hit))
+  }
 
   /** Las de este set que pueden ser la carta: sin otros PS, otra mecánica ni otra época. */
   async function possibleHere(hits: CardHit[], read: ScanRead): Promise<CardHit[]> {

@@ -1,3 +1,4 @@
+import { centerRegion, withPhoto } from './galleryPhoto'
 import { boxRegion, type Region } from './pageBox'
 
 const CARD_RATIO = 2.5 / 3.5
@@ -41,12 +42,7 @@ export async function captureGuide(video: HTMLVideoElement, frame: HTMLElement):
 }
 
 export async function captureFile(file: File): Promise<CardShot> {
-  const bitmap = await createImageBitmap(file)
-  try {
-    return shotFromRegion(bitmap, centerRegion(bitmap.width, bitmap.height))
-  } finally {
-    bitmap.close()
-  }
+  return withPhoto(file, (image, width, height) => shotFromRegion(image, centerRegion(width, height)))
 }
 
 export async function capturePage(video: HTMLVideoElement, frame: HTMLElement): Promise<PageShot> {
@@ -57,12 +53,7 @@ export async function capturePage(video: HTMLVideoElement, frame: HTMLElement): 
 
 /** La foto completa: en una página no hay un marco que recortar. */
 export async function capturePageFile(file: File): Promise<PageShot> {
-  const bitmap = await createImageBitmap(file)
-  try {
-    return await pageFromRegion(bitmap, { sx: 0, sy: 0, sw: bitmap.width, sh: bitmap.height })
-  } finally {
-    bitmap.close()
-  }
+  return withPhoto(file, (image, width, height) => pageFromRegion(image, { sx: 0, sy: 0, sw: width, sh: height }))
 }
 
 /** Foto de una sola carta de la página. Si no hay una posición útil devuelve la página completa. */
@@ -129,16 +120,6 @@ function frameRegion(video: HTMLVideoElement, frame: HTMLElement): Region | null
     sw: clamp(relW * cover.sw, 1, videoWidth - sx),
     sh: clamp(relH * cover.sh, 1, videoHeight - sy),
   }
-}
-
-function centerRegion(width: number, height: number): Region {
-  const ratio = width / height
-  if (ratio > CARD_RATIO) {
-    const sw = height * CARD_RATIO
-    return { sx: (width - sw) / 2, sy: 0, sw, sh: height }
-  }
-  const sh = width / CARD_RATIO
-  return { sx: 0, sy: (height - sh) / 2, sw: width, sh }
 }
 
 function objectCover(srcW: number, srcH: number, destW: number, destH: number): Region {

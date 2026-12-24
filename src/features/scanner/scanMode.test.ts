@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { trimStorageIfNeeded } from '../../lib/storage'
 import { chooseCard, type ScanItem } from './scanBatch'
-import { savedScanMode, saveScanMode } from './scanMode'
+import { activeScanMode, savedScanMode, saveScanMode } from './scanMode'
 import { dropPhoto, keepOnlyPhotos, keepPhoto, livePhoto } from './scanPhotos'
 
 describe('modo del escáner', () => {
@@ -28,6 +28,16 @@ describe('modo del escáner', () => {
     expect(savedScanMode()).toBe('page')
     saveScanMode('card')
     expect(savedScanMode()).toBe('card')
+  })
+
+  it('Página se restaura al recargar, también antes de confirmar el plan, y solo cae a 1 carta sin PRO', () => {
+    saveScanMode('page')
+    expect(activeScanMode(savedScanMode(), { ready: false, pro: false })).toBe('page')
+    expect(activeScanMode(savedScanMode(), { ready: true, pro: true })).toBe('page')
+    expect(activeScanMode(savedScanMode(), { ready: true, pro: false })).toBe('card')
+    // Dejar de ser PRO no borra la elección: vuelve si renueva.
+    expect(savedScanMode()).toBe('page')
+    expect(activeScanMode('card', { ready: true, pro: true })).toBe('card')
   })
 
   it('un valor desconocido o un navegador sin almacenamiento vuelve a 1 carta', () => {

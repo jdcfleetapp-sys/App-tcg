@@ -156,6 +156,63 @@ describe('consenso de set en una página', () => {
     expect(`${result[9]!.match.selected?.id} ${result[9]!.match.confidence}`).toBe('me06-078 review')
   })
 
+  const me06 = (name: string, hp: number, firstAttack: string | null, patch: Partial<ScanRead> = {}) =>
+    read(name, { hp, firstAttack, cardMechanic: 'standard', artStyle: 'standard', language: 'EN', ...patch })
+  const five = [
+    me06('Masquerain', 110, 'Frightening Pattern', { borderColor: 'silver' }),
+    me06('Cacnea', 70, 'Knock Away', { borderColor: 'silver' }),
+    me06('Cacturne', 130, 'Linear Attack', { borderColor: 'silver' }),
+    me06('Vespiquen', 120, 'Pierce', { borderColor: 'silver' }),
+    me06('Virizion', 120, 'Double Draw', { borderColor: 'silver' }),
+  ]
+
+  it('hoja real: con las ocho leídas de borde amarillo, Heracross, Surskit y Combee siguen siendo de Dominio Delta', async () => {
+    const wrong = (number: string) => ({ number, totalInSet: 102, setCode: 'DLR', borderColor: 'yellow' as const })
+    const result = await settled([
+      me06('Heracross', 130, 'Spike Draw', wrong('1')), me06('Surskit', 50, 'Multiply', wrong('2')), me06('Masquerain', 110, 'Frightening Pattern', wrong('3')),
+      me06('Cacnea', 70, 'Knock Away', wrong('4')), me06('Cacturne', 130, 'Linear Attack', wrong('5')), me06('Combee', 50, 'Fade Out', wrong('6')),
+      me06('Vespiquen', 120, 'Pierce', wrong('7')), me06('Virizion', 120, 'Double Draw', wrong('9')),
+    ])
+    expect(result.map((card) => `${card.match.selected?.id} ${card.match.confidence}`)).toEqual(
+      ['001', '002', '003', '004', '005', '006', '007', '009'].map((id) => `me06-${id} review`),
+    )
+  })
+
+  it('sin número, ataque ni borde legibles, las de Planta toman el set de la hoja y piden revisar', async () => {
+    const result = await settled([...five, me06('Heracross', 130, null), me06('Surskit', 50, null), me06('Combee', 50, null)])
+    expect(result.slice(5).map((card) => `${card.match.selected?.id} ${card.match.confidence}`)).toEqual(['me06-001 review', 'me06-002 review', 'me06-006 review'])
+  })
+
+  it('carpeta mixta: el borde amarillo con su número completo conserva su set sin alerta', async () => {
+    const result = await settled([
+      ...five,
+      me06('Heracross', 120, 'Horn Attack', { number: '6', totalInSet: 198, borderColor: 'yellow' }),
+      me06('Combee', 50, 'Honey Courier', { number: '11', totalInSet: 189, borderColor: 'yellow' }),
+      // Es de otro set por su texto, pero sin denominador nunca pasa en silencio.
+      me06('Surskit', 50, 'Agility', { borderColor: 'yellow' }),
+    ])
+    expect(result.slice(5).map((card) => `${card.match.selected?.id} ${card.match.confidence}`)).toEqual(['swsh6-6 high', 'swsh10-011 high', 'swsh2-10 review'])
+  })
+
+  it('una carta de borde amarillo sin denominador ni borde visto pide revisar en cualquier página', async () => {
+    const [alone, seen] = await settled([me06('Surskit', 50, 'Agility'), me06('Heracross', 130, 'Push Down', { borderColor: 'yellow' })])
+    expect(`${alone!.match.selected?.id} ${alone!.match.confidence}`).toBe('swsh2-10 review')
+    expect(`${seen!.match.selected?.id} ${seen!.match.confidence}`).toBe('swsh2-6 high')
+  })
+
+  it('hoja real de Full Arts del 30.º: Gholdengo leído como ex y las dos Mew ex van primero', async () => {
+    const hit = (name: string, hp: number, firstAttack: string, number: string, totalInSet: number, stamp: ScanRead['stamp'] = '30th') =>
+      read(name, { hp, firstAttack, number, totalInSet, stamp, borderColor: 'silver', cardMechanic: 'ex', artStyle: 'illustration' })
+    const mew = hit('Mew ex', 160, 'Memory Helix', '205', 165)
+    const result = await settled([hit('Greninja ex', 300, 'Cuchillada Sigilosa', '42', 191), hit('Gholdengo ex', 260, 'Celebrar', '252', 191), mew, { ...mew, artStyle: 'full_art' }])
+    const ids = result.map((card) => [card.match.selected?.id, ...card.match.candidates.map((item) => item.id)])
+    expect(ids[0]![0]).toBe('30th-148')
+    expect(new Set(ids[1]!).values().take(2).toArray()).toEqual(['30th-142', '30th-108'])
+    expect(new Set(ids[2]!).values().take(2).toArray()).toEqual(['30th-152', '30th-158'])
+    expect(new Set(ids[3]!).values().take(2).toArray()).toEqual(['30th-158', '30th-152'])
+    expect(result.every((card) => card.match.confidence === 'review')).toBe(true)
+  })
+
   it('aciertos exactos en Página salen sin alerta', async () => {
     const result = await settled([
       read('Heracross', { number: '1', totalInSet: 103 }), read('Surskit', { number: '2', totalInSet: 103 }),

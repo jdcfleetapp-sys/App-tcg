@@ -175,7 +175,7 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
     scan.number ? searchCards(scan.name ? `${scan.name} ${scan.number}` : scan.number).catch(() => []) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_30TH_SETS) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_25TH_SETS) : Promise.resolve([]),
-    scan.name && stamped ? loadSetNameHits(scan.name, MAIN_30TH_SETS) : Promise.resolve([]),
+    scan.name && stamped ? loadStampedHits(scan.name) : Promise.resolve([]),
   ])
   const match = await decideMatch(scan, { numbered, byName, thirtieth, twentyFifth, thirtiethMain }, true)
   const setIds = [...new Set([...byName, ...thirtiethMain].filter((hit) => hasExactName(scan.name, hit)).map((hit) => hit.setId))]
@@ -360,7 +360,7 @@ export async function decideMatch(
     if (hit === clear && (!scan.unsure || scan.totalInSet)) return 'high'
     if (scan.unsure) return 'review'
     // Sin denominador, un número que solo existe en una carta con ese nombre basta (`SWSH020`).
-    return exact.length === 1 && (anniversary.length === 0 || isAnniversarySet(hit.setId) || /\D/.test(scan.number ?? '')) ? 'high' : 'review'
+    return exact.length === 1 && exact[0]!.id === hit.id && (anniversary.length === 0 || isAnniversarySet(hit.setId) || /\D/.test(scan.number ?? '')) ? 'high' : 'review'
   }
 
   if (visual && scan.name && hasTraits(scan)) {
@@ -749,6 +749,18 @@ function orderHalves(hits: CardHit[], scan: ScanRead): CardHit[] {
 function localOrder(localId: string): number {
   const digits = localId.replace(/\D/g, '')
   return digits ? Number(digits) : Number.MAX_SAFE_INTEGER
+}
+
+/**
+ * Las del 30.º con ese nombre. Gemini leyó `Gholdengo ex` en la Illustration Rare de Gholdengo, y con ese nombre
+ * no hay ninguna: valen las del mismo Pokémon. Su mecánica no coincide, así que nunca salen confirmadas.
+ */
+export async function loadStampedHits(name: string): Promise<CardHit[]> {
+  const hits = await loadSetNameHits(name, MAIN_30TH_SETS)
+  const base = baseCardName(name)
+  if (hits.length > 0 || !base) return hits
+  const { cards } = await getSetCards(MAIN_30TH_SETS[0]!).catch(() => ({ cards: [] as SetCard[] }))
+  return cards.map((card) => hitFromSetCard(card, MAIN_30TH_SETS[0]!)).filter((hit) => hitNames(hit).some((item) => baseCardName(item) === base))
 }
 
 export async function loadSetNameHits(name: string, setIds: string[]): Promise<CardHit[]> {

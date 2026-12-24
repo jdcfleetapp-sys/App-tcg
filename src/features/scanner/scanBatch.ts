@@ -100,7 +100,7 @@ export function settlePage(reads: ScanRead[]): ScanRead[] {
   const votes = reads.filter((read) => !read.languageUnsure && (read.language === 'ES-LATAM' || read.language === 'EN'))
   const spanish = votes.filter((read) => read.language === 'ES-LATAM').length
   const winner = Math.max(spanish, votes.length - spanish)
-  const majority = winner >= 2 && winner * 2 > votes.length ? (spanish === winner ? 'ES-LATAM' : 'EN') : null
+  const majority = winner >= 2 && winner * 4 >= votes.length * 3 ? (spanish === winner ? 'ES-LATAM' : 'EN') : null
   const seen = new Set<string>()
   return reads.map((read) => {
     const key = read.number ? [read.name.toLowerCase(), read.number, read.totalInSet, read.setCode].join('|') : ''
