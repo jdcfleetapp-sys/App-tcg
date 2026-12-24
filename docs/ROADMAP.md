@@ -14,15 +14,16 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si algo no coincide, manda esta lista.
 
 1. **Web Core & Seguridad (Completado):** `kardexia.app`, Google OAuth PKCE, Olas 1–2 (`026`–`027`), rutas protegidas (`/mercado`, `/escanear`, `/carpetas`, `/cambios`) y CSP activa.
-2. **Sprint 2A (En curso):** Watchlist visible con match en Mercado, filtro Estado/Ciudad y tipos de entrega, telemetría de vistas/clics para vendedores.
-3. **Sprint 2B (Siguiente):** Panel Admin de estadísticas (`get_admin_stats` + Vercel Web Analytics) y campana de notificaciones (`announcements` globales/notas de versión + `user_notifications` personales, preparada para push en Expo).
-4. **Expo v1.0 (Android + iOS):** App nativa compartiendo el backend Supabase, cámara nativa, push notifications y Sign in with Apple.
-5. **Landing Page (`/`):** Portada comercial en `kardexia.app` ya con Web + App estables.
-6. **v1.1 (Web + App):**
+2. **Sprint 2A (Completado, `028`):** Watchlist visible con match en Mercado, filtro Estado/Ciudad y tipos de entrega, telemetría de vistas/clics para vendedores.
+3. **Sprint 2B (Completado, `029`):** fix de CORS en Workbox, banner y logo de tienda independientes de la foto personal, panel Admin de estadísticas (`get_admin_stats` + Vercel Web Analytics) y campana de notificaciones (`announcements` globales/notas de versión + `user_notifications` personales, preparada para push en Expo).
+4. **Sprint 2C (Siguiente, antes de Expo): Monetización v1.** Suscripción única `Kardexia PRO` ($79 MXN/mes) con Stripe Checkout + webhook, límites dinámicos y activación manual en Admin (facturación RESICO).
+5. **Expo v1.0 (Android + iOS):** App nativa compartiendo el backend Supabase, cámara nativa, push notifications y Sign in with Apple.
+6. **Landing Page (`/`):** Portada comercial en `kardexia.app` ya con Web + App estables.
+7. **v1.1 (Web + App):**
    - **Pre-grading (Web y App Expo):** modo `Pre-grading` dentro de `Escáner` + accesos desde `Carpetas` y panel `Gradeadas`; medidor geométrico de centrado (frente/reverso vs. PSA/CGC/BGS), revisión asistida con IA de esquinas/bordes/superficie y calculadora de ROI con `graded-prices`, compartiendo motor y Edge Function entre Web y Expo.
-   - **Tracker de Producto Cerrado:** catálogo por expansión/idioma con valuación híbrida (prioridad mediana MX de radar/tiendas y fallback etiquetado `Ref. mercado US`).
+   - **Tracker de Producto Cerrado híbrido MX/US:** catálogo por expansión/idioma con valuación híbrida (prioridad mediana MX de radar/tiendas y fallback etiquetado `Ref. mercado US`).
    - **Directorio de Tiendas** (pestaña dedicada en `/mercado`).
-7. **v1.2 (Monetización y Expansión):** Plan Tiendas PRO (topes ampliados, destacados, CSV), Plan Coleccionista PRO (Escáner/Pre-grading ampliados), Preventas, Accesorios, Playsets y vitrina P2P local.
+8. **v1.2 (Expansión):** publicaciones destacadas y CSV para tiendas, Preventas, Accesorios, Playsets y vitrina P2P local.
 
 ## Fase 0: Setup e Infraestructura ✅ COMPLETADA
 - [x] Repo inicializado en `D:\app-tcg`, Supabase conectado, RLS y Google OAuth activos.

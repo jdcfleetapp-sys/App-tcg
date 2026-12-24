@@ -1,6 +1,6 @@
 import { compressAvatar, compressStorePhoto } from '../lib/imageCompression'
 import { supabase } from '../lib/supabase'
-import { trustedAvatarUrl } from '../lib/trustedAvatar'
+import { storeImageUrl, trustedAvatarUrl } from '../lib/trustedAvatar'
 
 const PHOTO_BUCKET = 'seller-photos'
 const AVATAR_BUCKET = 'avatars'
@@ -12,6 +12,8 @@ export type MyProfile = {
   createdAt: string
   isVerifiedSeller: boolean
   storeSlug: string | null
+  storeLogoUrl: string | null
+  storeBannerUrl: string | null
 }
 
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected'
@@ -94,7 +96,7 @@ export const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/
 export async function getMyProfile(userId: string): Promise<MyProfile> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('username, avatar_url, created_at, is_verified_seller, store_slug')
+    .select('username, avatar_url, created_at, is_verified_seller, store_slug, store_logo_url, store_banner_url')
     .eq('id', userId)
     .maybeSingle()
   if (error) throw failure(error)
@@ -105,6 +107,8 @@ export async function getMyProfile(userId: string): Promise<MyProfile> {
     created_at: string
     is_verified_seller: boolean
     store_slug: string | null
+    store_logo_url: string | null
+    store_banner_url: string | null
   }
   return {
     username: row.username,
@@ -112,6 +116,8 @@ export async function getMyProfile(userId: string): Promise<MyProfile> {
     createdAt: row.created_at,
     isVerifiedSeller: row.is_verified_seller === true,
     storeSlug: row.store_slug,
+    storeLogoUrl: storeImageUrl(row.store_logo_url),
+    storeBannerUrl: storeImageUrl(row.store_banner_url),
   }
 }
 

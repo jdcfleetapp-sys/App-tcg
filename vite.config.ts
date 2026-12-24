@@ -64,17 +64,18 @@ export default defineConfig(({ mode }) => ({
             handler: 'NetworkOnly',
             options: { precacheFallback: { fallbackURL: 'index.html' } },
           },
-          // Imágenes de cartas y logos. Se piden con CORS: sin él, el navegador cuenta unos 7 MB de cuota por imagen
-          // y no se distingue un 404 de una imagen buena.
+          // Imágenes de TCGdex, con el modo que traiga cada petición: el PDF pide CORS por su cuenta para el canvas.
+          // Solo se guardan respuestas 200 legibles; una opaca ocuparía unos 7 MB de cuota y podría ser un 404.
+          // Las `<img>` normales quedan en la caché HTTP del navegador (TCGdex las marca por un año).
+          // tcgplayer-cdn no manda CORS y no pasa por aquí: el navegador la carga directo.
           {
-            urlPattern: ({ request, url }) =>
-              request.destination === 'image' &&
-              (url.hostname === 'assets.tcgdex.net' || url.hostname === 'tcgplayer-cdn.tcgplayer.com'),
+            urlPattern: ({ url }) => url.hostname === 'assets.tcgdex.net',
             handler: 'CacheFirst',
             options: {
               cacheName: 'kardexia-card-images',
-              fetchOptions: { mode: 'cors', credentials: 'omit' },
               cacheableResponse: { statuses: [200] },
+              // Un 404 sin CORS o un corte de red llega como error de imagen normal y la app usa su respaldo.
+              plugins: [{ handlerDidError: async () => Response.error() }],
               expiration: { maxEntries: 800, maxAgeSeconds: 60 * 60 * 24 * 30, purgeOnQuotaError: true },
             },
           },
@@ -102,8 +103,6 @@ export default defineConfig(({ mode }) => ({
             urlPattern: ({ url }) =>
               /(?:^|\.)supabase\.co$/i.test(url.hostname) ||
               /(?:^|\.)tcgdex\.net$/i.test(url.hostname) ||
-              /(?:^|\.)tcgcsv\.com$/i.test(url.hostname) ||
-              /(?:^|\.)pokemontcg\.io$/i.test(url.hostname) ||
               /(?:^|\.)er-api\.com$/i.test(url.hostname),
             handler: 'NetworkOnly',
           },

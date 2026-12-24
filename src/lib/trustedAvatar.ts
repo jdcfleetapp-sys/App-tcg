@@ -15,3 +15,20 @@ export function trustedAvatarUrl(value: unknown, projectUrl = import.meta.env?.V
     return null
   }
 }
+
+/** Logo o banner subido por una tienda al bucket `store-branding`. Misma regla que `is_store_branding_url()` (`029`). */
+export function storeImageUrl(value: unknown, projectUrl = import.meta.env?.VITE_SUPABASE_URL ?? ''): string | null {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value)
+    const own =
+      url.href === value &&
+      url.origin === new URL(projectUrl).origin &&
+      /^\/storage\/v1\/object\/public\/store-branding\/[0-9a-f-]{36}\/[a-zA-Z0-9-]+\.(?:webp|jpe?g|png)$/.test(url.pathname) &&
+      !url.search &&
+      !url.hash
+    return own ? value : null
+  } catch {
+    return null
+  }
+}

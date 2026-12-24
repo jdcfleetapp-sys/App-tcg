@@ -27,6 +27,8 @@ export function SellerSection({
   verified,
   isAdmin,
   storeSlug,
+  logoUrl,
+  bannerUrl,
   application,
   onChanged,
 }: {
@@ -34,6 +36,8 @@ export function SellerSection({
   verified: boolean
   isAdmin: boolean
   storeSlug: string | null
+  logoUrl: string | null
+  bannerUrl: string | null
   application: SellerApplication | null
   onChanged: () => void
 }) {
@@ -48,6 +52,9 @@ export function SellerSection({
       <SellerPanel
         userId={userId}
         storeSlug={storeSlug}
+        logoUrl={logoUrl}
+        bannerUrl={bannerUrl}
+        onBranding={onChanged}
         hasDetails={application?.status === 'approved'}
         isAdmin={isAdmin}
         onEditStore={() => setEditing(true)}

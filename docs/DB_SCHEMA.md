@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `028_market_growth_and_stats.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `029_sprint_2b.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
@@ -22,6 +22,8 @@ Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_u
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` |
 | `country_code` | `text` | `'MX'` | `NOT NULL` (`014`). ISO 3166-1 alpha-2 |
 | `is_verified_seller` | `boolean` | `false` | `NOT NULL` (`019`). Puede publicar cartas. El cliente no lo puede editar |
+| `store_logo_url` | `text` | — | Logo de la tienda (`029`). Check `profiles_store_logo_url_trusted`: `NULL` o un archivo propio en `store-branding`. Solo cambia con `set_store_image()` |
+| `store_banner_url` | `text` | — | Banner de la tienda (`029`). Check `profiles_store_banner_url_trusted`, igual que el logo |
 
 **Índices:** PK en `id`; unique en `username`.
 
@@ -501,6 +503,68 @@ Bucket público, solo `image/webp`, tope **512 KB** (`524288`). Rutas `{userId}/
 
 ---
 
+## Storage `store-branding`
+
+Bucket público (`029`) con el logo y el banner de cada tienda, tope **2 MB** (`2097152`), `image/webp`, `image/jpeg` e `image/png`. Rutas `{userId}/{logo|banner}-{uuid}.{ext}`. La app sube WebP de 400 × 400 y 1200 × 400.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `store_branding_select_own` | `SELECT` | `authenticated` | Carpeta propia; solo afecta listar, la imagen se abre por su enlace público |
+| `store_branding_insert_own` | `INSERT` | `authenticated` | Carpeta propia, `can_publish_listings()` y menos de 6 archivos |
+| `store_branding_update_own` | `UPDATE` | `authenticated` | Carpeta propia y `can_publish_listings()` |
+| `store_branding_delete_own` | `DELETE` | `authenticated` | Carpeta propia |
+
+---
+
+## `announcements`
+
+Novedades, notas de versión y mantenimiento para todas las cuentas (`029`).
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `title` | `text` | — | `NOT NULL`. De 1 a 120 caracteres |
+| `body` | `text` | — | `NOT NULL`. De 1 a 1000 caracteres |
+| `kind` | `text` | — | `NOT NULL`. `release`, `announcement` o `maintenance` |
+| `action_url` | `text` | — | `NULL` o ruta interna: empieza con `/`, sin `//`, `\`, espacios, comillas ni `<>`; máximo 300 |
+| `is_active` | `boolean` | `true` | `NOT NULL` |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+| `expires_at` | `timestamptz` | — | Después de esa hora ya no se muestra |
+
+**Índices:** PK; `announcements_created_idx` en `(created_at desc)`.
+
+**RLS:** activa. `authenticated` lee los activos y vigentes; `is_admin()` lee todos y es quien puede crear, editar y borrar. `anon` no tiene `GRANT`.
+
+---
+
+## `announcement_reads`
+
+Qué anuncios leyó cada persona (`029`). PK `(user_id, announcement_id)`, más `read_at`. FK a `auth.users` y `announcements`, ambas `ON DELETE CASCADE`. Índice `announcement_reads_announcement_idx`.
+
+**RLS:** activa. El dueño puede `SELECT`, `INSERT` y `DELETE` de sus filas. `anon` no tiene `GRANT`.
+
+---
+
+## `user_notifications`
+
+Avisos personales (`029`).
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `gen_random_uuid()` | **PK** |
+| `user_id` | `uuid` | — | `NOT NULL`. FK → `auth.users(id)` `ON DELETE CASCADE` |
+| `title`, `body` | `text` | — | `NOT NULL`. Mismos largos que `announcements` |
+| `kind` | `text` | — | `NOT NULL`. De 1 a 40 caracteres. Hoy solo `seller_review` |
+| `action_url` | `text` | — | Misma regla que `announcements` |
+| `read_at` | `timestamptz` | — | `NULL` = sin leer |
+| `created_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**Índices:** PK; `user_notifications_user_idx` en `(user_id, created_at desc)`.
+
+**RLS:** activa. El dueño puede `SELECT`, `DELETE` y `UPDATE` solo de `read_at`. El cliente no puede insertar: las filas nacen en funciones `SECURITY DEFINER` o con `service_role`.
+
+---
+
 ## `user_watchlist`
 
 Cartas que cada usuario sigue desde la ficha (`008`). Comentario: una fila por usuario y carta.
@@ -533,10 +597,10 @@ No hay política de `UPDATE`.
 
 La Edge Function `delete-account` borra solo la cuenta del token que la llama, en este orden:
 
-1. Archivos bajo `{userId}/` en `avatars`, `listing-photos` y `seller-photos`.
+1. Archivos bajo `{userId}/` en `avatars`, `listing-photos`, `seller-photos` y `store-branding`.
 2. `market_listings` del usuario. Va antes para que el `ON DELETE SET NULL` de `binder_card_id` no pase por `enforce_free_listing_cap()`, que exige la sesión del dueño.
 3. `scan_quota` con `subject` `user:{id}`, `graded:{id}` y `prices:{id}`, que no tiene llave foránea.
-4. `auth.admin.deleteUser`. Lo demás cae por `ON DELETE CASCADE` desde `profiles`: `binders`, `binder_cards`, `trades`, `trade_items`, `trade_drafts`, `user_watchlist`, `seller_applications`, `seller_reviews` (escritas y recibidas) y `app_admins`. `seller_applications.reviewed_by` queda en `null`.
+4. `auth.admin.deleteUser`. Lo demás cae por `ON DELETE CASCADE` desde `profiles`: `binders`, `binder_cards`, `trades`, `trade_items`, `trade_drafts`, `user_watchlist`, `seller_applications`, `seller_reviews` (escritas y recibidas) y `app_admins`. `seller_applications.reviewed_by` queda en `null`. `announcement_reads` y `user_notifications` caen desde `auth.users`.
 
 Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DELETE CASCADE`; un bucket nuevo se agrega a `USER_BUCKETS`.
 
@@ -555,12 +619,16 @@ Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DEL
 | `track_listing_event(uuid, text)` | función | `listing_stats_daily` | `SECURITY DEFINER`; execute `anon`, `authenticated`. Suma 1 a `view`, `whatsapp` o `link` del día. Ignora sin error un evento inválido, una publicación no vigente y al propio dueño. No limita por IP: el filtro de repetidos vive en el navegador (`028`) |
 | `get_seller_stats_summary(integer)` | función | `listing_stats_daily` | `SECURITY DEFINER`; execute `authenticated`. JSON con totales y desglose de quien llama, de 1 a 365 días (`028`) |
 | `update_seller_details(jsonb)` | función | `seller_applications`, `market_listings` | `SECURITY DEFINER`; execute `authenticated`. El contacto llega a todas las publicaciones; la ubicación, solo a las que usaban la anterior de la tienda (`028`) |
+| `is_store_branding_url(uuid, text)` | función | `profiles` | `IMMUTABLE`; la usan los checks de logo y banner (`029`) |
+| `set_store_image(text, text)` | función | `profiles`, `storage.objects` | `SECURITY DEFINER`; execute `authenticated`. Cambia o quita `logo` o `banner` de quien llama; exige `can_publish_listings()` y que el archivo exista en su carpeta (`029`) |
+| `get_store(text)` | función | `profiles`, `seller_applications` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. Desde la `029` devuelve también `store_logo_url` y `store_banner_url` |
+| `get_admin_stats(integer)` | función | varias | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. JSON de totales, sin datos de personas, de 1 a 365 días (`029`) |
 | `get_public_binder(text)` | función | `binders` + `binder_cards` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. JSON con la carpeta pública o `NULL` si es privada o no existe (`026`) |
 | `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas, salvo `is_admin()` (`025`) |
 | `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
 | `get_card_market_summary(text, text)` | función | `market_listings` | `SECURITY DEFINER` (`027`); solo conteo y mínimo por país, sin filas. Execute `anon`, `authenticated`, `service_role`. Devuelve `active_count`, `min_price_mxn` |
 | `complete_trade(jsonb)` | función | `trades`, `trade_items`, `binder_cards` | `SECURITY INVOKER`; execute `authenticated`. Todo o nada; repetir el mismo `id` no vuelve a descontar (`027`) |
-| `review_seller_application(uuid, boolean, text, timestamptz)` | función | `seller_applications`, `profiles`, `market_listings` | `SECURITY DEFINER`; solo admin. Exige el `submitted_at` revisado (`027`) |
+| `review_seller_application(uuid, boolean, text, timestamptz)` | función | `seller_applications`, `profiles`, `market_listings` | `SECURITY DEFINER`; solo admin. Exige el `submitted_at` revisado (`027`) y deja un aviso en `user_notifications` (`029`) |
 | `is_trusted_avatar(uuid, text)` | función | `profiles` | `IMMUTABLE`; la usan el check de `avatar_url` y `handle_new_user()` (`027`) |
 | `get_seller_trade_count(uuid)` | función | `trades` | `SECURITY DEFINER`; solo el conteo, sin filas. Execute `anon`, `authenticated`, `service_role` |
 | `purge_expired_listing_photos()` | función | `market_listings` + `storage.objects` | `SECURITY DEFINER`; execute solo `service_role`. Cron semanal |
@@ -633,6 +701,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `029` — `029_sprint_2b.sql`
+
+Logo y banner de tienda: columnas en `profiles`, bucket `store-branding`, `set_store_image()` y `get_store()` ampliada. `get_admin_stats()` para el panel de administración. Tablas `announcements`, `announcement_reads` y `user_notifications`; `review_seller_application()` avisa a la persona el resultado de su solicitud.
 
 ### `028` — `028_market_growth_and_stats.sql`
 

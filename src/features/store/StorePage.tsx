@@ -93,47 +93,57 @@ function StoreView({ store }: { store: PublicStore }) {
 
   return (
     <div className="space-y-6 py-4">
-      <header className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-        <div className="flex items-start gap-4">
-          <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-full border border-line bg-subtle font-display text-2xl text-accent-text sm:h-20 sm:w-20">
-            {store.avatarUrl ? (
-              <img src={store.avatarUrl} alt="" className="h-full w-full object-cover" />
-            ) : (
-              store.name.replace(/^@/, '').slice(0, 1).toUpperCase()
-            )}
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="font-display text-2xl leading-tight font-bold tracking-tight break-words text-paper sm:text-3xl">
-              {store.name}{' '}
-              <span className="align-middle font-sans text-xs font-normal tracking-normal whitespace-nowrap text-accent-text">
-                ✓ Verificada
-              </span>
-            </h1>
-            <p className="mt-1 text-sm text-muted">{facts.join(' · ')}</p>
-            <a href="#resenas" className="mt-1 inline-block hover:underline">
-              <RatingSummary state={reputation} />
-            </a>
+      <header className="overflow-hidden rounded-2xl border border-line bg-surface">
+        {store.bannerUrl ? (
+          <div className="relative h-32 bg-subtle sm:h-52 lg:h-64">
+            <img src={store.bannerUrl} alt="" className="h-full w-full object-cover" />
+            <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-surface to-transparent" />
           </div>
-        </div>
-        {store.about ? <p className="mt-4 max-w-3xl text-sm break-words whitespace-pre-line text-paper">{store.about}</p> : null}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {chat ? (
-            <a href={chat} target="_blank" rel="noopener noreferrer nofollow" className={`inline-flex items-center ${PRIMARY_BUTTON}`}>
-              WhatsApp
-            </a>
-          ) : null}
-          {links.map(([label, url]) => (
-            <a
-              key={label}
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              className={`inline-flex items-center ${SECONDARY_BUTTON}`}
-            >
-              {label} ↗
-            </a>
-          ))}
-          <CopyLinkButton url={storeUrl(store.slug)} label="Compartir tienda" className={SECONDARY_BUTTON} />
+        ) : (
+          <div aria-hidden="true" className="h-14 border-b border-line bg-subtle sm:h-20" />
+        )}
+        <div className="p-4 sm:p-5">
+          <div className="flex items-start gap-4">
+            <span className="relative -mt-10 grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full border-4 border-surface bg-subtle font-display text-2xl text-accent-text sm:-mt-14 sm:h-28 sm:w-28">
+              {store.photoUrl ? (
+                <img src={store.photoUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                store.name.replace(/^@/, '').slice(0, 1).toUpperCase()
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <h1 className="font-display text-2xl leading-tight font-bold tracking-tight break-words text-paper sm:text-3xl">
+                {store.name}{' '}
+                <span className="align-middle font-sans text-xs font-normal tracking-normal whitespace-nowrap text-accent-text">
+                  ✓ Verificada
+                </span>
+              </h1>
+              <p className="mt-1 text-sm text-muted">{facts.join(' · ')}</p>
+              <a href="#resenas" className="mt-1 inline-block hover:underline">
+                <RatingSummary state={reputation} />
+              </a>
+            </div>
+          </div>
+          {store.about ? <p className="mt-4 max-w-3xl text-sm break-words whitespace-pre-line text-paper">{store.about}</p> : null}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {chat ? (
+              <a href={chat} target="_blank" rel="noopener noreferrer nofollow" className={`inline-flex items-center ${PRIMARY_BUTTON}`}>
+                WhatsApp
+              </a>
+            ) : null}
+            {links.map(([label, url]) => (
+              <a
+                key={label}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className={`inline-flex items-center ${SECONDARY_BUTTON}`}
+              >
+                {label} ↗
+              </a>
+            ))}
+            <CopyLinkButton url={storeUrl(store.slug)} label="Compartir tienda" className={SECONDARY_BUTTON} />
+          </div>
         </div>
       </header>
 

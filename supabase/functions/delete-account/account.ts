@@ -1,5 +1,5 @@
 /** Buckets con archivos de usuarios, siempre bajo `{userId}/`. */
-export const USER_BUCKETS = ['avatars', 'listing-photos', 'seller-photos'] as const
+export const USER_BUCKETS = ['avatars', 'listing-photos', 'seller-photos', 'store-branding'] as const
 
 const PAGE = 100
 

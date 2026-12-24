@@ -3,6 +3,7 @@ import { dedupe } from '../lib/inflight'
 import { readStoredCountry } from '../lib/geo'
 import { readAllRows } from '../lib/readAllRows'
 import { supabase } from '../lib/supabase'
+import { storeImageUrl, trustedAvatarUrl } from '../lib/trustedAvatar'
 import { deleteListingPhotos, listingPhotosFrom, type ListingPhotoAsset } from './mediaStorage'
 
 export const MARKET_AVAILABILITY = 'Disponible actualmente solo en México (MXN)'
@@ -68,6 +69,8 @@ export type MarketListing = ListingInput & {
   storeName: string
   /** null si la cuenta no tiene página de tienda. */
   storeSlug: string | null
+  /** Logo de la tienda o foto del vendedor. null en su propia página, donde ya sale en la cabecera. */
+  storePhotoUrl: string | null
   contactWhatsapp: string | null
   status: ListingStatus
   expiresAt: string
@@ -81,7 +84,7 @@ export type MarketBrowseFilter = {
 }
 
 const LISTING_COLUMNS =
-  'id,user_id,category,card_id,card_name,set_name,local_id,official_image_url,binder_card_id,language,condition,variant,is_graded,grading_company,grade,sealed_type,pack_count,description,delivery_personal,delivery_shipping,delivery_pickup,price_mxn,stock,purchase_url,photos,store_name,city,state,contact_whatsapp,status,expires_at,created_at,seller:profiles!market_listings_user_id_fkey(store_slug)'
+  'id,user_id,category,card_id,card_name,set_name,local_id,official_image_url,binder_card_id,language,condition,variant,is_graded,grading_company,grade,sealed_type,pack_count,description,delivery_personal,delivery_shipping,delivery_pickup,price_mxn,stock,purchase_url,photos,store_name,city,state,contact_whatsapp,status,expires_at,created_at,seller:profiles!market_listings_user_id_fkey(store_slug,avatar_url,store_logo_url)'
 
 function asNumber(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -112,7 +115,7 @@ function asStatus(value: unknown): ListingStatus {
 }
 
 function mapListing(row: Record<string, unknown>): MarketListing {
-  const seller = (Array.isArray(row.seller) ? row.seller[0] : row.seller) as { store_slug?: unknown } | null | undefined
+  const seller = (Array.isArray(row.seller) ? row.seller[0] : row.seller) as Record<string, unknown> | null | undefined
   const isGraded = row.is_graded === true
   const category: ListingCategory = row.category === 'sealed' ? 'sealed' : 'card'
   return {
@@ -143,6 +146,7 @@ function mapListing(row: Record<string, unknown>): MarketListing {
     photos: listingPhotosFrom(row.photos),
     storeName: asText(row.store_name) ?? 'Vendedor verificado',
     storeSlug: asText(seller?.store_slug),
+    storePhotoUrl: storeImageUrl(seller?.store_logo_url) ?? trustedAvatarUrl(seller?.avatar_url),
     city: asText(row.city),
     state: asText(row.state),
     contactWhatsapp: asText(row.contact_whatsapp),
@@ -156,7 +160,7 @@ function failure(error: { message: string; code?: string }): Error {
   if (error.code === '42501') return new Error('Solo los vendedores verificados pueden publicar o editar publicaciones.')
   if (error.code === '23514') return new Error('Revisa los datos: alguno no tiene el formato esperado.')
   if (error.code === 'PGRST205' || error.message.includes('schema cache')) {
-    return new Error('Falta aplicar la migración 028 en Supabase.')
+    return new Error('Falta aplicar la migración 029 en Supabase.')
   }
   return new Error(error.message)
 }

@@ -14,12 +14,14 @@ import {
 } from '../../services/profile'
 import { accountName } from '../../lib/accountName'
 import { trustedAvatarUrl } from '../../lib/trustedAvatar'
+import { AnnouncementsAdmin } from './AnnouncementsAdmin'
 import { ApplicationsAdmin } from './ApplicationsAdmin'
 import { DeleteAccount } from './DeleteAccount'
 import { loadProfileStats, type ProfileStats } from './profileStats'
 import { formatDay, SellerSection } from './SellerSection'
+import { StatsAdmin } from './StatsAdmin'
 
-type Section = 'resumen' | 'vendedor' | 'ajustes' | 'solicitudes'
+type Section = 'resumen' | 'vendedor' | 'ajustes' | 'solicitudes' | 'estadisticas' | 'avisos'
 
 export function ProfilePanel({
   session,
@@ -140,7 +142,13 @@ export function ProfilePanel({
     ['vendedor', 'Vendedor'],
     ['ajustes', 'Ajustes'],
   ]
-  if (isAdmin) sections.push(['solicitudes', pending > 0 ? `Solicitudes (${pending})` : 'Solicitudes'])
+  if (isAdmin) {
+    sections.push(
+      ['solicitudes', pending > 0 ? `Solicitudes (${pending})` : 'Solicitudes'],
+      ['estadisticas', 'Estadísticas'],
+      ['avisos', 'Avisos'],
+    )
+  }
 
   return (
     <section aria-label="Perfil" className="py-4">
@@ -200,7 +208,7 @@ export function ProfilePanel({
         </p>
       ) : null}
 
-      <div className={`mt-4 ${section === 'solicitudes' || section === 'vendedor' ? '' : 'max-w-3xl'}`}>
+      <div className={`mt-4 ${section === 'resumen' || section === 'ajustes' ? 'max-w-3xl' : ''}`}>
         {section === 'resumen' ? <Summary stats={stats} error={statsError} onGo={onGo} /> : null}
         {section === 'vendedor' ? (
           profile ? (
@@ -210,6 +218,8 @@ export function ProfilePanel({
               verified={profile.isVerifiedSeller || isAdmin}
               isAdmin={isAdmin}
               storeSlug={profile.storeSlug}
+              logoUrl={profile.storeLogoUrl}
+              bannerUrl={profile.storeBannerUrl}
               application={application}
               onChanged={() => {
                 void loadAccount()
@@ -236,6 +246,8 @@ export function ProfilePanel({
             }}
           />
         ) : null}
+        {section === 'estadisticas' && isAdmin ? <StatsAdmin /> : null}
+        {section === 'avisos' && isAdmin ? <AnnouncementsAdmin /> : null}
       </div>
     </section>
   )

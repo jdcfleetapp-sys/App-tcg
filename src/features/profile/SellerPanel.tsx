@@ -19,6 +19,7 @@ import { useMarketIntent } from '../market'
 import { listingGrade } from '../market/listingContact'
 import { draftFromListing, emptyDraft } from '../market/listingDraft'
 import { SealedTypeArt } from '../market/SealedTypeArt'
+import { StoreBranding } from './StoreBranding'
 
 const DOT: Record<ListingState, string> = { active: 'bg-up', soon: 'bg-alert', paused: 'bg-muted', expired: 'bg-muted' }
 
@@ -33,17 +34,23 @@ function stateLabel(state: ListingState, days: number): string {
 export function SellerPanel({
   userId,
   storeSlug,
+  logoUrl,
+  bannerUrl,
   hasDetails,
   isAdmin,
   onEditStore,
+  onBranding,
 }: {
   userId: string
   /** null mientras no haya datos de tienda aprobados. */
   storeSlug: string | null
+  logoUrl: string | null
+  bannerUrl: string | null
   /** Falso si se verificó sin solicitud: sin WhatsApp solo puede publicar con link. */
   hasDetails: boolean
   isAdmin: boolean
   onEditStore: () => void
+  onBranding: () => void
 }) {
   const { openForm, revision } = useMarketIntent()
   const [rows, setRows] = useState<MarketListing[] | null>(null)
@@ -146,6 +153,8 @@ export function SellerPanel({
           </p>
         ) : null}
       </div>
+
+      {storeSlug ? <StoreBranding userId={userId} logoUrl={logoUrl} bannerUrl={bannerUrl} onChanged={onBranding} /> : null}
 
       {hasDetails ? null : (
         <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">

@@ -29,7 +29,7 @@ export function PrivacyPage() {
           <li>
             Datos de vendedor, solo si te registras como tal: tipo y nombre de tienda, WhatsApp, ciudad, estado, dirección
             del local, links, fotos y la descripción que escribas. Los usamos para revisar tu solicitud. Al
-            aprobarse, tu tienda tiene una página pública con su nombre, foto de perfil, tipo, ciudad y estado, forma de
+            aprobarse, tu tienda tiene una página pública con su nombre, foto de perfil, logo, banner, tipo, ciudad y estado, forma de
             entrega, WhatsApp, links y descripción. La dirección, las fotos de la solicitud y tu correo no se muestran a
             otros usuarios.
           </li>
@@ -54,6 +54,12 @@ export function PrivacyPage() {
           Usamos proveedores de infraestructura solo para operar el servicio: Supabase para autenticación, base de datos
           y funciones; Vercel para publicar la aplicación; y APIs de catálogo y precios para mostrar cartas y valores de
           referencia.
+        </p>
+        <p>
+          Para saber cuánta gente usa Kardexia contamos visitas por página con Vercel Web Analytics, que no usa cookies.
+          Solo recibe la sección abierta, sin parámetros ni el código de las carpetas compartidas, y datos generales como
+          país, navegador y tipo de dispositivo. También contamos cuántas veces se abre o contacta una publicación, sin
+          guardar quién lo hizo.
         </p>
         <p>No vendemos ni rentamos datos personales a terceros.</p>
       </LegalSection>

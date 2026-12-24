@@ -53,9 +53,10 @@ describe('deleteAccount', () => {
       avatars: [`${ME}/a.webp`, 'otra/a.webp', `${ME}-2/a.webp`],
       'listing-photos': [...many, 'otra/pub/foto.webp'],
       'seller-photos': [],
+      'store-branding': [`${ME}/logo.webp`, `${ME}/banner.webp`, 'otra/logo.webp'],
     })
     await deleteAccount(client, ME)
-    assert.deepEqual(files, { avatars: ['otra/a.webp', `${ME}-2/a.webp`], 'listing-photos': ['otra/pub/foto.webp'], 'seller-photos': [] })
+    assert.deepEqual(files, { avatars: ['otra/a.webp', `${ME}-2/a.webp`], 'listing-photos': ['otra/pub/foto.webp'], 'seller-photos': [], 'store-branding': ['otra/logo.webp'] })
     assert.deepEqual(log.slice(-5), [
       `market_listings user_id=${ME}`,
       `scan_quota subject=user:${ME}`,

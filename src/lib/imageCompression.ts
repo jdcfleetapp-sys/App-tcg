@@ -26,21 +26,27 @@ function scaledSize(width: number, height: number, maxSide: number): { width: nu
   }
 }
 
-function renderBlob(bitmap: ImageBitmap, maxSide: number, quality: number, square = false): Promise<Blob> {
-  const crop = Math.min(bitmap.width, bitmap.height)
-  const size = square ? scaledSize(crop, crop, maxSide) : scaledSize(bitmap.width, bitmap.height, maxSide)
+/** Recorte centrado con la proporción `width / height` más grande que quepa en la foto. */
+export function centerCrop(width: number, height: number, ratio: number): { left: number; top: number; width: number; height: number } {
+  const cropWidth = Math.min(width, height * ratio)
+  const cropHeight = Math.min(height, width / ratio)
+  return { left: (width - cropWidth) / 2, top: (height - cropHeight) / 2, width: cropWidth, height: cropHeight }
+}
+
+/** Con `ratio` recorta al centro; `maxSide` es el ancho si además `exact`, que también agranda fotos chicas. */
+type Frame = { ratio: number; exact?: boolean }
+
+function renderBlob(bitmap: ImageBitmap, maxSide: number, quality: number, frame?: Frame): Promise<Blob> {
+  const crop = centerCrop(bitmap.width, bitmap.height, frame?.ratio ?? bitmap.width / bitmap.height)
+  const size = frame?.exact
+    ? { width: maxSide, height: Math.round(maxSide / frame.ratio) }
+    : scaledSize(crop.width, crop.height, maxSide)
   const canvas = document.createElement('canvas')
   canvas.width = size.width
   canvas.height = size.height
   const context = canvas.getContext('2d')
   if (!context) return Promise.reject(new Error('No pude preparar la imagen.'))
-  if (square) {
-    const left = (bitmap.width - crop) / 2
-    const top = (bitmap.height - crop) / 2
-    context.drawImage(bitmap, left, top, crop, crop, 0, 0, size.width, size.height)
-  } else {
-    context.drawImage(bitmap, 0, 0, size.width, size.height)
-  }
+  context.drawImage(bitmap, crop.left, crop.top, crop.width, crop.height, 0, 0, size.width, size.height)
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
@@ -81,11 +87,11 @@ async function openImage(file: File): Promise<ImageBitmap> {
 }
 
 /** Prueba cada combinación de tamaño y calidad hasta que la foto quepa en `limit` bytes. */
-async function compressWithin(file: File, steps: [number, number][], limit: number, square = false): Promise<Blob> {
+async function compressWithin(file: File, steps: [number, number][], limit: number, frame?: Frame): Promise<Blob> {
   const bitmap = await openImage(file)
   try {
     for (const [maxSide, quality] of steps) {
-      const blob = await renderBlob(bitmap, maxSide, quality, square)
+      const blob = await renderBlob(bitmap, maxSide, quality, frame)
       if (blob.size <= limit) return blob
     }
     throw new Error('No pude reducir esa foto lo suficiente. Prueba con otra imagen.')
@@ -101,7 +107,17 @@ export function compressStorePhoto(file: File): Promise<Blob> {
 
 /** Foto de perfil cuadrada, recortada al centro: hasta 100 KB. */
 export function compressAvatar(file: File): Promise<Blob> {
-  return compressWithin(file, [[320, 0.8], [320, 0.6], [256, 0.5]], 102400, true)
+  return compressWithin(file, [[320, 0.8], [320, 0.6], [256, 0.5]], 102400, { ratio: 1 })
+}
+
+/** Logo de tienda: 400×400 recortado al centro, hasta 150 KB. */
+export function compressStoreLogo(file: File): Promise<Blob> {
+  return compressWithin(file, [[400, 0.85], [400, 0.7], [400, 0.5]], 153600, { ratio: 1, exact: true })
+}
+
+/** Banner de tienda: 1200×400 recortada al centro, hasta 300 KB. */
+export function compressStoreBanner(file: File): Promise<Blob> {
+  return compressWithin(file, [[1200, 0.82], [1200, 0.65], [1200, 0.45], [1200, 0.3]], 307200, { ratio: 3, exact: true })
 }
 
 /** Foto de una publicación: hasta 200 KB con lado largo de 1200, y miniatura de 400. */

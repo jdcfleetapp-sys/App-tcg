@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
+import { Analytics, type BeforeSendEvent } from '@vercel/analytics/react'
 import {
   ArrowLeftRight,
   FolderOpen,
@@ -20,6 +21,7 @@ import { TermsPage } from './features/legal/TermsPage'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersGate, BindersPanel, PublicBinder } from './features/binders'
 import { MarketGate, MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
+import { NotificationBell } from './features/notifications'
 import { ProfilePanel } from './features/profile'
 import { ScannerGate, ScannerPanel } from './features/scanner'
 import { StorePage } from './features/store'
@@ -31,11 +33,12 @@ import { KardexiaLogo } from './components/KardexiaLogo'
 import { PageTitle } from './components/PageTitle'
 import { UpdateNotice } from './components/UpdateNotice'
 import { claimPersonalData, erasePersonalData, onSignedOutElsewhere } from './lib/personalData'
-import { safeSetItem } from './lib/storage'
 import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
+import { toggleTheme, useTheme } from './lib/theme'
 import { accountName } from './lib/accountName'
 import { trustedAvatarUrl } from './lib/trustedAvatar'
+import { analyticsUrl } from './lib/webAnalytics'
 import { forgetAccountDeleted, wasAccountDeleted } from './services/account'
 import { countPendingApplications, getMyProfile } from './services/profile'
 
@@ -67,6 +70,11 @@ function readShareSlug(path: string): string | null {
   }
 }
 
+function cleanVisit(event: BeforeSendEvent): BeforeSendEvent | null {
+  const url = analyticsUrl(event.url)
+  return url ? { ...event, url } : null
+}
+
 export default function App() {
   return (
     <PreferencesProvider>
@@ -74,6 +82,8 @@ export default function App() {
         <AuthDialogProvider>
           <AppShell />
           <UpdateNotice />
+          {/* En desarrollo cargaría un script de otro dominio; solo cuenta visitas del sitio publicado. */}
+          {import.meta.env.PROD ? <Analytics beforeSend={cleanVisit} /> : null}
         </AuthDialogProvider>
       </TradeProvider>
     </PreferencesProvider>
@@ -265,6 +275,20 @@ function AppShell() {
     if (scroll) window.scrollTo(0, 0)
   }
 
+  /** Abre la ruta de un aviso sin recargar si es una sección, una tienda o una página legal. */
+  function openNotice(path: string, kind: string) {
+    const { pathname } = new URL(path, window.location.origin)
+    if (!tabFromPath(pathname) && !storeSlugFromPath(pathname) && !legalFromPath(pathname)) {
+      window.location.assign(path)
+      return
+    }
+    leaveCard()
+    if (kind === 'seller_review') setSellerRequest((value) => value + 1)
+    history.pushState({}, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    window.scrollTo(0, 0)
+  }
+
   function goExplore() {
     navigateTab('buscar')
   }
@@ -330,11 +354,19 @@ function AppShell() {
             onChange={setCardLang}
           />
           <CurrencySelect value={currency} onChange={setCurrency} />
-          <ThemeToggle />
+          <ThemeToggle className={session ? 'hidden lg:grid' : 'grid'} />
           {shareSlug ? (
             <a href="/" className="hidden min-h-10 items-center border border-line px-2 py-1 font-display text-sm tracking-wide uppercase sm:inline-flex">
               Inicio
             </a>
+          ) : null}
+          {session ? (
+            <NotificationBell
+              key={session.user.id}
+              userId={session.user.id}
+              accountCreatedAt={session.user.created_at}
+              onOpenItem={openNotice}
+            />
           ) : null}
           {session ? (
             <UserMenu
@@ -352,7 +384,7 @@ function AppShell() {
                 aria-label="País"
                 value={COUNTRY_OPTIONS.some((item) => item.code === country) ? country : 'MX'}
                 onChange={(event) => setCountry(event.target.value)}
-                className="hidden h-10 rounded-lg border border-line bg-subtle px-2 text-xs text-paper sm:block"
+                className="hidden h-10 rounded-lg border border-line bg-subtle px-2 text-xs text-paper sm:block md:hidden xl:block"
               >
                 {COUNTRY_OPTIONS.map((item) => (
                   <option key={item.code} value={item.code}>
@@ -719,34 +751,14 @@ function CurrencySelect({
   )
 }
 
-function ThemeToggle() {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
-    document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
-  )
-
-  function toggle() {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    const root = document.documentElement
-    // Sin transiciones durante el cambio: cada elemento tiene la suya y los colores llegarían desfasados.
-    root.dataset.themeSwitching = ''
-    root.dataset.theme = next
-    void getComputedStyle(root).color
-    delete root.dataset.themeSwitching
-    try {
-      safeSetItem('app-tcg.theme', next)
-    } catch {
-      // El navegador puede bloquear localStorage.
-    }
-    setTheme(next)
-  }
-
-  const light = theme === 'light'
+function ThemeToggle({ className }: { className: string }) {
+  const light = useTheme() === 'light'
   return (
     <button
       type="button"
-      onClick={toggle}
+      onClick={toggleTheme}
       aria-label={light ? 'Usar modo oscuro' : 'Usar modo claro'}
-      className="grid h-10 w-10 shrink-0 touch-manipulation place-items-center rounded-lg border border-line bg-subtle text-paper hover:bg-subtle-hover"
+      className={`h-10 w-10 shrink-0 touch-manipulation place-items-center rounded-lg border border-line bg-subtle text-paper hover:bg-subtle-hover ${className}`}
     >
       {light ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
     </button>
@@ -832,6 +844,7 @@ function UserMenu({
   onSignOut: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const light = useTheme() === 'light'
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -899,6 +912,15 @@ function UserMenu({
                 {pending} {pending === 1 ? 'solicitud' : 'solicitudes'}
               </span>
             ) : null}
+          </button>
+          {/* En pantallas chicas la campana ocupa el lugar del botón de tema. */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={toggleTheme}
+            className="flex min-h-10 w-full touch-manipulation items-center rounded-lg px-2 text-left text-sm text-paper hover:bg-subtle lg:hidden"
+          >
+            {light ? 'Usar modo oscuro' : 'Usar modo claro'}
           </button>
           <button
             type="button"
