@@ -5,7 +5,7 @@ export const COMMENT_MAX = 240
 export type SellerReview = {
   id: string
   reviewerId: string
-  username: string | null
+  displayName: string | null
   rating: number
   comment: string | null
   createdAt: string
@@ -18,14 +18,14 @@ export type SellerReputation = {
   trades: number
 }
 
-const REVIEW_COLUMNS = 'id,reviewer_id,rating,comment,created_at,reviewer:profiles!seller_reviews_reviewer_id_fkey(username)'
+const REVIEW_COLUMNS = 'id,reviewer_id,rating,comment,created_at,reviewer:profiles!seller_reviews_reviewer_id_fkey(display_name)'
 
 function mapReview(row: Record<string, unknown>): SellerReview {
-  const reviewer = (Array.isArray(row.reviewer) ? row.reviewer[0] : row.reviewer) as { username?: string | null } | null | undefined
+  const reviewer = (Array.isArray(row.reviewer) ? row.reviewer[0] : row.reviewer) as { display_name?: string | null } | null | undefined
   return {
     id: String(row.id),
     reviewerId: String(row.reviewer_id),
-    username: reviewer?.username?.trim() || null,
+    displayName: reviewer?.display_name?.trim() || null,
     rating: Math.min(5, Math.max(1, Number(row.rating) || 1)),
     comment: typeof row.comment === 'string' && row.comment.trim() ? row.comment : null,
     createdAt: String(row.created_at),

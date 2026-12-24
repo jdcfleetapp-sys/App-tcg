@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Nombre visible con mayúsculas y espacios, también en carpetas compartidas
+
+- **Bloque:** Supabase, Ajustes, Carpetas, Mercado (reseñas), legal, docs.
+- **Resumen:** `Nombre visible` acepta de 2 a 30 caracteres con mayúsculas, espacios y acentos (`JDC Fleet`) y puede repetirse entre cuentas. Se guarda en `profiles.display_name` (`032`); `username` no cambia. Una carpeta compartida muestra `Carpeta de …` si su dueño guardó un nombre; el de Google nunca se publica. Las reseñas usan el mismo nombre. Dejar el campo vacío lo quita. La migración `032` va antes de publicar.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `src/App.tsx`, `src/features/binders/PublicBinder.tsx`, `src/features/legal/PrivacyPage.tsx`, `src/features/market/StoreReviews.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/features/profile/ProfileSettings.tsx`, `src/lib/displayName.ts`, `src/lib/displayName.test.ts`, `src/services/binders.ts`, `src/services/profile.ts`, `src/services/reviews.ts`, `supabase/migrations/032_display_name.sql`.
+
 ## 2026-12-24 — Perfil, PRO y Ajustes a dos columnas, y acceso directo a Mi tienda
 
 - **Bloque:** navegación, Perfil, PRO, Ajustes, administración, Carpetas, docs.

@@ -7,7 +7,8 @@ const AVATAR_BUCKET = 'avatars'
 export const MAX_STORE_PHOTOS = 4
 
 export type MyProfile = {
-  username: string | null
+  /** Nombre visible, si guardó uno. */
+  displayName: string | null
   avatarUrl: string | null
   createdAt: string
   isVerifiedSeller: boolean
@@ -86,23 +87,20 @@ function mapApplication(row: Record<string, unknown>): SellerApplication {
 }
 
 function failure(error: { message: string; code?: string }): Error {
-  if (error.code === '23505') return new Error('Ese nombre ya está ocupado.')
   if (error.code === '23514') return new Error('Revisa los datos: alguno no tiene el formato esperado.')
   return new Error(error.message)
 }
 
-export const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/
-
 export async function getMyProfile(userId: string): Promise<MyProfile> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('username, avatar_url, created_at, is_verified_seller, store_slug, store_logo_url, store_banner_url')
+    .select('display_name, avatar_url, created_at, is_verified_seller, store_slug, store_logo_url, store_banner_url')
     .eq('id', userId)
     .maybeSingle()
   if (error) throw failure(error)
   if (!data) throw new Error('Tu perfil todavía no está listo. Cierra sesión y vuelve a entrar.')
   const row = data as {
-    username: string | null
+    display_name: string | null
     avatar_url: string | null
     created_at: string
     is_verified_seller: boolean
@@ -111,7 +109,7 @@ export async function getMyProfile(userId: string): Promise<MyProfile> {
     store_banner_url: string | null
   }
   return {
-    username: row.username,
+    displayName: row.display_name,
     avatarUrl: trustedAvatarUrl(row.avatar_url),
     createdAt: row.created_at,
     isVerifiedSeller: row.is_verified_seller === true,
@@ -121,8 +119,9 @@ export async function getMyProfile(userId: string): Promise<MyProfile> {
   }
 }
 
-export async function saveUsername(userId: string, username: string): Promise<void> {
-  const { error } = await supabase.from('profiles').update({ username }).eq('id', userId)
+/** `null` quita el nombre guardado. */
+export async function saveDisplayName(userId: string, name: string | null): Promise<void> {
+  const { error } = await supabase.from('profiles').update({ display_name: name }).eq('id', userId)
   if (error) throw failure(error)
 }
 

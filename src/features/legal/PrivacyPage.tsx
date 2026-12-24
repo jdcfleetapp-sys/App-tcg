@@ -33,7 +33,8 @@ export function PrivacyPage() {
             entrega, WhatsApp, links y descripción. La dirección, las fotos de la solicitud y tu correo no se muestran a
             otros usuarios.
           </li>
-          <li>Foto de perfil y nombre de usuario, si los agregas. Son públicos junto a tus publicaciones y reseñas.</li>
+          <li>Foto de perfil y nombre visible, si los agregas. Son públicos: la foto junto a tus publicaciones y el nombre
+            junto a tus reseñas y carpetas compartidas.</li>
           <li>Reseñas de tiendas: calificación, comentario y fecha. Son públicas y puedes editarlas o borrarlas.</li>
           <li>
             Datos de suscripción, solo si contratas Kardexia PRO: el estado, la fecha de renovación y los identificadores que

@@ -17,7 +17,8 @@ Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_u
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
 | `id` | `uuid` | — | **PK.** FK → `auth.users(id)` `ON DELETE CASCADE` |
-| `username` | `text` | — | **Único** (varios `NULL` permitidos) |
+| `username` | `text` | — | **Único** (varios `NULL` permitidos). La app ya no lo edita (`032`) |
+| `display_name` | `text` | — | Nombre visible (`032`). Público y no único. Check `profiles_display_name_format`: 2 a 30 caracteres, letras latinas, números, espacios y `. _ ' & -` |
 | `avatar_url` | `text` | — | Check `profiles_avatar_url_trusted` (`027`): `NULL`, foto propia en el bucket `avatars` o `*.googleusercontent.com` |
 | `created_at` | `timestamptz` | `now()` | `NOT NULL` |
 | `country_code` | `text` | `'MX'` | `NOT NULL` (`014`). ISO 3166-1 alpha-2 |
@@ -40,7 +41,7 @@ Perfil de la app, una fila por usuario de Auth. La inserta el trigger `on_auth_u
 | `profiles_select_public` | `SELECT` | `anon`, `authenticated` | `using (true)` |
 | `profiles_update_own` | `UPDATE` | `authenticated` | `using` / `with check`: `(select auth.uid()) = id` |
 
-**Privilegios:** `SELECT` completo para `authenticated`; `anon` solo lee `id` y `username`, que acompañan a las reseñas (`027`). `UPDATE` para `authenticated` solo en `username`, `avatar_url` y `country_code` (`019`). `INSERT`/`DELETE` del cliente no están concedidos. `service_role`: `SELECT`, `INSERT`, `UPDATE`, `DELETE`.
+**Privilegios:** `SELECT` completo para `authenticated`; `anon` solo lee `id`, `username` (`027`) y `display_name` (`032`), que acompaña a las reseñas. `UPDATE` para `authenticated` solo en `username`, `display_name` (`032`), `avatar_url` y `country_code` (`019`). `INSERT`/`DELETE` del cliente no están concedidos. `service_role`: `SELECT`, `INSERT`, `UPDATE`, `DELETE`.
 
 ---
 
@@ -649,7 +650,7 @@ Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DEL
 | `get_store(text)` | función | `profiles`, `seller_applications` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. Desde la `029` devuelve también `store_logo_url` y `store_banner_url` |
 | `get_admin_stats(integer)` | función | varias | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. JSON de totales, sin datos de personas, de 1 a 365 días (`029`). Desde la `030` incluye `scan_global_daily_limit` y `daily_series`: una fila por día (UTC) con `new_users`, `scans`, `graded_lookups`, `listing_views`, `whatsapp_clicks` y `link_clicks`, en 0 si no hubo actividad |
 | `set_scan_daily_limit(integer)` | función | `app_settings` | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. Acepta de 100 a 100000 (`030`) |
-| `get_public_binder(text)` | función | `binders` + `binder_cards` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. JSON con la carpeta pública o `NULL` si es privada o no existe (`026`) |
+| `get_public_binder(text)` | función | `binders` + `binder_cards` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. JSON con la carpeta pública y el nombre visible de su dueño (`owner_name`, `032`), o `NULL` si es privada o no existe (`026`) |
 | `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas, salvo `is_admin()` (`025`) |
 | `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
 | `get_card_market_summary(text, text)` | función | `market_listings` | `SECURITY DEFINER` (`027`); solo conteo y mínimo por país, sin filas. Execute `anon`, `authenticated`, `service_role`. Devuelve `active_count`, `min_price_mxn` |
@@ -727,6 +728,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `032` — `032_display_name.sql`
+
+Columna `profiles.display_name`, pública y editable por su dueño. `get_public_binder()` agrega `owner_name`. Solo aditiva: va antes de publicar el cliente.
 
 ### `031` — `031_subscriptions.sql`
 

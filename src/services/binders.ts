@@ -192,7 +192,13 @@ export async function setBinderVisibility(id: string, isPublic: boolean): Promis
   if (error) throw failure(error)
 }
 
-export type PublicBinderData = { name: string; share_slug: string; cards: BinderCardRow[] }
+export type PublicBinderData = {
+  name: string
+  share_slug: string
+  /** Nombre visible del dueño, si guardó uno. */
+  ownerName: string | null
+  cards: BinderCardRow[]
+}
 
 /**
  * Carpeta compartida por su enlace; null si es privada o no existe. La base nunca manda lo que se pagó,
@@ -202,11 +208,12 @@ export async function getPublicBinder(slug: string): Promise<PublicBinderData | 
   const { data, error } = await supabase.rpc('get_public_binder', { p_share_slug: slug })
   if (error) throw failure(error)
   if (!data) return null
-  const row = data as { name?: unknown; share_slug?: unknown; cards?: unknown }
+  const row = data as { name?: unknown; share_slug?: unknown; owner_name?: unknown; cards?: unknown }
   const cards = Array.isArray(row.cards) ? (row.cards as Record<string, unknown>[]) : []
   return {
     name: String(row.name ?? ''),
     share_slug: String(row.share_slug ?? slug),
+    ownerName: typeof row.owner_name === 'string' && row.owner_name ? row.owner_name : null,
     cards: cards.map((card) => mapCard({ ...card, binder_id: '' })),
   }
 }

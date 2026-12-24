@@ -2,21 +2,22 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { usePreferences } from '../../context/PreferencesContext'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { COUNTRY_OPTIONS } from '../../lib/geo'
-import { saveUsername, USERNAME_PATTERN } from '../../services/profile'
+import { cleanDisplayName, DISPLAY_NAME_MAX, isDisplayName } from '../../lib/displayName'
+import { saveDisplayName } from '../../services/profile'
 import { DeleteAccount } from './DeleteAccount'
 
 const CARD = 'rounded-2xl border border-line bg-surface p-4 sm:p-5'
 
 export function ProfileSettings({
   userId,
-  username,
+  displayName,
   fallbackName,
   email,
   onSaved,
   onSignOut,
 }: {
   userId: string
-  username: string | null
+  displayName: string | null
   /** Nombre de la cuenta de Google: el que se muestra mientras no haya uno guardado. */
   fallbackName: string
   email: string
@@ -24,23 +25,24 @@ export function ProfileSettings({
   onSignOut: () => void
 }) {
   const { country, setCountry } = usePreferences()
-  const [draft, setDraft] = useState(username ?? '')
+  const [draft, setDraft] = useState(displayName ?? '')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
 
-  useEffect(() => setDraft(username ?? ''), [username])
+  useEffect(() => setDraft(displayName ?? ''), [displayName])
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
-    const next = draft.trim()
-    if (!USERNAME_PATTERN.test(next)) {
-      setNotice({ ok: false, text: 'Usa de 3 a 20 caracteres: letras sin acento, números o guion bajo.' })
+    const next = cleanDisplayName(draft)
+    // Vacío quita el nombre guardado y vuelve el de Google.
+    if (next && !isDisplayName(next)) {
+      setNotice({ ok: false, text: `Usa de 2 a ${DISPLAY_NAME_MAX} caracteres: letras, números, espacios, puntos o guiones.` })
       return
     }
     setBusy(true)
     setNotice(null)
     try {
-      await saveUsername(userId, next)
+      await saveDisplayName(userId, next || null)
       setNotice({ ok: true, text: 'Guardado.' })
       onSaved()
     } catch (reason: unknown) {
@@ -61,16 +63,15 @@ export function ProfileSettings({
             <input
               id="visible-name"
               value={draft}
-              maxLength={20}
+              maxLength={DISPLAY_NAME_MAX}
               placeholder={fallbackName}
-              autoCapitalize="none"
-              autoCorrect="off"
+              autoComplete="off"
               spellCheck={false}
               aria-describedby="visible-name-help"
-              onChange={(event) => setDraft(event.target.value.toLowerCase())}
+              onChange={(event) => setDraft(event.target.value)}
               className={`h-11 min-w-0 flex-1 ${CONTROL}`}
             />
-            <button type="submit" disabled={busy || draft.trim() === (username ?? '')} className={`min-h-11 ${PRIMARY_BUTTON}`}>
+            <button type="submit" disabled={busy || cleanDisplayName(draft) === (displayName ?? '')} className={`min-h-11 ${PRIMARY_BUTTON}`}>
               Guardar
             </button>
           </div>

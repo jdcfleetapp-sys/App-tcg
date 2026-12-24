@@ -78,7 +78,7 @@ export function StoreReviews({
                   {'★'.repeat(review.rating)}
                   <span className="text-line">{'★'.repeat(5 - review.rating)}</span>
                 </span>
-                {review.reviewerId === userId ? 'Tú' : review.username ? `@${review.username}` : 'Coleccionista'}
+                {review.reviewerId === userId ? 'Tú' : (review.displayName ?? 'Coleccionista')}
                 <span>· {formatDate(review.createdAt)}</span>
               </p>
               {review.comment ? <p className="mt-1 text-sm break-words whitespace-pre-line text-paper">{review.comment}</p> : null}

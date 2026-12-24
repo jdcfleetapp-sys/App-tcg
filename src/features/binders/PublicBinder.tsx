@@ -66,9 +66,10 @@ export function PublicBinder({ slug }: { slug: string }) {
       {binder ? (
         <>
           <div className="flex flex-wrap items-center gap-2 border-b border-line py-3">
-            <h1 className="min-w-0 flex-1 truncate font-display text-2xl leading-none tracking-wide uppercase md:text-3xl">
-              {binder.name}
-            </h1>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate font-display text-2xl leading-none tracking-wide uppercase md:text-3xl">{binder.name}</h1>
+              {binder.ownerName ? <p className="mt-1.5 truncate text-sm text-muted">Carpeta de {binder.ownerName}</p> : null}
+            </div>
             <button
               type="button"
               onClick={() => void copy()}

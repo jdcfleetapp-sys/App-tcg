@@ -316,7 +316,7 @@ function AppShell() {
     | { avatar_url?: string; picture?: string; full_name?: string; name?: string }
     | undefined
   const avatar = ownProfile?.avatarUrl ?? trustedAvatarUrl(metadata?.avatar_url ?? metadata?.picture) ?? undefined
-  const displayName = accountName([ownProfile?.username, metadata?.full_name, metadata?.name], session?.user.email)
+  const displayName = accountName([ownProfile?.displayName, metadata?.full_name, metadata?.name], session?.user.email)
   const isSeller = session != null && ownProfile?.isVerifiedSeller === true
   const inStorePanel = !storeSlug && tab === 'perfil' && profileSection === 'vendedor'
   const initial = (displayName || session?.user.email || '?').slice(0, 1).toUpperCase()

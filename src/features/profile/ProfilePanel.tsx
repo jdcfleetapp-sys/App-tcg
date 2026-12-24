@@ -134,7 +134,7 @@ export function ProfilePanel({
   const avatar = profile ? profile.avatarUrl : accountAvatar
   const ownAvatar = Boolean(avatar && avatar !== accountAvatar)
   const googleName = accountName([metadata?.full_name, metadata?.name], session.user.email)
-  const name = profile?.username || googleName
+  const name = profile?.displayName || googleName
   const seller = profile?.isVerifiedSeller === true
 
   async function changeAvatar(run: () => Promise<string | null>) {
@@ -292,7 +292,7 @@ export function ProfilePanel({
         {section === 'ajustes' ? (
           <ProfileSettings
             userId={userId}
-            username={profile?.username ?? null}
+            displayName={profile?.displayName ?? null}
             fallbackName={googleName}
             email={session.user.email ?? ''}
             onSaved={() => void loadAccount()}
