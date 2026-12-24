@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { codeScore, matchScan, readStamp, totalScore, type ScanRead } from './matchScan'
+import { getSetCards } from '../../services/sets'
+import { codeScore, decideMatch, matchScan, readStamp, totalScore, type ScanRead } from './matchScan'
 
 const CLASSIC_30TH: { id: string; name: string; number: string; total: number }[] = [
   { id: '30th-c-014', name: 'Pikachu', number: '58', total: 102 },
@@ -60,7 +61,8 @@ describe('matchScan con reimpresión de aniversario', () => {
   it('elige la expansión por el total impreso', async () => {
     const mew = await matchScan(bulbasaur({ totalInSet: 165 }))
     expect(mew.selected?.id).toBe('sv03.5-001')
-    expect(mew.confidence).toBe('review')
+    // Nombre, número y denominador apuntan a una sola carta: ya no pide revisar.
+    expect(mew.confidence).toBe('high')
     const mega = await matchScan(bulbasaur({ totalInSet: 132 }))
     expect(mega.selected?.id).toBe('me01-001')
   })
@@ -222,6 +224,94 @@ describe('matchScan con sello de aniversario', () => {
       const match = await matchScan(scan('Pikachu', { number: '5', totalInSet: 25, stamp }))
       expect(match.selected?.id).toBe('cel25-5')
     }
+  })
+})
+
+describe('cuándo pedir Revisar', () => {
+  const scan = (name: string, printed: Partial<ScanRead>): ScanRead => ({
+    ...read({ id: '', name, number: '', total: 0 }, null),
+    number: null,
+    totalInSet: null,
+    ...printed,
+  })
+  const confidence = async (name: string, printed: Partial<ScanRead>) => {
+    const match = await matchScan(scan(name, printed))
+    return `${match.selected?.id} ${match.confidence}`
+  }
+
+  it('no lo pide si nombre, número y set coinciden sin contradicciones', async () => {
+    expect(await confidence('Charizard ex', { number: '199', totalInSet: 165 })).toBe('sv03.5-199 high')
+    expect(await confidence('Bulbasaur', { number: '1', setCode: 'MEW' })).toBe('sv03.5-001 high')
+    expect(await confidence('Pikachu', { number: 'SWSH020' })).toBe('swshp-SWSH020 high')
+    expect(await confidence('Eevee', { number: '116', totalInSet: 161, stamp: '30th' })).toBe('30th-116 high')
+    expect(await confidence('Pikachu', { number: '23', totalInSet: 128 })).toBe('30th-023 high')
+    expect(await confidence('Charizard', { number: '4', totalInSet: 102, stamp: '25th-c' })).toBe('cel25cc-CC002 high')
+  })
+
+  it('lo pide con cualquier duda real', async () => {
+    const doubts: [string, Partial<ScanRead>][] = [
+      ['número ilegible', {}],
+      ['número ilegible con sello', { stamp: '30th' }],
+      ['baja confianza de Gemini', { number: '199', totalInSet: 165, unsure: true }],
+      ['denominador de otra expansión', { number: '199', totalInSet: 999 }],
+      ['total y código de expansiones distintas', { number: '4', totalInSet: 165, setCode: 'OBF' }],
+    ]
+    for (const [reason, printed] of doubts) {
+      expect((await matchScan(scan('Charizard ex', printed))).confidence, reason).toBe('review')
+    }
+    // Base Set y su reimpresión llevan el mismo 4/102.
+    expect(await confidence('Charizard', { number: '4', totalInSet: 102 })).toBe('base1-4 review')
+    expect(await confidence('Pikachu', { number: '23', totalInSet: 161, stamp: '30th-c' })).toBe('30th-023 review')
+    expect(await confidence('Pikachu', { totalInSet: 161, stamp: '30th' })).toMatch(/^30th-\d+ review$/)
+  })
+
+  it('un nombre que no es el de la carta queda por revisar', async () => {
+    const [mew] = (await matchScan(scan('Charizard ex', { number: '199', totalInSet: 165 }))).candidates
+    const match = await decideMatch(scan('Blastoise ex', { number: '199', totalInSet: 165 }), { numbered: [mew!], byName: [] })
+    expect(match.selected?.id).toBe('sv03.5-199')
+    expect(match.confidence).toBe('review')
+  })
+})
+
+describe('Celebrations Classic', () => {
+  const charizard = (printed: Partial<ScanRead>): ScanRead => ({
+    ...read({ id: '', name: 'Charizard', number: '', total: 0 }, null),
+    number: null,
+    totalInSet: null,
+    ...printed,
+  })
+
+  it('un Charizard sin número ni sello clásico no sale como CC002', async () => {
+    for (const printed of [{}, { hp: 330 }, { stamp: '25th' as const }, { stamp: '25th' as const, hp: 330 }]) {
+      const match = await matchScan(charizard(printed))
+      expect(match.selected?.setId, JSON.stringify(printed)).not.toMatch(/^(cel25|30th-c)/)
+      expect(match.confidence).toBe('review')
+      expect(match.candidates.some((hit) => hit.id === 'cel25cc-CC002')).toBe(true)
+    }
+  })
+
+  it('una moderna con su número y total gana a un sello mal visto', async () => {
+    const match = await matchScan({ ...charizard({ number: '199', totalInSet: 165, stamp: '25th-c' }), name: 'Charizard ex' })
+    expect(match.selected?.id).toBe('sv03.5-199')
+    expect(match.confidence).toBe('review')
+  })
+
+  it('sale como primera opción con su sello clásico o con sus PS', async () => {
+    expect((await matchScan(charizard({ stamp: '25th-c' }))).selected?.id).toBe('cel25cc-CC002')
+    expect((await matchScan(charizard({ stamp: '25th', hp: 120 }))).selected?.id).toBe('cel25cc-CC002')
+  })
+
+  it('las 25 cartas traen imagen, cada una la suya', async () => {
+    const { cards } = await getSetCards('cel25cc')
+    expect(cards).toHaveLength(25)
+    expect(cards.filter((card) => !card.imageMarket).map((card) => card.localId)).toEqual([])
+    expect(new Set(cards.map((card) => card.imageMarket)).size).toBe(25)
+  })
+
+  it('el escáner muestra la imagen en la coincidencia y en las alternativas', async () => {
+    const match = await matchScan(charizard({ number: '4', totalInSet: 102, stamp: '25th-c' }))
+    expect(match.selected?.imageUrl).toContain('product/250320')
+    expect(match.candidates.filter((hit) => !hit.imageUrl && !hit.imageMarket).map((hit) => hit.id)).toEqual([])
   })
 })
 

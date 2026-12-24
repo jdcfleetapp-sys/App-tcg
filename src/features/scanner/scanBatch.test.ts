@@ -3,13 +3,17 @@ import {
   applyTodayPrice,
   forgetScanBatch,
   languageForCard,
+  lastScanGroup,
   paidOf,
   recallScanBatch,
   rememberScanBatch,
   saveScanItems,
+  settlePage,
   todayPrice,
+  withoutScanGroup,
   type ScanItem,
 } from './scanBatch'
+import type { ScanRead } from './matchScan'
 
 const item = (id: string, patch: Partial<ScanItem> = {}): ScanItem => ({
   id,
@@ -53,6 +57,61 @@ describe('guardar el lote', () => {
     await run()
     expect(stored).toEqual(['a', 'b', 'c'])
     expect(tray).toEqual([])
+  })
+})
+
+describe('deshacer el último escaneo', () => {
+  const lot = [
+    item('a', { scanGroupId: 'p1', fromPage: true }),
+    item('b', { scanGroupId: 'c1' }),
+    item('c', { scanGroupId: 'p2', fromPage: true }),
+    item('d', { scanGroupId: 'p2', fromPage: true }),
+  ]
+
+  it('quita solo las cartas del disparo más reciente, y luego el anterior', () => {
+    expect(lastScanGroup(lot)).toEqual({ id: 'p2', fromPage: true })
+    const once = withoutScanGroup(lot, 'p2')
+    expect(once.map((card) => card.id)).toEqual(['a', 'b'])
+    expect(lastScanGroup(once)).toEqual({ id: 'c1', fromPage: false })
+    expect(withoutScanGroup(once, 'c1').map((card) => card.id)).toEqual(['a'])
+  })
+
+  it('si ya se borró una carta de la toma, quita las que quedan', () => {
+    const rest = lot.filter((card) => card.id !== 'd')
+    expect(withoutScanGroup(rest, lastScanGroup(rest)!.id).map((card) => card.id)).toEqual(['a', 'b'])
+  })
+
+  it('sin disparos no hay nada que deshacer', () => {
+    expect(lastScanGroup([])).toBeNull()
+    expect(lastScanGroup([item('a')])).toBeNull()
+  })
+})
+
+describe('lecturas de una misma página', () => {
+  let next = 0
+  const read = (patch: Partial<ScanRead> = {}): ScanRead => ({
+    game: 'pokemon', name: 'Eevee', number: String((next += 1)), totalInSet: 161, setCode: null, hp: null, firstAttack: null,
+    visualRarity: null, stamp: null, language: 'ES-LATAM', nameJa: null, remaining: null, unlimited: true, ...patch,
+  })
+  const languages = (reads: ScanRead[]) => settlePage(reads).map((card) => card.language)
+
+  it('el idioma de la mayoría completa los dudosos', () => {
+    expect(languages([read(), read(), read({ language: 'EN', languageUnsure: true }), read({ language: null })])).toEqual(Array(4).fill('ES-LATAM'))
+  })
+
+  it('no pisa una carta claramente en inglés ni una japonesa', () => {
+    const reads = [read(), read(), read(), read({ language: 'EN' }), read({ language: 'JP', languageUnsure: true }), read({ language: null, nameJa: 'ピカチュウ' })]
+    expect(languages(reads)).toEqual(['ES-LATAM', 'ES-LATAM', 'ES-LATAM', 'EN', 'JP', null])
+  })
+
+  it('sin mayoría clara no cambia nada', () => {
+    expect(languages([read(), read({ language: 'EN' }), read({ language: null })])).toEqual(['ES-LATAM', 'EN', null])
+    expect(languages([read(), read({ language: null })])).toEqual(['ES-LATAM', null])
+  })
+
+  it('una lectura repetida queda por revisar; la primera y las ilegibles no se confunden', () => {
+    const reads = [read({ number: '116' }), read({ number: '116' }), read({ name: '', number: null }), read({ name: '', number: null })]
+    expect(settlePage(reads).map((card) => Boolean(card.unsure))).toEqual([false, true, false, false])
   })
 })
 

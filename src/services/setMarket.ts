@@ -94,6 +94,11 @@ export function cardImageFromTcgcsv(card: MarketCard, maps: TcgcsvCardImages): s
   }
   const named = imageByNameAndNumber(card, maps)
   if (named) return named
+  // Celebrations Classic: TCGdex la numera CC002 y TCGplayer con el número original (4/102). El nombre no se repite en el set.
+  if (/^cc\d+$/i.test(card.localId.trim())) {
+    const name = marketNameKey(card.nameEn || card.name)
+    return [name, `${name} star`].map((key) => maps.byName[key]).find((url) => url?.startsWith('https://')) ?? null
+  }
   // Las Mew RGB (`B`/`G`/`R`) no deben heredar la foto del Mew genérico del mismo set.
   if (!/^\d+$/.test(card.localId.trim())) return null
   const byName = maps.byName[marketNameKey(card.nameEn || card.name)]

@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Escáner: visor despejado, deshacer la última toma y menos «Revisar»
+
+- **Bloque:** Escáner, Expansiones, Importar, Edge Functions, docs.
+- **Resumen:** Con la cámara abierta, el lote se ve como una píldora (`11 cartas · MX$ 4,152`) con un contador ámbar de cartas por revisar o sin leer; al tocarla se abre la bandeja y al capturar se cierra. El marco ocupa el espacio entre el encabezado y los controles, y los avisos salen arriba de él. `Deshacer última página` (o `Deshacer último escaneo`) quita de un toque las cartas del último disparo (`scanGroupId`, solo en el dispositivo); la lectura del día no se devuelve. El modo `Página` muestra un consejo para Full Arts con brillo. Las 25 cartas de *Celebrations Classic* ya tienen imagen en toda la app: TCGdex no la publica y TCGplayer las numera con el número original, así que se cruzan por nombre. `Revisar` ya no sale si nombre, número y expansión coinciden sin contradicciones; se conserva con número ilegible, denominador o código que no cuadran, sello distinto al set, baja confianza de Gemini, empate, o un número que comparten la carta original y su reimpresión. En una página, el idioma de la mayoría completa solo los dudosos, y una lectura repetida queda por revisar. Sin sello clásico, número o PS que la respalden, una carta de *Celebrations Classic* o de la *Colección Clásica* del 30.º ya no sale antes que las modernas. `scan-card` lee cada carta de la página por separado y devuelve también las ilegibles, para avisar cuál repetir. En modo Claro, los botones lima del escáner usan texto oscuro.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/import/matchImport.ts`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/matchScan.test.ts`, `src/features/scanner/matchScan.ts`, `src/features/scanner/scanBatch.test.ts`, `src/features/scanner/scanBatch.ts`, `src/services/setMarket.ts`, `supabase/functions/scan-card/index.ts`.
+
 ## 2026-12-24 — Escáner: el sello de aniversario manda, y total sin moneda duplicada
 
 - **Bloque:** Escáner, Edge Functions, docs.

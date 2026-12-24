@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
@@ -25,13 +26,16 @@ import {
   applyTodayPrice,
   forgetScanBatch,
   languageForCard,
+  lastScanGroup,
   paidOf,
   paidText,
   readyToAdd,
   recallScanBatch,
   rememberScanBatch,
   saveScanItems,
+  settlePage,
   todayPrice,
+  withoutScanGroup,
   type ScanItem,
   type VariantChoice,
 } from './scanBatch'
@@ -91,6 +95,8 @@ export function ScannerPanel({
   const [remaining, setRemaining] = useState<number | null>(null)
   const [notice, setNotice] = useState('')
   const [detailId, setDetailId] = useState<string | null>(null)
+  /** La bandeja empieza cerrada: abierta tapa la parte baja del visor. */
+  const [trayOpen, setTrayOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const page = mode === 'page'
@@ -107,6 +113,9 @@ export function ScannerPanel({
   const batchCount = resolved.reduce((sum, item) => sum + item.quantity, 0)
   const totalMxn = resolved.reduce((sum, item) => sum + (item.priceMxn ?? 0) * item.quantity, 0)
   const canNext = resolved.length > 0
+  const reading = items.some((item) => item.status === 'reading')
+  const pending = items.filter((item) => item.status === 'error' || (item.status === 'ready' && item.confidence === 'review')).length
+  const lastGroup = lastScanGroup(items)
   const tone = hold > 0 ? '#3dbe7a' : '#ffffff'
 
   const totalLabel = useMemo(
@@ -133,6 +142,10 @@ export function ScannerPanel({
     const tray = trayRef.current
     if (!tray) return
     tray.scrollTo({ left: tray.scrollWidth, behavior: 'smooth' })
+  }, [items.length, trayOpen])
+
+  useEffect(() => {
+    if (items.length === 0) setTrayOpen(false)
   }, [items.length])
 
   useEffect(() => rememberScanBatch(items), [items])
@@ -276,6 +289,7 @@ export function ScannerPanel({
     const video = videoRef.current
     const frame = frameRef.current
     if (!video || !frame || !cameraReady) return
+    setTrayOpen(false)
     if (page) {
       await readPage(() => capturePage(video, frame))
       return
@@ -306,7 +320,7 @@ export function ScannerPanel({
 
   async function readShot(cardImageBase64: string, cornerImageBase64: string, previewUrl: string, source: 'auto' | 'manual') {
     const id = newItemId()
-    setItems((current) => [...current, blankItem(id, previewUrl, langRef.current)])
+    setItems((current) => [...current, { ...blankItem(id, previewUrl, langRef.current), scanGroupId: id }])
     try {
       const read = await scanCard(cardImageBase64, cornerImageBase64)
       console.info('[scan-card]', { stamp: read.stamp, name: read.name, number: read.number, totalInSet: read.totalInSet, language: read.language })
@@ -332,6 +346,10 @@ export function ScannerPanel({
   async function resolveRead(id: string, read: ScanRead, source: 'auto' | 'manual') {
     if (read.game !== 'pokemon') {
       patchItem(id, { status: 'error', message: 'Esto no parece una carta de Pokémon TCG.', read })
+      return
+    }
+    if (!read.name && !read.number && !read.nameJa) {
+      patchItem(id, { status: 'error', message: 'No pude leer esta carta. Repite la toma o usa 1 carta.', read })
       return
     }
     const matched = await matchScan(read)
@@ -367,17 +385,24 @@ export function ScannerPanel({
     const pageId = newItemId()
     try {
       const shot = await capture()
-      setItems((current) => [...current, blankItem(pageId, shot.previewUrl, langRef.current)])
+      const group = { scanGroupId: pageId, fromPage: true }
+      setItems((current) => [...current, { ...blankItem(pageId, shot.previewUrl, langRef.current), ...group }])
       const result = await scanPage(shot.pageBase64)
       showRemaining(result)
       // Quitó la foto del lote mientras se analizaba.
       if (!itemsRef.current.some((item) => item.id === pageId)) return
+      const reads = settlePage(result.cards.map((card) => card.read))
       const found = await Promise.all(
-        result.cards.map(async (card) => ({
-          read: card.read,
-          item: { ...blankItem(newItemId(), await cropFromPage(shot.canvas, card.box), langRef.current), read: card.read },
+        result.cards.map(async (card, index) => ({
+          read: reads[index]!,
+          item: { ...blankItem(newItemId(), await cropFromPage(shot.canvas, card.box), langRef.current), ...group, read: reads[index]! },
         })),
       )
+      // Deshizo la toma mientras se recortaban las cartas.
+      if (!itemsRef.current.some((item) => item.id === pageId)) {
+        found.forEach(({ item }) => URL.revokeObjectURL(item.previewUrl))
+        return
+      }
       dropItem(pageId)
       setItems((current) => [...current, ...found.map((entry) => entry.item)])
       setNotice(`${found.length === 1 ? 'Encontré 1 carta' : `Encontré ${found.length} cartas`}. Compáralas con tu página antes de guardar.`)
@@ -475,6 +500,14 @@ export function ScannerPanel({
       return current.filter((item) => item.id !== id)
     })
     if (detailId === id) setDetailId(null)
+  }
+
+  function undoLastScan() {
+    if (!lastGroup) return
+    items.filter((item) => item.scanGroupId === lastGroup.id).forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    setItems((current) => withoutScanGroup(current, lastGroup.id))
+    recentAutoIds.current.clear()
+    setNotice('')
   }
 
   async function changeReviewItem(item: ScanItem, patch: Partial<ScanItem>) {
@@ -612,7 +645,7 @@ export function ScannerPanel({
             type="button"
             disabled={saving || batchCount < 1}
             onClick={() => void saveBatch()}
-            className="mt-4 bg-lime px-4 py-3 font-display text-lg tracking-wide text-ink uppercase disabled:bg-white/10 disabled:text-white/40"
+            className="mt-4 bg-lime px-4 py-3 font-display text-lg tracking-wide text-accent-fg uppercase disabled:bg-white/10 disabled:text-white/40"
           >
             {saving ? 'Agregando…' : session ? `Agregar ${batchCount} cartas a mi carpeta` : 'Inicia sesión para guardar'}
           </button>
@@ -625,20 +658,32 @@ export function ScannerPanel({
   return (
     <div className="fixed inset-0 z-50 bg-black text-white">
       <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" playsInline muted autoPlay />
-      <div className="pointer-events-none absolute inset-x-0 top-[46%] flex -translate-y-1/2 flex-col items-center px-4">
-        <p className="mb-3 max-w-[92vw] rounded-full bg-black/55 px-3 py-1 text-center font-mono text-[11px] tracking-wide text-white/90">
-          {awaitingSwap
-            ? 'Carta capturada · Cambia de carta para escanear otra'
-            : remaining != null
-              ? `Quedan ${remaining} lecturas`
-              : page
-                ? `Llena el marco con la página · Hasta ${PRO_PAGE_CARDS} cartas`
-                : 'Centra el frente de la carta'}
-        </p>
+      {/* El marco vive entre el encabezado y los controles: nada lo tapa mientras la bandeja está cerrada. */}
+      <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+3.75rem)] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+12rem)] flex flex-col items-center justify-center px-4">
+        <div className="z-10 mb-2 flex max-w-[92vw] flex-col items-center gap-1 text-center text-[11px]">
+          {notice ? (
+            <p className="rounded-2xl bg-black/70 px-3 py-1 text-[#ffb4a4]" role="alert">
+              {notice}
+            </p>
+          ) : (
+            <p className="rounded-full bg-black/55 px-3 py-1 text-white/90">
+              {awaitingSwap
+                ? 'Carta capturada · Cambia de carta para escanear otra'
+                : remaining != null
+                  ? `Quedan ${remaining} lecturas`
+                  : page
+                    ? `Llena el marco con la página · Hasta ${PRO_PAGE_CARDS} cartas`
+                    : 'Centra el frente de la carta'}
+            </p>
+          )}
+          {page ? (
+            <p className="max-w-[19rem] text-balance text-white/70">Para Full Arts con brillo intenso, inclina un poco la carpeta o usa 1 carta.</p>
+          ) : null}
+        </div>
         <div
           ref={frameRef}
           onPointerDown={tapToFocus}
-          className={`pointer-events-auto relative aspect-[2.5/3.5] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] ${page ? 'w-[min(94vw,40dvh)]' : 'h-[min(54dvh,430px)] max-w-[86vw]'}`}
+          className={`pointer-events-auto relative aspect-[2.5/3.5] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] ${page ? 'w-[min(94vw,40dvh,calc((100dvh-22rem)/1.4))]' : 'h-[min(54dvh,430px,calc(100dvh-20rem))] max-w-[86vw]'}`}
         >
           <span className="absolute top-2 left-2 h-7 w-7 rounded-tl-lg border-t-2 border-l-2" style={{ borderColor: tone }} />
           <span className="absolute top-2 right-2 h-7 w-7 rounded-tr-lg border-t-2 border-r-2" style={{ borderColor: tone }} />
@@ -672,7 +717,7 @@ export function ScannerPanel({
           <button
             type="button"
             onClick={() => void toggleTorch()}
-            className={`rounded-full px-3 py-1 font-mono text-[11px] tracking-wide ${torchOn ? 'bg-lime text-ink' : 'bg-black/45 text-white'}`}
+            className={`rounded-full px-3 py-1 font-mono text-[11px] tracking-wide ${torchOn ? 'bg-lime text-accent-fg' : 'bg-black/45 text-white'}`}
             aria-pressed={torchOn}
           >
             Luz
@@ -682,7 +727,7 @@ export function ScannerPanel({
           <button
             type="button"
             onClick={() => setAuto((value) => !value)}
-            className={`rounded-full px-3 py-1 font-mono text-[11px] tracking-wide ${auto ? 'bg-lime text-ink' : 'bg-black/45 text-white'}`}
+            className={`rounded-full px-3 py-1 font-mono text-[11px] tracking-wide ${auto ? 'bg-lime text-accent-fg' : 'bg-black/45 text-white'}`}
             aria-pressed={auto}
           >
             Auto {auto ? 'ON' : 'OFF'}
@@ -692,21 +737,44 @@ export function ScannerPanel({
 
       <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {items.length ? (
-          <div ref={trayRef} className="mb-3 flex gap-2 overflow-x-auto pb-1">
-            {items.map((item) => (
-              <TrayCard key={item.id} item={item} currency={currency} fx={fx} onOpen={() => setDetailId(item.id)} onRemove={() => dropItem(item.id)} />
-            ))}
-          </div>
-        ) : null}
-        <div className="mb-3 flex justify-end">
-          <p className="font-mono text-sm text-white/90">
-            Total: {totalLabel}
-          </p>
-        </div>
-        {notice ? (
-          <p className="mb-2 text-center font-mono text-[11px] text-[#ffb4a4]" role="alert">
-            {notice}
-          </p>
+          <>
+            {trayOpen ? (
+              <div id="scan-tray" ref={trayRef} className="mb-3 flex gap-2 overflow-x-auto pb-1">
+                {items.map((item) => (
+                  <TrayCard key={item.id} item={item} currency={currency} fx={fx} onOpen={() => setDetailId(item.id)} onRemove={() => dropItem(item.id)} />
+                ))}
+              </div>
+            ) : null}
+            <div className="mb-3 flex items-center justify-center gap-2 text-xs whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => setTrayOpen((open) => !open)}
+                aria-expanded={trayOpen}
+                aria-controls="scan-tray"
+                className="flex h-9 min-w-0 items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-3 font-medium text-white tabular-nums"
+              >
+                <span className="truncate">
+                  {reading && batchCount === 0 ? 'Analizando…' : `${batchCount} ${batchCount === 1 ? 'carta' : 'cartas'} · ${totalLabel}`}
+                </span>
+                {pending > 0 ? (
+                  <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-400 px-1 text-[10px] font-semibold text-black">
+                    {pending}
+                    <span className="sr-only"> por revisar</span>
+                  </span>
+                ) : null}
+                <ChevronDown className={`h-4 w-4 shrink-0 ${trayOpen ? '' : 'rotate-180'}`} aria-hidden />
+              </button>
+              {lastGroup ? (
+                <button
+                  type="button"
+                  onClick={undoLastScan}
+                  className="flex h-9 shrink-0 items-center rounded-full bg-white/10 px-2.5 text-[11px] text-white/90"
+                >
+                  {lastGroup.fromPage ? 'Deshacer última página' : 'Deshacer último escaneo'}
+                </button>
+              ) : null}
+            </div>
+          </>
         ) : null}
         {offerPro ? (
           <p className="mb-2 text-center text-xs text-white/90" role="status">
@@ -767,7 +835,7 @@ export function ScannerPanel({
               type="button"
               disabled={!canNext}
               onClick={() => setScreen('review')}
-              className={`rounded-full px-2.5 py-2 font-display text-[13px] tracking-wide whitespace-nowrap uppercase ${canNext ? 'bg-lime text-ink' : 'bg-white/10 text-white/35'}`}
+              className={`rounded-full px-2.5 py-2 font-display text-[13px] tracking-wide whitespace-nowrap uppercase ${canNext ? 'bg-lime text-accent-fg' : 'bg-white/10 text-white/35'}`}
             >
               Siguiente →
             </button>
@@ -797,7 +865,7 @@ function TrayCard({
   const name = hit?.name || item.read?.name || 'Carta'
   const number = printedNumber(item.read, hit)
   return (
-    <div className="flex w-40 shrink-0 flex-col rounded-2xl bg-white/10 p-2 text-left">
+    <div className="flex w-40 shrink-0 flex-col rounded-2xl border border-white/15 bg-black/85 p-2 text-left">
       <button type="button" onClick={onOpen} className="flex min-h-16 gap-2 text-left">
         {item.status === 'reading' ? (
           <img src={item.previewUrl} alt="" className="h-16 w-11 rounded-md object-cover" />
@@ -821,7 +889,7 @@ function TrayCard({
             <>
               <span className="line-clamp-2 text-sm leading-tight">{number ? `${name} • ${number}` : name}</span>
               {hit?.setName ? <span className="mt-0.5 block truncate text-[10px] text-white/70">{hit.setName}</span> : null}
-              <span className="mt-1 block font-sans text-[11px] text-lime tabular-nums">{formatDisplayAmount(item.priceMxn, currency, fx)}</span>
+              <span className="mt-1 block font-sans text-[11px] text-[#a3e635] tabular-nums">{formatDisplayAmount(item.priceMxn, currency, fx)}</span>
             </>
           )}
           {item.status === 'ready' ? <LanguageBadge language={item.language} tone="tray" /> : null}
@@ -1164,6 +1232,8 @@ type ScanBody = {
   stamp?: string | null
   stampDigits?: string | null
   stampConfidence?: string | null
+  confidence?: string | null
+  languageConfidence?: string | null
   specialStamp?: string | null
   language?: string | null
   nameJa?: string | null
@@ -1172,6 +1242,9 @@ type ScanBody = {
 }
 
 function toScanRead(body: ScanBody): ScanRead {
+  const stamp = readStamp(body?.stampDigits, body?.stamp ?? body?.specialStamp, body?.stampConfidence)
+  // Se ve un sello de aniversario, pero no se distingue cuál es.
+  const unknownStamp = stamp == null && readStamp(null, body?.stamp ?? body?.specialStamp, null) != null
   const game = String(body?.game ?? '').toLowerCase().includes('pokemon') ? 'pokemon' : 'other'
   return {
     game,
@@ -1182,12 +1255,18 @@ function toScanRead(body: ScanBody): ScanRead {
     hp: positiveInt(body?.hp),
     firstAttack: cleanLabel(body?.firstAttack),
     visualRarity: cleanLabel(body?.visualRarity),
-    stamp: readStamp(body?.stampDigits, body?.stamp ?? body?.specialStamp, body?.stampConfidence),
+    stamp,
+    unsure: unknownStamp || isLow(body?.confidence),
     language: normalizeScanLanguage(body?.language),
+    languageUnsure: isLow(body?.languageConfidence),
     nameJa: typeof body?.nameJa === 'string' && body.nameJa.trim() ? body.nameJa.trim() : null,
     unlimited: body?.unlimited === true,
     remaining: body?.unlimited === true || typeof body?.remaining !== 'number' ? null : body.remaining,
   }
+}
+
+function isLow(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase() === 'low'
 }
 
 function cleanNumber(value: unknown): string | null {

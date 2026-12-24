@@ -81,12 +81,17 @@ const PAGE_PROMPT = [
   `Devuelve {"cards": [...]} con un objeto por cada carta visible, máximo ${MAX_PAGE_CARDS}, de izquierda a derecha y de arriba a abajo.`,
   'Ignora los espacios vacíos, los reversos y las cartas cortadas por el borde de la foto. Si hay dos copias de la misma carta, devuelve las dos.',
   'box: posición de esa carta como [ymin, xmin, ymax, xmax], enteros de 0 a 1000 relativos a la imagen.',
-  'Lee cada carta por separado. No copies datos de una carta a otra ni deduzcas el número o el set por las cartas vecinas.',
+  'Lee cada carta por separado, solo con lo que se ve dentro de su propio box. No copies datos de una carta a otra ni deduzcas el nombre, el número o el set por las cartas vecinas, aunque la página parezca ir en orden.',
+  'Si dos cartas tienen arte distinto, no son la misma carta: no repitas el nombre ni el número de la anterior. Repite una carta solo si en ese box lees su propio nombre y su propio número.',
+  'Si el brillo no deja leer el nombre, name es cadena vacía; si no deja leer el número, number, totalInSet y setCode son null. Devuelve igual esa carta con su box y confidence "low". Es mejor un campo vacío que un dato copiado o adivinado.',
   'Las micas brillan y el texto es pequeño. Si el número está borroso, cortado o tapado por un reflejo, number es null. No completes cifras.',
   'Cuando number sea null, completa igual hp, firstAttack y visualRarity: sirven de respaldo para identificar la carta.',
   'Cada carta lleva estos campos:',
   ...FIELD_RULES,
+  'confidence: "high" si leíste con claridad el nombre y el número de esa carta. "low" si alguno está tapado, borroso o lo dedujiste.',
+  'languageConfidence: "high" si leíste en esa carta palabras que solo existen en ese idioma. "low" si lo dedujiste por el nombre del Pokémon, por las cartas vecinas o por poco texto.',
   'stamp: el sello puede estar abajo a la izquierda o abajo a la derecha del arte.',
+  'Celebrations Classic Collection (stamp "25th-c") exige ver las dos cosas en esa carta: el marco retro y el sello del aniversario 25. Una carta moderna, Full Art o con mucho brillo nunca es "25th-c", aunque su Pokémon también exista en esa colección. Si no ves el sello, stamp es null.',
   ...DETAIL_RULES,
 ].join('\n')
 
@@ -117,8 +122,13 @@ const PAGE_SCHEMA = {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        properties: { box: { type: 'ARRAY', items: { type: 'INTEGER' } }, ...RESPONSE_SCHEMA.properties },
-        required: ['box', ...RESPONSE_SCHEMA.required],
+        properties: {
+          box: { type: 'ARRAY', items: { type: 'INTEGER' } },
+          ...RESPONSE_SCHEMA.properties,
+          confidence: { type: 'STRING' },
+          languageConfidence: { type: 'STRING', nullable: true },
+        },
+        required: ['box', ...RESPONSE_SCHEMA.required, 'confidence'],
       },
     },
   },
@@ -368,16 +378,20 @@ function parseScan(text: string): Scan | null {
   return value ? readScan(value) : null
 }
 
-/** Las cartas de una página, en el orden de la foto. Sin nombre ni número no hay nada que buscar: se omiten. */
-function parsePage(text: string): (Scan & { box: number[] | null })[] {
+type PageScan = Scan & { box: number[] | null; confidence: 'high' | 'low' | null; languageConfidence: 'high' | 'low' | null }
+
+/** Las cartas de una página, en el orden de la foto. Una ilegible se conserva si se sabe dónde está, para avisar cuál fue. */
+function parsePage(text: string): PageScan[] {
   const cards = parseJsonObject(text)?.cards
   if (!Array.isArray(cards)) return []
   return cards
     .flatMap((card: unknown) => {
       if (!card || typeof card !== 'object') return []
       const value = card as Record<string, unknown>
-      const scan = readScan(value)
-      return scan ? [{ ...scan, box: cleanBox(value.box) }] : []
+      const box = cleanBox(value.box)
+      const scan = readScan(value, box != null)
+      if (!scan) return []
+      return [{ ...scan, box, confidence: cleanLevel(value.confidence), languageConfidence: cleanLevel(value.languageConfidence) }]
     })
     .slice(0, MAX_PAGE_CARDS)
 }
@@ -387,7 +401,7 @@ function cleanBox(value: unknown): number[] | null {
   return value.every((item) => typeof item === 'number' && item >= 0 && item <= 1000) ? value : null
 }
 
-function readScan(value: Record<string, unknown>): Scan | null {
+function readScan(value: Record<string, unknown>, keepUnreadable = false): Scan | null {
   const game = normalizeGame(typeof value.game === 'string' ? value.game : '')
   const name = typeof value.name === 'string' ? value.name.trim() : ''
   const number = cleanNumber(value.number ?? value.localId)
@@ -401,16 +415,21 @@ function readScan(value: Record<string, unknown>): Scan | null {
   const stampConfidence = cleanConfidence(value.stampConfidence, stamp, stampDigits)
   const language = normalizeLanguage(value.language)
   const nameJa = cleanText(value.nameJa)
-  if (game === 'pokemon' && !name && !number && !nameJa) return null
+  if (game === 'pokemon' && !name && !number && !nameJa && !keepUnreadable) return null
   return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language, nameJa }
 }
 
 function cleanConfidence(value: unknown, stamp: string | null, stampDigits: string | null): 'high' | 'low' | null {
-  if (typeof value === 'string' && value.trim().toLowerCase() === 'low') return 'low'
-  if (typeof value === 'string' && value.trim().toLowerCase() === 'high') return 'high'
+  const level = cleanLevel(value)
+  if (level) return level
   if (stamp && stampDigits) return 'high'
   if (stamp) return 'low'
   return null
+}
+
+function cleanLevel(value: unknown): 'high' | 'low' | null {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return text === 'high' || text === 'low' ? text : null
 }
 
 /** Los dígitos deciden el aniversario; el sello, si es la Colección Clásica. Igual que `readStamp` en `matchScan.ts`. */

@@ -31,6 +31,43 @@ export type ScanItem = {
   paid?: string
   /** El costo es el precio de hoy: sigue a la variante, el idioma y la condición hasta que lo edite. */
   paidToday?: boolean
+  /** Las cartas de un mismo disparo, para deshacerlo completo. Solo vive en este dispositivo. */
+  scanGroupId?: string
+  fromPage?: boolean
+}
+
+/** El último disparo que sigue en el lote. */
+export function lastScanGroup(items: ScanItem[]): { id: string; fromPage: boolean } | null {
+  const last = [...items].reverse().find((item) => item.scanGroupId)
+  return last?.scanGroupId ? { id: last.scanGroupId, fromPage: last.fromPage === true } : null
+}
+
+export function withoutScanGroup(items: ScanItem[], groupId: string): ScanItem[] {
+  return items.filter((item) => item.scanGroupId !== groupId)
+}
+
+/**
+ * Lecturas de una misma foto. El idioma de la mayoría completa solo los dudosos: uno leído con claridad y
+ * una carta japonesa no cambian. Una lectura repetida queda por revisar: puede ser otra copia, o una carta
+ * tapada por el brillo que copió los datos de la vecina.
+ */
+export function settlePage(reads: ScanRead[]): ScanRead[] {
+  const votes = reads.filter((read) => !read.languageUnsure && (read.language === 'ES-LATAM' || read.language === 'EN'))
+  const spanish = votes.filter((read) => read.language === 'ES-LATAM').length
+  const winner = Math.max(spanish, votes.length - spanish)
+  const majority = winner >= 2 && winner * 2 > votes.length ? (spanish === winner ? 'ES-LATAM' : 'EN') : null
+  const seen = new Set<string>()
+  return reads.map((read) => {
+    const key = read.number ? [read.name.toLowerCase(), read.number, read.totalInSet, read.setCode].join('|') : ''
+    const repeated = key !== '' && seen.has(key)
+    if (key) seen.add(key)
+    const doubtful = read.language == null || (read.languageUnsure === true && read.language !== 'JP')
+    return {
+      ...read,
+      language: majority && doubtful && !read.nameJa ? majority : read.language,
+      unsure: read.unsure || repeated,
+    }
+  })
 }
 
 /** Precio de hoy de esa copia, con su condición. Es el mismo que muestra la carpeta después de guardarla. */

@@ -15,6 +15,7 @@ import {
   loadSetNameHits,
   matchJapaneseScan,
   sameCollectorNumber,
+  sameName,
   type ScanRead,
 } from '../scanner/matchScan'
 import { eachLimited } from '../scanner/pageBox'
@@ -175,16 +176,6 @@ async function cardsOfSets(setIds: string[], catalog: Catalog): Promise<CardHit[
     }),
   )
   return groups.flat()
-}
-
-/** Mismo nombre, o uno contiene completo al otro: `Boss's Orders` y `Boss's Orders (Giovanni)`. */
-export function sameName(name: string, hit: CardHit): boolean {
-  const wanted = baseCardName(name)
-  if (!wanted) return false
-  return hitNames(hit).some((candidate) => {
-    const found = baseCardName(candidate)
-    return found !== '' && (found === wanted || ` ${found} `.includes(` ${wanted} `) || ` ${wanted} `.includes(` ${found} `))
-  })
 }
 
 function readOf(row: ImportRow, setIds: string[]): ScanRead {
