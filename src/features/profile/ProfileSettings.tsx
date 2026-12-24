@@ -76,7 +76,7 @@ export function ProfileSettings({
             </button>
           </div>
           <p id="visible-name-help" className="mt-2 text-xs text-muted">
-            Así apareces en tu perfil y en tus carpetas compartidas. El nombre de tu tienda se edita en Mi tienda.
+            Así apareces en tu perfil, tus reseñas y tus carpetas compartidas. No cambia el nombre de tu tienda.
           </p>
           {notice ? (
             <p role={notice.ok ? 'status' : 'alert'} className={`mt-1 text-sm ${notice.ok ? 'text-up' : 'text-alert'}`}>

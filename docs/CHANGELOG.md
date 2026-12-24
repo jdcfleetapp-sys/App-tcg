@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Texto de ayuda de Nombre visible
+
+- **Bloque:** Ajustes, docs.
+- **Resumen:** La ayuda ya no dice que el nombre de la tienda se edita en `Mi tienda`: queda fijo al aprobarse la solicitud. Ahora menciona también las reseñas.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/profile/ProfileSettings.tsx`.
+
 ## 2026-12-24 — Nombre visible con mayúsculas y espacios, también en carpetas compartidas
 
 - **Bloque:** Supabase, Ajustes, Carpetas, Mercado (reseñas), legal, docs.
