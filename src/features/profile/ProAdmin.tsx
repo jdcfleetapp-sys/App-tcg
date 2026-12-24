@@ -5,23 +5,33 @@ import { lastDay } from '../subscription/planDates'
 import { refreshSubscription } from '../subscription/useSubscription'
 import { formatDay } from './SellerSection'
 
-const STRIPE_LABEL: Record<string, string> = {
+const STATUS_LABEL: Record<string, string> = {
   active: 'Activa',
   trialing: 'En prueba',
   past_due: 'Pago pendiente',
   unpaid: 'Sin pagar',
   paused: 'Pausada',
   canceled: 'Cancelada',
+  expired: 'Terminada',
   incomplete: 'Sin completar',
   incomplete_expired: 'Sin completar',
 }
 
 function stripeText(account: ProAccount): string {
   if (!account.stripeStatus) return 'Sin suscripción'
-  const parts = [STRIPE_LABEL[account.stripeStatus] ?? account.stripeStatus]
+  const parts = [STATUS_LABEL[account.stripeStatus] ?? account.stripeStatus]
   if (account.revokedReason) parts.push(account.revokedReason === 'dispute' ? 'PRO retirado por disputa' : 'PRO retirado por reembolso')
   else if (account.stripeUntil && account.stripeStatus !== 'canceled') {
     parts.push(`${account.stripeCanceling ? 'termina' : 'se renueva'} el ${formatDay(account.stripeUntil)}`)
+  }
+  return parts.join(' · ')
+}
+
+function storeText(store: NonNullable<ProAccount['store']>): string {
+  const parts = [STATUS_LABEL[store.status ?? ''] ?? store.status ?? 'Sin estado']
+  if (store.refunded) parts.push('PRO retirado por reembolso')
+  else if (store.until && (store.status === 'active' || store.status === 'past_due')) {
+    parts.push(`${store.canceling ? 'termina' : 'se renueva'} el ${formatDay(store.until)}`)
   }
   return parts.join(' · ')
 }
@@ -125,6 +135,12 @@ export function ProAdmin() {
               <dt className="text-xs text-muted">Stripe</dt>
               <dd className="text-paper">{stripeText(account)}</dd>
             </div>
+            {account.store ? (
+              <div>
+                <dt className="text-xs text-muted">{account.store.provider === 'apple' ? 'App Store' : 'Google Play'}</dt>
+                <dd className="text-paper">{storeText(account.store)}</dd>
+              </div>
+            ) : null}
             <div>
               <dt className="text-xs text-muted">Activación manual</dt>
               <dd className="break-words text-paper">
@@ -165,7 +181,7 @@ export function ProAdmin() {
               </button>
             ) : null}
           </div>
-          <p className="mt-3 text-xs text-muted">No cambia la suscripción de Stripe. Para cancelarla o reembolsarla, usa el panel de Stripe.</p>
+          <p className="mt-3 text-xs text-muted">No cambia las suscripciones pagadas. Para cancelar o reembolsar una, usa el panel de Stripe o el de la tienda.</p>
         </form>
       ) : (
         <p className="rounded-2xl border border-dashed border-line bg-surface px-4 py-10 text-center text-sm text-muted">

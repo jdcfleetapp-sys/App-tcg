@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getMyPlan, hasGrant, isProSubscription, type Plan } from '../../services/subscription'
+import { getMyPlan, NO_PLAN, type Plan } from '../../services/subscription'
 import { PRO_PUBLIC } from './visibility'
 
 type Snapshot = {
@@ -16,7 +16,7 @@ type Snapshot = {
 
 const empty: Snapshot = {
   userId: null,
-  plan: { subscription: null, grantUntil: null },
+  plan: NO_PLAN,
   ready: false,
   pro: false,
   canBuy: PRO_PUBLIC,
@@ -38,7 +38,7 @@ export async function refreshSubscription(): Promise<boolean> {
   try {
     const plan = await getMyPlan(userId)
     if (snapshot.userId !== userId) return false
-    commit({ ...snapshot, plan, ready: true, pro: isProSubscription(plan.subscription) || hasGrant(plan), error: null })
+    commit({ ...snapshot, plan, ready: true, pro: plan.isPro, error: null })
   } catch (reason: unknown) {
     if (snapshot.userId !== userId) return false
     commit({ ...snapshot, error: reason instanceof Error ? reason.message : 'No pude cargar tu suscripción.' })

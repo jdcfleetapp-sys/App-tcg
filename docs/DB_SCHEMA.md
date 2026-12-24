@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `030_admin_charts_and_rich_announcements.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `033_multi_provider_subscriptions.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
@@ -728,6 +728,39 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `033` — `033_multi_provider_subscriptions.sql`
+
+PRO desde Stripe, App Store, Google Play o cortesía. Amplía lo que describe `031`.
+
+- `subscriptions`: la llave pasa a `(user_id, provider)`, con `provider` `stripe` / `apple` / `google` / `manual`. Columnas nuevas: `external_subscription_id` (en Stripe, igual a `stripe_subscription_id`; en tiendas, `original_transaction_id`), `store_product_id`, `entitlement_id`, `environment` y `last_event_at`. Índice único parcial `(provider, external_subscription_id)`. `stripe_customer_id` solo es obligatorio en las filas de Stripe. Las cortesías siguen en `pro_grants`: ahí nada de un webhook las toca.
+- `subscription_webhook_events (provider, event_id)`: avisos ya procesados de Stripe y RevenueCat. Solo `service_role`; no guarda ids de usuario.
+- `pro_access(uuid)`: **fuente única de PRO**, solo `service_role`. Siempre una fila: `is_pro`, `provider`, `status`, `current_period_end`, `cancel_at_period_end`, `store_product_id`. Prioridad: lo vigente; luego una suscripción antes que una cortesía; luego la que se renueva y la que dura más. `my_pro_access()` da lo mismo a quien llama.
+- `user_is_pro()` e `is_pro()` leen `pro_access()`. Por ahí pasan `scan-card`, `graded-prices` y los topes de carpetas y publicaciones. El CSV se arma en el navegador con datos que ya son del dueño: usa la misma respuesta, pero es un límite de la pantalla, no del servidor.
+- `apply_store_subscription_event(...)` y `transfer_store_subscription(...)`: solo `service_role`. Anotan el aviso y aplican el cambio en una transacción; descartan repetidos y los más viejos que `last_event_at`.
+- `admin_find_pro_user(text)`: agrega `store_provider`, `store_status`, `store_until`, `store_canceling` y `store_refunded`.
+- El cliente solo lee su propia fila. Las pruebas de `supabase/tests/` aplican todas las migraciones en un Postgres en memoria: `npx tsx --test supabase/tests/proAccess.test.ts`.
+
+#### Contrato con RevenueCat (app Expo)
+
+| Dato | Valor |
+| --- | --- |
+| `app_user_id` | Siempre `auth.users.id`. Llama a `Purchases.logIn(user.id)` antes de mostrar la compra: una compra anónima se rechaza con 400 |
+| Entitlement | `pro`. Un aviso sin él se ignora |
+| SKU | `kardexia_pro_monthly`. En Google llega como `sku:plan`; se guarda tal cual y no se exige |
+| URL | `https://ouvqxykjvgbqqvdwcvcq.supabase.co/functions/v1/revenuecat-webhook` |
+| `Authorization` | El valor completo de `REVENUECAT_WEBHOOK_AUTH`, idéntico en RevenueCat y en los secretos de Supabase. Sin el secreto la función responde 503 |
+| `REVENUECAT_ALLOW_SANDBOX` | Solo `true` acepta compras de prueba. Sin definir, se ignoran con 200 |
+
+| Evento | Efecto |
+| --- | --- |
+| `INITIAL_PURCHASE`, `RENEWAL`, `UNCANCELLATION`, `PRODUCT_CHANGE`, `REFUND_REVERSED` | `active` hasta `expiration_at_ms`; borra un reembolso anterior |
+| `CANCELLATION` | Conserva PRO hasta `expiration_at_ms`. Con `CUSTOMER_SUPPORT` (reembolso) lo quita en el acto. Con `BILLING_ERROR` queda `past_due` |
+| `BILLING_ISSUE` | `past_due` hasta `grace_period_expiration_at_ms`, o hasta `expiration_at_ms` si no viene |
+| `EXPIRATION`, `SUBSCRIPTION_PAUSED` | `expired` / `paused`: sin PRO. RevenueCat manda `SUBSCRIPTION_PAUSED` al programar la pausa y recomienda esperar a `EXPIRATION`; aquí se quita antes, lo que recorta el periodo ya pagado |
+| `TRANSFER` | Pasa la fila a la cuenta destino. El aviso no trae la compra, solo las cuentas |
+
+Va antes de desplegar `billing-checkout`, `billing-portal`, `stripe-webhook`, `delete-account` y `revenuecat-webhook`, y antes de publicar el cliente.
 
 ### `032` — `032_display_name.sql`
 

@@ -12,7 +12,10 @@ export const FREE_DAILY_GRADED = 30
 const TIMEOUT_MS = 30_000
 const GRACE_MS = 3 * 24 * 60 * 60 * 1000
 
+export type Provider = 'stripe' | 'apple' | 'google' | 'manual'
+
 export type Subscription = {
+  provider: Provider
   status: string | null
   periodEnd: string | null
   cancelAtPeriodEnd: boolean
@@ -21,16 +24,21 @@ export type Subscription = {
 }
 
 export type Plan = {
-  subscription: Subscription | null
+  /** Lo que dice `pro_access()` en la base: la misma respuesta que usan los topes del servidor. */
+  isPro: boolean
+  /** Como mucho una por proveedor. */
+  subscriptions: Subscription[]
   /** PRO dado por un administrador. */
   grantUntil: string | null
 }
+
+export const NO_PLAN: Plan = { isPro: false, subscriptions: [], grantUntil: null }
 
 export function hasGrant(plan: Plan, now = Date.now()): boolean {
   return plan.grantUntil != null && Date.parse(plan.grantUntil) > now
 }
 
-/** Misma regla que `user_is_pro()`. Aquí solo decide qué se muestra; los topes los aplica la base. */
+/** Misma regla que `pro_access()`, para una sola suscripción. Aquí solo decide qué se muestra; los topes los aplica la base. */
 export function isProSubscription(subscription: Subscription | null, now = Date.now()): boolean {
   if (!subscription?.periodEnd || subscription.revokedReason) return false
   return (
@@ -39,28 +47,34 @@ export function isProSubscription(subscription: Subscription | null, now = Date.
   )
 }
 
+const PROVIDERS: readonly unknown[] = ['stripe', 'apple', 'google', 'manual']
+
 export async function getMyPlan(userId: string): Promise<Plan> {
-  const [paid, given] = await Promise.all([
+  const [access, paid, given] = await Promise.all([
+    supabase.rpc('my_pro_access'),
     supabase
       .from('subscriptions')
-      .select('status,current_period_end,cancel_at_period_end,stripe_subscription_id,revoked_subscription_id,revoked_reason')
-      .eq('user_id', userId)
-      .maybeSingle(),
+      .select('provider,status,current_period_end,cancel_at_period_end,external_subscription_id,revoked_subscription_id,revoked_reason')
+      .eq('user_id', userId),
     supabase.from('pro_grants').select('expires_at').eq('user_id', userId).maybeSingle(),
   ])
-  if (paid.error || given.error) throw new Error('No pude cargar tu suscripción.')
-  const row = paid.data
-  const revoked = row?.revoked_subscription_id != null && row.revoked_subscription_id === row.stripe_subscription_id
+  if (access.error || paid.error || given.error) throw new Error('No pude cargar tu suscripción.')
+  const current = (Array.isArray(access.data) ? access.data[0] : null) as { is_pro?: unknown } | null | undefined
   return {
-    subscription: row
-      ? {
-          status: typeof row.status === 'string' ? row.status : null,
-          periodEnd: typeof row.current_period_end === 'string' ? row.current_period_end : null,
-          cancelAtPeriodEnd: row.cancel_at_period_end === true,
-          revokedReason: revoked ? (row.revoked_reason === 'dispute' ? 'dispute' : 'refund') : null,
-        }
-      : null,
+    isPro: current?.is_pro === true,
+    subscriptions: (paid.data ?? []).filter((row) => PROVIDERS.includes(row.provider)).map(toSubscription),
     grantUntil: typeof given.data?.expires_at === 'string' ? given.data.expires_at : null,
+  }
+}
+
+function toSubscription(row: Record<string, unknown>): Subscription {
+  const revoked = row.revoked_subscription_id != null && row.revoked_subscription_id === row.external_subscription_id
+  return {
+    provider: row.provider as Provider,
+    status: typeof row.status === 'string' ? row.status : null,
+    periodEnd: typeof row.current_period_end === 'string' ? row.current_period_end : null,
+    cancelAtPeriodEnd: row.cancel_at_period_end === true,
+    revokedReason: revoked ? (row.revoked_reason === 'dispute' ? 'dispute' : 'refund') : null,
   }
 }
 

@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — PRO multi-proveedor, listo para App Store y Google Play
+
+- **Bloque:** Supabase, Edge Functions, Perfil, Ajustes, Admin, docs.
+- **Resumen:** PRO puede venir de Stripe, App Store, Google Play o una cortesía, y todo el servidor lo consulta en `pro_access()` (`033`; la `032` ya estaba usada). Nueva función `revenuecat-webhook`: sin `REVENUECAT_WEBHOOK_AUTH` responde 503, ignora sandbox salvo permiso y aplica cada aviso una vez y en orden. `billing-checkout` responde 409 si la cuenta ya paga PRO en su tienda móvil. `stripe-webhook` anota sus avisos en la misma tabla de idempotencia. `Mi perfil → PRO` muestra dónde se contrató y enlaza a esa tienda; con dos suscripciones a la vez avisa y deja administrar ambas. `Eliminar cuenta` advierte que el cobro de la tienda no se detiene, y no llama a Stripe si no hay cliente de Stripe. Admin muestra la suscripción de tienda. Las compras siguen ocultas igual que antes. `@electric-sql/pglite` se agrega solo para pruebas.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `docs/ROADMAP.md`, `package.json`, `package-lock.json`, `src/features/profile/DeleteAccount.tsx`, `src/features/profile/ProAdmin.tsx`, `src/features/profile/StoreBillingNotice.tsx`, `src/features/subscription/PlanStatus.tsx`, `src/features/subscription/SubscriptionPanel.tsx`, `src/features/subscription/subscription.test.ts`, `src/features/subscription/useSubscription.ts`, `src/services/proAdmin.ts`, `src/services/subscription.ts`, `supabase/config.toml`, `supabase/functions/_shared/billing.ts`, `supabase/functions/_shared/billing.test.ts`, `supabase/functions/_shared/proAccess.ts`, `supabase/functions/_shared/stripe.ts`, `supabase/functions/billing-checkout/checkout.ts`, `supabase/functions/billing-checkout/checkout.test.ts`, `supabase/functions/billing-checkout/index.ts`, `supabase/functions/revenuecat-webhook/events.ts`, `supabase/functions/revenuecat-webhook/handler.ts`, `supabase/functions/revenuecat-webhook/index.ts`, `supabase/functions/revenuecat-webhook/webhook.test.ts`, `supabase/functions/stripe-webhook/index.ts`, `supabase/migrations/033_multi_provider_subscriptions.sql`, `supabase/tests/proAccess.test.ts`.
+
 ## 2026-12-24 — Pack Pre-Lanzamiento: importar colecciones y costo pagado en un clic
 
 - **Bloque:** Carpetas, Explorar, Expansiones, Escáner, Perfil, docs.

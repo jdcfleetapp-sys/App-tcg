@@ -1,7 +1,9 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { isTestKey, startCheckout } from '../_shared/billing.ts'
 import { appCors, authUser, discardingBody, isAdmin, type AuthUser } from '../_shared/guard.ts'
+import { proAccess } from '../_shared/proAccess.ts'
 import { adminClient, asStripeLike, returnOrigin, stripeClient, subscriptionStore } from '../_shared/stripe.ts'
+import { openCheckout } from './checkout.ts'
 
 /** Abre el pago de Kardexia PRO. El precio sale del servidor; el cuerpo de la petición no se usa. */
 Deno.serve(discardingBody(async (req) => {
@@ -29,11 +31,16 @@ Deno.serve(discardingBody(async (req) => {
     return json({ error: 'No pude comprobar tu sesión. Intenta más tarde.' }, 503)
   }
   if (!user) return json({ error: 'Inicia sesión para administrar tu suscripción.' }, 401)
+  const buyer = user
 
   if (!allowed) return json({ error: 'Kardexia PRO todavía no está disponible.' }, 403)
 
   try {
-    return json({ url: await startCheckout(asStripeLike(stripe), subscriptionStore(admin), user, priceId, returnOrigin(cors)) })
+    const { status, body } = await openCheckout(
+      () => proAccess({ url, key }, buyer.id),
+      () => startCheckout(asStripeLike(stripe), subscriptionStore(admin), buyer, priceId, returnOrigin(cors)),
+    )
+    return json(body, status)
   } catch (error) {
     console.error('billing-checkout', error instanceof Error ? error.message : 'unknown')
     return json({ error: 'No pude abrir el pago. Inténtalo otra vez.' }, 502)

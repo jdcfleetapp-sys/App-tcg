@@ -13,6 +13,7 @@ export type ProAccount = {
   revokedReason: string | null
   grantUntil: string | null
   grantNote: string | null
+  store: { provider: 'apple' | 'google'; status: string | null; until: string | null; canceling: boolean; refunded: boolean } | null
 }
 
 function text(value: unknown): string | null {
@@ -41,6 +42,16 @@ export async function findProAccount(email: string): Promise<ProAccount | null> 
     revokedReason: text(row.revoked_reason),
     grantUntil: text(row.grant_until),
     grantNote: text(row.grant_note),
+    store:
+      row.store_provider === 'apple' || row.store_provider === 'google'
+        ? {
+            provider: row.store_provider,
+            status: text(row.store_status),
+            until: text(row.store_until),
+            canceling: row.store_canceling === true,
+            refunded: row.store_refunded === true,
+          }
+        : null,
   }
 }
 

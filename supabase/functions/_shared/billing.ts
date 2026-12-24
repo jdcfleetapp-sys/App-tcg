@@ -12,7 +12,8 @@ export type StripeSubscription = {
   created: number
   cancel_at: number | null
   cancel_at_period_end: boolean
-  items: { data: { current_period_end: number }[] }
+  livemode: boolean
+  items: { data: { current_period_end: number; price: { id: string } }[] }
 }
 
 /** Lo que se usa del SDK de Stripe. */
@@ -42,10 +43,15 @@ export type SubscriptionRow = {
   status: string | null
   current_period_end: string | null
   cancel_at_period_end: boolean
+  /** Igual a `stripe_subscription_id`: la columna común a todos los proveedores. */
+  external_subscription_id: string | null
+  store_product_id: string | null
+  environment: 'production' | 'sandbox'
 }
 
 export type RevokeReason = 'refund' | 'dispute'
 
+/** Solo la fila de Stripe. Las de App Store y Google Play las escribe `revenuecat-webhook`. */
 export type Store = {
   customerOf(userId: string): Promise<string | null>
   saveCustomer(userId: string, customerId: string): Promise<void>
@@ -64,7 +70,10 @@ export function currentSubscription(list: StripeSubscription[]): StripeSubscript
 
 export function toRow(subscription: StripeSubscription | null): SubscriptionRow {
   if (!subscription) {
-    return { stripe_subscription_id: null, status: null, current_period_end: null, cancel_at_period_end: false }
+    return {
+      stripe_subscription_id: null, status: null, current_period_end: null, cancel_at_period_end: false,
+      external_subscription_id: null, store_product_id: null, environment: 'production',
+    }
   }
   const end = Math.max(0, ...subscription.items.data.map((item) => item.current_period_end))
   return {
@@ -73,6 +82,9 @@ export function toRow(subscription: StripeSubscription | null): SubscriptionRow 
     current_period_end: end > 0 ? new Date(end * 1000).toISOString() : null,
     // El portal puede programar la baja con una fecha en lugar de la bandera.
     cancel_at_period_end: subscription.cancel_at_period_end || subscription.cancel_at != null,
+    external_subscription_id: subscription.id,
+    store_product_id: subscription.items.data[0]?.price.id ?? null,
+    environment: subscription.livemode ? 'production' : 'sandbox',
   }
 }
 
@@ -135,7 +147,10 @@ export async function startCheckout(
   return session.url
 }
 
-/** Al borrar el cliente, Stripe cancela en el acto sus suscripciones y no vuelve a cobrar. */
+/**
+ * Al borrar el cliente, Stripe cancela en el acto sus suscripciones y no vuelve a cobrar.
+ * Quien solo pagó en una tienda móvil no tiene cliente: no se llama a Stripe y su fila cae con la cuenta.
+ */
 export async function closeBilling(stripe: StripeLike | null, store: Store, userId: string): Promise<void> {
   const customerId = await store.customerOf(userId)
   if (!customerId) return
@@ -214,4 +229,19 @@ export function isTestKey(key: string | undefined): boolean {
 export function customerFromEvent(event: { type: string; data: { object: unknown } }): string | null {
   if (!SYNC_EVENTS.has(event.type)) return null
   return idOf((event.data.object as { customer?: unknown }).customer)
+}
+
+export type EventLog = {
+  seen(eventId: string): Promise<boolean>
+  record(eventId: string, eventType: string): Promise<void>
+}
+
+/**
+ * Procesa un aviso una sola vez. Se anota al terminar: si algo falla, Stripe lo repite y se vuelve a intentar.
+ * Dos copias a la vez pueden procesarse ambas; no hace daño, porque siempre se copia el estado actual de Stripe.
+ */
+export async function once(log: EventLog, event: { id: string; type: string }, work: () => Promise<void>): Promise<void> {
+  if (await log.seen(event.id)) return
+  await work()
+  await log.record(event.id, event.type)
 }

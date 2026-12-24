@@ -5,6 +5,7 @@ import {
   currentSubscription,
   customerFromEvent,
   isTestKey,
+  once,
   revocationFromEvent,
   revokePayment,
   startCheckout,
@@ -15,7 +16,8 @@ import {
 } from './billing'
 
 const sub = (id: string, status: string, created = 1, extra: Partial<StripeSubscription> = {}): StripeSubscription => ({
-  id, status, customer: 'cus_1', created, cancel_at: null, cancel_at_period_end: false, items: { data: [{ current_period_end: 1_800_000_000 }] }, ...extra,
+  id, status, customer: 'cus_1', created, cancel_at: null, cancel_at_period_end: false, livemode: true,
+  items: { data: [{ current_period_end: 1_800_000_000, price: { id: 'price_1' } }] }, ...extra,
 })
 
 function setup(options: { customer?: string; subscriptions?: StripeSubscription[]; open?: string[]; invoice?: unknown; owned?: boolean; cancelError?: Error; deleteError?: unknown } = {}) {
@@ -74,6 +76,11 @@ describe('toRow', () => {
     assert.equal(toRow(sub('a', 'active', 1, { cancel_at: 5 })).cancel_at_period_end, true)
     assert.equal(toRow(sub('a', 'active')).current_period_end, '2027-01-15T08:00:00.000Z')
     assert.equal(toRow(null).status, null)
+  })
+  it('llena también las columnas comunes a todos los proveedores', () => {
+    const row = toRow(sub('a', 'active'))
+    assert.deepEqual([row.external_subscription_id, row.store_product_id, row.environment], ['a', 'price_1', 'production'])
+    assert.equal(toRow(sub('a', 'active', 1, { livemode: false })).environment, 'sandbox')
   })
 })
 
@@ -151,6 +158,17 @@ it('reconoce las claves de prueba', () => {
   assert.equal(isTestKey('rk_test_x'), true)
   assert.equal(isTestKey('sk_live_x'), false)
   assert.equal(isTestKey(undefined), false)
+})
+
+it('un aviso ya anotado no se repite, y uno que falló sí', async () => {
+  const seen = new Set<string>()
+  const log = { seen: async (id: string) => seen.has(id), record: async (id: string) => void seen.add(id) }
+  const event = { id: 'evt_1', type: 'invoice.paid' }
+  let runs = 0
+  await assert.rejects(once(log, event, async () => { throw new Error('red') }))
+  await once(log, event, async () => void runs++)
+  await once(log, event, async () => void runs++)
+  assert.equal(runs, 1)
 })
 
 describe('customerFromEvent', () => {

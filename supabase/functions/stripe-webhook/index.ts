@@ -1,7 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Stripe from 'npm:stripe@23.4.0'
-import { customerFromEvent, revocationFromEvent, revokePayment, syncCustomer } from '../_shared/billing.ts'
-import { adminClient, asStripeLike, stripeClient, subscriptionStore } from '../_shared/stripe.ts'
+import { customerFromEvent, once, revocationFromEvent, revokePayment, syncCustomer } from '../_shared/billing.ts'
+import { adminClient, asStripeLike, stripeClient, stripeEventLog, subscriptionStore } from '../_shared/stripe.ts'
 
 const crypto = Stripe.createSubtleCryptoProvider()
 
@@ -25,9 +25,13 @@ Deno.serve(async (req) => {
   try {
     const store = subscriptionStore(admin)
     const revocation = revocationFromEvent(event)
-    if (revocation) await revokePayment(asStripeLike(stripe), store, revocation.paymentIntent, revocation.reason)
     const customerId = customerFromEvent(event)
-    if (customerId) await syncCustomer(asStripeLike(stripe), store, customerId)
+    if (revocation || customerId) {
+      await once(stripeEventLog(admin), event, async () => {
+        if (revocation) await revokePayment(asStripeLike(stripe), store, revocation.paymentIntent, revocation.reason)
+        if (customerId) await syncCustomer(asStripeLike(stripe), store, customerId)
+      })
+    }
     return Response.json({ received: true })
   } catch (error) {
     // Con un 500 Stripe vuelve a mandar el aviso.

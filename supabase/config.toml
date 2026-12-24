@@ -41,3 +41,7 @@ verify_jwt = true
 # Stripe no manda un JWT: la función comprueba la firma `Stripe-Signature`.
 [functions.stripe-webhook]
 verify_jwt = false
+
+# RevenueCat no manda un JWT: la función compara `Authorization` con REVENUECAT_WEBHOOK_AUTH.
+[functions.revenuecat-webhook]
+verify_jwt = false

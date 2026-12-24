@@ -7,8 +7,6 @@ import {
   billingUrl,
   FREE_DAILY_GRADED,
   FREE_DAILY_SCANS,
-  hasGrant,
-  isProSubscription,
   PRO_DAILY_GRADED,
   PRO_DAILY_SCANS,
   PRO_LISTING_LIMIT,
@@ -18,7 +16,7 @@ import {
 import { clearCheckoutReturn, readCheckoutReturn } from './checkoutReturn'
 import { buildInventoryCsv } from './inventoryCsv'
 import { downloadCsv } from '../../lib/csv'
-import { lastDay } from './planDates'
+import { openSubscriptions, PlanStatus } from './PlanStatus'
 import { refreshSubscription, useSubscription } from './useSubscription'
 import { PRO_PUBLIC } from './visibility'
 
@@ -58,15 +56,8 @@ const CHECK_MS = 2000
 
 type Busy = 'checkout' | 'portal' | 'csv' | null
 
-function day(value: string | Date): string {
-  return new Date(value).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })
-}
-
 export function SubscriptionPanel() {
   const { plan, ready, pro, canBuy, error: loadError } = useSubscription()
-  const { subscription } = plan
-  const paying = isProSubscription(subscription)
-  const granted = hasGrant(plan)
   const [busy, setBusy] = useState<Busy>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -133,25 +124,8 @@ export function SubscriptionPanel() {
     }
   }
 
-  const unpaid = subscription?.status === 'unpaid' || subscription?.status === 'paused'
-  const manageable = paying || unpaid
+  const manageable = openSubscriptions(plan).length > 0
   const message = error ?? loadError
-
-  const statusText = subscriptionStatus()
-
-  function subscriptionStatus(): string | null {
-    if (paying && subscription?.periodEnd) {
-      if (subscription.status === 'past_due') return 'No pudimos cobrar tu último pago. Actualiza tu tarjeta para conservar PRO.'
-      return subscription.cancelAtPeriodEnd
-        ? `Cancelada: conservas PRO hasta el ${day(subscription.periodEnd)}.`
-        : `Activa. Se renueva el ${day(subscription.periodEnd)}.`
-    }
-    if (unpaid) return 'Tu suscripción está detenida por falta de pago. Actualiza tu tarjeta para reactivarla.'
-    if (subscription?.revokedReason && !granted) {
-      return `PRO se desactivó por ${subscription.revokedReason === 'dispute' ? 'una disputa del pago' : 'el reembolso del pago'}.`
-    }
-    return null
-  }
 
   return (
     <div className="space-y-4 lg:space-y-6">
@@ -229,26 +203,8 @@ export function SubscriptionPanel() {
             </div>
           ) : null}
 
-          {ready && (statusText || granted) ? (
-            <section aria-labelledby="plan-title" className={CARD}>
-              <h2 id="plan-title" className="font-display text-lg font-semibold tracking-tight text-paper">
-                Tu suscripción
-              </h2>
-              {statusText ? <p className="mt-1 text-sm text-muted">{statusText}</p> : null}
-              {granted && plan.grantUntil ? (
-                <p className="mt-1 text-sm text-muted">Tienes PRO hasta el {day(lastDay(plan.grantUntil))}, sin cobro automático.</p>
-              ) : null}
-              {manageable ? (
-                <button
-                  type="button"
-                  disabled={busy != null}
-                  onClick={() => void run('portal')}
-                  className={`mt-4 ${SECONDARY_BUTTON}`}
-                >
-                  {busy === 'portal' ? 'Abriendo…' : 'Administrar suscripción'}
-                </button>
-              ) : null}
-            </section>
+          {ready ? (
+            <PlanStatus plan={plan} busy={busy != null} opening={busy === 'portal'} onPortal={() => void run('portal')} />
           ) : null}
 
           {pro ? (
