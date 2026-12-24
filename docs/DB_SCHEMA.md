@@ -267,7 +267,7 @@ Contadores diarios de las Edge Functions (`005`, ampliada en `026`). Todas exige
 
 | `subject` | Función | Tope por día | Secreto para cambiarlo |
 | --- | --- | --- | --- |
-| `user:{id}` | `scan-card` | 10 lecturas gratis, 50 con PRO | Sin secreto: `DAILY_LIMIT` y `PRO_DAILY_LIMIT` en la función |
+| `user:{id}` | `scan-card` | 10 lecturas gratis, 50 con PRO. Una página de carpeta (solo PRO) cuenta como una | Sin secreto: `DAILY_LIMIT` y `PRO_DAILY_LIMIT` en la función |
 | `global:scan` | `scan-card` | 1000 llamadas a Gemini entre todas las cuentas | `SCAN_GLOBAL_DAILY_LIMIT` |
 | `graded:{id}` | `graded-prices` | 30 consultas nuevas; el caché no cuenta | `GRADED_DAILY_LIMIT` |
 | `prices:{id}` | `refresh-prices` | 1500 cartas | `PRICES_DAILY_LIMIT` |

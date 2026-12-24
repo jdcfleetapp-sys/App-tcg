@@ -78,7 +78,7 @@ Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si
 - [x] **Cotización de Cartas Gradeadas (Slabs) vía PokemonPriceTracker API v2.** Caché global de 72 h; una consulta guarda todos los grados de la carta.
 - [x] **Detección de país y Mercado exclusivo para México (`MX`).** `/api/geo`, preselección de moneda en la primera visita y pestaña Mercado oculta fuera de `MX`.
 - [ ] **Escáner vinculado por QR (PC ↔ Celular):** generar un QR temporal en escritorio y recibir en vivo las cartas escaneadas desde la cámara del celular mediante Supabase Realtime (Broadcast).
-- [ ] **Kardexia PRO (Freemium):** 5 carpetas gratis / ilimitadas en PRO, 50 escaneos al día (10 gratis), 100 publicaciones activas y exportación a CSV (Sprint 2C). Pendientes: pre-grading y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
+- [ ] **Kardexia PRO (Freemium):** 5 carpetas gratis / ilimitadas en PRO, 50 escaneos al día (10 gratis), página de carpeta en una foto (hasta 12 cartas), 100 publicaciones activas y exportación a CSV (Sprint 2C). Pendientes: pre-grading y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
 
 ## Fase 3: App Nativa, Comunidad y Mercado Avanzado 🔮 FUTURO
 - [ ] **App Móvil Nativa (Android & iOS):** app en Expo con cámara nativa optimizada, publicación en Google Play Store y Apple App Store (apoyado en las páginas de Términos y Privacidad de Fase 2).

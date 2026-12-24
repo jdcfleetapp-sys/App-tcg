@@ -3,6 +3,10 @@ import { authUser, BodyTooLarge, discardingBody, isPro, limitFrom, readJsonLimit
 
 const MODELS = ['gemini-3.5-flash-lite']
 const MAX_IMAGE_CHARS = 1_500_000
+/** Una página va en una sola imagen, con más detalle: ocupa el espacio de las dos de una carta. */
+const MAX_PAGE_IMAGE_CHARS = 2 * MAX_IMAGE_CHARS
+/** Cartas por foto de página. El mismo número que muestra `src/services/subscription.ts`. */
+const MAX_PAGE_CARDS = 12
 /** Dos imágenes al máximo y el resto del JSON. */
 const MAX_BODY = 2 * MAX_IMAGE_CHARS + 4096
 /** Lecturas por cuenta y día. Los mismos números que muestra `src/services/subscription.ts`. */
@@ -26,12 +30,15 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-const PROMPT = [
+const CARD_HEAD = [
   'La primera imagen es la carta completa, recortada al marco.',
   'Si llega una segunda imagen, es el 50% inferior izquierdo del marco, con un margen para no depender del borde. Ahí están el número (171/086) y el código de set, aunque la carta no llene todo el marco.',
   'Lee number, totalInSet y setCode en esa segunda imagen. No inventes dígitos a partir de la carta completa.',
   'Si el número está borroso, cortado o con poco contraste, number es null. No completes cifras.',
   'Cuando number sea null, completa igual hp, firstAttack y visualRarity: sirven de respaldo para identificar la carta.',
+]
+
+const FIELD_RULES = [
   'name: nombre impreso, sin el número. Si la carta está en inglés o español, copia ese nombre. Si no se lee, cadena vacía.',
   'number: parte izquierda de la barra. En 171/086 es "171". null si no es seguro.',
   'totalInSet: parte derecha de la barra, entero, o null.',
@@ -39,7 +46,12 @@ const PROMPT = [
   'hp: puntos de vida impresos, entero, o null.',
   'firstAttack: nombre del primer ataque, o cadena vacía.',
   'visualRarity: rareza que se ve (Full Art, Special Illustration Rare, Hyper Rare, Illustration Rare, Ultra Rare, Rare, Common) o cadena vacía.',
-  'stamp: mira la carta completa y también la segunda imagen. El sello puede estar abajo a la izquierda o abajo a la derecha del arte, y a veces solo se ve entero en la carta completa.',
+]
+
+const CARD_STAMP =
+  'stamp: mira la carta completa y también la segunda imagen. El sello puede estar abajo a la izquierda o abajo a la derecha del arte, y a veces solo se ve entero en la carta completa.'
+
+const DETAIL_RULES = [
   'stampDigits: copia solo los dígitos escritos DENTRO de la silueta de Pikachu, "30" o "25". Si no hay sello o no se leen los dígitos, null. No uses el copyright ni el número de la carta.',
   'Verifica los dígitos exactos dentro de la silueta. 30 = stamp "30th". 25 = stamp "25th". El primer dígito 3 es 30th; el primer dígito 2 es 25th. No intercambies 25 y 30.',
   'stamp "30th" si los dígitos son 30, o si el sello de aniversario se ve y el borde es el holográfico dorado de confeti y estrellas de 30th Celebration Classic Collection.',
@@ -57,6 +69,22 @@ const PROMPT = [
   'nameJa: nombre exacto impreso en japonés, por ejemplo "ピカチュウ". null si la carta no es japonesa o no se lee.',
   'setCode: en cartas japonesas es el código de la esquina inferior izquierda, por ejemplo SV2a, SV8a o S12a. Conserva mayúsculas y minúsculas como están impresas.',
   'Responde solo JSON.',
+]
+
+const PROMPT = [...CARD_HEAD, ...FIELD_RULES, CARD_STAMP, ...DETAIL_RULES].join('\n')
+
+const PAGE_PROMPT = [
+  'La imagen es una página de carpeta o varias cartas sobre una mesa, vistas de frente.',
+  `Devuelve {"cards": [...]} con un objeto por cada carta visible, máximo ${MAX_PAGE_CARDS}, de izquierda a derecha y de arriba a abajo.`,
+  'Ignora los espacios vacíos, los reversos y las cartas cortadas por el borde de la foto. Si hay dos copias de la misma carta, devuelve las dos.',
+  'box: posición de esa carta como [ymin, xmin, ymax, xmax], enteros de 0 a 1000 relativos a la imagen.',
+  'Lee cada carta por separado. No copies datos de una carta a otra ni deduzcas el número o el set por las cartas vecinas.',
+  'Las micas brillan y el texto es pequeño. Si el número está borroso, cortado o tapado por un reflejo, number es null. No completes cifras.',
+  'Cuando number sea null, completa igual hp, firstAttack y visualRarity: sirven de respaldo para identificar la carta.',
+  'Cada carta lleva estos campos:',
+  ...FIELD_RULES,
+  'stamp: el sello puede estar abajo a la izquierda o abajo a la derecha del arte.',
+  ...DETAIL_RULES,
 ].join('\n')
 
 const RESPONSE_SCHEMA = {
@@ -78,6 +106,23 @@ const RESPONSE_SCHEMA = {
   },
   required: ['game', 'name', 'language', 'stamp', 'stampDigits'],
 }
+
+const PAGE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    cards: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: { box: { type: 'ARRAY', items: { type: 'INTEGER' } }, ...RESPONSE_SCHEMA.properties },
+        required: ['box', ...RESPONSE_SCHEMA.required],
+      },
+    },
+  },
+  required: ['cards'],
+}
+
+type VisionTask = { prompt: string; schema: unknown; maxOutputTokens: number; images: string[] }
 
 Deno.serve(discardingBody(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
@@ -105,11 +150,13 @@ Deno.serve(discardingBody(async (req) => {
 
   let cardImage = ''
   let cornerImage = ''
+  let page = false
   try {
     const body = await readJsonLimited(req, MAX_BODY)
     const card = typeof body.cardImageBase64 === 'string' ? body.cardImageBase64 : body.image
     cardImage = typeof card === 'string' ? card : ''
     cornerImage = typeof body.cornerImageBase64 === 'string' ? body.cornerImageBase64 : ''
+    page = body.mode === 'page'
   } catch (error) {
     if (error instanceof BodyTooLarge) return json({ error: 'La foto pesa demasiado. Inténtalo otra vez.' }, 413)
     return json({ error: 'No recibí la foto de la carta.' }, 400)
@@ -117,14 +164,17 @@ Deno.serve(discardingBody(async (req) => {
 
   cardImage = cleanScanImage(cardImage)
   cornerImage = cleanScanImage(cornerImage)
-  if (!cardImage || cardImage.length > MAX_IMAGE_CHARS || cornerImage.length > MAX_IMAGE_CHARS) {
+  if (!cardImage || cardImage.length > (page ? MAX_PAGE_IMAGE_CHARS : MAX_IMAGE_CHARS) || cornerImage.length > MAX_IMAGE_CHARS) {
     return json({ error: 'La foto no es válida. Acerca la carta al marco e inténtalo otra vez.' }, 400)
   }
 
   const unlimited = user.email != null && unlimitedEmails().has(user.email)
   let remaining: number | null = null
   if (!unlimited) {
-    const limit = (await isPro(service, user.id)) ? PRO_DAILY_LIMIT : DAILY_LIMIT
+    const pro = await isPro(service, user.id)
+    // Antes de reservar: un intento sin PRO no gasta lecturas.
+    if (page && !pro) return json({ error: 'Escanear una página completa es parte de Kardexia PRO.' }, 403)
+    const limit = pro ? PRO_DAILY_LIMIT : DAILY_LIMIT
     const quota = await reserveQuota(service, `user:${user.id}`, limit)
     if (quota === 'limited') {
       return json(
@@ -141,7 +191,19 @@ Deno.serve(discardingBody(async (req) => {
   }
 
   try {
-    const payload = await askGemini(key, service, cardImage, cornerImage)
+    if (page) {
+      const text = extractText(
+        await askGemini(key, service, { prompt: PAGE_PROMPT, schema: PAGE_SCHEMA, maxOutputTokens: 8192, images: [cardImage] }),
+      )
+      const cards = parsePage(text)
+      console.error('scan-card page', JSON.stringify(cards.length ? { cards: cards.length } : { raw: text.slice(0, 500) }))
+      if (!cards.length) {
+        return json({ error: 'No encontré cartas en esa foto. Llena el marco con la página y evita los reflejos.' }, 422)
+      }
+      return json({ cards, unlimited, remaining })
+    }
+    const images = cornerImage ? [cardImage, cornerImage] : [cardImage]
+    const payload = await askGemini(key, service, { prompt: PROMPT, schema: RESPONSE_SCHEMA, maxOutputTokens: 480, images })
     const text = extractText(payload)
     const parsed = parseScan(text)
     console.error('scan-card extracted', JSON.stringify(parsed ?? { raw: text.slice(0, 500) }))
@@ -205,19 +267,19 @@ function unlimitedEmails(): Set<string> {
   )
 }
 
-async function askGemini(key: string, service: Service, cardImage: string, cornerImage: string): Promise<unknown> {
+async function askGemini(key: string, service: Service, task: VisionTask): Promise<unknown> {
   let lastStatus = 0
   for (const model of MODELS) {
     await reserveGemini(service)
-    const first = await callGemini(key, model, cardImage, cornerImage, true)
-    console.error('scan-card gemini', JSON.stringify({ model, status: first.status, corner: Boolean(cornerImage) }))
+    const first = await callGemini(key, model, task, true)
+    console.error('scan-card gemini', JSON.stringify({ model, status: first.status, images: task.images.length }))
     if (first.ok) return readGeminiPayload(first.text)
     lastStatus = first.status
     if (first.status === 400) console.error(first.text)
     if (first.status === 404) continue
     if (first.status === 503) {
       await reserveGemini(service)
-      const retry = await callGemini(key, model, cardImage, cornerImage, true)
+      const retry = await callGemini(key, model, task, true)
       console.error('scan-card gemini', JSON.stringify({ model, status: retry.status, retry: true }))
       if (retry.ok) return readGeminiPayload(retry.text)
       lastStatus = retry.status
@@ -225,7 +287,7 @@ async function askGemini(key: string, service: Service, cardImage: string, corne
     }
     if (first.status !== 400) break
     await reserveGemini(service)
-    const second = await callGemini(key, model, cardImage, cornerImage, false)
+    const second = await callGemini(key, model, task, false)
     console.error('scan-card gemini', JSON.stringify({ model, status: second.status, schema: false }))
     if (second.ok) return readGeminiPayload(second.text)
     lastStatus = second.status
@@ -247,20 +309,18 @@ function readGeminiPayload(text: string): unknown {
 async function callGemini(
   key: string,
   model: string,
-  cardImage: string,
-  cornerImage: string,
+  task: VisionTask,
   withSchema: boolean,
 ): Promise<{ ok: boolean; status: number; text: string }> {
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 480,
+    maxOutputTokens: task.maxOutputTokens,
     responseMimeType: 'application/json',
   }
-  if (withSchema) generationConfig.responseSchema = RESPONSE_SCHEMA
-  const parts: { text?: string; inlineData?: { mimeType: string; data: string } }[] = [
-    { text: PROMPT },
-    { inlineData: { mimeType: 'image/jpeg', data: cardImage } },
+  if (withSchema) generationConfig.responseSchema = task.schema
+  const parts = [
+    { text: task.prompt },
+    ...task.images.map((data) => ({ inlineData: { mimeType: 'image/jpeg', data } })),
   ]
-  if (cornerImage) parts.push({ inlineData: { mimeType: 'image/jpeg', data: cornerImage } })
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: {
@@ -273,7 +333,7 @@ async function callGemini(
     }),
   })
   const text = await response.text()
-  return { ok: response.ok, status: response.status, text: text.slice(0, 2000) }
+  return { ok: response.ok, status: response.status, text: response.ok ? text : text.slice(0, 2000) }
 }
 
 function extractText(payload: unknown): string {
@@ -282,7 +342,7 @@ function extractText(payload: unknown): string {
   return parts.map((part) => part.text ?? '').join('').trim()
 }
 
-function parseScan(text: string): {
+type Scan = {
   name: string
   number: string | null
   totalInSet: number | null
@@ -296,9 +356,33 @@ function parseScan(text: string): {
   game: 'pokemon' | 'other'
   language: 'ES-LATAM' | 'EN' | 'JP' | null
   nameJa: string | null
-} | null {
+}
+
+function parseScan(text: string): Scan | null {
   const value = parseJsonObject(text)
-  if (!value) return null
+  return value ? readScan(value) : null
+}
+
+/** Las cartas de una página, en el orden de la foto. Sin nombre ni número no hay nada que buscar: se omiten. */
+function parsePage(text: string): (Scan & { box: number[] | null })[] {
+  const cards = parseJsonObject(text)?.cards
+  if (!Array.isArray(cards)) return []
+  return cards
+    .flatMap((card: unknown) => {
+      if (!card || typeof card !== 'object') return []
+      const value = card as Record<string, unknown>
+      const scan = readScan(value)
+      return scan ? [{ ...scan, box: cleanBox(value.box) }] : []
+    })
+    .slice(0, MAX_PAGE_CARDS)
+}
+
+function cleanBox(value: unknown): number[] | null {
+  if (!Array.isArray(value) || value.length !== 4) return null
+  return value.every((item) => typeof item === 'number' && item >= 0 && item <= 1000) ? value : null
+}
+
+function readScan(value: Record<string, unknown>): Scan | null {
   const game = normalizeGame(typeof value.game === 'string' ? value.game : '')
   const name = typeof value.name === 'string' ? value.name.trim() : ''
   const number = cleanNumber(value.number ?? value.localId)

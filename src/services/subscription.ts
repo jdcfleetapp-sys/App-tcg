@@ -4,6 +4,8 @@ export const PRO_PRICE_MXN = 79
 export const PRO_LISTING_LIMIT = 100
 export const PRO_DAILY_SCANS = 50
 export const FREE_DAILY_SCANS = 10
+/** Cartas por foto al escanear una página de carpeta, solo con PRO. El mismo número que `scan-card`. */
+export const PRO_PAGE_CARDS = 12
 export const PRO_DAILY_GRADED = 100
 export const FREE_DAILY_GRADED = 30
 

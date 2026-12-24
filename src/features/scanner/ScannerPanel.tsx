@@ -13,8 +13,12 @@ import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardDetail, type CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
-import { applyContinuousFocus, applyTorch, readCameraCaps, refocusTrack } from './camera'
-import { captureFile, captureGuide, guideLuma, lumaVariance, meanAbsDiff } from './crop'
+import { PRO_PAGE_CARDS } from '../../services/subscription'
+import { SUBSCRIPTION_PATH } from '../subscription/checkoutReturn'
+import { useSubscription } from '../subscription/useSubscription'
+import { applyContinuousFocus, applyResolution, applyTorch, readCameraCaps, refocusTrack } from './camera'
+import { captureFile, captureGuide, capturePage, capturePageFile, cropFromPage, guideLuma, lumaVariance, meanAbsDiff, type PageShot } from './crop'
+import { eachLimited } from './pageBox'
 import {
   forgetScanBatch,
   languageForCard,
@@ -36,7 +40,12 @@ const COOLDOWN_MS = 2500
 const SAMPLE_MS = 120
 const QUOTA_MESSAGE = 'Se agotaron las lecturas de hoy. El escaneo automático se apagó.'
 
+/** Cartas de una página que se buscan en el catálogo a la vez. */
+const PAGE_LOOKUPS = 3
+
 type Screen = 'camera' | 'review'
+type ScanMode = 'card' | 'page'
+type PageCard = { read: ScanRead; box: unknown }
 
 type Quote = { priceMxn: number | null; variants: VariantChoice[]; variant: string }
 
@@ -51,6 +60,7 @@ export function ScannerPanel({
 }) {
   const { cardLang, currency } = usePreferences()
   const { session } = useActiveBinder()
+  const { pro, ready: planReady, canBuy } = useSubscription()
   const videoRef = useRef<HTMLVideoElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -62,6 +72,9 @@ export function ScannerPanel({
   const [items, setItems] = useState<ScanItem[]>(recallScanBatch)
   const [screen, setScreen] = useState<Screen>(() => (items.length > 0 ? 'review' : 'camera'))
   const [auto, setAuto] = useState(false)
+  const [mode, setMode] = useState<ScanMode>('card')
+  const [pageBusy, setPageBusy] = useState(false)
+  const [offerPro, setOfferPro] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
   const [torchAvailable, setTorchAvailable] = useState(false)
   const [focusRing, setFocusRing] = useState<{ x: number; y: number } | null>(null)
@@ -74,6 +87,9 @@ export function ScannerPanel({
   const [detailId, setDetailId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
+  const page = mode === 'page'
+  const modeRef = useRef(mode)
+  modeRef.current = mode
   const fxRef = useRef(fx)
   const langRef = useRef(cardLang)
   fxRef.current = fx
@@ -159,6 +175,7 @@ export function ScannerPanel({
           } catch {
             // El teléfono no aceptó el enfoque continuo.
           }
+          if (modeRef.current === 'page') await applyResolution(track, true).catch(() => undefined)
         }
         video!.srcObject = stream
         video!.muted = true
@@ -253,6 +270,10 @@ export function ScannerPanel({
     const video = videoRef.current
     const frame = frameRef.current
     if (!video || !frame || !cameraReady) return
+    if (page) {
+      await readPage(() => capturePage(video, frame))
+      return
+    }
     if (source === 'auto') setAwaitingSwap(true)
     navigator.vibrate?.(25)
     try {
@@ -264,6 +285,10 @@ export function ScannerPanel({
   }
 
   async function captureFromFile(file: File) {
+    if (page) {
+      await readPage(() => capturePageFile(file))
+      return
+    }
     navigator.vibrate?.(25)
     try {
       const shot = await captureFile(file)
@@ -274,38 +299,13 @@ export function ScannerPanel({
   }
 
   async function readShot(cardImageBase64: string, cornerImageBase64: string, previewUrl: string, source: 'auto' | 'manual') {
-    const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `scan-${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const id = newItemId()
     setItems((current) => [...current, blankItem(id, previewUrl, langRef.current)])
     try {
       const read = await scanCard(cardImageBase64, cornerImageBase64)
       console.info('[scan-card]', { stamp: read.stamp, name: read.name, number: read.number, totalInSet: read.totalInSet, language: read.language })
-      if (read.unlimited) setRemaining(null)
-      else if (typeof read.remaining === 'number') setRemaining(read.remaining)
-      if (read.game !== 'pokemon') {
-        patchItem(id, { status: 'error', message: 'Esto no parece una carta de Pokémon TCG.', read })
-        return
-      }
-      const matched = await matchScan(read)
-      if (source === 'auto' && matched.selected && !claimAutoCard(matched.selected.id)) {
-        dropItem(id)
-        showBrief('Ya está en el lote')
-        return
-      }
-      const readLanguage = scanLanguageFor(read.language, langRef.current)
-      const language = matched.selected && isJapaneseCardId(matched.selected.id) ? 'JP' : readLanguage
-      const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
-      patchItem(id, {
-        status: 'ready',
-        read,
-        candidates: matched.candidates,
-        selectedId: matched.selected?.id ?? null,
-        confidence: matched.confidence,
-        priceMxn: quote?.priceMxn ?? null,
-        variants: quote?.variants ?? [{ id: 'normal', label: 'Normal', priceMxn: null }],
-        variant: quote?.variant ?? 'normal',
-        language,
-        message: matched.selected ? '' : 'No encontré esa carta en el catálogo.',
-      })
+      showRemaining(read)
+      await resolveRead(id, read, source)
     } catch (error) {
       if (error instanceof ScanQuotaError) {
         dropItem(id)
@@ -320,6 +320,99 @@ export function ScannerPanel({
         message: scanErrorMessage(error, 'No pude leer la carta.'),
       })
     }
+  }
+
+  /** Busca en el catálogo una carta ya leída y la deja lista en el lote. */
+  async function resolveRead(id: string, read: ScanRead, source: 'auto' | 'manual') {
+    if (read.game !== 'pokemon') {
+      patchItem(id, { status: 'error', message: 'Esto no parece una carta de Pokémon TCG.', read })
+      return
+    }
+    const matched = await matchScan(read)
+    if (source === 'auto' && matched.selected && !claimAutoCard(matched.selected.id)) {
+      dropItem(id)
+      showBrief('Ya está en el lote')
+      return
+    }
+    const readLanguage = scanLanguageFor(read.language, langRef.current)
+    const language = matched.selected && isJapaneseCardId(matched.selected.id) ? 'JP' : readLanguage
+    const quote = matched.selected ? await loadQuote(matched.selected.id, language, fxRef.current) : null
+    patchItem(id, {
+      status: 'ready',
+      read,
+      candidates: matched.candidates,
+      selectedId: matched.selected?.id ?? null,
+      confidence: matched.confidence,
+      priceMxn: quote?.priceMxn ?? null,
+      variants: quote?.variants ?? [{ id: 'normal', label: 'Normal', priceMxn: null }],
+      variant: quote?.variant ?? 'normal',
+      language,
+      message: matched.selected ? '' : 'No encontré esa carta en el catálogo.',
+    })
+  }
+
+  /** Una foto con varias cartas: cada una entra al lote por separado, con su propio recorte. */
+  async function readPage(capture: () => Promise<PageShot>) {
+    if (pageBusy) return
+    navigator.vibrate?.(25)
+    setPageBusy(true)
+    setNotice('')
+    const pageId = newItemId()
+    try {
+      const shot = await capture()
+      setItems((current) => [...current, blankItem(pageId, shot.previewUrl, langRef.current)])
+      const result = await scanPage(shot.pageBase64)
+      showRemaining(result)
+      // Quitó la foto del lote mientras se analizaba.
+      if (!itemsRef.current.some((item) => item.id === pageId)) return
+      const found = await Promise.all(
+        result.cards.map(async (card) => ({
+          read: card.read,
+          item: { ...blankItem(newItemId(), await cropFromPage(shot.canvas, card.box), langRef.current), read: card.read },
+        })),
+      )
+      dropItem(pageId)
+      setItems((current) => [...current, ...found.map((entry) => entry.item)])
+      setNotice(`${found.length === 1 ? 'Encontré 1 carta' : `Encontré ${found.length} cartas`}. Compáralas con tu página antes de guardar.`)
+      await eachLimited(found, PAGE_LOOKUPS, async ({ item, read }) => {
+        try {
+          await resolveRead(item.id, read, 'manual')
+        } catch (error) {
+          patchItem(item.id, { status: 'error', message: scanErrorMessage(error, 'No pude buscar la carta.') })
+        }
+      })
+    } catch (error) {
+      dropItem(pageId)
+      if (error instanceof ScanQuotaError) setRemaining(0)
+      setNotice(scanErrorMessage(error, 'No pude leer la página.'))
+    } finally {
+      setPageBusy(false)
+    }
+  }
+
+  function showRemaining(result: { unlimited: boolean; remaining: number | null }) {
+    if (result.unlimited) setRemaining(null)
+    else if (result.remaining != null) setRemaining(result.remaining)
+  }
+
+  function changeMode(next: ScanMode) {
+    if (next === 'page' && !pro) {
+      setOfferPro(true)
+      return
+    }
+    setOfferPro(false)
+    setNotice('')
+    setMode(next)
+    if (next === 'page') setAuto(false)
+    const track = trackRef.current
+    if (track) void retuneCamera(track, next === 'page')
+  }
+
+  /** Cambiar la resolución puede soltar el enfoque y la linterna: se vuelven a pedir. */
+  async function retuneCamera(track: MediaStreamTrack, forPage: boolean) {
+    await applyResolution(track, forPage).catch(() => undefined)
+    await applyContinuousFocus(track).catch(() => undefined)
+    if (torchOn) await applyTorch(track, true).catch(() => setTorchOn(false))
   }
 
   function claimAutoCard(cardId: string): boolean {
@@ -512,12 +605,14 @@ export function ScannerPanel({
             ? 'Carta capturada · Cambia de carta para escanear otra'
             : remaining != null
               ? `Quedan ${remaining} lecturas`
-              : 'Centra el frente de la carta'}
+              : page
+                ? `Llena el marco con la página · Hasta ${PRO_PAGE_CARDS} cartas`
+                : 'Centra el frente de la carta'}
         </p>
         <div
           ref={frameRef}
           onPointerDown={tapToFocus}
-          className="pointer-events-auto relative aspect-[2.5/3.5] h-[min(54dvh,430px)] max-w-[86vw] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
+          className={`pointer-events-auto relative aspect-[2.5/3.5] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] ${page ? 'w-[min(94vw,40dvh)]' : 'h-[min(54dvh,430px)] max-w-[86vw]'}`}
         >
           <span className="absolute top-2 left-2 h-7 w-7 rounded-tl-lg border-t-2 border-l-2" style={{ borderColor: tone }} />
           <span className="absolute top-2 right-2 h-7 w-7 rounded-tr-lg border-t-2 border-r-2" style={{ borderColor: tone }} />
@@ -557,14 +652,16 @@ export function ScannerPanel({
             Luz
           </button>
         ) : null}
-        <button
-          type="button"
-          onClick={() => setAuto((value) => !value)}
-          className={`rounded-full px-3 py-1 font-mono text-[11px] tracking-wide ${auto ? 'bg-lime text-ink' : 'bg-black/45 text-white'}`}
-          aria-pressed={auto}
-        >
-          Auto {auto ? 'ON' : 'OFF'}
-        </button>
+        {page ? null : (
+          <button
+            type="button"
+            onClick={() => setAuto((value) => !value)}
+            className={`rounded-full px-3 py-1 font-mono text-[11px] tracking-wide ${auto ? 'bg-lime text-ink' : 'bg-black/45 text-white'}`}
+            aria-pressed={auto}
+          >
+            Auto {auto ? 'ON' : 'OFF'}
+          </button>
+        )}
       </header>
 
       <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -585,9 +682,33 @@ export function ScannerPanel({
             {notice}
           </p>
         ) : null}
+        {offerPro ? (
+          <p className="mb-2 text-center text-xs text-white/90" role="status">
+            Escanea hasta {PRO_PAGE_CARDS} cartas en una foto con{' '}
+            <a href={SUBSCRIPTION_PATH} className="text-lime underline">
+              Kardexia PRO
+            </a>
+            .
+          </p>
+        ) : null}
+        {pro || (planReady && canBuy) ? (
+          <div role="group" aria-label="Qué escanear" className="mx-auto mb-3 flex w-fit rounded-full bg-white/10 p-1 text-xs">
+            {(['card', 'page'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => changeMode(option)}
+                aria-pressed={mode === option}
+                className={`rounded-full px-3 py-1.5 ${mode === option ? 'bg-white text-black' : 'text-white/80'}`}
+              >
+                {option === 'card' ? '1 carta' : pro ? 'Página' : 'Página · PRO'}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="grid grid-cols-3 items-center">
           <div>
-            <button type="button" onClick={() => fileRef.current?.click()} className="rounded-full bg-white/10 px-3 py-2 text-xs" aria-label="Galería">
+            <button type="button" disabled={page && pageBusy} onClick={() => fileRef.current?.click()} className="rounded-full bg-white/10 px-3 py-2 text-xs disabled:opacity-40" aria-label="Galería">
               Galería
             </button>
             <input
@@ -609,7 +730,7 @@ export function ScannerPanel({
               event.stopPropagation()
               void captureFromCamera()
             }}
-            disabled={!cameraReady}
+            disabled={!cameraReady || (page && pageBusy)}
             className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-white/85 disabled:opacity-40"
             aria-label="Capturar"
           >
@@ -895,6 +1016,10 @@ function ReviewRow({
   )
 }
 
+function newItemId(): string {
+  return typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `scan-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
 function selectedHit(item: ScanItem): CardHit | null {
   return item.candidates.find((hit) => hit.id === item.selectedId) ?? null
 }
@@ -963,26 +1088,51 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
     if (isQuotaError(error)) throw new ScanQuotaError(QUOTA_MESSAGE)
     throw new Error(await readInvokeError(error))
   }
-  const body = data as {
-    error?: string
-    game?: string
-    name?: string
-    number?: string | null
-    totalInSet?: number | null
-    setCode?: string | null
-    hp?: number | null
-    firstAttack?: string | null
-    visualRarity?: string | null
-    stamp?: string | null
-    stampDigits?: string | null
-    stampConfidence?: string | null
-    specialStamp?: string | null
-    language?: string | null
-    nameJa?: string | null
-    remaining?: number | null
-    unlimited?: boolean
-  }
+  const body = data as ScanBody
   if (body?.error) throw new Error(body.error)
+  return toScanRead(body)
+}
+
+async function scanPage(pageImageBase64: string): Promise<{ cards: PageCard[]; remaining: number | null; unlimited: boolean }> {
+  const { data, error } = await supabase.functions.invoke('scan-card', {
+    body: { mode: 'page', cardImageBase64: pageImageBase64 },
+  })
+  if (error) {
+    if (isQuotaError(error)) throw new ScanQuotaError(await readInvokeError(error))
+    throw new Error(await readInvokeError(error))
+  }
+  const body = data as { cards?: unknown; remaining?: number | null; unlimited?: boolean } | null
+  const cards = Array.isArray(body?.cards) ? (body.cards as (ScanBody & { box?: unknown })[]) : []
+  if (!cards.length) throw new Error('No encontré cartas en esa foto. Llena el marco con la página y evita los reflejos.')
+  const unlimited = body?.unlimited === true
+  return {
+    cards: cards.map((card) => ({ read: toScanRead(card), box: card.box })),
+    unlimited,
+    remaining: !unlimited && typeof body?.remaining === 'number' ? body.remaining : null,
+  }
+}
+
+type ScanBody = {
+  error?: string
+  game?: string
+  name?: string
+  number?: string | null
+  totalInSet?: number | null
+  setCode?: string | null
+  hp?: number | null
+  firstAttack?: string | null
+  visualRarity?: string | null
+  stamp?: string | null
+  stampDigits?: string | null
+  stampConfidence?: string | null
+  specialStamp?: string | null
+  language?: string | null
+  nameJa?: string | null
+  remaining?: number | null
+  unlimited?: boolean
+}
+
+function toScanRead(body: ScanBody): ScanRead {
   const game = String(body?.game ?? '').toLowerCase().includes('pokemon') ? 'pokemon' : 'other'
   return {
     game,

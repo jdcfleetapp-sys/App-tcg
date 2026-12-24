@@ -12,7 +12,7 @@ import {
   type SetCard,
   type TcgcsvCardImages,
 } from '../../services/sets'
-import { searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
+import { getBilingualSets, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
 
 export type ScanStamp = '30th' | '25th' | '1st_edition'
 
@@ -60,6 +60,8 @@ type CardHints = { hp: number | null; rarity: string; attack: string }
 
 const CLASSIC_30TH_SETS = ['30th-c']
 const CLASSIC_25TH_SETS = ['cel25cc', 'cel25c', 'cel25']
+/** Copian el número impreso de la carta original; el catálogo las numera aparte. */
+const CLASSIC_REPRINT_SETS = ['30th-c', 'cel25cc', 'cel25c']
 const SET_LABELS: Record<string, { es: string; en: string }> = {
   '30th-c': { es: 'Colección Clásica del 30.º Aniversario', en: '30th Classic Collection' },
   cel25cc: { es: 'Celebrations Classic Collection', en: 'Celebrations Classic Collection' },
@@ -103,7 +105,9 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
     scan.name ? loadSetNameHits(scan.name, CLASSIC_30TH_SETS) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_25TH_SETS) : Promise.resolve([]),
   ])
-  const exact = scan.number ? dedupeHits(numbered.filter((hit) => sameCollectorNumber(hit.localId, scan.number ?? ''))) : []
+  const sameNumber = scan.number ? dedupeHits(numbered.filter((hit) => sameCollectorNumber(hit.localId, scan.number ?? ''))) : []
+  const { printed, contradicted } = await matchPrintedSet(sameNumber, scan)
+  const exact = dedupeHits([...printed, ...sameNumber.filter((hit) => !contradicted.includes(hit)), ...contradicted])
   const reprints30 = orderHalves(thirtieth, scan)
   const reprints25 = orderHalves(twentyFifth.filter((hit) => usableTwentyFifth(hit, scan)), scan)
   const anniversary = dedupeHits([...reprints30, ...reprints25])
@@ -124,7 +128,7 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
 
   const classicExact = exact.find((hit) => !isAnniversarySet(hit.setId)) ?? null
   if (classicExact && anniversary.length > 0) {
-    const match = finish(classicExact, 'review', pool, anniversary, exact)
+    const match = finish(printed[0] ?? classicExact, 'review', pool, anniversary, exact)
     return remember(scan, match)
   }
 
@@ -135,13 +139,104 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
 
   if (exact.length === 1) {
     const hit = exact[0] ?? null
-    const match = finish(hit, 'high', pool, anniversary, exact)
+    const match = finish(hit, contradicted.length > 0 ? 'review' : 'high', pool, anniversary, exact)
     return remember(scan, match)
   }
 
-  const ranked = await rankByHints(pool, scan)
+  const hinted = await rankByHints(pool, scan)
+  const ranked = dedupeHits([...printed, ...hinted])
   const match = finish(ranked[0] ?? null, 'review', ranked, anniversary, exact)
   return remember(scan, match)
+}
+
+const OFFICIAL_TOTAL = 100
+const FULL_TOTAL = 60
+const SET_CODE = 30
+const WRONG_TOTAL = -100
+
+/**
+ * Entre cartas con el mismo número, cuáles son de la expansión impresa (`printed`, la mejor primero) y
+ * cuáles tienen otro denominador (`contradicted`). Sin total ni código leídos, ambas van vacías.
+ */
+async function matchPrintedSet(hits: CardHit[], scan: ScanRead): Promise<{ printed: CardHit[]; contradicted: CardHit[] }> {
+  if (hits.length === 0 || (!scan.totalInSet && !scan.setCode)) return { printed: [], contradicted: [] }
+  const [sets, codes] = await Promise.all([
+    getBilingualSets().catch(() => []),
+    scan.setCode && hits.length > 1 ? Promise.all(hits.map((hit) => loadSetAbbreviation(hit.setId))) : Promise.resolve([]),
+  ])
+  const byId = new Map(sets.map((set) => [set.id, set]))
+  const scored = hits.map((hit, index) => {
+    const set = byId.get(hit.setId)
+    return {
+      hit,
+      total: totalScore(scan, hit.setId, set?.officialCount ?? null, set?.cardCount ?? null),
+      code: codeScore(scan.setCode, hit.setId, codes[index] ?? null, [set?.nameEn, set?.nameEs]),
+    }
+  })
+  const contradicted = scored.filter((item) => item.total < 0).map((item) => item.hit)
+  const supported = scored.filter((item) => item.total > 0 || item.code > 0)
+  if (supported.length === 0) return { printed: [], contradicted }
+  const best = Math.max(...supported.map((item) => item.total + item.code))
+  const matched = supported.filter((item) => item.total + item.code === best).map((item) => item.hit)
+  const originalsFirst = [
+    ...matched.filter((hit) => !isAnniversarySet(hit.setId)),
+    ...matched.filter((hit) => isAnniversarySet(hit.setId)),
+  ]
+  return { printed: await rankByHints(originalsFirst, scan), contradicted }
+}
+
+/**
+ * El denominador impreso es el conteo oficial (el 165 de `199/165`); el total con secretas es respaldo.
+ * Un número con letras (`TG01`, `SWSH020`) y las reimpresiones clásicas no siguen el conteo de su set:
+ * que no coincida no cuenta en contra.
+ */
+export function totalScore(
+  scan: Pick<ScanRead, 'number' | 'totalInSet'>,
+  setId: string,
+  official: number | null,
+  full: number | null,
+): number {
+  if (!scan.totalInSet) return 0
+  if (official === scan.totalInSet) return OFFICIAL_TOTAL
+  if (full === scan.totalInSet) return FULL_TOTAL
+  if (official == null || !/^\d+$/.test(scan.number ?? '')) return 0
+  if (CLASSIC_REPRINT_SETS.includes(setId)) return 0
+  return WRONG_TOTAL
+}
+
+/** Código impreso contra la abreviatura (`MEW`), el id (`svp`) o el nombre (`151`) de la expansión. */
+export function codeScore(
+  scanned: string | null,
+  setId: string,
+  abbreviation: string | null,
+  names: (string | null | undefined)[] = [],
+): number {
+  if (!scanned) return 0
+  const code = scanned.toLowerCase()
+  // El idioma va pegado al código en la carta: `MEW EN` puede leerse como `MEWEN`.
+  const short = abbreviation?.split(':')[0]?.toLowerCase()
+  if (short && (code === short || code === `${short}en` || code === `${short}es`)) return SET_CODE
+  const id = setId.toLowerCase()
+  if (code === id || `${code}p` === id) return SET_CODE
+  return names.some((name) => name && normalizeCardName(name) === code) ? SET_CODE : 0
+}
+
+const setAbbreviations = new Map<string, string | null>()
+
+async function loadSetAbbreviation(setId: string): Promise<string | null> {
+  const cached = setAbbreviations.get(setId)
+  if (cached !== undefined) return cached
+  try {
+    const response = await fetchWithTimeout(`https://api.tcgdex.net/v2/en/sets/${encodeURIComponent(setId)}`)
+    if (!response.ok) return null
+    const body = (await response.json()) as { abbreviation?: { official?: unknown } }
+    const official = body.abbreviation?.official
+    const value = typeof official === 'string' && official.trim() ? official.trim() : null
+    setAbbreviations.set(setId, value)
+    return value
+  } catch {
+    return null
+  }
 }
 
 async function remember(scan: ScanRead, match: ScanMatch): Promise<ScanMatch> {

@@ -70,6 +70,8 @@ export type BilingualSet = {
   nameEn: string
   logo: string | null
   cardCount: number | null
+  /** Total impreso en la carta (sin secretas): el 165 de `1/165`. */
+  officialCount: number | null
 }
 
 type RawSet = {
@@ -270,6 +272,7 @@ function mergeSet(english: RawSet | undefined, spanish: RawSet | undefined): Bil
       positive(spanish?.cardCount?.total) ??
       positive(english?.cardCount?.official) ??
       positive(spanish?.cardCount?.official),
+    officialCount: positive(english?.cardCount?.official) ?? positive(spanish?.cardCount?.official),
   }
 }
 

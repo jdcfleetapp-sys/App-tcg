@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchScan, type ScanRead } from './matchScan'
+import { codeScore, matchScan, totalScore, type ScanRead } from './matchScan'
 
 const CLASSIC_30TH: { id: string; name: string; number: string; total: number }[] = [
   { id: '30th-c-014', name: 'Pikachu', number: '58', total: 102 },
@@ -52,6 +52,109 @@ function read(card: (typeof CLASSIC_30TH)[number], stamp: ScanRead['stamp']): Sc
   }
 }
 
+function bulbasaur(printed: Partial<ScanRead>): ScanRead {
+  return { ...read({ id: '', name: 'Bulbasaur', number: '1', total: 165 }, null), totalInSet: null, ...printed }
+}
+
+describe('matchScan con reimpresión de aniversario', () => {
+  it('elige la expansión por el total impreso', async () => {
+    const mew = await matchScan(bulbasaur({ totalInSet: 165 }))
+    expect(mew.selected?.id).toBe('sv03.5-001')
+    expect(mew.confidence).toBe('review')
+    const mega = await matchScan(bulbasaur({ totalInSet: 132 }))
+    expect(mega.selected?.id).toBe('me01-001')
+  })
+
+  it('elige la expansión por el código, aunque venga con el idioma o el total esté mal leído', async () => {
+    for (const printed of [{ setCode: 'MEW' }, { setCode: 'MEWEN' }, { setCode: 'MEW', totalInSet: 999 }]) {
+      const match = await matchScan(bulbasaur(printed))
+      expect(match.selected?.id, JSON.stringify(printed)).toBe('sv03.5-001')
+    }
+  })
+
+  it('sin total ni código, o si ninguno coincide, sigue proponiendo una carta para revisar', async () => {
+    for (const printed of [{}, { setCode: 'ZZZ', totalInSet: 999 }]) {
+      const match = await matchScan(bulbasaur(printed))
+      expect(match.selected, JSON.stringify(printed)).not.toBeNull()
+      expect(match.confidence).toBe('review')
+      expect(match.candidates.some((hit) => hit.id === 'sv03.5-001')).toBe(true)
+    }
+  })
+
+  it('el denominador pesa más que el código si se contradicen', async () => {
+    const match = await matchScan(bulbasaur({ setCode: 'MEW', totalInSet: 132 }))
+    expect(match.selected?.id).toBe('me01-001')
+  })
+
+  it('una carta de Celebrations con su total 25 no cae en otra expansión', async () => {
+    const match = await matchScan(read({ id: '', name: 'Pikachu', number: '5', total: 25 }, null))
+    expect(match.selected?.id).toBe('cel25-5')
+  })
+})
+
+describe('puntaje de la expansión impresa', () => {
+  const scan = (number: string, totalInSet: number | null) => ({ number, totalInSet })
+
+  it('conteo oficial, luego total con secretas, y penaliza el que contradice', () => {
+    const official = totalScore(scan('199', 165), 'sv03.5', 165, 207)
+    const full = totalScore(scan('199', 207), 'sv03.5', 165, 207)
+    const wrong = totalScore(scan('1', 165), 'me01', 132, 188)
+    expect(official).toBeGreaterThan(full)
+    expect(full).toBeGreaterThan(0)
+    expect(wrong + codeScore('MEG', 'me01', 'MEG')).toBeLessThan(0)
+  })
+
+  it('no penaliza sin denominador, con número de letras, sin datos del set ni en reimpresiones clásicas', () => {
+    expect(totalScore(scan('27', null), 'svp', 225, 226)).toBe(0)
+    expect(totalScore(scan('TG01', 30), 'swsh9', 172, 186)).toBe(0)
+    expect(totalScore(scan('1', 165), 'nuevo', null, null)).toBe(0)
+    expect(totalScore(scan('4', 102), 'cel25cc', 25, 25)).toBe(0)
+  })
+
+  it('reconoce el código por abreviatura, id o nombre', () => {
+    expect(codeScore('MEW', 'sv03.5', 'MEW')).toBeGreaterThan(0)
+    expect(codeScore('BRS', 'swsh9tg', 'BRS:TG')).toBeGreaterThan(0)
+    expect(codeScore('SWSH', 'swshp', null)).toBeGreaterThan(0)
+    expect(codeScore('151', 'sv03.5', null, ['151'])).toBeGreaterThan(0)
+    expect(codeScore('MEW', 'me01', 'MEG')).toBe(0)
+  })
+})
+
+describe('matchScan con el mismo número en varias expansiones', () => {
+  const scan = (name: string, number: string, printed: Partial<ScanRead>): ScanRead => ({
+    ...read({ id: '', name, number, total: 0 }, null),
+    totalInSet: null,
+    ...printed,
+  })
+
+  it('una secreta con numerador mayor que el denominador', async () => {
+    const match = await matchScan(scan('Charizard ex', '199', { totalInSet: 165 }))
+    expect(match.selected?.id).toBe('sv03.5-199')
+  })
+
+  it('Charizard 4 en Base Set y Base Set 2', async () => {
+    const base = await matchScan(scan('Charizard', '4', { totalInSet: 102 }))
+    expect(base.selected?.id).toBe('base1-4')
+    const second = await matchScan(scan('Charizard', '4', { totalInSet: 130 }))
+    expect(second.selected?.id).toBe('base4-4')
+  })
+
+  it('promos sin denominador', async () => {
+    const sv = await matchScan(scan('Pikachu', '27', { setCode: 'SVP' }))
+    expect(sv.selected?.id).toBe('svp-027')
+    const swsh = await matchScan(scan('Pikachu', 'SWSH020', {}))
+    expect(swsh.selected?.id).toBe('swshp-SWSH020')
+  })
+
+  it('una japonesa se sigue resolviendo por su código', async () => {
+    const match = await matchScan(
+      scan('Bulbasaur', '1', { setCode: 'SV2a', totalInSet: 165, language: 'JP', nameJa: 'フシギダネ' }),
+    )
+    expect(match.selected?.id.toLowerCase()).toBe('ja:sv2a-001')
+    expect(match.confidence).toBe('high')
+  })
+})
+
 describe('matchScan 30th Classic Collection', () => {
   it('elige la carta de 30th-c para las 30 reimpresiones cuando el sello es 30th', async () => {
     for (const card of CLASSIC_30TH) {
@@ -66,6 +169,7 @@ describe('matchScan 30th Classic Collection', () => {
     for (const card of CLASSIC_30TH) {
       const match = await matchScan(read(card, null))
       expect(match.candidates.some((hit) => hit.id === card.id), card.name).toBe(true)
+      if (card.id === '30th-c-001') expect(match.selected?.id).toBe('base1-4')
     }
   })
 

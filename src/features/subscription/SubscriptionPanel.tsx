@@ -12,6 +12,7 @@ import {
   PRO_DAILY_GRADED,
   PRO_DAILY_SCANS,
   PRO_LISTING_LIMIT,
+  PRO_PAGE_CARDS,
   PRO_PRICE_MXN,
 } from '../../services/subscription'
 import { clearCheckoutReturn, readCheckoutReturn } from './checkoutReturn'
@@ -27,6 +28,7 @@ const SUPPORT_EMAIL = 'soporte@kardexia.app'
 const PLAN_ROWS: readonly { label: string; hint?: string; free: string | boolean; pro: string | boolean }[] = [
   { label: 'Carpetas', free: String(FREE_BINDER_LIMIT), pro: 'Ilimitadas' },
   { label: 'Escaneos al día', free: String(FREE_DAILY_SCANS), pro: String(PRO_DAILY_SCANS) },
+  { label: 'Escanear página de carpeta', hint: `Hasta ${PRO_PAGE_CARDS} cartas en una foto`, free: false, pro: true },
   { label: 'Precios de gradeadas', hint: 'Consultas al día', free: String(FREE_DAILY_GRADED), pro: String(PRO_DAILY_GRADED) },
   {
     label: 'Publicaciones activas',

@@ -1,9 +1,16 @@
+import { boxRegion, type Region } from './pageBox'
+
 const CARD_RATIO = 2.5 / 3.5
 const CARD_MAX_HEIGHT = 960
 const CORNER_LONG_SIDE = 512
 const CORNER_SPAN = 0.5
 const CORNER_INSET = 0.04
 const JPEG_QUALITY = 0.85
+/** En una página cada número mide unos pocos píxeles: va con más resolución que una carta sola. */
+const PAGE_LONG_SIDE = 2560
+const PAGE_QUALITIES = [0.88, 0.75, 0.6]
+/** `scan-card` acepta 3,000,000 caracteres en base64; un blob de este tamaño queda por debajo. */
+const PAGE_MAX_BYTES = 2_100_000
 
 export type CardShot = {
   cardBase64: string
@@ -11,7 +18,11 @@ export type CardShot = {
   previewUrl: string
 }
 
-type Region = { sx: number; sy: number; sw: number; sh: number }
+export type PageShot = {
+  pageBase64: string
+  previewUrl: string
+  canvas: HTMLCanvasElement
+}
 
 export async function captureGuide(video: HTMLVideoElement, frame: HTMLElement): Promise<CardShot> {
   const region = frameRegion(video, frame)
@@ -26,6 +37,28 @@ export async function captureFile(file: File): Promise<CardShot> {
   } finally {
     bitmap.close()
   }
+}
+
+export async function capturePage(video: HTMLVideoElement, frame: HTMLElement): Promise<PageShot> {
+  const region = frameRegion(video, frame)
+  if (!region) throw new Error('La cámara todavía no está lista.')
+  return pageFromRegion(video, region)
+}
+
+/** La foto completa: en una página no hay un marco que recortar. */
+export async function capturePageFile(file: File): Promise<PageShot> {
+  const bitmap = await createImageBitmap(file)
+  try {
+    return await pageFromRegion(bitmap, { sx: 0, sy: 0, sw: bitmap.width, sh: bitmap.height })
+  } finally {
+    bitmap.close()
+  }
+}
+
+/** Foto de una sola carta de la página. Si no hay una posición útil devuelve la página completa. */
+export async function cropFromPage(page: HTMLCanvasElement, box: unknown): Promise<string> {
+  const region = boxRegion(box, page.width, page.height) ?? { sx: 0, sy: 0, sw: page.width, sh: page.height }
+  return URL.createObjectURL(await canvasBlob(scaledCanvas(page, region, CARD_MAX_HEIGHT)))
 }
 
 export function guideLuma(video: HTMLVideoElement, frame: HTMLElement): Uint8ClampedArray | null {
@@ -118,6 +151,28 @@ async function shotFromRegion(source: CanvasImageSource, region: Region): Promis
   return { cardBase64, cornerBase64, previewUrl: URL.createObjectURL(cardBlob) }
 }
 
+async function pageFromRegion(source: CanvasImageSource, region: Region): Promise<PageShot> {
+  const canvas = scaledCanvas(source, region, PAGE_LONG_SIDE)
+  let blob = await canvasBlob(canvas, PAGE_QUALITIES[0])
+  for (const quality of PAGE_QUALITIES.slice(1)) {
+    if (blob.size <= PAGE_MAX_BYTES) break
+    blob = await canvasBlob(canvas, quality)
+  }
+  return { pageBase64: await blobBase64(blob), previewUrl: URL.createObjectURL(blob), canvas }
+}
+
+/** Dibuja la región con su propia proporción; nunca la agranda. */
+function scaledCanvas(source: CanvasImageSource, region: Region, longSide: number): HTMLCanvasElement {
+  const scale = Math.min(1, longSide / Math.max(region.sw, region.sh))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(region.sw * scale))
+  canvas.height = Math.max(1, Math.round(region.sh * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('No pude preparar la foto.')
+  ctx.drawImage(source, region.sx, region.sy, region.sw, region.sh, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
 function drawRegion(source: CanvasImageSource, region: Region, maxHeight: number): HTMLCanvasElement {
   const height = Math.max(1, Math.min(maxHeight, Math.round(region.sh)))
   const width = Math.max(1, Math.round(height * CARD_RATIO))
@@ -147,12 +202,12 @@ function cornerCanvas(card: HTMLCanvasElement): HTMLCanvasElement {
   return canvas
 }
 
-function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+function canvasBlob(canvas: HTMLCanvasElement, quality = JPEG_QUALITY): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error('No pude preparar la foto.'))),
       'image/jpeg',
-      JPEG_QUALITY,
+      quality,
     )
   })
 }

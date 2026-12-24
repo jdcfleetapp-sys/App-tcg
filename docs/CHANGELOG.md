@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Escáner: la coincidencia respeta la expansión impresa
+
+- **Bloque:** Escáner, docs.
+- **Resumen:** Si varias cartas comparten nombre y número, el escáner elige la de la expansión leída. Primero cuenta el denominador contra el conteo oficial del set (`199/165`), con el total que incluye secretas como respaldo; luego, el código de set (`MEW`). Una carta cuyo denominador contradice el leído baja en la lista y nunca sale como segura. Promos y cartas japonesas no cambian. Antes, un Pokémon con reimpresión de aniversario tomaba la primera carta con ese número: Bulbasaur 1/165 de *151* salía como la de *Megaevolución*. Estas cartas siguen marcadas como `Revisar`, porque la reimpresión repite el número de la original. Aplica a `1 carta` y a `Página`.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/scanner/matchScan.ts`, `src/features/scanner/matchScan.test.ts`, `src/services/tcgdex.ts`.
+
+## 2026-12-24 — Escáner: página de carpeta en una foto, solo con PRO
+
+- **Bloque:** Escáner, Perfil, Edge Functions, docs.
+- **Resumen:** Con PRO, el escáner tiene el modo `Página`: una foto de una página de carpeta agrega al lote hasta 12 cartas, cada una con su recorte para compararla antes de guardar. `scan-card` lo recibe con `mode: "page"`, hace una sola llamada a Gemini y cuenta como una lectura; sin PRO responde 403 sin gastar lectura. La foto va con más resolución (hasta 2560 px) y la cámara pide 4K en ese modo. El escaneo de una carta no cambia. La cuenta gratuita ve `Página · PRO` solo si se le ofrece comprar. `scan-card` se despliega antes de publicar la app.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `docs/ROADMAP.md`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/camera.ts`, `src/features/scanner/crop.ts`, `src/features/scanner/pageBox.ts`, `src/features/scanner/pageBox.test.ts`, `src/features/subscription/SubscriptionPanel.tsx`, `src/services/subscription.ts`, `supabase/functions/scan-card/index.ts`.
+
 ## 2026-12-24 — Texto de ayuda de Nombre visible
 
 - **Bloque:** Ajustes, docs.

@@ -28,6 +28,14 @@ export async function refocusTrack(track: MediaStreamTrack): Promise<void> {
   if (focus.includes('continuous')) await applyAdvanced(track, { focusMode: 'continuous' })
 }
 
+/** Una página necesita más píxeles que una carta. Si la cámara no llega, se queda con lo que tenga. */
+export async function applyResolution(track: MediaStreamTrack, page: boolean): Promise<void> {
+  await track.applyConstraints({
+    width: { ideal: page ? 3840 : 1920 },
+    height: { ideal: page ? 2160 : 1080 },
+  })
+}
+
 export async function applyTorch(track: MediaStreamTrack, enabled: boolean): Promise<void> {
   await applyAdvanced(track, { torch: enabled })
 }
