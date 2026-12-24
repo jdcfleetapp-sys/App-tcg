@@ -20,6 +20,8 @@ import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedB
 import { readBinderCardNote, writeBinderCardNote } from './binderNotes'
 import { PaidField, useTodayPrice } from './PaidField'
 import { parsePaid } from './paidPrice'
+import { topBinderLines, unpricedNote } from './binderPricing'
+import { previewFromLine, TopCards } from './TopCards'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
 
@@ -50,7 +52,7 @@ function GradeBadge({
   const label = gradeBadge(company, grade)
   if (!label) return null
   return (
-    <span className={`inline-flex rounded-full border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-paper ${className}`}>
+    <span className={`inline-flex rounded-full border border-line bg-surface px-1.5 py-0.5 font-sans text-[10px] font-semibold tracking-wide text-paper ${className}`}>
       {label}
     </span>
   )
@@ -154,6 +156,7 @@ export function BinderPortfolio({
           <MetricCard label="Ganancia / Pérdida" value={money(totals.balance)} tone={totals.balance} />
         ) : null}
       </div>
+      {totals.unpriced > 0 && !refreshing ? <p className="mt-2 text-xs text-muted">{unpricedNote(totals.unpriced)}</p> : null}
       {refreshing ? <p className="mt-2 text-sm text-muted">Actualizando precios...</p> : null}
       <div className="mt-4 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista de la carpeta">
         {(['resumen', 'cartas'] as const).map((item) => (
@@ -197,14 +200,7 @@ function BinderOverview({
   const rates = fx ?? liveFx
   const history = useBinderHistory(lines)
   const [range, setRange] = useState<HistoryRange>('3M')
-  const top = useMemo(
-    () =>
-      [...lines]
-        .filter((line) => line.intercambio != null)
-        .sort((a, b) => (b.intercambio ?? 0) * b.quantity - (a.intercambio ?? 0) * a.quantity)
-        .slice(0, 5),
-    [lines],
-  )
+  const top = useMemo(() => topBinderLines(lines), [lines])
 
   return (
     <div className="mt-4 grid gap-4">
@@ -221,55 +217,7 @@ function BinderOverview({
         label="Evolución del portafolio"
         emptyNote="Historial de carpeta en construcción — se actualiza diariamente"
       />
-      <section className="rounded-2xl border border-line bg-surface p-4">
-        <h3 className="font-display text-sm font-semibold tracking-wide uppercase">Más valiosas</h3>
-        {top.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">Todavía no hay valores para ordenar.</p>
-        ) : (
-          <ol className="mt-2 divide-y divide-line">
-            {top.map((line, index) => (
-              <li key={line.id}>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenCard?.({
-                      id: line.cardId,
-                      name: line.name,
-                      imageUrl: line.imageUrl,
-                      imageFallbackUrl: null,
-                      setName: line.setName,
-                      numberLabel: line.numberLabel,
-                      rarity: null,
-                      priceMxn: line.intercambio,
-                      variantId: line.variant,
-                    })
-                  }
-                  className="flex min-h-10 w-full items-center gap-3 py-2 text-left"
-                >
-                  <span className="w-5 font-mono text-xs text-accent-text tabular-nums">{index + 1}</span>
-                  <CardImage
-                    src={line.imageUrl}
-                    fallbackSrc={null}
-                    name={line.name}
-                    number={line.numberLabel}
-                    className="h-16 w-12 shrink-0 object-contain"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="line-clamp-1 font-display text-base leading-none tracking-wide uppercase sm:text-lg">{line.name}</p>
-                    <GradeBadge company={line.gradingCompany} grade={line.grade} className="mt-1" />
-                    <p className="mt-1 font-mono text-[11px] text-muted">
-                      {variantLabel(line.variant)} · {line.condition}
-                    </p>
-                    <p className="mt-1 font-mono text-[11px] text-muted tabular-nums">
-                      {line.quantity} × {money(line.intercambio)}
-                    </p>
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+      <TopCards lines={top} onOpenCard={onOpenCard} />
     </div>
   )
 }
@@ -340,7 +288,7 @@ function BinderActions({
           Eliminar carpeta
         </button>
       )}
-      {error ? <p className="font-mono text-xs text-alert">{error}</p> : null}
+      {error ? <p className="font-sans text-xs text-alert">{error}</p> : null}
     </div>
   )
 }
@@ -507,7 +455,7 @@ function BinderCardsTab({
                   type="button"
                   aria-pressed={language === id}
                   onClick={() => setLanguage(id)}
-                  className={`min-h-9 rounded-full px-3 py-1.5 font-mono text-[11px] ${
+                  className={`min-h-9 rounded-full px-3 py-1.5 font-sans text-[11px] ${
                     language === id ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
                   }`}
                 >
@@ -522,7 +470,7 @@ function BinderCardsTab({
                   type="button"
                   aria-pressed={condition === item}
                   onClick={() => setCondition(item)}
-                  className={`min-h-9 rounded-full px-3 py-1.5 font-mono text-[11px] ${
+                  className={`min-h-9 rounded-full px-3 py-1.5 font-sans text-[11px] ${
                     condition === item ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
                   }`}
                 >
@@ -613,17 +561,7 @@ export function BinderCardList({
   }
 
   function openLine(line: PricedBinderLine) {
-    onOpenCard?.({
-      id: line.cardId,
-      name: line.name,
-      imageUrl: line.imageUrl,
-      imageFallbackUrl: null,
-      setName: line.setName,
-      numberLabel: line.numberLabel,
-      rarity: null,
-      priceMxn: line.intercambio,
-      variantId: line.variant,
-    })
+    onOpenCard?.(previewFromLine(line))
   }
 
   function sendToTrade(line: PricedBinderLine) {
@@ -706,10 +644,10 @@ export function BinderCardList({
                   <span className="min-w-0 truncate">
                     {[line.setName, line.numberLabel].filter(Boolean).join(' · ') || '—'}
                   </span>
-                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px]">
+                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-sans text-[10px]">
                     {languageBadge(line.language)}
                   </span>
-                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px]">{line.condition}</span>
+                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-sans text-[10px]">{line.condition}</span>
                 </p>
                 <p className="mt-1 truncate text-sm font-bold text-paper tabular-nums">
                   {line.intercambio == null ? 'Sin precio' : money(line.intercambio)}
@@ -728,7 +666,7 @@ export function BinderCardList({
                   onChange={(quantity) => void onQuantity(line.id, quantity)}
                 />
               ) : (
-                <p className="font-mono text-[11px] text-muted tabular-nums">× {line.quantity}</p>
+                <p className="text-[11px] text-muted tabular-nums">{line.quantity > 1 ? `${line.quantity} copias` : null}</p>
               )}
               {editable ? (
                 <button
@@ -797,14 +735,16 @@ export function BinderCardList({
             </button>
             <div className="min-w-0 flex-1">
               <button type="button" onClick={() => openLine(line)} className="block w-full text-left">
-                <p className="line-clamp-1 font-display text-lg leading-none tracking-wide uppercase">{line.name}</p>
+                <p className="line-clamp-1 text-base leading-tight font-semibold text-paper">{line.name}</p>
                 <GradeBadge company={line.gradingCompany} grade={line.grade} className="mt-1" />
-                <p className="mt-1 font-mono text-[11px] text-lime">
+                <p className="mt-1 text-xs text-muted tabular-nums">
                   {line.numberLabel || '—'} · {line.language} · {line.condition} · {variantLabel(line.variant)}
                 </p>
                 <p className="mt-1 text-sm font-bold tabular-nums">
-                  {money(line.intercambio)}
-                  {line.pricePaid != null ? ` · pagado ${money(line.pricePaid)}` : ''}
+                  {line.intercambio == null ? 'Sin precio' : money(line.intercambio)}
+                  {line.pricePaid != null ? (
+                    <span className="font-normal text-muted"> · pagado {money(line.pricePaid)}</span>
+                  ) : null}
                 </p>
               </button>
               {line.setName ? <p className="line-clamp-1 text-[12px] text-muted">{line.setName}</p> : null}
@@ -813,9 +753,9 @@ export function BinderCardList({
                   quantity={line.quantity}
                   onChange={(quantity) => void onQuantity(line.id, quantity)}
                 />
-              ) : (
-                <p className="mt-1 font-mono text-[11px] text-muted">× {line.quantity}</p>
-              )}
+              ) : line.quantity > 1 ? (
+                <p className="mt-1 text-[11px] text-muted tabular-nums">{line.quantity} copias</p>
+              ) : null}
             </div>
             {editable ? (
               <div className="relative shrink-0">
@@ -890,7 +830,7 @@ export function QuantityStepper({
       >
         -
       </button>
-      <span className="min-w-6 text-center font-mono text-sm tabular-nums">{quantity}</span>
+      <span className="min-w-6 text-center font-sans text-sm tabular-nums">{quantity}</span>
       <button
         type="button"
         disabled={pending}
@@ -1059,7 +999,7 @@ function CardEditor({
                     type="button"
                     aria-pressed={language === item}
                     onClick={() => setLanguage(item)}
-                    className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                    className={`rounded-full px-2.5 py-1 font-sans text-[11px] ${
                       language === item ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
                     }`}
                   >
@@ -1077,7 +1017,7 @@ function CardEditor({
                     type="button"
                     aria-pressed={condition === item}
                     onClick={() => setCondition(item)}
-                    className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                    className={`rounded-full px-2.5 py-1 font-sans text-[11px] ${
                       condition === item ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
                     }`}
                   >
@@ -1107,7 +1047,7 @@ function CardEditor({
                     setGradingCompany(null)
                     setGrade('')
                   }}
-                  className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                  className={`rounded-full px-2.5 py-1 font-sans text-[11px] ${
                     gradingCompany == null ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
                   }`}
                 >
@@ -1122,7 +1062,7 @@ function CardEditor({
                       setGradingCompany(company)
                       setGrade((current) => current || gradesFor(company)[0] || '10')
                     }}
-                    className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${
+                    className={`rounded-full px-2.5 py-1 font-sans text-[11px] ${
                       gradingCompany === company ? 'bg-lime font-semibold text-accent-fg' : 'border border-line text-muted'
                     }`}
                   >

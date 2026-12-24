@@ -70,7 +70,7 @@ export function CardImage({
           <ImageOff className="mx-auto h-4 w-4 text-muted" aria-hidden />
           <p className="mt-1.5 line-clamp-2 font-display text-[11px] leading-tight tracking-wide uppercase">{name}</p>
           {collectorLabel(number) ? (
-            <p className="mt-1 font-mono text-[10px] text-accent-text tabular-nums">{collectorLabel(number)}</p>
+            <p className="mt-1 font-sans text-[10px] text-accent-text tabular-nums">{collectorLabel(number)}</p>
           ) : null}
         </div>
       </div>

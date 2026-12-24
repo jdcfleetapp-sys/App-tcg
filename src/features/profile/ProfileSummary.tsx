@@ -1,6 +1,9 @@
 import { ArrowLeftRight, ExternalLink, ScanLine, Store, type LucideIcon } from 'lucide-react'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import { storePath } from '../../lib/storePath'
+import { unpricedNote } from '../binders/binderPricing'
+import { TopCards } from '../binders/TopCards'
+import type { CardPreview } from '../search/cardPreview'
 import type { ProfileStats } from './profileStats'
 
 const CARD = 'rounded-2xl border border-line bg-surface p-4 sm:p-5'
@@ -17,6 +20,7 @@ export function ProfileSummary({
   onScan,
   onWatchlist,
   onStore,
+  onOpenCard,
 }: {
   stats: ProfileStats | null
   error: string | null
@@ -28,6 +32,7 @@ export function ProfileSummary({
   onScan: () => void
   onWatchlist: () => void
   onStore: () => void
+  onOpenCard: (preview: CardPreview) => void
 }) {
   const money = useFormatMoney()
   if (error && !stats) {
@@ -38,8 +43,7 @@ export function ProfileSummary({
     )
   }
   if (!stats) return <SummarySkeleton />
-  const gain = stats.paidMxn != null ? stats.paidValueMxn - stats.paidMxn : null
-  const gainPct = gain != null && stats.paidMxn ? Math.round((gain / stats.paidMxn) * 100) : null
+  const { gainMxn: gain, gainPct, paidMxn, valueMxn: paidValueMxn, unpriced } = stats.performance
 
   return (
     <div className={GRID}>
@@ -66,7 +70,7 @@ export function ProfileSummary({
                 {gainPct != null ? <span className="ml-2 text-sm font-semibold">({gainPct}%)</span> : null}
               </p>
               <p className="mt-1 text-sm text-muted">
-                Pagaste {money(stats.paidMxn)} y hoy valen {money(stats.paidValueMxn)}. Solo cuenta las cartas con precio de compra.
+                Pagaste {money(paidMxn)} y hoy valen {money(paidValueMxn)}. Solo cuenta las cartas con precio de compra.
               </p>
             </>
           ) : (
@@ -75,7 +79,10 @@ export function ProfileSummary({
               agregar una carta, o al editarla en Carpetas, puedes usar el precio de hoy.
             </p>
           )}
+          {unpriced > 0 ? <p className="mt-2 text-xs text-muted">{unpricedNote(unpriced)}</p> : null}
         </div>
+
+        <TopCards lines={stats.top} heading="h2" onOpenCard={onOpenCard} />
       </div>
 
       <div className="space-y-4 lg:col-span-5 lg:space-y-6">
@@ -172,6 +179,12 @@ function SummarySkeleton() {
           <Bone className="h-6 w-32" />
           <Bone className="mt-2 h-7 w-40" />
           <Bone className="mt-2 h-4 w-full max-w-md" />
+        </div>
+        <div className={CARD}>
+          <Bone className="h-6 w-32" />
+          {[0, 1, 2].map((item) => (
+            <Bone key={item} className="mt-3 h-16 w-full" />
+          ))}
         </div>
       </div>
       <div className={`${CARD} lg:col-span-5`}>

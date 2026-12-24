@@ -296,6 +296,20 @@ export async function reloadActiveBinder() {
   await loadForSession(snapshot.session, snapshot.bindersReady)
 }
 
+const pendingWrites = new Set<Promise<unknown>>()
+
+function trackWrite<T>(write: Promise<T>): Promise<T> {
+  pendingWrites.add(write)
+  const done = () => pendingWrites.delete(write)
+  write.then(done, done)
+  return write
+}
+
+/** Espera a que terminen de guardarse las cartas: leer antes traería los datos viejos. */
+export async function whenSaved(): Promise<void> {
+  while (pendingWrites.size > 0) await Promise.allSettled([...pendingWrites])
+}
+
 type RowEdit = { saved: BinderCardRow | null; index: number; pending: number }
 
 const rowEdits = new Map<string, RowEdit>()
@@ -311,7 +325,7 @@ async function editRow(
 ): Promise<void> {
   const index = snapshot.cards.findIndex((card) => card.id === rowId)
   const row = snapshot.cards[index]
-  if (!row) return save()
+  if (!row) return trackWrite(save())
   const next = change(row)
   const edit = rowEdits.get(rowId) ?? { saved: row, index, pending: 0 }
   edit.pending += 1
@@ -321,7 +335,7 @@ async function editRow(
     error: null,
   })
   try {
-    await save()
+    await trackWrite(save())
     edit.saved = next
   } catch (reason: unknown) {
     const current = snapshot.cards.find((card) => card.id === rowId) ?? null
@@ -432,7 +446,7 @@ export async function addToActiveBinder(input: {
     await editRow(existing.id, (row) => ({ ...row, quantity, price_paid_mxn }), () => patchBinderCard(existing.id, { quantity, price_paid_mxn }))
     return binder
   }
-  const saved = await addBinderCard({
+  const saved = await trackWrite(addBinderCard({
     id: input.rowId,
     binderId: binder.id,
     cardId: input.cardId,
@@ -445,7 +459,7 @@ export async function addToActiveBinder(input: {
     grade,
     certNumber: input.certNumber ?? null,
     gradedValueMxn: input.gradedValueMxn ?? null,
-  })
+  }))
   if (snapshot.activeId === binder.id && !snapshot.cards.some((card) => card.id === saved.id)) {
     commit({ cards: [...snapshot.cards, saved], error: null })
   }

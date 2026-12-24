@@ -522,7 +522,7 @@ export function CardSheet({
       >
         ← Volver a resultados
       </button>
-      {error ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
+      {error ? <p className="py-3 font-sans text-xs text-alert">{error}</p> : null}
 
       <div className="mt-3 grid items-start gap-6 lg:grid-cols-12">
         <header className="order-1 flex flex-col gap-4 border-b border-line pb-4 lg:col-span-12 lg:flex-row lg:items-end lg:justify-between">
@@ -541,7 +541,7 @@ export function CardSheet({
             <h2 className="mt-2 font-display text-3xl leading-none tracking-tight text-paper uppercase sm:text-4xl">
               {title}
               {language === 'JP' ? (
-                <span className="ml-2 align-middle rounded-full border border-line px-2 py-0.5 font-mono text-xs tracking-wide text-muted">
+                <span className="ml-2 align-middle rounded-full border border-line px-2 py-0.5 font-sans text-xs tracking-wide text-muted">
                   JP
                 </span>
               ) : null}
@@ -550,7 +550,7 @@ export function CardSheet({
               <p className="mt-1 text-sm text-muted">{japaneseSubtitle}</p>
             ) : null}
             <p className="mt-2 text-sm text-muted">
-              <span className="font-mono tabular-nums">{numberLabel}</span>
+              <span className="font-sans tabular-nums">{numberLabel}</span>
               {rarityName ? ` · ${rarityName}` : pending ? ' · …' : ''}
               {` · ${variantLabel(activeVariant)}`}
             </p>
@@ -561,7 +561,7 @@ export function CardSheet({
                 {headlineMxn == null && detail ? 'Sin precio' : money(headlineMxn)}
               </p>
               {change != null ? (
-                <p className={`mt-1 font-mono text-sm tabular-nums ${change >= 0 ? 'text-up' : 'text-down'}`}>
+                <p className={`mt-1 font-sans text-sm tabular-nums ${change >= 0 ? 'text-up' : 'text-down'}`}>
                   {change >= 0 ? '+' : ''}
                   {change.toFixed(1)}% · {range}
                 </p>
@@ -601,7 +601,7 @@ export function CardSheet({
             <div className="mx-auto grid aspect-[2.5/3.5] w-full max-w-[360px] place-items-center rounded-2xl bg-subtle px-4 text-center">
               <div>
                 <p className="font-display text-sm tracking-wide uppercase">{title}</p>
-                <p className="mt-1 font-mono text-xs text-accent-text tabular-nums">{numberLabel}</p>
+                <p className="mt-1 font-sans text-xs text-accent-text tabular-nums">{numberLabel}</p>
               </div>
             </div>
           )}
@@ -661,7 +661,7 @@ export function CardSheet({
                       type="button"
                       aria-pressed={activeVariant === item.id}
                       onClick={() => setVariantId(item.id)}
-                      className={`rounded-full border px-3 py-1.5 font-mono text-[12px] ${choiceClass(activeVariant === item.id)}`}
+                      className={`rounded-full border px-3 py-1.5 font-sans text-[12px] ${choiceClass(activeVariant === item.id)}`}
                     >
                       {variantLabel(item.id)}
                     </button>
@@ -684,7 +684,7 @@ export function CardSheet({
                     type="button"
                     aria-pressed={condition === item}
                     onClick={() => setCondition(item)}
-                    className={`rounded-full border px-3 py-1.5 font-mono text-[12px] ${choiceClass(condition === item)}`}
+                    className={`rounded-full border px-3 py-1.5 font-sans text-[12px] ${choiceClass(condition === item)}`}
                   >
                     {item}
                   </button>
@@ -802,7 +802,7 @@ export function CardSheet({
                   setGradingCompany(null)
                   setGrade(null)
                 }}
-                className={`rounded-full border px-2.5 py-1 font-mono text-[11px] ${choiceClass(gradingCompany == null)}`}
+                className={`rounded-full border px-2.5 py-1 font-sans text-[11px] ${choiceClass(gradingCompany == null)}`}
               >
                 Raw
               </button>
@@ -815,7 +815,7 @@ export function CardSheet({
                     setGradingCompany(company)
                     setGrade((current) => (gradingCompany === company && current ? current : gradesFor(company)[0] ?? '10'))
                   }}
-                  className={`rounded-full border px-2.5 py-1 font-mono text-[11px] ${choiceClass(gradingCompany === company)}`}
+                  className={`rounded-full border px-2.5 py-1 font-sans text-[11px] ${choiceClass(gradingCompany === company)}`}
                 >
                   {company}
                 </button>
@@ -888,7 +888,7 @@ export function CardSheet({
               ) : null}
             </div>
             {notice ? (
-              <p className={`mt-2 font-mono text-xs ${notice.startsWith('Sumada') || notice.startsWith('Guardada') || notice.startsWith('Agregada') ? 'text-up' : 'text-alert'}`}>
+              <p className={`mt-2 font-sans text-xs ${notice.startsWith('Sumada') || notice.startsWith('Guardada') || notice.startsWith('Agregada') ? 'text-up' : 'text-alert'}`}>
                 {notice}
               </p>
             ) : null}
@@ -916,7 +916,7 @@ export function CardSheet({
                 {caption?.secondary ? <span className="mt-0.5 block text-[11px] text-muted">{caption.secondary}</span> : null}
               </Detail>
               <Detail label="Número">
-                <span className="font-mono tabular-nums">{numberLabel}</span>
+                <span className="font-sans tabular-nums">{numberLabel}</span>
               </Detail>
               <Detail label="Rareza">{rarityName || (pending ? <Bone className="h-4 w-24" /> : '—')}</Detail>
               <Detail label="Idioma">{language}</Detail>
@@ -1029,7 +1029,7 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="font-mono text-[10px] tracking-wider text-muted uppercase">{label}</dt>
+      <dt className="font-sans text-[10px] tracking-wider text-muted uppercase">{label}</dt>
       <dd className="mt-1 text-paper">{children}</dd>
     </div>
   )
@@ -1039,7 +1039,7 @@ function PriceLine({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-line py-2 last:border-b-0">
       <dt className="text-sm text-muted">{label}</dt>
-      <dd className="font-mono text-sm text-paper tabular-nums">{value}</dd>
+      <dd className="font-sans text-sm text-paper tabular-nums">{value}</dd>
     </div>
   )
 }
@@ -1085,12 +1085,12 @@ function CardPlaySection({ play }: { play: CardPlay }) {
 function MoveList({ title, moves }: { title: string; moves: CardPlay['attacks'] }) {
   return (
     <div className="mt-3">
-      <p className="font-mono text-[10px] tracking-wider text-muted uppercase">{title}</p>
+      <p className="font-sans text-[10px] tracking-wider text-muted uppercase">{title}</p>
       <ul className="mt-2 space-y-2">
         {moves.map((move) => (
           <li key={`${title}-${move.name}`} className="text-sm text-paper">
             <span className="font-medium">{move.name}</span>
-            {move.damage ? <span className="ml-2 font-mono text-accent-text tabular-nums">{move.damage}</span> : null}
+            {move.damage ? <span className="ml-2 font-sans text-accent-text tabular-nums">{move.damage}</span> : null}
             {move.effect ? <p className="mt-0.5 text-muted">{formatCardEffectText(move.effect)}</p> : null}
           </li>
         ))}

@@ -263,7 +263,7 @@ export function TradePanel({ session }: { session: Session }) {
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-2">
-            <p className="font-mono text-[10px] tracking-[0.14em] text-muted uppercase">Condiciones</p>
+            <p className="font-sans text-[10px] tracking-[0.14em] text-muted uppercase">Condiciones</p>
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-2 text-[12px] text-muted">
                 Guía
@@ -577,11 +577,11 @@ function TradeColumn({
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-paper">
                 <span className="truncate">{line.name}</span>
-                <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-sans text-[10px] text-muted">
                   {line.language}
                 </span>
               </p>
-              <p className="mt-1 font-mono text-[11px] text-muted">
+              <p className="mt-1 font-sans text-[11px] text-muted">
                 {line.numberLabel || '—'} · {line.variantLabel}
                 {line.binderCardId ? ' · carpeta' : ''}
                 {line.photos.length > 0 ? ' · con fotos' : ''}
@@ -599,7 +599,7 @@ function TradeColumn({
                 >
                   −
                 </button>
-                <span className="min-w-5 text-center font-mono text-sm tabular-nums">{line.quantity}</span>
+                <span className="min-w-5 text-center font-sans text-sm tabular-nums">{line.quantity}</span>
                 <button
                   type="button"
                   aria-label={`Subir cantidad de ${line.name}`}
@@ -612,7 +612,7 @@ function TradeColumn({
                   aria-label={`Condición de ${line.name}`}
                   value={line.condition}
                   onChange={(event) => onCondition(line.key, event.target.value as CardCondition)}
-                  className="rounded-lg border border-line bg-subtle px-2 py-1 font-mono text-[12px] text-paper"
+                  className="rounded-lg border border-line bg-subtle px-2 py-1 font-sans text-[12px] text-paper"
                 >
                   {CONDITIONS.map((item) => (
                     <option key={item} value={item}>
@@ -699,7 +699,7 @@ function PercentPicker({ value, onChange }: { value: number; onChange: (value: n
             setCustomOn(false)
             onChange(item)
           }}
-          className="rounded-lg px-2 py-1 font-mono text-[11px]"
+          className="rounded-lg px-2 py-1 font-sans text-[11px]"
           style={pillStyle(!customOn && value === item)}
         >
           {item}%
@@ -709,7 +709,7 @@ function PercentPicker({ value, onChange }: { value: number; onChange: (value: n
         type="button"
         aria-pressed={customOn}
         onClick={() => setCustomOn(true)}
-        className="rounded-lg px-2 py-1 font-mono text-[11px]"
+        className="rounded-lg px-2 py-1 font-sans text-[11px]"
         style={pillStyle(customOn)}
       >
         Otro
@@ -725,7 +725,7 @@ function PercentPicker({ value, onChange }: { value: number; onChange: (value: n
             const numeric = Number(next.replace(',', '.'))
             if (Number.isFinite(numeric) && numeric > 0 && numeric <= 200) onChange(numeric)
           }}
-          className="w-16 border border-line bg-ink px-2 py-1 font-mono text-[12px] text-paper outline-none"
+          className="w-16 border border-line bg-ink px-2 py-1 font-sans text-[12px] text-paper outline-none"
         />
       ) : null}
     </div>
@@ -848,7 +848,7 @@ function CloseTradeDialog({
             className="mt-1 w-full border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
           />
         </label>
-        <p className="mt-3 font-mono text-[11px] text-muted">
+        <p className="mt-3 font-sans text-[11px] text-muted">
           Efectivo: tú das {money(trade.giveCashMxn)} · la otra persona da {money(trade.receiveCashMxn)}.
         </p>
         <label className="mt-3 block text-[11px] tracking-wider text-zinc-400 uppercase">
@@ -882,7 +882,7 @@ function CloseTradeDialog({
             </select>
           </label>
         ) : null}
-        {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
+        {error ? <p className="mt-3 font-sans text-xs text-alert">{error}</p> : null}
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button type="button" onClick={onClose} className="border border-line py-2 font-display tracking-wide uppercase">
             Cancelar

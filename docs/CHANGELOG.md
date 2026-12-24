@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Rendimiento sin cartas de precio cero, Perfil al día y «Más valiosas» nueva
+
+- **Bloque:** Perfil, Carpetas, Explorar, Cambios, Mercado, Escáner, docs.
+- **Resumen:** Una carta con costo y sin precio de referencia ya no baja `Rendimiento` ni `Ganancia / Pérdida`. El arreglo anterior solo descartaba precios nulos; la Energía Fuego 002/16 (`mee-002`) está en 0.02 EUR, que en pesos se redondea a `0`, y ese cero contaba como precio. Los dos lugares usan ahora `paidPerformance`, que exige costo y precio mayores que cero y avisa cuántas cartas quedaron fuera. En Carpetas, un precio que se redondea a cero se muestra como `Sin precio`. El resumen de Perfil sigue a la carpeta activa: agregar, editar o quitar una carta se ve al entrar, sin recargar, y antes de volver a leer espera a que termine de guardarse. Perfil estrena la tarjeta `Más valiosas`, la misma de cada carpeta: fila a todo el ancho, nombre sin mayúsculas forzadas, variante y condición en chips, total a la derecha y `×2` con precio por copia solo si hay más de una. Precios y metadatos de cartas pasan de monoespaciada a Inter con `tabular-nums`.
+- **Archivos:** `docs/CHANGELOG.md`, `src/App.tsx`, `src/context/activeBinder.tsx`, `src/features/binders/BinderBody.tsx`, `src/features/binders/TopCards.tsx`, `src/features/binders/activeBinder.test.ts`, `src/features/binders/binderPricing.ts`, `src/features/market/SealedCard.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/features/profile/ProfileSummary.tsx`, `src/features/profile/profileStats.test.ts`, `src/features/profile/profileStats.ts`, `src/features/profile/useProfileStats.ts`, `src/features/scanner/ScannerPanel.tsx`, `src/features/search/CardImage.tsx`, `src/features/search/CardSheet.tsx`, `src/features/search/ExploreGrid.tsx`, `src/features/search/PriceHistoryCard.tsx`, `src/features/trade/TradePanel.tsx`.
+
 ## 2026-12-24 — Entitlement de RevenueCat: `kardexia_pro`
 
 - **Bloque:** Supabase, Edge Functions, docs.

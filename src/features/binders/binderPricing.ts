@@ -65,6 +65,17 @@ export type BinderTotals = {
   efectivo: number
   quantity: number
   balance: number | null
+  /** Copias con costo pagado que quedan fuera de `balance` por no tener precio de referencia. */
+  unpriced: number
+}
+
+export type PaidPerformance = {
+  /** Lo pagado y lo que valen hoy, solo de las cartas que cuentan; null si no hay ninguna. */
+  paidMxn: number | null
+  valueMxn: number
+  gainMxn: number | null
+  gainPct: number | null
+  unpriced: number
 }
 
 export type BinderQuoteState = {
@@ -84,23 +95,62 @@ function asCondition(value: CardCondition | null): CardCondition {
   return 'NM'
 }
 
+/** Cero no es un precio: una carta de centavos se redondea a cero y parecería que no vale nada. */
+function positivePrice(value: number | null): number | null {
+  return value != null && value > 0 ? value : null
+}
+
+/**
+ * Rendimiento de las cartas con costo pagado y precio de referencia, los dos mayores que cero. Sin precio
+ * no se sabe si ganó o perdió: esas copias solo se cuentan aparte.
+ */
+export function paidPerformance(lines: PricedBinderLine[]): PaidPerformance {
+  let paidMxn = 0
+  let valueMxn = 0
+  let unpriced = 0
+  let counted = false
+  for (const line of lines) {
+    const paid = positivePrice(line.pricePaid)
+    if (paid == null) continue
+    const value = positivePrice(line.intercambio)
+    if (value == null) {
+      unpriced += line.quantity
+      continue
+    }
+    counted = true
+    paidMxn += paid * line.quantity
+    valueMxn += value * line.quantity
+  }
+  if (!counted) return { paidMxn: null, valueMxn: 0, gainMxn: null, gainPct: null, unpriced }
+  const gainMxn = valueMxn - paidMxn
+  return { paidMxn, valueMxn, gainMxn, gainPct: Math.round((gainMxn / paidMxn) * 100), unpriced }
+}
+
+export function unpricedNote(count: number): string {
+  return count === 1
+    ? '1 carta sin precio de referencia excluida del rendimiento.'
+    : `${count} cartas sin precio de referencia excluidas del rendimiento.`
+}
+
+/** Las de mayor valor total, contando todas las copias. */
+export function topBinderLines(lines: PricedBinderLine[], limit = 5): PricedBinderLine[] {
+  return lines
+    .filter((line) => positivePrice(line.intercambio) != null)
+    .sort((a, b) => (b.intercambio ?? 0) * b.quantity - (a.intercambio ?? 0) * a.quantity)
+    .slice(0, limit)
+}
+
 export function sumBinderLines(lines: PricedBinderLine[]): BinderTotals {
   let intercambio = 0
   let efectivo = 0
   let quantity = 0
-  let balance = 0
-  let paid = false
   for (const line of lines) {
     quantity += line.quantity
     intercambio += (line.intercambio ?? 0) * line.quantity
     efectivo += (line.efectivo ?? 0) * line.quantity
-    // Sin precio de referencia no se sabe si ganó o perdió.
-    if (line.pricePaid != null && line.intercambio != null) {
-      paid = true
-      balance += (line.intercambio - line.pricePaid) * line.quantity
-    }
   }
-  return { intercambio, efectivo, quantity, balance: paid ? balance : null }
+  const { gainMxn, unpriced } = paidPerformance(lines)
+  return { intercambio, efectivo, quantity, balance: gainMxn, unpriced }
 }
 
 function displayName(
@@ -145,8 +195,8 @@ export function lineFrom(
     language,
   })
   const graded = card.grading_company && card.graded_value_mxn != null ? card.graded_value_mxn : null
-  const intercambio = graded ?? quote.intercambio
-  const efectivo = graded == null ? quote.efectivo : Math.round(graded * 0.85)
+  const intercambio = positivePrice(graded ?? quote.intercambio)
+  const efectivo = intercambio == null ? null : graded == null ? quote.efectivo : Math.round(graded * 0.85)
   return {
     id: card.id,
     cardId: card.card_id,

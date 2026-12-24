@@ -586,6 +586,7 @@ function AppShell() {
                         setWatchlistRequest((value) => value + 1)
                         navigateTab('carpetas')
                       }}
+                      onOpenCard={openPreview}
                     />
                   </div>
                 ) : null}
@@ -703,6 +704,7 @@ function ProfileTab({
   onGo: (tab: 'carpetas' | 'cambios' | 'mercado') => void
   onScan: () => void
   onWatchlist: () => void
+  onOpenCard: (preview: CardPreview) => void
 }) {
   const { refreshSeller } = useMarketIntent()
   const { visible } = props

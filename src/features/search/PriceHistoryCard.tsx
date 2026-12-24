@@ -67,7 +67,7 @@ export function PriceHistoryCard({
               type="button"
               aria-pressed={range === item.id}
               onClick={() => onRange(item.id)}
-              className={`min-h-9 rounded-full px-2.5 py-1 font-mono text-[11px] ${
+              className={`min-h-9 rounded-full px-2.5 py-1 font-sans text-[11px] ${
                 range === item.id ? 'bg-lime font-bold text-accent-fg' : 'text-paper hover:bg-subtle-hover'
               }`}
             >
@@ -91,7 +91,7 @@ export function PriceHistoryCard({
         <PriceChart points={shown} currency={currency} fx={fx} format={format} />
       ) : null}
       {status === 'ready' && current != null && shown.length >= 2 ? (
-        <p className="mt-2 text-right font-mono text-[11px] text-muted tabular-nums">Hoy {format(currentMxn)}</p>
+        <p className="mt-2 text-right font-sans text-[11px] text-muted tabular-nums">Hoy {format(currentMxn)}</p>
       ) : null}
     </section>
   )
@@ -257,8 +257,8 @@ function PriceChart({
             transform: 'translateX(-50%)',
           }}
         >
-          <p className="font-mono text-[10px] text-muted">{fullDate(active.point.recordedAt)}</p>
-          <p className="font-mono text-sm tabular-nums">{format(active.point.mxn)}</p>
+          <p className="font-sans text-[10px] text-muted">{fullDate(active.point.recordedAt)}</p>
+          <p className="font-sans text-sm tabular-nums">{format(active.point.mxn)}</p>
         </div>
       ) : null}
     </div>

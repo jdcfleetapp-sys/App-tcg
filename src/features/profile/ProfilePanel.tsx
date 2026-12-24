@@ -10,15 +10,16 @@ import {
 } from '../../services/profile'
 import { accountName } from '../../lib/accountName'
 import { trustedAvatarUrl } from '../../lib/trustedAvatar'
+import type { CardPreview } from '../search/cardPreview'
 import { SubscriptionPanel, useSubscription } from '../subscription'
 import { AnnouncementsAdmin } from './AnnouncementsAdmin'
 import { ApplicationsAdmin } from './ApplicationsAdmin'
 import { ProAdmin } from './ProAdmin'
 import { ProfileSettings } from './ProfileSettings'
 import { ProfileSummary } from './ProfileSummary'
-import { loadProfileStats, type ProfileStats } from './profileStats'
 import { formatDay, SellerSection } from './SellerSection'
 import { StatsAdmin } from './StatsAdmin'
+import { useProfileStats } from './useProfileStats'
 
 type AdminSection = 'solicitudes' | 'estadisticas' | 'avisos' | 'cuentas-pro'
 export type ProfileSection = 'resumen' | 'suscripcion' | 'vendedor' | 'ajustes' | AdminSection
@@ -45,6 +46,7 @@ export function ProfilePanel({
   onGo,
   onScan,
   onWatchlist,
+  onOpenCard,
   onSellerChange,
   onProfile,
 }: {
@@ -59,6 +61,7 @@ export function ProfilePanel({
   onGo: (tab: 'carpetas' | 'cambios' | 'mercado') => void
   onScan: () => void
   onWatchlist: () => void
+  onOpenCard: (preview: CardPreview) => void
   onSellerChange: () => void
   /** El perfil recién leído o guardado, para la barra superior. */
   onProfile: (profile: MyProfile) => void
@@ -72,9 +75,8 @@ export function ProfilePanel({
   const section = allowed ? chosen : 'resumen'
   const [profile, setProfile] = useState<MyProfile | null>(null)
   const [application, setApplication] = useState<SellerApplication | null>(null)
-  const [stats, setStats] = useState<ProfileStats | null>(null)
+  const { stats, error: statsError } = useProfileStats(userId, visible)
   const [error, setError] = useState<string | null>(null)
-  const [statsError, setStatsError] = useState<string | null>(null)
   const [avatarBusy, setAvatarBusy] = useState(false)
 
   const loadAccount = useCallback(async () => {
@@ -93,23 +95,12 @@ export function ProfilePanel({
   // Al volver a la pestaña se actualiza: pudo cambiar una carpeta o llegar una aprobación.
   useEffect(() => {
     if (!visible || !userId) return
-    let live = true
     void loadAccount()
-    setStatsError(null)
-    void loadProfileStats((next) => {
-      if (live) setStats(next)
-    }).catch((reason: unknown) => {
-      if (live) setStatsError(reason instanceof Error ? reason.message : 'No pude calcular tu colección.')
-    })
-    return () => {
-      live = false
-    }
   }, [visible, userId, loadAccount])
 
   useEffect(() => {
     setProfile(null)
     setApplication(null)
-    setStats(null)
   }, [userId])
 
   if (!session || !userId) {
@@ -265,6 +256,7 @@ export function ProfilePanel({
             onGo={onGo}
             onScan={onScan}
             onWatchlist={onWatchlist}
+            onOpenCard={onOpenCard}
             onStore={() => onSection('vendedor')}
           />
         ) : null}

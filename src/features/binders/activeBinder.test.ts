@@ -124,6 +124,20 @@ describe('guardar una carta que falla', () => {
   })
 })
 
+it('whenSaved espera a que se guarden las ediciones, aunque alguna falle', async () => {
+  const store = await open()
+  const saving = deferred<void>()
+  api.patchBinderCard.mockReturnValue(saving.promise)
+  const edit = store.changeCardQuantity('a1', 9).catch(() => undefined)
+  let saved = false
+  const wait = store.whenSaved().then(() => (saved = true))
+  await new Promise((done) => setTimeout(done, 5))
+  expect(saved).toBe(false)
+  saving.reject(new Error('sin red'))
+  await Promise.all([edit, wait])
+  expect(saved).toBe(true)
+})
+
 describe('al cerrar un cambio', () => {
   it('trae las cantidades nuevas sin vaciar la pantalla y avisa para rehacer los resúmenes', async () => {
     const store = await open()

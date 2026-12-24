@@ -108,20 +108,20 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
           )}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
+              <span className="rounded-full border border-line px-2 py-0.5 font-sans text-[10px] text-muted">
                 {product.language}
               </span>
               {isHotDeal(product) ? (
-                <span className="rounded-full bg-lime px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">Hot</span>
+                <span className="rounded-full bg-lime px-2 py-0.5 font-sans text-[10px] font-semibold text-accent-fg">Hot</span>
               ) : null}
               {listing ? <StoreBadge listing={listing} /> : null}
               {product.sellerBadge ? (
-                <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted">
+                <span className="rounded-full border border-line px-2 py-0.5 font-sans text-[10px] text-muted">
                   {product.sellerBadge}
                 </span>
               ) : null}
               {!product.inStock ? (
-                <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-alert">Agotado</span>
+                <span className="rounded-full border border-line px-2 py-0.5 font-sans text-[10px] text-alert">Agotado</span>
               ) : null}
             </div>
             <h3
@@ -151,7 +151,7 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
               <p className="mt-1 text-xs text-muted tabular-nums">MSRP {moneyMxn(product.msrpMxn)}</p>
             ) : null}
             {vsMsrp != null ? (
-              <p className={`mt-0.5 font-mono text-[11px] tabular-nums ${vsMsrp <= 0 ? 'text-up' : 'text-down'}`}>
+              <p className={`mt-0.5 font-sans text-[11px] tabular-nums ${vsMsrp <= 0 ? 'text-up' : 'text-down'}`}>
                 {vsMsrp > 0 ? `+${vsMsrp}%` : `${vsMsrp}%`}
               </p>
             ) : null}

@@ -821,7 +821,7 @@ function TrayCard({
             <>
               <span className="line-clamp-2 text-sm leading-tight">{number ? `${name} • ${number}` : name}</span>
               {hit?.setName ? <span className="mt-0.5 block truncate text-[10px] text-white/70">{hit.setName}</span> : null}
-              <span className="mt-1 block font-mono text-[11px] text-lime">{formatDisplayAmount(item.priceMxn, currency, fx)}</span>
+              <span className="mt-1 block font-sans text-[11px] text-lime tabular-nums">{formatDisplayAmount(item.priceMxn, currency, fx)}</span>
             </>
           )}
           {item.status === 'ready' ? <LanguageBadge language={item.language} tone="tray" /> : null}

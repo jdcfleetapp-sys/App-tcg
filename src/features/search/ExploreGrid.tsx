@@ -227,11 +227,11 @@ export function ExploreGrid({
                 </span>
                 <div className="p-3">
                   <p className="line-clamp-1 font-display text-[15px] leading-tight tracking-wide uppercase sm:text-base">{card.name}</p>
-                  {number ? <p className="mt-1.5 font-mono text-[12px] text-accent-text tabular-nums">{number}</p> : null}
+                  {number ? <p className="mt-1.5 font-sans text-[12px] text-accent-text tabular-nums">{number}</p> : null}
                   <p className={`line-clamp-1 text-[13px] text-muted ${number ? '' : 'mt-1.5'}`}>
                     {card.setName}
                     {imageLang === 'JP' ? (
-                      <span className="ml-1.5 rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">JP</span>
+                      <span className="ml-1.5 rounded-full border border-line px-1.5 py-0.5 font-sans text-[10px] text-muted">JP</span>
                     ) : null}
                   </p>
                   <p className="mt-1.5 text-base font-bold text-paper tabular-nums sm:text-lg">
@@ -328,7 +328,7 @@ function QuickCopy({
           +
         </button>
       )}
-      {error ? <p className="mt-1 max-w-32 bg-surface px-1 font-mono text-[10px] text-alert">{error}</p> : null}
+      {error ? <p className="mt-1 max-w-32 bg-surface px-1 font-sans text-[10px] text-alert">{error}</p> : null}
     </div>
   )
 }
