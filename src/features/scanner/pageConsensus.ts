@@ -8,6 +8,7 @@ import {
   hydrateMatch,
   isAnniversarySet,
   isClassicSet,
+  judgeHits,
   loadSetAbbreviation,
   loadSetNameHits,
   matchNamesInSet,
@@ -18,6 +19,7 @@ import {
   type ScanMatch,
   type ScanRead,
 } from './matchScan'
+import { isRuledOut } from './traits'
 
 export type PageCard = { read: ScanRead; match: ScanMatch }
 type Year = 30 | 25
@@ -31,6 +33,8 @@ const YEAR_SETS: Record<Year, string[]> = { 30: ['30th', '30th-c'], 25: ['cel25'
 const PRINTED_TOTALS: Record<string, number[]> = { '30th': [128, 161], '30th-c': [30], cel25: [25], cel25cc: [25] }
 
 const siblingOf = (year: Year): Year => (year === 30 ? 25 : 30)
+
+const hasOwnEvidence = (read: ScanRead) => read.hp != null || Boolean(read.firstAttack || read.artStyle)
 
 /** `30th` y `30th-c` llevan el mismo sello: cuentan juntas. */
 function familyOf(setId: string): string {
@@ -133,16 +137,37 @@ export function dominantSets(cards: PageCard[], catalog: AnniversaryCards | null
     .map((sets) => ({ sets, count: [...sets.values()].reduce((sum, count) => sum + count, 0) }))
     .sort((left, right) => right.count - left.count)
   const [first, second] = ranked
-  if (!first || first.count < MIN_VOTES || first.count * 2 < cards.length || second?.count === first.count) return []
+  if (!first || first.count < MIN_VOTES || first.count * 2 < cards.length || second?.count === first.count) return sharedSet(cards)
   return [...first.sets].sort((left, right) => right[1] - left[1]).map(([setId]) => setId)
+}
+
+const MIN_SHARED_NAMES = 4
+
+/**
+ * Sin votos claros, la expansión que tiene a casi todos los Pokémon de la hoja. Cuenta nombres distintos: nueve
+ * Dittos no dicen nada de su set. Una carta confirmada solo cuenta para el suyo.
+ */
+function sharedSet(cards: PageCard[]): string[] {
+  const byName = new Map<string, Set<string>>()
+  for (const { read, match } of cards) {
+    if (!read.name || read.repeated || !match.setIds?.length) continue
+    const sets = match.confidence === 'high' && match.selected ? [match.selected.setId] : match.setIds
+    byName.set(read.name.toLowerCase(), new Set([...(byName.get(read.name.toLowerCase()) ?? []), ...sets]))
+  }
+  const count = new Map<string, number>()
+  for (const sets of byName.values()) for (const setId of sets) count.set(setId, (count.get(setId) ?? 0) + 1)
+  const [first, second] = [...count].sort((left, right) => right[1] - left[1])
+  if (!first || first[1] < MIN_SHARED_NAMES || first[1] * 4 < byName.size * 3 || first[1] - (second?.[1] ?? 0) < 2) return []
+  return [first[0]]
 }
 
 /**
  * Lleva al set de la página las cartas dudosas, que por el brillo cayeron en otra expansión, y las que leyeron
- * el sello del aniversario hermano. Una carta cuyo número y denominador existen en otro set no cambia. Null
- * donde no hay nada que cambiar.
+ * el sello del aniversario hermano. Es solo un desempate: una carta cuyo número existe en otro set, o cuyos PS,
+ * ataque, mecánica o borde no son de la carta de ese set, no cambia. Null donde no hay nada que cambiar.
  */
-export async function settleSets(cards: PageCard[]): Promise<(ScanMatch | null)[]> {
+export async function settleSets(page: PageCard[]): Promise<(ScanMatch | null)[]> {
+  const cards = page.map(({ read, match }) => ({ read: match.read ?? read, match }))
   const catalog = cards.some(({ read }) => anniversaryOf(read.stamp)) ? await loadAnniversaryCards() : null
   const setIds = dominantSets(cards, catalog)
   if (setIds.length === 0) return cards.map(() => null)
@@ -187,20 +212,24 @@ export async function settleSets(cards: PageCard[]): Promise<(ScanMatch | null)[
         if (hits.length === 0) return null
         // El denominador del otro aniversario se respeta si esa carta existe con ese número (Lunala 15/25, no 9/25).
         const explicit = !read.unsure && read.totalInSet != null && printExists(read, matchNamesInSet(catalog[stampYear], read.name))
-        if (explicit && !stampMisread) return null
-        const ranked = await rankForPage(hits, read)
-        if (explicit && selected) {
-          const options = ranked.slice(0, PAGE_CHOICES)
-          return hydrateMatch({ selected, confidence: 'review', candidates: [selected, ...options, ...rest([selected, ...options], match)].slice(0, 12) })
-        }
-        return settle(ranked, read, match)
+        const own = selected ? (await judgeHits(read, [selected]))[0]!.verdict : null
+        // `5/25` solo se queda en Celebrations si además se ve como ella: en esta hoja el lector ya inventó ese total.
+        if (explicit && own && !isRuledOut(own) && (stampMisread ? own.hp === true && own.attack !== false : true)) return null
+        const possible = await possibleHere(hits, read)
+        if (possible.length === 0) return null
+        return settle(await rankForPage(possible, read), read, match)
       }
 
       if (match.confidence === 'high' || read.stamp) return null
       if (selected && setIds.includes(selected.setId)) return null
       if (belongsElsewhere(read, selected)) return null
-      const hits = (await loadSetNameHits(read.name, setIds).catch(() => [])).map(label)
+      const hits = await possibleHere((await loadSetNameHits(read.name, setIds).catch(() => [])).map(label), read)
       if (hits.length === 0) return null
+      // Sus propios rasgos señalan mejor a la que ya tiene que a cualquiera de este set.
+      if (selected && hasOwnEvidence(read)) {
+        const [own, ...here] = await Promise.all([judgeHits(read, [selected]), judgeHits(read, hits)]).then(([mine, theirs]) => [mine[0]!, ...theirs])
+        if (own.verdict.score > here[0]!.verdict.score && own.verdict.conflicts.length === 0) return null
+      }
       // Un número legible que existe en otra expansión y no en la de la página también es evidencia.
       const inPage = hits.some((hit) => sameCollectorNumber(hit.localId, read.number ?? ''))
       if (!inPage && !read.unsure && read.number && selected && sameCollectorNumber(selected.localId, read.number)) return null
@@ -208,11 +237,18 @@ export async function settleSets(cards: PageCard[]): Promise<(ScanMatch | null)[
     }),
   )
 
-  /** Primero la del número leído; si no hay, las que aún no salieron en la página, por PS y rareza. */
+  /** Las de este set que pueden ser la carta: sin otros PS, otra mecánica ni otra época. */
+  async function possibleHere(hits: CardHit[], read: ScanRead): Promise<CardHit[]> {
+    const judged = await judgeHits(read, hits)
+    return hits.filter((hit) => !isRuledOut(judged.find((item) => item.hit.id === hit.id)!.verdict))
+  }
+
+  /** Primero la del número leído; si no hay, las que aún no salieron en la página, por PS, ataque y arte. */
   async function rankForPage(hits: CardHit[], read: ScanRead): Promise<CardHit[]> {
     const numbered = numberedHit(hits, read)
     const freeFirst = [...hits.filter((hit) => !taken.has(hit.id)), ...hits.filter((hit) => taken.has(hit.id))]
-    return numbered ? [numbered, ...freeFirst.filter((hit) => hit !== numbered)] : rankByHints(freeFirst, read)
+    if (numbered) return [numbered, ...freeFirst.filter((hit) => hit !== numbered)]
+    return hasOwnEvidence(read) ? (await judgeHits(read, freeFirst)).map(({ hit }) => hit) : rankByHints(freeFirst, read)
   }
 
   function numberedHit(hits: CardHit[], read: ScanRead): CardHit | undefined {

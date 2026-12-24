@@ -44,6 +44,9 @@ import {
 } from './scanBatch'
 import { joinSuffix, matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanMatch, type ScanRead } from './matchScan'
 import { ScanSearch } from './ScanSearch'
+import { savedScanMode, saveScanMode, type ScanMode } from './scanMode'
+import { dropPhoto, keepOnlyPhotos, keepPhoto, livePhoto, recallPhotos } from './scanPhotos'
+import { cleanArtStyle, cleanBorder, cleanMechanic } from './traits'
 import { CARD_COOLDOWN_MS, createShutter, MAX_PENDING_PAGES, PAGE_COOLDOWN_MS, type Shutter } from './shutter'
 import { settleSets, type PageCard as SettledCard } from './pageConsensus'
 
@@ -60,7 +63,6 @@ const QUOTA_MESSAGE = 'Se agotaron las lecturas de hoy. El escaneo automático s
 const PAGE_LOOKUPS = 3
 
 type Screen = 'camera' | 'review'
-type ScanMode = 'card' | 'page'
 type PageCard = { read: ScanRead; box: unknown }
 
 type Quote = { rarity: string; priceMxn: number | null; variants: VariantChoice[]; variant: string }
@@ -83,10 +85,12 @@ export function ScannerPanel({
   const trackRef = useRef<MediaStreamTrack | null>(null)
   const recentAutoIds = useRef<Map<string, number>>(new Map())
   const focusTimer = useRef(0)
-  const [items, setItems] = useState<ScanItem[]>(recallScanBatch)
+  const [items, setItems] = useState<ScanItem[]>(() => recallScanBatch().map((item) => ({ ...item, previewUrl: livePhoto(item.id) ?? '' })))
   const [screen, setScreen] = useState<Screen>(() => (items.length > 0 ? 'review' : 'camera'))
   const [auto, setAuto] = useState(false)
-  const [mode, setMode] = useState<ScanMode>('card')
+  const [mode, setMode] = useState<ScanMode>(savedScanMode)
+  /** La foto de `1 carta` traía varias: se ofrece cambiar de modo sin interrumpir. */
+  const [suggestPage, setSuggestPage] = useState(false)
   /** Se está tomando la foto o acaba de tomarse. */
   const [shutterBusy, setShutterBusy] = useState(false)
   /** Hojas enviadas que aún no devuelven sus cartas. */
@@ -109,9 +113,9 @@ export function ScannerPanel({
   const [trayOpen, setTrayOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
-  const page = mode === 'page'
-  const modeRef = useRef(mode)
-  modeRef.current = mode
+  // El modo guardado solo aplica con PRO; mientras se confirma el plan, la cámara sirve para una carta.
+  const page = mode === 'page' && pro
+  const tunedForPage = useRef(false)
   const fxRef = useRef(fx)
   const langRef = useRef(cardLang)
   fxRef.current = fx
@@ -172,12 +176,27 @@ export function ScannerPanel({
     if (screen !== 'camera' || !auto) setAwaitingSwap(false)
   }, [auto, screen])
 
-  useEffect(
-    () => () => {
-      itemsRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
-    },
-    [],
-  )
+  // Un lote recuperado vuelve sin fotos: se buscan las que este dispositivo guardó.
+  useEffect(() => {
+    let active = true
+    const missing = itemsRef.current.filter((item) => !item.previewUrl).map((item) => item.id)
+    void keepOnlyPhotos(itemsRef.current.map((item) => item.id))
+    if (missing.length > 0) {
+      void recallPhotos(missing).then((photos) => {
+        if (active) setItems((current) => current.map((item) => ({ ...item, previewUrl: item.previewUrl || (photos.get(item.id) ?? '') })))
+      })
+    }
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const track = trackRef.current
+    if (!cameraReady || !track || tunedForPage.current === page) return
+    tunedForPage.current = page
+    void retuneCamera(track, page)
+  }, [cameraReady, page])
 
   useEffect(() => {
     if (screen !== 'camera') return
@@ -212,7 +231,7 @@ export function ScannerPanel({
           } catch {
             // El teléfono no aceptó el enfoque continuo.
           }
-          if (modeRef.current === 'page') await applyResolution(track, true).catch(() => undefined)
+          tunedForPage.current = false
         }
         video!.srcObject = stream
         video!.muted = true
@@ -308,6 +327,7 @@ export function ScannerPanel({
     const frame = frameRef.current
     if (!video || !frame || !cameraReady || !shutter.ready()) return
     setTrayOpen(false)
+    setSuggestPage(false)
     if (page) {
       await readPage(() => capturePage(video, frame))
       return
@@ -332,7 +352,7 @@ export function ScannerPanel({
       shot = await shutter.shoot(CARD_COOLDOWN_MS, async () => {
         navigator.vibrate?.(25)
         const taken = await capture()
-        setItems((current) => [...current, { ...blankItem(id, taken.previewUrl, langRef.current), scanGroupId: id }])
+        setItems((current) => [...current, { ...blankItem(id, keepPhoto(id, taken.photo), langRef.current), scanGroupId: id }])
         return taken
       })
     } catch (error) {
@@ -341,7 +361,8 @@ export function ScannerPanel({
     }
     if (!shot) return
     try {
-      const read = await scanCard(shot.cardBase64, shot.cornerBase64)
+      const { read, cardsVisible } = await scanCard(shot.cardBase64, shot.cornerBase64)
+      if (cardsVisible >= 2) setSuggestPage(true)
       console.info('[scan-card]', { stamp: read.stamp, name: read.name, number: read.number, totalInSet: read.totalInSet, language: read.language })
       showRemaining(read)
       await resolveRead(id, read, source)
@@ -387,7 +408,7 @@ export function ScannerPanel({
     if (itemsRef.current.find((item) => item.id === id)?.chosen) return
     patchItem(id, {
       status: 'ready',
-      read,
+      read: matched.read ? { ...read, name: matched.read.name } : read,
       candidates: matched.candidates,
       selectedId: matched.selected?.id ?? null,
       confidence: matched.confidence,
@@ -417,27 +438,28 @@ export function ScannerPanel({
         setNotice('')
         countPage(1)
         const taken = await capture()
-        setItems((current) => [...current, { ...blankItem(pageId, taken.previewUrl, langRef.current), ...group }])
+        setItems((current) => [...current, { ...blankItem(pageId, keepPhoto(pageId, taken.photo), langRef.current), ...group }])
         return taken
       })
       if (!shot) return
-      const result = await scanPage(shot.pageBase64)
+      const result = await scanPage(shot.pageBase64, shot.size)
       showRemaining(result)
       // Quitó la foto del lote mientras se analizaba.
       if (!itemsRef.current.some((item) => item.id === pageId)) return
       const reads = settlePage(result.cards.map((card) => card.read))
       const found = await Promise.all(
-        result.cards.map(async (card, index) => ({
-          read: reads[index]!,
-          item: { ...blankItem(newItemId(), await cropFromPage(shot.canvas, card.box), langRef.current), ...group, read: reads[index]! },
-        })),
+        result.cards.map(async (card, index) => {
+          const id = newItemId()
+          const photo = keepPhoto(id, await cropFromPage(shot.canvas, card.box))
+          return { read: reads[index]!, item: { ...blankItem(id, photo, langRef.current), ...group, read: reads[index]! } }
+        }),
       )
       // Deshizo la toma mientras se recortaban las cartas.
       if (!itemsRef.current.some((item) => item.id === pageId)) {
-        found.forEach(({ item }) => URL.revokeObjectURL(item.previewUrl))
+        found.forEach(({ item }) => dropPhoto(item.id))
         return
       }
-      URL.revokeObjectURL(shot.previewUrl)
+      dropPhoto(pageId)
       setItems((current) => replaceWithCards(current, pageId, found.map((entry) => entry.item)))
       setNotice(`${found.length === 1 ? 'Encontré 1 carta' : `Encontré ${found.length} cartas`}. Compáralas con tu página antes de guardar.`)
       const settled: (SettledCard & { id: string })[] = []
@@ -479,6 +501,7 @@ export function ScannerPanel({
   }
 
   function changeMode(next: ScanMode) {
+    setSuggestPage(false)
     if (next === 'page' && !pro) {
       setOfferPro(true)
       return
@@ -486,9 +509,8 @@ export function ScannerPanel({
     setOfferPro(false)
     setNotice('')
     setMode(next)
+    saveScanMode(next)
     if (next === 'page') setAuto(false)
-    const track = trackRef.current
-    if (track) void retuneCamera(track, next === 'page')
   }
 
   /** Cambiar la resolución puede soltar el enfoque y la linterna: se vuelven a pedir. */
@@ -545,17 +567,14 @@ export function ScannerPanel({
   }
 
   function dropItem(id: string) {
-    setItems((current) => {
-      const target = current.find((item) => item.id === id)
-      if (target) URL.revokeObjectURL(target.previewUrl)
-      return current.filter((item) => item.id !== id)
-    })
+    dropPhoto(id)
+    setItems((current) => current.filter((item) => item.id !== id))
     if (detailId === id) setDetailId(null)
   }
 
   function undoLastScan() {
     if (!lastGroup) return
-    items.filter((item) => item.scanGroupId === lastGroup.id).forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    items.filter((item) => item.scanGroupId === lastGroup.id).forEach((item) => dropPhoto(item.id))
     setItems((current) => withoutScanGroup(current, lastGroup.id))
     recentAutoIds.current.clear()
     setNotice('')
@@ -712,12 +731,22 @@ export function ScannerPanel({
       <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" playsInline muted autoPlay />
       {/* El marco vive entre el encabezado y los controles: nada lo tapa mientras la bandeja está cerrada. */}
       <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+3.75rem)] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+12rem)] flex flex-col items-center justify-center px-4">
-        <div className="z-10 mb-2 flex max-w-[92vw] flex-col items-center gap-1 text-center text-[11px]">
+        <div className={`z-10 flex max-w-[92vw] ${page ? 'mb-4' : 'mb-2'} flex-col items-center gap-1 text-center text-[11px]`}>
           {shutterLocked ? (
             <p className="flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1 text-white" role="status">
               <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />
               {page ? 'Procesando hoja…' : 'Procesando carta…'}
             </p>
+          ) : suggestPage && !page && (pro || canBuy) ? (
+            <button
+              type="button"
+              onClick={() => changeMode('page')}
+              className="pointer-events-auto flex min-h-9 items-center gap-2 rounded-full bg-black/80 px-3 text-white"
+              role="status"
+            >
+              Hay varias cartas en la foto
+              <span className="rounded-full bg-lime px-2 py-0.5 font-medium text-accent-fg">Usar Página</span>
+            </button>
           ) : notice ? (
             <p className="rounded-2xl bg-black/70 px-3 py-1 text-[#ffb4a4]" role="alert">
               {notice}
@@ -734,14 +763,24 @@ export function ScannerPanel({
             </p>
           )}
           {page ? (
-            <p className="max-w-[19rem] text-balance text-white/70">Para Full Arts con brillo intenso, inclina un poco la carpeta o usa 1 carta.</p>
+            <p className="max-w-[19rem] text-balance text-white/70 [@media(max-height:700px)]:hidden">Para Full Arts con brillo intenso, inclina un poco la carpeta o usa 1 carta.</p>
           ) : null}
         </div>
         <div
           ref={frameRef}
           onPointerDown={tapToFocus}
-          className={`pointer-events-auto relative aspect-[2.5/3.5] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] ${page ? 'w-[min(94vw,40dvh,calc((100dvh-22rem)/1.4))]' : 'h-[min(54dvh,430px,calc(100dvh-20rem))] max-w-[86vw]'}`}
+          className={`pointer-events-auto relative aspect-[2.5/3.5] rounded-[1.25rem] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] ${page ? 'w-[min(94vw,calc((100dvh-21rem)/1.4))] [@media(max-height:700px)]:w-[min(94vw,calc((100dvh-19rem)/1.4))]' : 'h-[min(54dvh,430px,calc(100dvh-20rem))] max-w-[86vw]'}`}
         >
+          {page ? (
+            <>
+              <span className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 overflow-hidden rounded-[1.25rem] border border-white/35" data-page-grid aria-hidden>
+                {Array.from({ length: 9 }, (_, index) => (
+                  <span key={index} className={`border-white/20 ${index % 3 < 2 ? 'border-r' : ''} ${index < 6 ? 'border-b' : ''}`} />
+                ))}
+              </span>
+              <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-lime px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.14em] text-accent-fg">PÁGINA</span>
+            </>
+          ) : null}
           <span className="absolute top-2 left-2 h-7 w-7 rounded-tl-lg border-t-2 border-l-2" style={{ borderColor: tone }} />
           <span className="absolute top-2 right-2 h-7 w-7 rounded-tr-lg border-t-2 border-r-2" style={{ borderColor: tone }} />
           <span className="absolute bottom-2 left-2 h-7 w-7 rounded-bl-lg border-b-2 border-l-2" style={{ borderColor: tone }} />
@@ -764,6 +803,7 @@ export function ScannerPanel({
           type="button"
           onClick={() => {
             forgetScanBatch()
+            void keepOnlyPhotos([])
             onClose()
           }}
           className="grid h-10 w-10 place-items-center rounded-full bg-black/45 text-xl" aria-label="Salir del escáner">
@@ -940,6 +980,7 @@ function TrayCard({
             className="h-16 w-11 rounded-md object-cover"
             lang={item.language}
             imageMarket={hit?.imageMarket}
+            placeholder
           />
         )}
         <span className="min-w-0 flex-1">
@@ -1024,7 +1065,7 @@ function ScanDetail({
             {item.previewUrl ? (
               <img src={item.previewUrl} alt="Tu foto" className="aspect-[2.5/3.5] w-full rounded-xl object-cover" />
             ) : (
-              <div className="grid aspect-[2.5/3.5] w-full place-items-center rounded-xl bg-subtle text-xs text-muted">Sin foto</div>
+              <div className="grid aspect-[2.5/3.5] w-full place-items-center rounded-xl border border-dashed border-line bg-subtle px-3 text-center text-xs text-muted">Este dispositivo ya no guarda la foto de esta carta.</div>
             )}
             <figcaption className="mt-1 text-center font-mono text-[10px] tracking-wide text-muted uppercase">Tu foto</figcaption>
           </figure>
@@ -1038,6 +1079,7 @@ function ScanDetail({
               lang={item.language}
               imageMarket={hit?.imageMarket}
               size="high"
+              placeholder
             />
             <figcaption className="mt-1 text-center font-mono text-[10px] tracking-wide text-muted uppercase">Coincidencia</figcaption>
           </figure>
@@ -1067,6 +1109,7 @@ function ScanDetail({
                 className="aspect-[2.5/3.5] w-full rounded-lg object-cover"
                 lang={item.language}
                 imageMarket={candidate.imageMarket}
+                placeholder
               />
               <span className="mt-1 block truncate text-[11px]">{candidate.name}</span>
               <span className="block truncate font-mono text-[10px] text-muted">{candidate.setName}</span>
@@ -1265,7 +1308,7 @@ function LanguageBadge({ language, tone = 'sheet' }: { language: CardLanguage; t
     <span
       className={
         tone === 'tray'
-          ? 'mt-1 inline-block rounded-full border border-white/25 px-1.5 py-0.5 font-mono text-[10px] tracking-wide text-white/80'
+          ? 'mt-1 mr-1 inline-block rounded-full border border-white/25 px-1.5 py-0.5 font-mono text-[10px] tracking-wide text-white/80'
           : 'mt-1 inline-block rounded-full border border-line px-1.5 py-0.5 font-mono text-[10px] tracking-wide text-muted'
       }
     >
@@ -1298,7 +1341,7 @@ function scanErrorMessage(error: unknown, fallback: string): string {
   return message || fallback
 }
 
-async function scanCard(cardImageBase64: string, cornerImageBase64: string): Promise<ScanRead> {
+async function scanCard(cardImageBase64: string, cornerImageBase64: string): Promise<{ read: ScanRead; cardsVisible: number }> {
   const { data, error } = await supabase.functions.invoke('scan-card', {
     body: { cardImageBase64, cornerImageBase64 },
   })
@@ -1308,12 +1351,12 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
   }
   const body = data as ScanBody
   if (body?.error) throw new Error(body.error)
-  return toScanRead(body)
+  return { read: toScanRead(body), cardsVisible: positiveInt(body?.cardsVisible) ?? 1 }
 }
 
-async function scanPage(pageImageBase64: string): Promise<{ cards: PageCard[]; remaining: number | null; unlimited: boolean }> {
+async function scanPage(pageImageBase64: string, imageSize: string): Promise<{ cards: PageCard[]; remaining: number | null; unlimited: boolean }> {
   const { data, error } = await supabase.functions.invoke('scan-card', {
-    body: { mode: 'page', cardImageBase64: pageImageBase64 },
+    body: { mode: 'page', cardImageBase64: pageImageBase64, imageSize },
   })
   if (error) {
     if (isQuotaError(error)) throw new ScanQuotaError(await readInvokeError(error))
@@ -1340,6 +1383,11 @@ type ScanBody = {
   hp?: number | null
   firstAttack?: string | null
   visualRarity?: string | null
+  energyType?: string | null
+  borderColor?: string | null
+  cardMechanic?: string | null
+  artStyle?: string | null
+  cardsVisible?: number | null
   stamp?: string | null
   stampDigits?: string | null
   stampConfidence?: string | null
@@ -1364,6 +1412,10 @@ function toScanRead(body: ScanBody): ScanRead {
     hp: positiveInt(body?.hp),
     firstAttack: cleanLabel(body?.firstAttack),
     visualRarity: cleanLabel(body?.visualRarity),
+    energyType: cleanLabel(body?.energyType),
+    borderColor: cleanBorder(body?.borderColor),
+    cardMechanic: cleanMechanic(body?.cardMechanic),
+    artStyle: cleanArtStyle(body?.artStyle),
     stamp,
     stampUnsure,
     unsure: isLow(body?.confidence),

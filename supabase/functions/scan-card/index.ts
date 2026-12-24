@@ -1,5 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { provenLanguage } from './language.ts'
+import { cleanTraits, type Traits } from './traits.ts'
 import { authUser, BodyTooLarge, discardingBody, isPro, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, settingLimit, type AuthUser, type Service } from '../_shared/guard.ts'
 
 const MODELS = ['gemini-3.5-flash-lite']
@@ -40,13 +41,18 @@ const CARD_HEAD = [
 ]
 
 const FIELD_RULES = [
+  'La carta puede ser de una expansión más nueva que las que conoces. Nunca completes el número, el total ni el código de memoria por el nombre del Pokémon: copia los dígitos que se ven en esta foto o deja null.',
   'name: nombre impreso, sin el número. Si la carta está en inglés o español, copia ese nombre. Si no se lee, cadena vacía.',
   'El nombre incluye su terminación si la lleva: "Mew VMAX", "Zacian V", "Mew ex". "V", "VMAX" o "ex" nunca son el number.',
   'number: parte izquierda de la barra. En 171/086 es "171". null si no es seguro.',
   'totalInSet: parte derecha de la barra, entero, o null. Copia los dígitos impresos: nunca lo completes a partir del sello, del set que crees que es ni de otra carta.',
   'setCode: código corto impreso con claridad, o null. No lo deduzcas del sello ni del diseño: si no lees las letras, es null.',
-  'hp: puntos de vida impresos, entero, o null.',
-  'firstAttack: nombre del primer ataque, o cadena vacía.',
+  'hp: puntos de vida impresos arriba a la derecha, entero, o null.',
+  'firstAttack: nombre del primer ataque, copiado como está impreso y en su idioma, o cadena vacía si no se lee. Es el dato que mejor distingue dos cartas del mismo Pokémon: léelo siempre que se pueda.',
+  'energyType: tipo de energía de la carta, en inglés (Grass, Fire, Water, Lightning, Psychic, Fighting, Darkness, Metal, Dragon, Fairy, Colorless), o null.',
+  'borderColor: color del marco exterior de la carta, no de la mica: "silver" (gris o plateado), "yellow" (amarillo), "gold" (dorado) u "other". null si no se distingue.',
+  'cardMechanic: "ex" (minúsculas), "EX" (mayúsculas), "V", "VMAX", "VSTAR", "GX", "Mega" (Mega Evolución), "Trainer", "Energy" o "standard" si es un Pokémon sin nada de eso. Solo lo que lleva impreso el nombre. null si no se lee.',
+  'artStyle: "standard" si la ilustración está en su recuadro o si se ven el marco y las cajas de texto normales, aunque sea un ex o V cuyo dibujo se sale un poco. "full_art" si el Pokémon cubre toda la carta sobre un fondo liso o texturizado. "illustration" si una escena dibujada cubre toda la carta. "gold" si toda la carta es dorada. null si dudas.',
   'visualRarity: rareza que se ve (Full Art, Special Illustration Rare, Hyper Rare, Illustration Rare, Ultra Rare, Rare, Common) o cadena vacía.',
 ]
 
@@ -77,7 +83,10 @@ const DETAIL_RULES = [
   'Responde solo JSON.',
 ]
 
-const PROMPT = [...CARD_HEAD, ...FIELD_RULES, CARD_STAMP, ...DETAIL_RULES].join('\n')
+const CARD_COUNT =
+  'cardsVisible: cuántas cartas distintas se ven casi completas en la primera imagen. 1 si solo hay una, aunque asome el borde de otra.'
+
+const PROMPT = [...CARD_HEAD, ...FIELD_RULES, CARD_COUNT, CARD_STAMP, ...DETAIL_RULES].join('\n')
 
 const PAGE_PROMPT = [
   'La imagen es una página de carpeta o varias cartas sobre una mesa, vistas de frente.',
@@ -88,10 +97,10 @@ const PAGE_PROMPT = [
   'Si dos cartas tienen arte distinto, no son la misma carta: no repitas el nombre ni el número de la anterior. Repite una carta solo si en ese box lees su propio nombre y su propio número.',
   'Si el brillo no deja leer el nombre, name es cadena vacía; si no deja leer el número, number, totalInSet y setCode son null. Devuelve igual esa carta con su box y confidence "low". Es mejor un campo vacío que un dato copiado o adivinado.',
   'Las micas brillan y el texto es pequeño. Si el número está borroso, cortado o tapado por un reflejo, number es null. No completes cifras.',
-  'Cuando number sea null, completa igual hp, firstAttack y visualRarity: sirven de respaldo para identificar la carta.',
+  'En cada carta completa hp, firstAttack, energyType, borderColor, cardMechanic y artStyle con lo que ves en ella, tengas o no el número: son grandes y la identifican aunque el número no se lea.',
   'Cada carta lleva estos campos:',
   ...FIELD_RULES,
-  'confidence: "high" si leíste con claridad el nombre y el número de esa carta. "low" si alguno está tapado, borroso o lo dedujiste.',
+  'confidence: "high" solo si viste con claridad cada dígito del número y el nombre de esa carta. "low" si alguno está tapado, borroso o lo dedujiste.',
   'languageText: copia de 1 a 6 palabras impresas en esa misma carta, distintas del nombre del Pokémon, que muestren su idioma, por ejemplo "Debilidad", "Weakness" o parte del texto de un ataque. null si el brillo no deja leer ninguna; entonces language también es null.',
   'languageConfidence: "high" si leíste en esa carta palabras que solo existen en ese idioma. "low" si lo dedujiste por el nombre del Pokémon, por las cartas vecinas o por poco texto.',
   'stamp: el sello puede estar abajo a la izquierda o abajo a la derecha del arte.',
@@ -110,6 +119,10 @@ const RESPONSE_SCHEMA = {
     hp: { type: 'INTEGER', nullable: true },
     firstAttack: { type: 'STRING' },
     visualRarity: { type: 'STRING' },
+    energyType: { type: 'STRING', nullable: true },
+    borderColor: { type: 'STRING', nullable: true },
+    cardMechanic: { type: 'STRING', nullable: true },
+    artStyle: { type: 'STRING', nullable: true },
     stamp: { type: 'STRING', nullable: true },
     stampDigits: { type: 'STRING', nullable: true },
     stampConfidence: { type: 'STRING', nullable: true },
@@ -117,6 +130,12 @@ const RESPONSE_SCHEMA = {
     nameJa: { type: 'STRING', nullable: true },
   },
   required: ['game', 'name', 'language', 'stamp', 'stampDigits'],
+}
+
+/** Modo `1 carta`: además avisa si la foto era en realidad una página. */
+const CARD_SCHEMA = {
+  ...RESPONSE_SCHEMA,
+  properties: { ...RESPONSE_SCHEMA.properties, cardsVisible: { type: 'INTEGER', nullable: true } },
 }
 
 const PAGE_SCHEMA = {
@@ -140,7 +159,14 @@ const PAGE_SCHEMA = {
   required: ['cards'],
 }
 
-type VisionTask = { prompt: string; schema: unknown; maxOutputTokens: number; images: string[] }
+type VisionTask = {
+  prompt: string
+  schema: unknown
+  maxOutputTokens: number
+  images: string[]
+  /** Una página reparte el detalle de una sola imagen entre nueve o más cartas: pide el nivel más alto. */
+  fineDetail?: boolean
+}
 
 Deno.serve(discardingBody(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
@@ -169,12 +195,14 @@ Deno.serve(discardingBody(async (req) => {
   let cardImage = ''
   let cornerImage = ''
   let page = false
+  let size = ''
   try {
     const body = await readJsonLimited(req, MAX_BODY)
     const card = typeof body.cardImageBase64 === 'string' ? body.cardImageBase64 : body.image
     cardImage = typeof card === 'string' ? card : ''
     cornerImage = typeof body.cornerImageBase64 === 'string' ? body.cornerImageBase64 : ''
     page = body.mode === 'page'
+    size = typeof body.imageSize === 'string' && /^\d{2,5}x\d{2,5}$/.test(body.imageSize) ? body.imageSize : ''
   } catch (error) {
     if (error instanceof BodyTooLarge) return json({ error: 'La foto pesa demasiado. Inténtalo otra vez.' }, 413)
     return json({ error: 'No recibí la foto de la carta.' }, 400)
@@ -211,22 +239,22 @@ Deno.serve(discardingBody(async (req) => {
   try {
     if (page) {
       const text = extractText(
-        await askGemini(key, service, { prompt: PAGE_PROMPT, schema: PAGE_SCHEMA, maxOutputTokens: 8192, images: [cardImage] }),
+        await askGemini(key, service, { prompt: PAGE_PROMPT, schema: PAGE_SCHEMA, maxOutputTokens: 8192, images: [cardImage], fineDetail: true }),
       )
       const cards = parsePage(text)
-      console.error('scan-card page', JSON.stringify(cards.length ? { cards: cards.length, reads: cards.map(readSummary) } : { raw: text.slice(0, 500) }))
+      console.error('scan-card page', JSON.stringify(cards.length ? { cards: cards.length, size, reads: cards.map(readSummary) } : { raw: text.slice(0, 500) }))
       if (!cards.length) {
         return json({ error: 'No encontré cartas en esa foto. Llena el marco con la página y evita los reflejos.' }, 422)
       }
       return json({ cards, unlimited, remaining })
     }
     const images = cornerImage ? [cardImage, cornerImage] : [cardImage]
-    const payload = await askGemini(key, service, { prompt: PROMPT, schema: RESPONSE_SCHEMA, maxOutputTokens: 480, images })
+    const payload = await askGemini(key, service, { prompt: PROMPT, schema: CARD_SCHEMA, maxOutputTokens: 700, images })
     const text = extractText(payload)
     const parsed = parseScan(text)
     console.error('scan-card extracted', JSON.stringify(parsed ?? { raw: text.slice(0, 500) }))
     if (!parsed) return json({ error: 'No pude reconocer la carta. Intenta otra vez.' }, 422)
-    return json({ ...parsed, unlimited, remaining })
+    return json({ ...parsed, cardsVisible: cleanInt(parseJsonObject(text)?.cardsVisible), unlimited, remaining })
   } catch (error) {
     if (error instanceof GlobalLimit) {
       console.error('scan-card global limit', error.message)
@@ -289,8 +317,16 @@ async function askGemini(key: string, service: Service, task: VisionTask): Promi
   let lastStatus = 0
   for (const model of MODELS) {
     await reserveGemini(service)
-    const first = await callGemini(key, model, task, true)
-    console.error('scan-card gemini', JSON.stringify({ model, status: first.status, images: task.images.length }))
+    let first = await callGemini(key, model, task, true)
+    console.error('scan-card gemini', JSON.stringify({ model, status: first.status, images: task.images.length, fineDetail: task.fineDetail === true }))
+    if (first.status === 400 && task.fineDetail) {
+      // Este modelo no acepta el detalle alto: la página se lee igual, con el normal.
+      console.error(first.text)
+      task = { ...task, fineDetail: false }
+      await reserveGemini(service)
+      first = await callGemini(key, model, task, true)
+      console.error('scan-card gemini', JSON.stringify({ model, status: first.status, fineDetail: false }))
+    }
     if (first.ok) return readGeminiPayload(first.text)
     lastStatus = first.status
     if (first.status === 400) console.error(first.text)
@@ -337,7 +373,10 @@ async function callGemini(
   if (withSchema) generationConfig.responseSchema = task.schema
   const parts = [
     { text: task.prompt },
-    ...task.images.map((data) => ({ inlineData: { mimeType: 'image/jpeg', data } })),
+    ...task.images.map((data) => ({
+      inlineData: { mimeType: 'image/jpeg', data },
+      ...(task.fineDetail ? { mediaResolution: { level: 'MEDIA_RESOLUTION_ULTRA_HIGH' } } : {}),
+    })),
   ]
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
@@ -362,7 +401,7 @@ function extractText(payload: unknown): string {
 
 type Stamp = '30th' | '30th-c' | '25th' | '25th-c' | '1st_edition'
 
-type Scan = {
+type Scan = Traits & {
   name: string
   number: string | null
   totalInSet: number | null
@@ -409,6 +448,9 @@ function readSummary(card: PageScan): string {
     `${card.number ?? '?'}/${card.totalInSet ?? '?'}`,
     card.setCode ?? '-',
     card.stamp ?? '-',
+    `${card.hp ?? '?'} PS`,
+    card.firstAttack ?? '-',
+    [card.borderColor, card.cardMechanic, card.artStyle].map((item) => item ?? '?').join('/'),
     card.language ?? '-',
     card.confidence ?? '-',
   ].join(' | ')
@@ -434,7 +476,7 @@ function readScan(value: Record<string, unknown>, keepUnreadable = false): Scan 
   const language = normalizeLanguage(value.language)
   const nameJa = cleanText(value.nameJa)
   if (game === 'pokemon' && !name && !number && !nameJa && !keepUnreadable) return null
-  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language, nameJa }
+  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language, nameJa, ...cleanTraits(value) }
 }
 
 function cleanConfidence(value: unknown, stamp: string | null, stampDigits: string | null): 'high' | 'low' | null {

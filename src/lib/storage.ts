@@ -5,6 +5,7 @@ const PROTECTED_KEYS = new Set([
   'app-tcg.theme',
   'app-tcg.preferences',
   'app-tcg.country',
+  'app-tcg.scanMode.v1',
   'app-tcg.trade.v1',
   'app-tcg.trade-drafts.v1',
   'app-tcg.recentSearches.v1',

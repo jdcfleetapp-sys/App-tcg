@@ -1,26 +1,36 @@
 import { boxRegion, type Region } from './pageBox'
 
 const CARD_RATIO = 2.5 / 3.5
-const CARD_MAX_HEIGHT = 960
+/** Lado largo de la foto en `1 carta`. */
+const CARD_MAX_HEIGHT = 1280
+/** Recorte de una página, solo para verlo en pantalla. */
+const CROP_MAX_HEIGHT = 960
 const CORNER_LONG_SIDE = 512
 const CORNER_SPAN = 0.5
 const CORNER_INSET = 0.04
 const JPEG_QUALITY = 0.85
 /** En una página cada número mide unos pocos píxeles: va con más resolución que una carta sola. */
-const PAGE_LONG_SIDE = 2560
-const PAGE_QUALITIES = [0.88, 0.75, 0.6]
+export const PAGE_ATTEMPTS: { longSide: number; quality: number }[] = [
+  { longSide: 2560, quality: 0.88 },
+  // Si pesa demasiado se reduce el tamaño antes que la calidad: el JPEG muy comprimido borra los números.
+  { longSide: 2048, quality: 0.88 },
+  { longSide: 2048, quality: 0.75 },
+  { longSide: 1600, quality: 0.75 },
+]
 /** `scan-card` acepta 3,000,000 caracteres en base64; un blob de este tamaño queda por debajo. */
 const PAGE_MAX_BYTES = 2_100_000
 
 export type CardShot = {
   cardBase64: string
   cornerBase64: string
-  previewUrl: string
+  photo: Blob
 }
 
 export type PageShot = {
   pageBase64: string
-  previewUrl: string
+  /** `ancho x alto` de lo que se envía, para saber en los registros si la cámara dio suficiente detalle. */
+  size: string
+  photo: Blob
   canvas: HTMLCanvasElement
 }
 
@@ -56,9 +66,9 @@ export async function capturePageFile(file: File): Promise<PageShot> {
 }
 
 /** Foto de una sola carta de la página. Si no hay una posición útil devuelve la página completa. */
-export async function cropFromPage(page: HTMLCanvasElement, box: unknown): Promise<string> {
+export async function cropFromPage(page: HTMLCanvasElement, box: unknown): Promise<Blob> {
   const region = boxRegion(box, page.width, page.height) ?? { sx: 0, sy: 0, sw: page.width, sh: page.height }
-  return URL.createObjectURL(await canvasBlob(scaledCanvas(page, region, CARD_MAX_HEIGHT)))
+  return canvasBlob(scaledCanvas(page, region, CROP_MAX_HEIGHT))
 }
 
 export function guideLuma(video: HTMLVideoElement, frame: HTMLElement): Uint8ClampedArray | null {
@@ -148,17 +158,20 @@ async function shotFromRegion(source: CanvasImageSource, region: Region): Promis
   const cardBlob = await canvasBlob(card)
   const cornerBlob = await canvasBlob(corner)
   const [cardBase64, cornerBase64] = await Promise.all([blobBase64(cardBlob), blobBase64(cornerBlob)])
-  return { cardBase64, cornerBase64, previewUrl: URL.createObjectURL(cardBlob) }
+  return { cardBase64, cornerBase64, photo: cardBlob }
 }
 
 async function pageFromRegion(source: CanvasImageSource, region: Region): Promise<PageShot> {
-  const canvas = scaledCanvas(source, region, PAGE_LONG_SIDE)
-  let blob = await canvasBlob(canvas, PAGE_QUALITIES[0])
-  for (const quality of PAGE_QUALITIES.slice(1)) {
+  const [first, ...smaller] = PAGE_ATTEMPTS
+  const canvas = scaledCanvas(source, region, first!.longSide)
+  let sent = canvas
+  let blob = await canvasBlob(canvas, first!.quality)
+  for (const { longSide, quality } of smaller) {
     if (blob.size <= PAGE_MAX_BYTES) break
-    blob = await canvasBlob(canvas, quality)
+    sent = scaledCanvas(canvas, { sx: 0, sy: 0, sw: canvas.width, sh: canvas.height }, longSide)
+    blob = await canvasBlob(sent, quality)
   }
-  return { pageBase64: await blobBase64(blob), previewUrl: URL.createObjectURL(blob), canvas }
+  return { pageBase64: await blobBase64(blob), size: `${sent.width}x${sent.height}`, photo: blob, canvas }
 }
 
 /** Dibuja la región con su propia proporción; nunca la agranda. */

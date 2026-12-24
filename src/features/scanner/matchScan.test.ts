@@ -215,8 +215,10 @@ describe('matchScan con sello de aniversario', () => {
     const classic = await matchScan(scan('Pikachu', { hp: 40, firstAttack: 'Gnaw' }))
     expect(classic.selected?.id).toBe('30th-c-014')
     const modern = await matchScan(scan('Pikachu', { hp: 70, firstAttack: 'Spark', stamp: '30th-c' }))
-    expect(modern.selected?.setId).toBe('30th')
-    expect(modern.confidence).toBe('review')
+    // Cada Pikachu del 30.º tiene su propio ataque: PS 70 y Spark solo son de la 25.
+    expect(`${modern.selected?.id} ${modern.confidence}`).toBe('30th-025 high')
+    const unread = await matchScan(scan('Pikachu', { hp: 70, stamp: '30th-c' }))
+    expect(`${unread.selected?.setId} ${unread.confidence}`).toBe('30th review')
   })
 
   it('Pikachu 5/25 de Celebrations sigue saliendo con su sello, aunque se lea 30', async () => {
@@ -394,5 +396,75 @@ describe('matchScan 30th Classic Collection', () => {
     expect(match.selected?.id).toBe('30th-c-001')
     expect(match.candidates.some((hit) => hit.id === 'cel25cc-CC002')).toBe(true)
     expect(match.candidates.some((hit) => hit.id === 'base1-4')).toBe(true)
+  })
+})
+
+describe('rasgos visuales de cada carta', () => {
+  const scan = (name: string, printed: Partial<ScanRead>): ScanRead => ({
+    ...read({ id: '', name, number: '', total: 0 }, null), number: null, totalInSet: null, ...printed,
+  })
+  const result = async (name: string, printed: Partial<ScanRead>) => {
+    const match = await matchScan(scan(name, printed))
+    return `${match.selected?.id} ${match.confidence}`
+  }
+
+  it('hoja real de Dominio Delta: un número inventado no lleva la carta a un set de borde amarillo', async () => {
+    const silver = { borderColor: 'silver', cardMechanic: 'standard', artStyle: 'standard' } as const
+    // Antes salían bw5-69, xy7-9, sm10-22, bw8-23, bw3-13 y swsh4-22.
+    expect(await result('Combee', { ...silver, number: '9', totalInSet: 197, setCode: 'OBF', hp: 50, firstAttack: 'Fade Out' })).toBe('me06-006 high')
+    expect(await result('Arcanine', { ...silver, number: '22', totalInSet: 197, setCode: 'OBF', hp: 150, firstAttack: 'Fervent Fang' })).toBe('me06-019 high')
+    expect(await result('Heatmor', { ...silver, number: '23', totalInSet: 197, setCode: 'OBF', hp: 110, firstAttack: 'Destructive Flame' })).toBe('me06-024 high')
+    expect(await result('Virizion', { ...silver, number: '13', totalInSet: 198, setCode: 'SVI', hp: 120, firstAttack: 'Double Draw' })).toBe('me06-009 high')
+    expect(await result('Zarude', { ...silver, number: '22', totalInSet: 193, hp: 130, firstAttack: 'Corkscrew Punch' })).toBe('me06-071 high')
+    expect(await result('Zorua', { ...silver, number: '69', totalInSet: 193, hp: 70, firstAttack: 'Stampede' })).toMatch(/^me06-066 /)
+    // Solo con el borde, ninguna cae en 2011-2022.
+    for (const name of ['Zorua', 'Combee', 'Arcanine', 'Heatmor']) {
+      expect((await matchScan(scan(name, { borderColor: 'silver', number: '22', totalInSet: 197 }))).selected?.setId, name).toMatch(/^(sv|me)/)
+    }
+  })
+
+  it('un borde amarillo tampoco cae en un set moderno, y un número real manda sobre el borde', async () => {
+    expect((await matchScan(scan('Arcanine', { borderColor: 'yellow', artStyle: 'standard' }))).selected?.setId).not.toMatch(/^(sv|me)/)
+    expect(await result('Bulbasaur', { number: '1', totalInSet: 165, borderColor: 'yellow', artStyle: 'standard' })).toBe('sv03.5-001 review')
+  })
+
+  it('la mecánica separa Zarude de Zarude V', async () => {
+    expect((await matchScan(scan('Zarude', { cardMechanic: 'standard', number: '22', totalInSet: 193 }))).selected?.nameEn).toBe('Zarude')
+    expect((await matchScan(scan('Zarude', { cardMechanic: 'V' }))).selected?.nameEn).toBe('Zarude V')
+    expect((await matchScan(scan('Mew', { cardMechanic: 'standard', borderColor: 'silver' }))).selected?.nameEn).toBe('Mew')
+  })
+
+  it('el arte separa la regular de la Full Art; sin número, la especial pide revisar', async () => {
+    const malamar = { number: '66', totalInSet: 193, hp: 320, firstAttack: 'Psychic Marionette', borderColor: 'silver', cardMechanic: 'Mega' } as const
+    expect(await result('Mega Malamar EX', { ...malamar, artStyle: 'standard' })).toBe('me06-069 high')
+    expect(await result('Mega Malamar ex', { ...malamar, artStyle: 'full_art' })).toBe('me06-123 review')
+    expect(await result('Mega Malamar ex', { ...malamar, artStyle: null })).toMatch(/ review$/)
+    // Con su número real no hay duda, salvo que el arte lo contradiga.
+    expect(await result('Mega Malamar ex', { ...malamar, number: '123', totalInSet: 103, artStyle: 'full_art' })).toBe('me06-123 high')
+    expect(await result('Mega Malamar ex', { ...malamar, number: '123', totalInSet: 103, artStyle: 'standard' })).toBe('me06-123 review')
+    const stamped = { stamp: '30th', borderColor: null, cardMechanic: 'ex' } as const
+    expect(await result('Mew ex', { ...stamped, hp: 160, artStyle: 'full_art' })).toBe('30th-158 review')
+    expect(await result('Mew ex', { ...stamped, hp: 160, artStyle: 'standard' })).toMatch(/^30th-066 /)
+    expect(await result('Greninja ex', { ...stamped, hp: 300, number: '148', totalInSet: 128, artStyle: 'illustration' })).toBe('30th-148 high')
+    expect(await result('Greninja ex', { ...stamped, hp: 300, artStyle: 'standard' })).toMatch(/^30th-021 /)
+  })
+
+  it('nueve Dittos: cada uno por sus PS y su ataque, sin número', async () => {
+    expect(await result('Ditto', { hp: 60, firstAttack: 'Splup', borderColor: 'silver', artStyle: 'standard' })).toMatch(/^sv03\.5-132 /)
+    expect(await result('Ditto', { hp: 70, firstAttack: 'Transformación Sorprendente', language: 'ES-LATAM', stamp: '30th' })).toBe('30th-115 high')
+  })
+
+  it('corrige una letra mal leída y no pierde los nombres con guion', async () => {
+    expect(await result('Vespiqueen', { hp: 120, firstAttack: 'Pierce', borderColor: 'silver' })).toBe('me06-007 high')
+    expect((await matchScan(scan('Jangmo-o', {}))).selected?.nameEn).toBe('Jangmo-o')
+  })
+
+  it('un sello 25 mal leído no pide revisar si el número solo existe en el 30.º', async () => {
+    expect(await result('Ditto', { number: '115', totalInSet: 128, setCode: 'CEL', stamp: '25th' })).toBe('30th-115 high')
+  })
+
+  it('TCG Pocket no se ofrece: son cartas digitales', async () => {
+    const match = await matchScan(scan('Gholdengo', {}))
+    expect(match.candidates.filter((hit) => /^[AB]\d/.test(hit.setId))).toEqual([])
   })
 })

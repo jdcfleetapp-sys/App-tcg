@@ -178,7 +178,8 @@ function hitMatchesFilters(
 export function parseCardQuery(query: string): ParsedQuery {
   const trimmed = query.trim().replace(/\s+/g, ' ')
   const idMatch = trimmed.match(/^([a-z0-9]+)-([a-z0-9]+)$/i)
-  if (idMatch) {
+  // Un id siempre lleva un número (`svp-027`); `Jangmo-o`, `Ho-Oh` y `Porygon-Z` son nombres.
+  if (idMatch && /\d/.test(trimmed)) {
     return { name: '', localId: idMatch[2] ?? null, cardId: trimmed.toLowerCase(), filters: [] }
   }
   const tokens = trimmed.split(' ').filter(Boolean)

@@ -189,6 +189,7 @@ export function ScanSearch({
                   name={hit.name}
                   number={hit.numberLabel}
                   compact
+                  placeholder
                   className="h-16 w-11 shrink-0 rounded-md object-cover"
                 />
                 <span className="min-w-0 flex-1">

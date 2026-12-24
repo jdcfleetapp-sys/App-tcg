@@ -14,11 +14,12 @@ import {
   type TcgcsvCardImages,
 } from '../../services/sets'
 import { getBilingualSets, searchCards, searchJapaneseCards, type CardHit } from '../../services/tcgdex'
+import { editDistance, isRuledOut, judgeCard, loadFacts, nameWithMechanic, type CardFacts, type Verdict, type VisualTraits } from './traits'
 
 /** `-c` es la Colección Clásica (marco retro); sin él, el set principal de ese aniversario. */
 export type ScanStamp = '30th' | '30th-c' | '25th' | '25th-c' | '1st_edition'
 
-export type ScanRead = {
+export type ScanRead = VisualTraits & {
   game: 'pokemon' | 'other'
   name: string
   number: string | null
@@ -34,6 +35,8 @@ export type ScanRead = {
   unsure?: boolean
   /** Se ve un sello de aniversario, pero no se distingue cuál. */
   stampUnsure?: boolean
+  /** Número descartado: con ese nombre no existe en ninguna expansión de ese total. Solo sirve para desempatar. */
+  guessedNumber?: string | null
   /** Otra carta de la misma foto trae exactamente los mismos datos. */
   repeated?: boolean
   language: CardLanguage | null
@@ -98,6 +101,10 @@ export type ScanMatch = {
   selected: CardHit | null
   confidence: 'high' | 'review'
   candidates: CardHit[]
+  /** La lectura ya contrastada con el catálogo: nombre corregido y sin un número que no existe. */
+  read?: ScanRead
+  /** Expansiones donde existe una carta con ese nombre exacto. */
+  setIds?: string[]
 }
 
 type CardHints = { hp: number | null; rarity: string; attack: string }
@@ -155,15 +162,143 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
   if (scan.language === 'JP' || scan.nameJa) return remember(scan, await matchJapaneseScan(scan))
   if (!scan.name && !scan.number) return { selected: null, confidence: 'review', candidates: [] }
 
+  const known = await knownName(scan)
+  const { name } = known
+  // `Wattrel` también encuentra a Kilowattrel: el nombre exacto va primero.
+  const byName = [...known.byName.filter((hit) => hasExactName(name, hit)), ...known.byName.filter((hit) => !hasExactName(name, hit))]
   const stamped = anniversaryOf(scan.stamp) != null
-  const [numbered, byName, thirtieth, twentyFifth, thirtiethMain] = await Promise.all([
+  scan = { ...scan, name }
+  if (!stamped && (await isMisprint(scan, byName))) {
+    scan = { ...scan, guessedNumber: scan.number, number: null, totalInSet: null, setCode: null, unsure: true }
+  }
+  const [numbered, thirtieth, twentyFifth, thirtiethMain] = await Promise.all([
     scan.number ? searchCards(scan.name ? `${scan.name} ${scan.number}` : scan.number).catch(() => []) : Promise.resolve([]),
-    scan.name ? searchCards(scan.name).catch(() => []) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_30TH_SETS) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_25TH_SETS) : Promise.resolve([]),
     scan.name && stamped ? loadSetNameHits(scan.name, MAIN_30TH_SETS) : Promise.resolve([]),
   ])
-  return remember(scan, await decideMatch(scan, { numbered, byName, thirtieth, twentyFifth, thirtiethMain }))
+  const match = await decideMatch(scan, { numbered, byName, thirtieth, twentyFifth, thirtiethMain }, true)
+  const setIds = [...new Set([...byName, ...thirtiethMain].filter((hit) => hasExactName(scan.name, hit)).map((hit) => hit.setId))]
+  return { ...(await remember(scan, match)), read: scan, setIds }
+}
+
+/** El nombre con su terminación (`Mew` y VMAX) o, si el lector falló una letra (`Vespiqueen`), el del catálogo. */
+async function knownName(scan: ScanRead): Promise<{ name: string; byName: CardHit[] }> {
+  if (!scan.name) return { name: '', byName: [] }
+  const full = nameWithMechanic(scan.name, scan.cardMechanic)
+  // `M Manectric-EX` se busca sin la M, que sola no encuentra nada.
+  for (const name of new Set([full, scan.name, scan.name.replace(/^m\s+/i, '')])) {
+    const byName = await searchCards(name).catch(() => [])
+    if (byName.length > 0) return { name: /^m\s/i.test(scan.name) ? scan.name : name, byName }
+  }
+  const wanted = normalizeCardName(scan.name)
+  if (wanted.length < 5) return { name: scan.name, byName: [] }
+  const near = await searchCards(wanted.slice(0, 4)).catch(() => [])
+  const distances = near.map((hit) => ({ hit, distance: Math.min(...hitNames(hit).map((name) => editDistance(normalizeCardName(name), wanted))) }))
+  const best = Math.min(...distances.map((item) => item.distance))
+  if (best > (wanted.length >= 8 ? 2 : 1)) return { name: scan.name, byName: [] }
+  const byName = distances.filter((item) => item.distance === best).map((item) => item.hit)
+  const names = new Set(byName.map((hit) => normalizeCardName(hit.nameEn || hit.name)))
+  return names.size === 1 ? { name: byName[0]!.nameEn || byName[0]!.name, byName } : { name: scan.name, byName: [] }
+}
+
+export function hasExactName(name: string, hit: CardHit): boolean {
+  const wanted = normalizeCardName(name)
+  return wanted !== '' && hitNames(hit).some((candidate) => normalizeCardName(candidate) === wanted)
+}
+
+/**
+ * El lector a veces completa de memoria un número y un denominador que no se ven: en una hoja de Dominio Delta
+ * leyó `Zarude 22/193`, y en Paldea Evolved la 22 es otra carta. Si alguna expansión tiene ese total y en ninguna
+ * de ellas existe esa carta con ese número, lo impreso no se leyó.
+ */
+async function isMisprint(scan: ScanRead, byName: CardHit[]): Promise<boolean> {
+  const { number, totalInSet } = scan
+  if (!number || !totalInSet || !/^\d+$/.test(number) || byName.length === 0) return false
+  if (REPRINTED_NUMBERS.has(`${number}/${totalInSet}`)) return false
+  const sets = await getBilingualSets().catch(() => [])
+  if (!sets.some((set) => set.officialCount === totalInSet || set.cardCount === totalInSet)) return false
+  const byId = new Map(sets.map((set) => [set.id, set]))
+  const sameNumber = byName.filter((hit) => sameCollectorNumber(hit.localId, number))
+  if (sameNumber.some((hit) => totalScore(scan, hit.setId, byId.get(hit.setId)?.officialCount ?? null, byId.get(hit.setId)?.cardCount ?? null) >= 0)) return false
+  if (!scan.setCode) return true
+  const codes = await Promise.all(sameNumber.map((hit) => loadSetAbbreviation(hit.setId)))
+  return !sameNumber.some((hit, index) => codeScore(scan.setCode, hit.setId, codes[index] ?? null, [byId.get(hit.setId)?.nameEn, byId.get(hit.setId)?.nameEs]) > 0)
+}
+
+export type JudgedHit = { hit: CardHit; verdict: Verdict; loaded: boolean }
+
+export function hasTraits(scan: ScanRead): boolean {
+  return scan.hp != null || Boolean(scan.firstAttack || scan.borderColor || scan.cardMechanic || scan.artStyle || scan.energyType)
+}
+
+const NAMESAKES = 20
+
+/** Compara cada carta con lo que se ve, de la más parecida a la menos. Conserva el orden en los empates. */
+export async function judgeHits(scan: ScanRead, hits: CardHit[]): Promise<JudgedHit[]> {
+  const sets = await getBilingualSets().catch(() => [])
+  const officialOf = new Map(sets.map((set) => [set.id, set.officialCount ?? null]))
+  const sameHp = hits.length > NAMESAKES && scan.hp != null ? await idsWithHp(hits, scan.hp) : null
+  const spanish = scan.language !== 'EN'
+  const judged = await Promise.all(
+    hits.map(async (hit, index) => {
+      const facts: CardFacts =
+        sameHp && !sameHp.has(hit.id)
+          ? { loaded: true, hp: -1, rarity: '', category: '', types: [], attacks: [] }
+          : await loadFacts(hit.id, spanish && scan.firstAttack != null)
+      const verdict = judgeCard(scan, hit, facts, officialOf.get(hit.setId) ?? null)
+      const guessed = scan.guessedNumber && sameCollectorNumber(hit.localId, scan.guessedNumber) ? GUESSED_NUMBER : 0
+      return { hit, verdict: { ...verdict, score: verdict.score + guessed }, loaded: facts.loaded, index }
+    }),
+  )
+  return judged.sort((left, right) => right.verdict.score - left.verdict.score || left.index - right.index)
+}
+
+const GUESSED_NUMBER = 3
+
+/** De un Pokémon con muchas cartas, cuáles tienen esos PS: una consulta en vez de cien. Null si no se pudo saber. */
+async function idsWithHp(hits: CardHit[], hp: number): Promise<Set<string> | null> {
+  const names = [...new Set(hits.map((hit) => hit.nameEn || hit.name))]
+  if (names.length > 6) return null
+  try {
+    const lists = await Promise.all(
+      names.map(async (name) => {
+        const response = await fetchWithTimeout(`https://api.tcgdex.net/v2/en/cards?name=eq:${encodeURIComponent(name)}&hp=eq:${hp}`)
+        if (!response.ok) throw new Error('hp')
+        return (await response.json()) as { id: string }[]
+      }),
+    )
+    return new Set(lists.flat().map((card) => card.id))
+  } catch {
+    return null
+  }
+}
+
+/** El ataque leído es de otra carta con ese nombre, no de esta. */
+function attackElsewhere(own: Verdict, others: JudgedHit[]): boolean {
+  return own.attack === false && others.some(({ verdict }) => verdict.attack === true && !isRuledOut(verdict))
+}
+
+/**
+ * Los rasgos bastan sin número: PS y ataque son de esta carta y ninguna otra con ese nombre los cumple. Si queda
+ * otra versión posible (la Full Art del mismo `ex`, una promo con el mismo ataque), no se confirma.
+ */
+export function traitsProve(scan: ScanRead, best: JudgedHit, namesakes: JudgedHit[]): boolean {
+  if (scan.repeated || scan.stampUnsure || !best.loaded || !hasExactName(scan.name, best.hit)) return false
+  const { verdict } = best
+  if (verdict.conflicts.length > 0) return false
+  // Un `ex` normal ya llena casi todo el cuadro y se confunde con su Full Art, que vale mucho más. Leer un arte
+  // especial basta para proponerla, no para darla por buena sin su número.
+  const special = scan.artStyle != null && scan.artStyle !== 'standard'
+  const possible = ({ verdict: other }: JudgedHit) => other.conflicts.every((conflict) => conflict === 'art' && special)
+  const rivals = namesakes.filter(
+    (item) => item.hit.id !== best.hit.id && possible(item) && !(verdict.attack === true && item.verdict.attack === false && item.loaded),
+  )
+  if (rivals.length > 0) return false
+  if (verdict.hp === true && verdict.attack === true) return true
+  // Sin ataque legible hace falta que el resto se haya visto bien.
+  if (scan.unsure || verdict.attack === false) return false
+  return verdict.hp === true ? verdict.art === true || verdict.border === true : scan.cardMechanic === 'Trainer' && namesakes.length === 1
 }
 
 export type MatchPools = {
@@ -179,6 +314,8 @@ export type MatchPools = {
 export async function decideMatch(
   scan: ScanRead,
   { numbered, byName, thirtieth = [], twentyFifth = [], thirtiethMain = [] }: MatchPools,
+  /** Hay una foto detrás: borde, PS y ataque deciden junto con el número. Un CSV no los trae. */
+  visual = false,
 ): Promise<ScanMatch & { printed: CardHit[] }> {
   const sameNumber = scan.number ? dedupeHits(numbered.filter((hit) => sameCollectorNumber(hit.localId, scan.number ?? ''))) : []
   const { printed, contradicted, clear } = await matchPrintedSet(sameNumber, scan)
@@ -224,6 +361,38 @@ export async function decideMatch(
     if (scan.unsure) return 'review'
     // Sin denominador, un número que solo existe en una carta con ese nombre basta (`SWSH020`).
     return exact.length === 1 && (anniversary.length === 0 || isAnniversarySet(hit.setId) || /\D/.test(scan.number ?? '')) ? 'high' : 'review'
+  }
+
+  if (visual && scan.name && hasTraits(scan)) {
+    const named = dedupeHits([...exact, ...byName, ...anniversary]).filter((hit) => sameName(scan.name, hit))
+    const namesakes = named.filter((hit) => hasExactName(scan.name, hit))
+    if (clear) {
+      const rivals = await judgeHits(scan, dedupeHits([clear, ...namesakes.filter((hit) => hit.setId === clear.setId)]))
+      const own = rivals.find(({ hit }) => hit.id === clear.id)!
+      // El número manda, pero lo que se ve en la carta dice otra cosa: se propone y se pide revisar.
+      if (own.verdict.conflicts.some((conflict) => conflict !== 'type') || attackElsewhere(own.verdict, rivals)) {
+        const ranked = await judgeHits(scan, namesakes)
+        return { ...finish(clear, 'review', [...ranked.map(({ hit }) => hit), ...pool], [], []), printed }
+      }
+    } else {
+      let ranked = await judgeHits(scan, namesakes)
+      const twins = ranked
+      if (!ranked.some(({ verdict }) => !isRuledOut(verdict))) {
+        const loose = named.filter((hit) => !namesakes.includes(hit))
+        ranked = [...ranked, ...(await judgeHits(scan, loose.slice(0, MAX_HINTED)))].sort((left, right) => right.verdict.score - left.verdict.score)
+      }
+      // Un número leído pesa más que un rasgo suelto, pero no salva a una carta que se ve distinta.
+      const weight = ({ hit, verdict }: JudgedHit) =>
+        verdict.score + (printed.includes(hit) ? 70 : exact.includes(hit) && !contradicted.includes(hit) ? 45 : 0) - (isClassicSet(hit.setId) ? 5 : 0)
+      ranked = [...ranked].sort((left, right) => weight(right) - weight(left))
+      const best = ranked[0]
+      if (best) {
+        const agreed = best.verdict.conflicts.length === 0 && !attackElsewhere(best.verdict, twins)
+        const sure = (agreed && confidenceOf(best.hit) === 'high') || traitsProve(scan, best, twins)
+        const hits = ranked.map(({ hit }) => hit)
+        return { ...finish(best.hit, sure ? 'high' : 'review', [...hits.slice(0, 7), ...anniversary.slice(0, 3), ...hits, ...pool], [], []), printed }
+      }
+    }
   }
 
   const classicExact = exact.find((hit) => !isAnniversarySet(hit.setId)) ?? null
@@ -480,15 +649,23 @@ async function rankStamped(scan: ScanRead, hits: CardHit[]): Promise<{ ranked: C
     return { hit, print, sameYear, sameCollection, hint: 0, score: print + (sameYear ? STAMP_YEAR : 0) + (sameCollection ? STAMP_COLLECTION : 0) }
   })
   let ranked = [...scored].sort((left, right) => right.score - left.score)
-  const wantsHints = scan.hp != null || Boolean(scan.firstAttack) || Boolean(scan.visualRarity)
-  if (ranked.length > 1 && ranked[0]!.print <= 0 && wantsHints) {
-    const hints = await Promise.all(ranked.map((item) => cardHints(item.hit.id)))
+  const judged = hasTraits(scan) || scan.visualRarity ? await judgeHits(scan, hits) : []
+  const verdictOf = (hit: CardHit) => judged.find((item) => item.hit.id === hit.id)
+  const first = verdictOf(ranked[0]!.hit)
+  // El número de un aniversario puede ser de otra carta del mismo Pokémon: los treinta Pikachus tienen ataques distintos.
+  const misread = first != null && (isRuledOut(first.verdict) || attackElsewhere(first.verdict, judged))
+  const numbered = Boolean(scan.number) && ranked[0]!.print >= SAME_NUMBER
+  if (ranked.length > 1 && (!numbered || misread) && judged.length > 0) {
     ranked = ranked
-      .map((item, index) => ({ item, hint: hintScore(scan, hints[index]!) }))
-      .map(({ item, hint }) => ({ ...item, hint, score: item.score + hint }))
+      .map((item) => {
+        const { verdict } = verdictOf(item.hit)!
+        return { ...item, hint: verdict.score, score: item.score - (misread ? Math.max(0, item.print) : 0) + verdict.score }
+      })
       .sort((left, right) => right.score - left.score)
   }
   const best = ranked[0]!
+  const own = verdictOf(best.hit)
+  const agreed = !own || (!own.verdict.conflicts.some((conflict) => conflict !== 'type') && !misread)
   const classic = isClassicSet(best.hit.setId)
   // Una clásica con su número impreso está clara aunque el sello venga sin `-c`. Una moderna con `30th-c`, solo
   // si ese Pokémon no está en la Colección Clásica.
@@ -496,10 +673,14 @@ async function rankStamped(scan: ScanRead, hits: CardHit[]): Promise<{ ranked: C
   const stampAgrees = best.sameYear && (best.sameCollection || classic || !hasClassic)
   // Más que el número solo: el denominador también coincide.
   const fullPrint = best.print > SAME_NUMBER
+  // `Ditto 115/128` solo existe en el 30.º: si el sello se leyó 25, falló el sello.
+  const printDecides = fullPrint && !best.sameYear && !classic && !scored.some((item) => item.sameYear && item.print > 0)
   return {
     ranked: ranked.map((item) => item.hit),
-    certain: stampAgrees && Boolean(scan.number) && best.print >= SAME_NUMBER && (fullPrint || !scan.unsure) && !scan.repeated,
-    backed: !classic || best.sameCollection || best.print > 0 || best.hint >= HP_MATCH,
+    certain:
+      ((stampAgrees || printDecides) && Boolean(scan.number) && best.print >= SAME_NUMBER && (fullPrint || !scan.unsure) && !scan.repeated && agreed) ||
+      (own != null && traitsProve(scan, own, judged)),
+    backed: !classic || best.sameCollection || best.print > 0 || own?.verdict.hp === true,
   }
 }
 

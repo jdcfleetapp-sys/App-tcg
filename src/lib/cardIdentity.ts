@@ -26,10 +26,10 @@ export function isPocketCard(card: {
   image?: string | null
   rarity?: string | null
 }): boolean {
-  if (/^P-A(?:-|$)/i.test(card.id) || /^A[123](?:-|$)/i.test(card.id)) return true
   if (card.image && /\/tcgp\//i.test(card.image)) return true
   const setId = setIdOf(card.id, card.localId ?? '')
-  if (/^(?:tcgp|a[123]|p-a)$/i.test(setId)) return true
+  // Series A1, A1a, B2a y promos P-A de TCG Pocket: son digitales, nadie las tiene en una carpeta.
+  if (/^(?:tcgp|[ab]\d[a-z]?|p-[ab])$/i.test(setId) || /^(?:[ab]\d[a-z]?|p-[ab])$/i.test(card.id)) return true
   return isPocketRarity(card.rarity)
 }
 

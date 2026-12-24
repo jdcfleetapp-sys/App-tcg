@@ -98,11 +98,13 @@ describe('consenso de set en una página', () => {
   it('hoja real: cinco Pikachus con sello 25 no caben en Celebrations, que tiene uno', async () => {
     const reads = [stamped25('Pikachu', '5', 102, '25th-c'), stamped25('Pikachu', '58', 102, '25th-c'), read('Pikachu', { number: '5', totalInSet: 102, stamp: '25th-c', unsure: true, repeated: true }), stamped25('Pikachu', '5', 25, '25th-c'), stamped25('Pikachu', '14', 30, '25th-c')]
     const result = await settled(reads)
-    for (const index of [0, 2]) expect(result[index]!.match.selected?.setId).toBe('30th')
-    // 5/25 sí existe en Celebrations: se respeta la carta, pero esta hoja leyó mal el sello, así que pide revisarla.
-    expect(`${result[3]!.match.selected?.id}`).toBe('cel25-5')
+    // 5/25 existe en Celebrations, pero esta hoja ya inventó ese total: sin PS ni ataque que lo respalden va al 30.º.
+    for (const index of [0, 2, 3]) expect(result[index]!.match.selected?.setId).toBe('30th')
     expect(result.every((card) => card.match.confidence === 'review')).toBe(true)
-    expect(result[3]!.match.candidates.slice(1, 6).every((hit) => hit.setId === '30th')).toBe(true)
+    expect(result[3]!.match.candidates.slice(0, 6).every((hit) => hit.setId === '30th')).toBe(true)
+    // Con los PS y el ataque de la de Celebrations, se queda ahí.
+    const real = await settled(reads.map((item, index) => (index === 3 ? { ...item, hp: 60, firstAttack: 'Roer' } : item)))
+    expect(real[3]!.match.selected?.id).toBe('cel25-5')
   })
 
   it('también al revés, y no pisa un denominador que existe en el otro set', async () => {
@@ -134,5 +136,37 @@ describe('consenso de set en una página', () => {
     const stamped = vote('30th', { stamp: '30th' }, 'review')
     expect(dominantSets([stamped, stamped, vote('30th-c')])).toEqual(['30th', '30th-c'])
     expect(dominantSets([thirty, thirty, vote('30th', { repeated: true })])).toEqual([])
+  })
+
+  it('hoja mixta: la mayoría de Dominio Delta no se lleva a las que son de otro set', async () => {
+    const delta = (name: string, hp: number, firstAttack: string | null) => read(name, { hp, firstAttack, borderColor: 'silver', cardMechanic: 'standard', artStyle: 'standard', language: 'EN' })
+    const result = await settled([
+      delta('Combee', 50, 'Fade Out'), delta('Arcanine', 150, 'Fervent Fang'), delta('Heatmor', 110, 'Destructive Flame'),
+      delta('Zarude', 130, 'Corkscrew Punch'), delta('Mantine', 110, 'Make Waves'),
+      // Un Eevee de borde amarillo, otro con PS que no son los de me06, un Ditto que no existe ahí y uno con número real.
+      read('Eevee', { borderColor: 'yellow', cardMechanic: 'standard', artStyle: 'standard' }),
+      read('Eevee', { hp: 50, borderColor: null }),
+      read('Ditto', { hp: 60, firstAttack: 'Splup', language: 'EN' }),
+      read('Kyogre', { number: '36', totalInSet: 159 }),
+      // Y uno ambiguo de verdad: ese sí toma el set de la hoja, por revisar.
+      delta('Eevee', 70, null),
+    ])
+    expect(result.slice(0, 5).every((card) => card.match.selected?.setId === 'me06')).toBe(true)
+    expect(result.slice(5, 9).map((card) => card.match.selected?.setId)).not.toContain('me06')
+    expect(`${result[9]!.match.selected?.id} ${result[9]!.match.confidence}`).toBe('me06-078 review')
+  })
+
+  it('aciertos exactos en Página salen sin alerta', async () => {
+    const result = await settled([
+      read('Heracross', { number: '1', totalInSet: 103 }), read('Surskit', { number: '2', totalInSet: 103 }),
+      read('Purrloin', { number: '64', totalInSet: 103 }), read('Eevee', { number: '78', totalInSet: 103 }),
+    ])
+    expect(result.map((card) => `${card.match.selected?.id} ${card.match.confidence}`)).toEqual(['me06-001 high', 'me06-002 high', 'me06-064 high', 'me06-078 high'])
+  })
+
+  it('sin rasgos ni sello, el set que tiene a todos los Pokémon de la hoja sirve de desempate', async () => {
+    const invented = (name: string, number: string, totalInSet: number) => read(name, { number, totalInSet, language: 'EN' })
+    const result = await settled([invented('Purrloin', '67', 193), invented('Zorua', '69', 193), invented('Zarude', '22', 193), invented('Druddigon', '91', 193), invented('Inkay', '65', 193)])
+    expect(result.map((card) => `${card.match.selected?.id} ${card.match.confidence}`)).toEqual(['me06-064 review', 'me06-066 review', 'me06-071 review', 'me06-072 review', 'me06-068 review'])
   })
 })

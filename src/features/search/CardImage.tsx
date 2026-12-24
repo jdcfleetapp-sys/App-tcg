@@ -22,6 +22,7 @@ export function CardImage({
   size = 'grid',
   compact = false,
   priority = false,
+  placeholder = false,
   onExhausted,
 }: {
   src: string | null
@@ -37,6 +38,8 @@ export function CardImage({
   compact?: boolean
   /** Primeras imágenes a la vista: se piden antes que el resto. */
   priority?: boolean
+  /** Mientras carga: en grande, la miniatura que ya está en pantalla; si no, la silueta de una carta. */
+  placeholder?: boolean
   onExhausted?: () => void
 }) {
   const base =
@@ -49,6 +52,7 @@ export function CardImage({
   const candidates = expandImageCandidates(withMarket, size)
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
   const sourceKey = candidates.join('|')
+  const [loaded, setLoaded] = useState<string | null>(null)
   const exhaustedFor = useRef<string | null>(null)
 
   const current = candidates.find((url) => !failed.has(url) && !isBroken(url))
@@ -78,6 +82,7 @@ export function CardImage({
     )
   }
 
+  const small = placeholder && size === 'high' ? expandImageCandidates(withMarket, 'grid').find((url) => url !== current && !failed.has(url) && !isBroken(url)) : null
   return (
     <img
       key={current}
@@ -87,11 +92,26 @@ export function CardImage({
       src={current}
       alt={name}
       className={`bg-subtle ${className}`}
-      onLoad={() => confirmBroken(failed)}
+      style={
+        placeholder && loaded !== current
+          ? {
+              backgroundImage: [...(small ? [`url("${small}")`] : []), CARD_OUTLINE].join(', '),
+              backgroundPosition: 'center',
+              backgroundRepeat: 'no-repeat',
+              backgroundSize: small ? 'cover, 34%' : '34%',
+            }
+          : undefined
+      }
+      onLoad={() => {
+        setLoaded(current)
+        confirmBroken(failed)
+      }}
       onError={() => setFailed((value) => new Set(value).add(current))}
     />
   )
 }
+
+const CARD_OUTLINE = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 28" fill="none" stroke="#8a938c" stroke-width="1.6"><rect x="1" y="1" width="18" height="26" rx="2.5"/><circle cx="10" cy="14" r="4"/><path d="M1 14h5m8 0h5"/></svg>')}")`
 
 export function expandImageCandidates(urls: string[], size: 'grid' | 'high'): string[] {
   const next: string[] = []
