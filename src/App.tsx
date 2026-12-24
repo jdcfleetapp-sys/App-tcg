@@ -21,7 +21,7 @@ import { TermsPage } from './features/legal/TermsPage'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersGate, BindersPanel, PublicBinder } from './features/binders'
 import { MarketGate, MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
-import { NotificationBell } from './features/notifications'
+import { NewsGate, NewsPanel, NotificationBell } from './features/notifications'
 import { ProfilePanel } from './features/profile'
 import { ScannerGate, ScannerPanel } from './features/scanner'
 import { StorePage } from './features/store'
@@ -297,7 +297,7 @@ function AppShell() {
     navigateTab('expansiones')
   }
 
-  const pageLabel = tab === 'perfil' ? 'Perfil' : (tabs.find((item) => item.id === tab) ?? tabs[0]).label
+  const pageLabel = tab === 'perfil' ? 'Perfil' : tab === 'novedades' ? 'Novedades' : (tabs.find((item) => item.id === tab) ?? tabs[0]).label
   const metadata = session?.user.user_metadata as
     | { avatar_url?: string; picture?: string; full_name?: string; name?: string }
     | undefined
@@ -365,7 +365,7 @@ function AppShell() {
               key={session.user.id}
               userId={session.user.id}
               accountCreatedAt={session.user.created_at}
-              onOpenItem={openNotice}
+              onOpenPath={openNotice}
             />
           ) : null}
           {session ? (
@@ -530,6 +530,13 @@ function AppShell() {
                     />
                   </div>
                 ) : null}
+                {tab !== 'novedades' ? null : session ? (
+                  <NewsPanel userId={session.user.id} accountCreatedAt={session.user.created_at} onOpenPath={openNotice} />
+                ) : sessionReady ? (
+                  <NewsGate onSignIn={openAuth} onExplore={goExplore} />
+                ) : (
+                  <p className="py-4 text-sm text-muted">Cargando novedades…</p>
+                )}
                 {keptTabs.has('perfil') ? (
                   <div hidden={tab !== 'perfil'}>
                     <ProfileTab

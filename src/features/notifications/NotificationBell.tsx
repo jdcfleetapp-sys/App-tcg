@@ -2,7 +2,9 @@ import { Bell } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadNotices, markNoticesRead, NOTICES_CHANGED } from '../../services/notifications'
 import { badgeLabel, buildFeed, unreadCount, withRead, type FeedItem } from './feed'
-import { KIND_LABEL } from './labels'
+import { itemLabel } from './labels'
+import { excerpt } from './postFormat'
+import { PostModal } from './PostModal'
 
 /** Al volver a la pestaña no se consulta más seguido que esto. */
 const REFRESH_MS = 60_000
@@ -20,17 +22,19 @@ function dayLabel(iso: string): string {
 export function NotificationBell({
   userId,
   accountCreatedAt,
-  onOpenItem,
+  onOpenPath,
 }: {
   userId: string
   accountCreatedAt: string | undefined
-  /** Solo se llama con avisos que traen ruta. */
-  onOpenItem: (path: string, kind: string) => void
+  /** Botón de un aviso con ruta, o el enlace a `/novedades`. */
+  onOpenPath: (path: string, kind: string) => void
 }) {
   const [items, setItems] = useState<FeedItem[] | null>(null)
   const [open, setOpen] = useState(false)
+  const [reading, setReading] = useState<FeedItem | null>(null)
   const [error, setError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const loadedAt = useRef(0)
   /** Sube con cada carga y cada marca: una respuesta pedida antes no debe revivir un aviso ya leído. */
   const version = useRef(0)
@@ -97,9 +101,8 @@ export function NotificationBell({
 
   function openItem(item: FeedItem) {
     void markRead(item)
-    if (!item.actionUrl) return
     setOpen(false)
-    onOpenItem(item.actionUrl, item.kind)
+    setReading(item)
   }
 
   const unread = unreadCount(items ?? [])
@@ -108,6 +111,7 @@ export function NotificationBell({
   return (
     <div ref={rootRef} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -164,21 +168,44 @@ export function NotificationBell({
                     />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline justify-between gap-3 text-xs text-muted">
-                        <span>{item.source === 'personal' ? 'Para ti' : (KIND_LABEL[item.kind] ?? 'Novedad')}</span>
+                        <span>{itemLabel(item)}</span>
                         <span className="shrink-0">{dayLabel(item.createdAt)}</span>
                       </span>
                       <span className={`mt-0.5 block text-sm break-words text-paper ${item.read ? '' : 'font-semibold'}`}>
                         {item.title}
                         {item.read ? null : <span className="sr-only"> (sin leer)</span>}
                       </span>
-                      <span className="mt-0.5 block text-sm break-words whitespace-pre-line text-muted">{item.body}</span>
+                      <span className="mt-0.5 block text-sm break-words text-muted">{excerpt(item.summary, item.body)}</span>
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
           ) : null}
+          <a
+            href="/novedades"
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey) return
+              event.preventDefault()
+              setOpen(false)
+              onOpenPath('/novedades', 'news')
+            }}
+            className="flex min-h-12 shrink-0 items-center justify-center border-t border-line text-sm text-accent-text hover:underline"
+          >
+            Ver todas las novedades
+          </a>
         </section>
+      ) : null}
+      {reading ? (
+        <PostModal
+          item={reading}
+          onClose={() => {
+            setReading(null)
+            // El aviso que se tocó ya no está en pantalla: el foco vuelve a la campana.
+            buttonRef.current?.focus()
+          }}
+          onOpenPath={onOpenPath}
+        />
       ) : null}
     </div>
   )

@@ -120,6 +120,11 @@ export function compressStoreBanner(file: File): Promise<Blob> {
   return compressWithin(file, [[1200, 0.82], [1200, 0.65], [1200, 0.45], [1200, 0.3]], 307200, { ratio: 3, exact: true })
 }
 
+/** Portada de un aviso: 1200×630 recortada al centro, hasta 400 KB. */
+export function compressPostCover(file: File): Promise<Blob> {
+  return compressWithin(file, [[1200, 0.82], [1200, 0.65], [1200, 0.45], [1200, 0.3]], 409600, { ratio: 1200 / 630, exact: true })
+}
+
 /** Foto de una publicación: hasta 200 KB con lado largo de 1200, y miniatura de 400. */
 export async function compressListingImage(file: File): Promise<CompressedListingImage> {
   const fullBlob = await compressWithin(

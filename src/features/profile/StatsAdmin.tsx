@@ -1,7 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { storePath } from '../../lib/storePath'
-import { SECONDARY_BUTTON } from '../../lib/formStyles'
-import { ADMIN_PERIODS, getAdminStats, SCAN_GLOBAL_LIMIT, type AdminPeriod, type AdminStats } from '../../services/adminStats'
+import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
+import {
+  ADMIN_PERIODS,
+  getAdminStats,
+  SCAN_LIMIT_MAX,
+  SCAN_LIMIT_MIN,
+  setScanLimit,
+  type AdminPeriod,
+  type AdminStats,
+} from '../../services/adminStats'
+import { DailyChart } from './DailyChart'
 
 /** Vercel pide elegir equipo y proyecto, y abre su panel de Web Analytics. */
 const VERCEL_ANALYTICS = 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fanalytics&title=Web+Analytics'
@@ -101,11 +110,47 @@ export function StatsAdmin() {
           title="IA hoy"
           note="El día cambia a las 00:00 UTC."
           items={[
-            ['Escaneos', stats?.ai.scansToday, `de ${SCAN_GLOBAL_LIMIT.toLocaleString('es-MX')}`],
+            ['Escaneos', stats?.ai.scansToday, stats?.scanLimit ? `de ${stats.scanLimit.toLocaleString('es-MX')}` : undefined],
             ['Consultas de gradeadas', stats?.ai.gradedToday],
           ]}
-        />
+        >
+          {stats ? (
+            <LimitEditor limit={stats.scanLimit} onSaved={(scanLimit) => setStats((current) => (current ? { ...current, scanLimit } : current))} />
+          ) : null}
+        </Group>
       </div>
+
+      {stats && stats.daily.length > 0 ? (
+        <div key={stats.days} className={`grid gap-4 xl:grid-cols-3 ${stats.days === days ? '' : 'opacity-60'}`}>
+          <DailyChart
+            title="Usuarios nuevos por día"
+            points={stats.daily}
+            panels={[{ series: [{ metric: 'newUsers', label: 'Usuarios nuevos', color: 1 }] }]}
+          />
+          <DailyChart
+            title="Mercado por día"
+            points={stats.daily}
+            panels={[
+              { title: 'Vistas', series: [{ metric: 'listingViews', label: 'Vistas', color: 1 }] },
+              {
+                title: 'Clics',
+                series: [
+                  { metric: 'whatsappClicks', label: 'Clics a WhatsApp', color: 2 },
+                  { metric: 'linkClicks', label: 'Clics a enlace', color: 3 },
+                ],
+              },
+            ]}
+          />
+          <DailyChart
+            title="Consumo de IA por día"
+            points={stats.daily}
+            panels={[
+              { title: 'Escaneos', series: [{ metric: 'scans', label: 'Escaneos', color: 1 }], limit: stats.scanLimit || null },
+              { title: 'Consultas de gradeadas', series: [{ metric: 'gradedLookups', label: 'Consultas de gradeadas', color: 2 }] },
+            ]}
+          />
+        </div>
+      ) : null}
 
       <section aria-labelledby="store-ranking-title" className="rounded-2xl border border-line bg-surface p-4">
         <h2 id="store-ranking-title" className="font-display text-lg font-semibold tracking-tight text-paper">
@@ -154,7 +199,7 @@ export function StatsAdmin() {
 
 type Item = [label: string, value: number | undefined, hint?: string]
 
-function Group({ title, note, items }: { title: string; note: string; items: Item[] }) {
+function Group({ title, note, items, children }: { title: string; note: string; items: Item[]; children?: ReactNode }) {
   return (
     <section className="rounded-2xl border border-line bg-surface p-4">
       <h2 className="font-display text-lg font-semibold tracking-tight text-paper">{title}</h2>
@@ -170,6 +215,75 @@ function Group({ title, note, items }: { title: string; note: string; items: Ite
         ))}
       </dl>
       <p className="mt-3 text-xs text-muted">{note}</p>
+      {children}
     </section>
+  )
+}
+
+function LimitEditor({ limit, onSaved }: { limit: number; onSaved: (limit: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (draft == null) {
+    return (
+      <button type="button" onClick={() => setDraft(String(limit || ''))} className="mt-1 min-h-9 text-sm text-accent-text hover:underline">
+        Editar tope
+      </button>
+    )
+  }
+
+  function close() {
+    setDraft(null)
+    setError(null)
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    const next = Number(draft)
+    setBusy(true)
+    setError(null)
+    try {
+      await setScanLimit(next)
+      onSaved(next)
+      close()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : 'No pude guardar el tope.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="mt-3 space-y-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="block w-40 text-xs text-muted">
+          Escaneos al día, entre todas las cuentas
+          <input
+            type="number"
+            inputMode="numeric"
+            required
+            autoFocus
+            min={SCAN_LIMIT_MIN}
+            max={SCAN_LIMIT_MAX}
+            step={1}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            className={`h-11 tabular-nums ${CONTROL}`}
+          />
+        </label>
+        <button type="submit" disabled={busy} className={PRIMARY_BUTTON}>
+          {busy ? 'Guardando…' : 'Guardar'}
+        </button>
+        <button type="button" disabled={busy} onClick={close} className={SECONDARY_BUTTON}>
+          Cancelar
+        </button>
+      </div>
+      {error ? (
+        <p role="alert" className="text-sm text-alert">
+          {error}
+        </p>
+      ) : null}
+    </form>
   )
 }

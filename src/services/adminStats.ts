@@ -1,10 +1,12 @@
+import { dailySeriesFrom, type DayPoint } from '../lib/dailySeries'
 import { supabase } from '../lib/supabase'
 
 export const ADMIN_PERIODS = [7, 30, 90] as const
 export type AdminPeriod = (typeof ADMIN_PERIODS)[number]
 
-/** Igual que `GLOBAL_DAILY_LIMIT` en `scan-card`. Si se define `SCAN_GLOBAL_DAILY_LIMIT` en Supabase, manda ese. */
-export const SCAN_GLOBAL_LIMIT = 1000
+/** Mismo rango que `set_scan_daily_limit()` y el CHECK de `app_settings` (`030`). */
+export const SCAN_LIMIT_MIN = 100
+export const SCAN_LIMIT_MAX = 100_000
 
 export type StoreRank = {
   name: string
@@ -16,6 +18,9 @@ export type StoreRank = {
 }
 
 export type AdminStats = {
+  days: number
+  scanLimit: number
+  daily: DayPoint[]
   users: { total: number; newWeek: number; newPeriod: number; activeWeek: number; activePeriod: number }
   content: { binders: number; cards: number; watchlist: number; trades: number }
   ai: { scansToday: number; gradedToday: number }
@@ -40,6 +45,9 @@ export async function getAdminStats(days: AdminPeriod): Promise<AdminStats> {
   const all = group(data)
   const [users, content, ai, market] = [group(all.users), group(all.content), group(all.ai), group(all.market)]
   return {
+    days: count(all.days),
+    scanLimit: count(all.scan_global_daily_limit),
+    daily: dailySeriesFrom(all.daily_series),
     users: {
       total: count(users.total),
       newWeek: count(users.new_7d),
@@ -71,4 +79,10 @@ export async function getAdminStats(days: AdminPeriod): Promise<AdminStats> {
       linkClicks: count(row.link_clicks),
     })),
   }
+}
+
+/** Tope diario de escaneos de todas las cuentas. `scan-card` lo usa desde el siguiente escaneo. */
+export async function setScanLimit(limit: number): Promise<void> {
+  const { error } = await supabase.rpc('set_scan_daily_limit', { p_limit: limit })
+  if (error) throw new Error('No pude guardar el tope. Intenta otra vez.')
 }

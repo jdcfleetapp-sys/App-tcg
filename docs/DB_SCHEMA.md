@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `029_sprint_2b.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `030_admin_charts_and_rich_announcements.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
@@ -516,6 +516,28 @@ Bucket público (`029`) con el logo y el banner de cada tienda, tope **2 MB** (`
 
 ---
 
+## Storage `announcement-images`
+
+Bucket público (`030`) con las portadas de los anuncios, tope **2 MB**, `image/webp`, `image/jpeg` e `image/png`. Archivos sueltos `{uuid}.webp`; la app sube 1200 × 630.
+
+**Políticas:** `announcement_images_{select,insert,update,delete}_admin`, todas para `authenticated` con `is_admin()`. La imagen se abre por su enlace público; `SELECT` solo afecta listar.
+
+---
+
+## `app_settings`
+
+Ajustes de operación que se cambian sin desplegar (`030`).
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `key` | `text` | — | **PK**. Hoy solo `scan_global_daily_limit` |
+| `value_int` | `integer` | — | Check `app_settings_scan_limit_check`: el tope de escaneos va de 100 a 100000 |
+| `updated_at` | `timestamptz` | `now()` | `NOT NULL` |
+
+**RLS:** activa. `SELECT` y `UPDATE` solo con `is_admin()`; el cliente no puede insertar ni borrar. `scan-card` lee con `service_role`; si falla usa `SCAN_GLOBAL_DAILY_LIMIT` o 1000.
+
+---
+
 ## `announcements`
 
 Novedades, notas de versión y mantenimiento para todas las cuentas (`029`).
@@ -524,7 +546,10 @@ Novedades, notas de versión y mantenimiento para todas las cuentas (`029`).
 | --- | --- | --- | --- |
 | `id` | `uuid` | `gen_random_uuid()` | **PK** |
 | `title` | `text` | — | `NOT NULL`. De 1 a 120 caracteres |
-| `body` | `text` | — | `NOT NULL`. De 1 a 1000 caracteres |
+| `body` | `text` | — | `NOT NULL`. De 1 a 5000 caracteres (`030`; antes 1000). La app da formato a `## `, `- ` y saltos de línea; lo demás es texto |
+| `summary` | `text` | — | Texto de la campana, de 1 a 200 caracteres (`030`). `NULL` = inicio de `body` |
+| `image_url` | `text` | — | Portada (`030`). Check `announcements_image_url_check`: `NULL` o un archivo de `announcement-images` |
+| `cta_label` | `text` | — | Texto del botón que abre `action_url`, de 1 a 40 caracteres (`030`). `NULL` = «Ver ahora →» |
 | `kind` | `text` | — | `NOT NULL`. `release`, `announcement` o `maintenance` |
 | `action_url` | `text` | — | `NULL` o ruta interna: empieza con `/`, sin `//`, `\`, espacios, comillas ni `<>`; máximo 300 |
 | `is_active` | `boolean` | `true` | `NOT NULL` |
@@ -553,7 +578,7 @@ Avisos personales (`029`).
 | --- | --- | --- | --- |
 | `id` | `uuid` | `gen_random_uuid()` | **PK** |
 | `user_id` | `uuid` | — | `NOT NULL`. FK → `auth.users(id)` `ON DELETE CASCADE` |
-| `title`, `body` | `text` | — | `NOT NULL`. Mismos largos que `announcements` |
+| `title`, `body` | `text` | — | `NOT NULL`. Hasta 120 y 1000 caracteres |
 | `kind` | `text` | — | `NOT NULL`. De 1 a 40 caracteres. Hoy solo `seller_review` |
 | `action_url` | `text` | — | Misma regla que `announcements` |
 | `read_at` | `timestamptz` | — | `NULL` = sin leer |
@@ -622,7 +647,8 @@ Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DEL
 | `is_store_branding_url(uuid, text)` | función | `profiles` | `IMMUTABLE`; la usan los checks de logo y banner (`029`) |
 | `set_store_image(text, text)` | función | `profiles`, `storage.objects` | `SECURITY DEFINER`; execute `authenticated`. Cambia o quita `logo` o `banner` de quien llama; exige `can_publish_listings()` y que el archivo exista en su carpeta (`029`) |
 | `get_store(text)` | función | `profiles`, `seller_applications` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. Desde la `029` devuelve también `store_logo_url` y `store_banner_url` |
-| `get_admin_stats(integer)` | función | varias | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. JSON de totales, sin datos de personas, de 1 a 365 días (`029`) |
+| `get_admin_stats(integer)` | función | varias | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. JSON de totales, sin datos de personas, de 1 a 365 días (`029`). Desde la `030` incluye `scan_global_daily_limit` y `daily_series`: una fila por día (UTC) con `new_users`, `scans`, `graded_lookups`, `listing_views`, `whatsapp_clicks` y `link_clicks`, en 0 si no hubo actividad |
+| `set_scan_daily_limit(integer)` | función | `app_settings` | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. Acepta de 100 a 100000 (`030`) |
 | `get_public_binder(text)` | función | `binders` + `binder_cards` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. JSON con la carpeta pública o `NULL` si es privada o no existe (`026`) |
 | `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas, salvo `is_admin()` (`025`) |
 | `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
@@ -701,6 +727,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `030` — `030_admin_charts_and_rich_announcements.sql`
+
+Tabla `app_settings` y `set_scan_daily_limit()` para cambiar el tope diario de escaneos sin variables de entorno. `get_admin_stats()` suma `scan_global_daily_limit` y `daily_series`. `announcements` gana `summary`, `image_url` y `cta_label`, y `body` llega a 5000 caracteres. Bucket `announcement-images`.
 
 ### `029` — `029_sprint_2b.sql`
 

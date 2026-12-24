@@ -19,6 +19,9 @@
   --color-surface: #141916;
   --color-up: #22c55e;
   --color-down: #ef4444;
+  --color-chart-1: #7ba428;
+  --color-chart-2: #3987e5;
+  --color-chart-3: #d95926;
 }
 
 html,
@@ -91,6 +94,9 @@ html[data-theme='light'] {
   --color-surface: #ffffff;
   --color-up: #15803d;
   --color-down: #dc2626;
+  --color-chart-1: #4d7c0f;
+  --color-chart-2: #2a78d6;
+  --color-chart-3: #eb6834;
   color-scheme: light;
 }
 

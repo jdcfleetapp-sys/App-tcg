@@ -1,12 +1,15 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { authUser, BodyTooLarge, discardingBody, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
+import { authUser, BodyTooLarge, discardingBody, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, settingLimit, type AuthUser, type Service } from '../_shared/guard.ts'
 
 const MODELS = ['gemini-3.5-flash-lite']
 const MAX_IMAGE_CHARS = 1_500_000
 /** Dos imágenes al máximo y el resto del JSON. */
 const MAX_BODY = 2 * MAX_IMAGE_CHARS + 4096
 const DAILY_LIMIT = 40
-/** Llamadas a Gemini por día entre todas las cuentas. Se cambia con SCAN_GLOBAL_DAILY_LIMIT. */
+/**
+ * Llamadas a Gemini por día entre todas las cuentas. Se cambia en Admin → Estadísticas (`app_settings`);
+ * SCAN_GLOBAL_DAILY_LIMIT y este valor solo son el respaldo si no se puede leer.
+ */
 const GLOBAL_DAILY_LIMIT = 1000
 
 const cors = {
@@ -202,7 +205,8 @@ async function reserveScan(service: Service, userId: string): Promise<number | '
 
 /** Fusible de gasto: cuenta cada llamada a Gemini, también los reintentos y las cuentas sin límite. */
 async function reserveGemini(service: Service): Promise<void> {
-  const limit = limitFrom(Deno.env.get('SCAN_GLOBAL_DAILY_LIMIT'), GLOBAL_DAILY_LIMIT)
+  const fallback = limitFrom(Deno.env.get('SCAN_GLOBAL_DAILY_LIMIT'), GLOBAL_DAILY_LIMIT)
+  const limit = await settingLimit(service, 'scan_global_daily_limit', fallback)
   const count = await reserveQuota(service, 'global:scan', limit)
   if (typeof count === 'string') throw new GlobalLimit(count)
 }

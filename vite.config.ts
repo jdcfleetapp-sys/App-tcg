@@ -96,6 +96,8 @@ export default defineConfig(({ mode }) => ({
             options: {
               cacheName: 'kardexia-set-lists',
               cacheableResponse: { statuses: [200] },
+              // api.tcgdex.net responde 404 sin CORS (`/v2/en/series/mc`): la app recibe un error de red normal.
+              plugins: [{ handlerDidError: async () => Response.error() }],
               expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 7, purgeOnQuotaError: true },
             },
           },
@@ -105,6 +107,8 @@ export default defineConfig(({ mode }) => ({
               /(?:^|\.)tcgdex\.net$/i.test(url.hostname) ||
               /(?:^|\.)er-api\.com$/i.test(url.hostname),
             handler: 'NetworkOnly',
+            // Mismo caso con una carta que no existe en ese idioma o sin conexión.
+            options: { plugins: [{ handlerDidError: async () => Response.error() }] },
           },
         ],
       },

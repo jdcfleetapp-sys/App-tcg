@@ -1,10 +1,14 @@
 import { internalPath } from '../../lib/internalPath'
+import { announcementImageUrl } from '../../lib/trustedAvatar'
 
 export type Announcement = {
   id: string
   title: string
   body: string
   kind: string
+  summary: string | null
+  imageUrl: string | null
+  ctaLabel: string | null
   actionUrl: string | null
   isActive: boolean
   createdAt: string
@@ -27,6 +31,9 @@ export type FeedItem = {
   kind: string
   title: string
   body: string
+  summary: string | null
+  imageUrl: string | null
+  ctaLabel: string | null
   actionUrl: string | null
   createdAt: string
   read: boolean
@@ -42,6 +49,9 @@ export function announcementFrom(row: Record<string, unknown>): Announcement {
     title: text(row.title),
     body: text(row.body),
     kind: text(row.kind),
+    summary: text(row.summary) || null,
+    imageUrl: announcementImageUrl(row.image_url),
+    ctaLabel: text(row.cta_label) || null,
     actionUrl: internalPath(row.action_url),
     isActive: row.is_active === true,
     createdAt: text(row.created_at),
@@ -77,11 +87,14 @@ export function buildFeed(
       kind: row.kind,
       title: row.title,
       body: row.body,
+      summary: row.summary,
+      imageUrl: row.imageUrl,
+      ctaLabel: row.ctaLabel,
       actionUrl: row.actionUrl,
       createdAt: row.createdAt,
       read: data.readIds.has(row.id) || Date.parse(row.createdAt) < joined,
     })),
-    ...data.personal.map((row) => ({ ...row, source: 'personal' as const })),
+    ...data.personal.map((row) => ({ ...row, summary: null, imageUrl: null, ctaLabel: null, source: 'personal' as const })),
   ]
   return items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
 }

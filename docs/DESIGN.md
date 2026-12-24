@@ -44,6 +44,9 @@ Ambos temas son ciudadanos de primera clase. El **Modo Oscuro** es ideal para re
 | `--accent-text` | `#A3E635` | `#4D7C0F` | Enlaces, indicadores activos y texto destacado sobre fondo base |
 | `--status-up` | `#22C55E` | `#15803D` | Tendencia positiva / ganancia |
 | `--status-down` | `#EF4444` | `#DC2626` | Tendencia negativa / pérdida |
+| `--chart-1` | `#7BA428` | `#4D7C0F` | Primera serie de una gráfica (lima ajustado para rellenos) |
+| `--chart-2` | `#3987E5` | `#2A78D6` | Segunda serie |
+| `--chart-3` | `#D95926` | `#EB6834` | Tercera serie |
 
 > **Regla de contraste en Modo Claro:** Nunca usar `#A3E635` como color de texto sobre blanco. Para texto o íconos sueltos sobre blanco usar siempre `#4D7C0F` o `#111613`. Reservar `#A3E635` para rellenos de botón/pill con texto `#111613`.
 

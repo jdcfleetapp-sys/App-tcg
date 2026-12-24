@@ -11,11 +11,32 @@ import {
   limitFrom,
   readJsonLimited,
   reserveQuota,
+  settingLimit,
 } from './guard'
 
 const service = { url: 'https://db.test', key: 'service' }
 const post = (body: BodyInit, headers: Record<string, string> = {}) =>
   new Request('https://fn.test', { method: 'POST', body, headers, duplex: 'half' } as RequestInit)
+
+describe('settingLimit', () => {
+  const answer = (body: string, status = 200) => async () => new Response(body, { status })
+
+  it('usa el valor guardado', async () => {
+    let asked = ''
+    const limit = await settingLimit(service, 'scan_global_daily_limit', 1000, async (url) => {
+      asked = url
+      return new Response('[{"value_int":2500}]')
+    })
+    assert.equal(limit, 2500)
+    assert.equal(asked, 'https://db.test/rest/v1/app_settings?select=value_int&key=eq.scan_global_daily_limit')
+  })
+
+  it('vuelve al respaldo si falla, falta o no sirve', async () => {
+    const bad = [answer('', 500), answer('[]'), answer('[{"value_int":null}]'), answer('[{"value_int":0}]'), answer('no json')]
+    for (const fetcher of bad) assert.equal(await settingLimit(service, 'x', 1000, fetcher), 1000)
+    assert.equal(await settingLimit(service, 'x', 1000, async () => Promise.reject(new Error('red'))), 1000)
+  })
+})
 
 describe('readJsonLimited', () => {
   it('lee un cuerpo normal y rechaza lo que no es un objeto', async () => {

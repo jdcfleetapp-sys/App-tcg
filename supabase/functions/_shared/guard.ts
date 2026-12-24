@@ -123,6 +123,27 @@ export function limitFrom(raw: string | undefined, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback
 }
 
+/** Tope que un administrador edita en `app_settings`. Si no se puede leer se usa `fallback`: el escáner no se detiene por esto. */
+export async function settingLimit(service: Service, key: string, fallback: number, fetcher: Fetcher = fetch): Promise<number> {
+  try {
+    const response = await fetcher(
+      `${service.url}/rest/v1/app_settings?select=value_int&key=eq.${encodeURIComponent(key)}`,
+      { headers: serviceHeaders(service) },
+    )
+    if (!response.ok) {
+      await response.body?.cancel()
+      console.error('settings', response.status)
+      return fallback
+    }
+    const rows: unknown = await response.json()
+    const value: unknown = Array.isArray(rows) ? rows[0]?.value_int : null
+    return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback
+  } catch (error) {
+    console.error('settings', error instanceof Error ? error.message : 'unknown')
+    return fallback
+  }
+}
+
 function bearer(req: Request): string {
   return req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '').trim() ?? ''
 }

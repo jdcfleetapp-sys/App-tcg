@@ -17,14 +17,26 @@ export function trustedAvatarUrl(value: unknown, projectUrl = import.meta.env?.V
 }
 
 /** Logo o banner subido por una tienda al bucket `store-branding`. Misma regla que `is_store_branding_url()` (`029`). */
-export function storeImageUrl(value: unknown, projectUrl = import.meta.env?.VITE_SUPABASE_URL ?? ''): string | null {
+export function storeImageUrl(value: unknown, projectUrl?: string): string | null {
+  return ownImageUrl(value, /^store-branding\/[0-9a-f-]{36}\/[a-zA-Z0-9-]+\.(?:webp|jpe?g|png)$/, projectUrl)
+}
+
+/** Portada de un aviso, en el bucket que solo escriben administradores. Misma regla que el CHECK de `image_url` (`030`). */
+export function announcementImageUrl(value: unknown, projectUrl?: string): string | null {
+  return ownImageUrl(value, /^announcement-images\/[a-zA-Z0-9-]+\.(?:webp|jpe?g|png)$/, projectUrl)
+}
+
+const PUBLIC_FILES = '/storage/v1/object/public/'
+
+function ownImageUrl(value: unknown, file: RegExp, projectUrl = import.meta.env?.VITE_SUPABASE_URL ?? ''): string | null {
   if (typeof value !== 'string') return null
   try {
     const url = new URL(value)
     const own =
       url.href === value &&
       url.origin === new URL(projectUrl).origin &&
-      /^\/storage\/v1\/object\/public\/store-branding\/[0-9a-f-]{36}\/[a-zA-Z0-9-]+\.(?:webp|jpe?g|png)$/.test(url.pathname) &&
+      url.pathname.startsWith(PUBLIC_FILES) &&
+      file.test(url.pathname.slice(PUBLIC_FILES.length)) &&
       !url.search &&
       !url.hash
     return own ? value : null
