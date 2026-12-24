@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `033_multi_provider_subscriptions.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `034_entitlement_kardexia_pro.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
@@ -729,6 +729,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
 
+### `034` — `034_entitlement_kardexia_pro.sql`
+
+`subscriptions.entitlement_id` pasa de `pro` a `kardexia_pro`, el identificador real en RevenueCat: valor por defecto y filas existentes.
+
 ### `033` — `033_multi_provider_subscriptions.sql`
 
 PRO desde Stripe, App Store, Google Play o cortesía. Amplía lo que describe `031`.
@@ -746,7 +750,7 @@ PRO desde Stripe, App Store, Google Play o cortesía. Amplía lo que describe `0
 | Dato | Valor |
 | --- | --- |
 | `app_user_id` | Siempre `auth.users.id`. Llama a `Purchases.logIn(user.id)` antes de mostrar la compra: una compra anónima se rechaza con 400 |
-| Entitlement | `pro`. Un aviso sin él se ignora |
+| Entitlement | `kardexia_pro` (`034`). Un aviso sin él se ignora |
 | SKU | `kardexia_pro_monthly`. En Google llega como `sku:plan`; se guarda tal cual y no se exige |
 | URL | `https://ouvqxykjvgbqqvdwcvcq.supabase.co/functions/v1/revenuecat-webhook` |
 | `Authorization` | El valor completo de `REVENUECAT_WEBHOOK_AUTH`, idéntico en RevenueCat y en los secretos de Supabase. Sin el secreto la función responde 503 |

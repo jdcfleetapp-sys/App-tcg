@@ -59,7 +59,7 @@ function apply(event: Event): Promise<string> {
   count += 1
   return as('service_role', null, async () => {
     const [row] = await rows<{ result: string }>(
-      `select public.apply_store_subscription_event($1,$2,'X',$3,$4,$5,'kardexia_pro_monthly','pro','production',$6,$7,$8,$9) as result`,
+      `select public.apply_store_subscription_event($1,$2,'X',$3,$4,$5,'kardexia_pro_monthly','kardexia_pro','production',$6,$7,$8,$9) as result`,
       [
         event.provider ?? 'apple', event.id ?? `evt_${count}`, event.at ?? day(0), event.user, event.external ?? `tx_${event.user}`,
         event.status ?? 'active', event.end ?? day(30), event.cancel === undefined ? false : event.cancel, event.revoke ?? false,
@@ -113,7 +113,7 @@ before(async () => {
 describe('migración', () => {
   it('conserva la suscripción de Stripe y la cortesía', async () => {
     const [row] = await rows('select provider, external_subscription_id, entitlement_id, environment from public.subscriptions where user_id = $1', [legacy])
-    assert.deepEqual(row, { provider: 'stripe', external_subscription_id: 'sub_old', entitlement_id: 'pro', environment: 'production' })
+    assert.deepEqual(row, { provider: 'stripe', external_subscription_id: 'sub_old', entitlement_id: 'kardexia_pro', environment: 'production' })
     assert.equal((await rows('select 1 from public.pro_grants where user_id = $1', [legacy])).length, 1)
     assert.equal((await access(legacy)).provider, 'stripe')
   })
@@ -305,7 +305,7 @@ describe('permisos', () => {
           `select * from public.subscription_webhook_events`,
           `insert into public.pro_grants (user_id, expires_at) values ('${me}', now() + interval '1 year')`,
           `select * from public.pro_access('${other}')`,
-          `select public.apply_store_subscription_event('apple','z','X',now(),'${me}','z','p','pro','production','active',now(),false,false)`,
+          `select public.apply_store_subscription_event('apple','z','X',now(),'${me}','z','p','kardexia_pro','production','active',now(),false,false)`,
           `select public.transfer_store_subscription('apple','z',now(),array['${other}']::uuid[],array['${me}']::uuid[])`,
         ]) {
           await assert.rejects(rows(sql), /permission denied/, `${role}: ${sql}`)

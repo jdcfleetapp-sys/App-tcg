@@ -11,7 +11,7 @@ const SECRET = 'Bearer secreto-de-prueba'
 
 const purchase = (extra: Record<string, unknown> = {}) => ({
   id: 'evt_1', type: 'INITIAL_PURCHASE', store: 'APP_STORE', environment: 'PRODUCTION', event_timestamp_ms: AT, expiration_at_ms: END,
-  app_user_id: USER, original_transaction_id: '1000', product_id: 'kardexia_pro_monthly', entitlement_ids: ['pro'], ...extra,
+  app_user_id: USER, original_transaction_id: '1000', product_id: 'kardexia_pro_monthly', entitlement_ids: ['kardexia_pro'], ...extra,
 })
 
 /** Base simulada con la misma llave de idempotencia que la real. */
@@ -135,7 +135,7 @@ describe('eventos', () => {
   })
   it('ignora otras tiendas, otros permisos y eventos ajenos', async () => {
     const s = setup()
-    for (const other of [{ store: 'STRIPE' }, { store: 'PROMOTIONAL' }, { entitlement_ids: null }, { entitlement_ids: ['otro'] }, { type: 'TEST' }]) {
+    for (const other of [{ store: 'STRIPE' }, { store: 'PROMOTIONAL' }, { entitlement_ids: null }, { entitlement_ids: ['pro'] }, { type: 'TEST' }]) {
       assert.equal((await s.send(purchase(other))).status, 200)
     }
     assert.equal(s.applied.length, 0)

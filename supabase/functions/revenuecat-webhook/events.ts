@@ -1,7 +1,7 @@
 /** Traducción de los avisos de RevenueCat a lo que guarda la base. Sin red ni Deno, para poder probarla. */
 
 /** Convenciones fijas de la app móvil. El SKU (`kardexia_pro_monthly`) no se exige: Google lo manda como `sku:plan`. */
-export const ENTITLEMENT = 'pro'
+export const ENTITLEMENT = 'kardexia_pro'
 
 export type StoreProvider = 'apple' | 'google'
 

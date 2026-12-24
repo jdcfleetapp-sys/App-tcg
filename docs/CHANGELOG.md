@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Entitlement de RevenueCat: `kardexia_pro`
+
+- **Bloque:** Supabase, Edge Functions, docs.
+- **Resumen:** `revenuecat-webhook` exige el entitlement `kardexia_pro`; un aviso con `pro` se ignora. La `034` cambia el valor por defecto de `subscriptions.entitlement_id` y las filas existentes. El SKU sigue siendo `kardexia_pro_monthly`.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `supabase/functions/revenuecat-webhook/events.ts`, `supabase/functions/revenuecat-webhook/webhook.test.ts`, `supabase/migrations/034_entitlement_kardexia_pro.sql`, `supabase/tests/proAccess.test.ts`.
+
 ## 2026-12-24 — Pausar en Google Play conserva PRO hasta el fin del periodo
 
 - **Bloque:** Edge Functions, Perfil, docs.
