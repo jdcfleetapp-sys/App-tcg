@@ -9,6 +9,21 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - **Escáner IA:** Gemini 3.5 Flash-Lite en `scan-card` (carta recortada + zoom de esquina, cuota diaria). Sin `thinkingBudget`.
 - **Motor de Precios (`priceEngine.ts`):** Moneda **MXN**, idiomas **`EN`** / **`ES-LATAM`** / **`JP`**, condiciones (`NM` a `DMG`) y 3 niveles (**Intercambio 100%**, **Efectivo 85%**, **Tienda 115%**).
 
+## Roadmap oficial
+
+Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si algo no coincide, manda esta lista.
+
+1. **Web Core & Seguridad (Completado):** `kardexia.app`, Google OAuth PKCE, Olas 1–2 (`026`–`027`), rutas protegidas (`/mercado`, `/escanear`, `/carpetas`, `/cambios`) y CSP activa.
+2. **Sprint 2A (En curso):** Watchlist visible con match en Mercado, filtro Estado/Ciudad y tipos de entrega, telemetría de vistas/clics para vendedores.
+3. **Sprint 2B (Siguiente):** Panel Admin de estadísticas (`get_admin_stats` + Vercel Web Analytics) y campana de notificaciones (`announcements` globales/notas de versión + `user_notifications` personales, preparada para push en Expo).
+4. **Expo v1.0 (Android + iOS):** App nativa compartiendo el backend Supabase, cámara nativa, push notifications y Sign in with Apple.
+5. **Landing Page (`/`):** Portada comercial en `kardexia.app` ya con Web + App estables.
+6. **v1.1 (Web + App):**
+   - **Pre-grading (Web y App Expo):** modo `Pre-grading` dentro de `Escáner` + accesos desde `Carpetas` y panel `Gradeadas`; medidor geométrico de centrado (frente/reverso vs. PSA/CGC/BGS), revisión asistida con IA de esquinas/bordes/superficie y calculadora de ROI con `graded-prices`, compartiendo motor y Edge Function entre Web y Expo.
+   - **Tracker de Producto Cerrado:** catálogo por expansión/idioma con valuación híbrida (prioridad mediana MX de radar/tiendas y fallback etiquetado `Ref. mercado US`).
+   - **Directorio de Tiendas** (pestaña dedicada en `/mercado`).
+7. **v1.2 (Monetización y Expansión):** Plan Tiendas PRO (topes ampliados, destacados, CSV), Plan Coleccionista PRO (Escáner/Pre-grading ampliados), Preventas, Accesorios, Playsets y vitrina P2P local.
+
 ## Fase 0: Setup e Infraestructura ✅ COMPLETADA
 - [x] Repo inicializado en `D:\app-tcg`, Supabase conectado, RLS y Google OAuth activos.
 
@@ -65,7 +80,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - [ ] **Plan PRO (Freemium):** 5 carpetas gratis / ilimitadas en PRO, escaneos ilimitados, exportación de inventario y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
 
 ## Fase 3: App Nativa, Comunidad y Mercado Avanzado 🔮 FUTURO
-- [ ] **App Móvil Nativa (Android & iOS):** empaquetado nativo (Capacitor) con cámara nativa optimizada, publicación en Google Play Store y Apple App Store (apoyado en las páginas de Términos y Privacidad de Fase 2).
+- [ ] **App Móvil Nativa (Android & iOS):** app en Expo con cámara nativa optimizada, publicación en Google Play Store y Apple App Store (apoyado en las páginas de Términos y Privacidad de Fase 2).
 - [ ] **Perfil público (`@handle`) y Módulo de Avisos oficiales:** onboarding ligero con `@handle` único, carpetas compartibles y banner/sección de novedades administrable.
 - [x] **Mercado P2P (MVP):** `market_listings` separado del Tracker, fotos WebP, puente desde la ficha y contacto por WhatsApp. Tope de 15 activas en la cuenta gratuita.
 - [ ] **Mercado P2P v2:** links externos a Facebook Marketplace/Instagram + botón directo a WhatsApp y mejoras de filtros.

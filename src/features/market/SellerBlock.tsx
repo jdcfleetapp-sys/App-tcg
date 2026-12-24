@@ -1,18 +1,16 @@
 import { useState } from 'react'
 import { storePath } from '../../lib/storePath'
 import type { MarketListing } from '../../services/market'
+import { DeliveryChips } from './DeliveryChips'
+import { placeLabel } from './listingFilters'
 import { RatingSummary, StoreReviews, type ReputationState } from './StoreReviews'
 
 /** Tienda, entregas y reseñas dentro de la ficha de una publicación. */
 export function SellerBlock({ listing, onLeave }: { listing: MarketListing; onLeave: () => void }) {
   const [reputation, setReputation] = useState<ReputationState>('loading')
-  const place = [listing.city, listing.state].filter(Boolean).join(', ')
+  const place = placeLabel(listing)
   const trades = typeof reputation === 'object' ? reputation.trades : 0
-  const facts = [
-    listing.ships ? 'Hace envíos' : null,
-    listing.meetsInPerson ? 'Entrega en persona' : null,
-    trades > 0 ? `${trades} ${trades === 1 ? 'intercambio' : 'intercambios'}` : null,
-  ].filter(Boolean)
+  const facts = [place, trades > 0 ? `${trades} ${trades === 1 ? 'intercambio' : 'intercambios'}` : null].filter(Boolean)
 
   return (
     <section aria-label="Tienda" className="mt-4 border-t border-line pt-4">
@@ -28,8 +26,8 @@ export function SellerBlock({ listing, onLeave }: { listing: MarketListing; onLe
             )}{' '}
             <span className="text-xs font-normal whitespace-nowrap text-accent-text">✓ Verificada</span>
           </p>
-          {place ? <p className="mt-0.5 text-xs text-muted">{place}</p> : null}
           {facts.length > 0 ? <p className="mt-0.5 text-xs text-muted">{facts.join(' · ')}</p> : null}
+          <DeliveryChips listing={listing} className="mt-2" />
           {listing.storeSlug ? (
             <a href={storePath(listing.storeSlug)} className="mt-1 inline-block text-xs text-accent-text hover:underline">
               Ver todo su catálogo

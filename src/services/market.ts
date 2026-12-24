@@ -1,6 +1,7 @@
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { dedupe } from '../lib/inflight'
 import { readStoredCountry } from '../lib/geo'
+import { readAllRows } from '../lib/readAllRows'
 import { supabase } from '../lib/supabase'
 import { deleteListingPhotos, listingPhotosFrom, type ListingPhotoAsset } from './mediaStorage'
 
@@ -28,7 +29,7 @@ export type MarketSummary = {
 
 const marketSummaryMemory = new Map<string, MarketSummary>()
 
-/** Lo que escribe el vendedor. Tienda, ciudad, WhatsApp y vigencia los pone la base. */
+/** Lo que escribe el vendedor. Tienda, WhatsApp y vigencia los pone la base. */
 export type ListingInput = {
   id: string
   userId: string
@@ -55,17 +56,19 @@ export type ListingInput = {
   stock: number
   purchaseUrl: string | null
   photos: ListingPhotoAsset[]
+  /** Sin estado, la base usa la ubicación de la tienda. */
+  state: string | null
+  city: string | null
+  deliveryPersonal: boolean
+  deliveryShipping: boolean
+  deliveryPickup: boolean
 }
 
 export type MarketListing = ListingInput & {
   storeName: string
   /** null si la cuenta no tiene página de tienda. */
   storeSlug: string | null
-  city: string | null
-  state: string | null
   contactWhatsapp: string | null
-  ships: boolean
-  meetsInPerson: boolean
   status: ListingStatus
   expiresAt: string
   createdAt: string
@@ -78,7 +81,7 @@ export type MarketBrowseFilter = {
 }
 
 const LISTING_COLUMNS =
-  'id,user_id,category,card_id,card_name,set_name,local_id,official_image_url,binder_card_id,language,condition,variant,is_graded,grading_company,grade,sealed_type,pack_count,description,ships,meets_in_person,price_mxn,stock,purchase_url,photos,store_name,city,state,contact_whatsapp,status,expires_at,created_at,seller:profiles!market_listings_user_id_fkey(store_slug)'
+  'id,user_id,category,card_id,card_name,set_name,local_id,official_image_url,binder_card_id,language,condition,variant,is_graded,grading_company,grade,sealed_type,pack_count,description,delivery_personal,delivery_shipping,delivery_pickup,price_mxn,stock,purchase_url,photos,store_name,city,state,contact_whatsapp,status,expires_at,created_at,seller:profiles!market_listings_user_id_fkey(store_slug)'
 
 function asNumber(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -131,8 +134,9 @@ function mapListing(row: Record<string, unknown>): MarketListing {
     sealedType: asText(row.sealed_type),
     packCount: asNumber(row.pack_count) || null,
     description: asText(row.description),
-    ships: row.ships === true,
-    meetsInPerson: row.meets_in_person === true,
+    deliveryPersonal: row.delivery_personal === true,
+    deliveryShipping: row.delivery_shipping === true,
+    deliveryPickup: row.delivery_pickup === true,
     priceMxn: asNumber(row.price_mxn),
     stock: Math.max(1, Math.trunc(asNumber(row.stock) ?? 1)),
     purchaseUrl: asText(row.purchase_url),
@@ -152,7 +156,7 @@ function failure(error: { message: string; code?: string }): Error {
   if (error.code === '42501') return new Error('Solo los vendedores verificados pueden publicar o editar publicaciones.')
   if (error.code === '23514') return new Error('Revisa los datos: alguno no tiene el formato esperado.')
   if (error.code === 'PGRST205' || error.message.includes('schema cache')) {
-    return new Error('Falta aplicar la migración 023 en Supabase.')
+    return new Error('Falta aplicar la migración 028 en Supabase.')
   }
   return new Error(error.message)
 }
@@ -181,6 +185,8 @@ export async function getCardMarketSummary(cardId: string, countryCode = 'MX'): 
 
 /** Los buscadores filtran en el navegador, así que se traen todas hasta este máximo. */
 const MARKET_ROWS_MAX = 500
+/** Ids por consulta, para que la URL no crezca de más. */
+const CARD_BATCH = 60
 
 /** Publicaciones que puede ver cualquiera: activas y vigentes. */
 export async function listMarketListings(filter: MarketBrowseFilter): Promise<MarketListing[]> {
@@ -196,6 +202,38 @@ export async function listMarketListings(filter: MarketBrowseFilter): Promise<Ma
   const { data, error } = await query.order('created_at', { ascending: false }).limit(MARKET_ROWS_MAX)
   if (error) throw failure(error)
   return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
+}
+
+export type CardOffer = { count: number; minPriceMxn: number }
+
+/** Publicaciones activas y vigentes de otras personas para estas cartas: cuántas hay y desde qué precio. */
+export async function listCardOffers(cardIds: string[], countryCode: string, userId: string): Promise<Map<string, CardOffer>> {
+  const offers = new Map<string, CardOffer>()
+  const unique = [...new Set(cardIds)]
+  for (let start = 0; start < unique.length; start += CARD_BATCH) {
+    const rows = await readAllRows((from, to) =>
+      supabase
+        .from('market_listings')
+        .select('id,card_id,price_mxn')
+        .eq('country_code', countryCode || 'MX')
+        .eq('category', 'card')
+        .eq('status', 'active')
+        .gt('expires_at', new Date().toISOString())
+        .neq('user_id', userId)
+        .in('card_id', unique.slice(start, start + CARD_BATCH))
+        .order('id', { ascending: true })
+        .range(from, to),
+    ).catch((error: { message: string; code?: string }) => {
+      throw failure(error)
+    })
+    for (const row of rows) {
+      const price = asNumber(row.price_mxn)
+      if (typeof row.card_id !== 'string' || price == null) continue
+      const offer = offers.get(row.card_id)
+      offers.set(row.card_id, { count: (offer?.count ?? 0) + 1, minPriceMxn: Math.min(offer?.minPriceMxn ?? price, price) })
+    }
+  }
+  return offers
 }
 
 /** Catálogo público de una tienda verificada: cartas y sellado, activas y vigentes. Funciona sin sesión. */
@@ -246,6 +284,11 @@ function toRow(input: ListingInput) {
     stock: input.stock,
     purchase_url: input.purchaseUrl,
     photos: input.photos,
+    state: input.state,
+    city: input.city,
+    delivery_personal: input.deliveryPersonal,
+    delivery_shipping: input.deliveryShipping,
+    delivery_pickup: input.deliveryPickup,
   }
 }
 

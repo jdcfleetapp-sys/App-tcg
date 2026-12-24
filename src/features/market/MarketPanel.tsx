@@ -7,7 +7,9 @@ import { CONDITIONS } from '../../lib/conditions'
 import { listMarketListings, MARKET_AVAILABILITY, type MarketListing } from '../../services/market'
 import { ListingCard } from './ListingCard'
 import { listingMatches } from './listingContact'
+import { activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER } from './listingFilters'
 import { ListingDetailModal } from './ListingDetailModal'
+import { PlaceFilters } from './PlaceFilters'
 import { SealedRadarPanel } from './SealedRadarPanel'
 import { useMarketIntent } from './marketIntent'
 import { storeOptions } from './storeOptions'
@@ -83,9 +85,20 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
   const [storeFilter, setStoreFilter] = useState('all')
   const [condition, setCondition] = useState<ConditionFilter>('all')
   const [language, setLanguage] = useState<CardLanguage | 'all'>('all')
+  const [placeFilter, setPlaceFilter] = useState(NO_PLACE_FILTER)
   const [rows, setRows] = useState<MarketListing[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<MarketListing | null>(null)
+
+  // Llegar por una carta concreta muestra todas sus publicaciones, no las que dejaba un filtro anterior.
+  useEffect(() => {
+    if (!filter) return
+    setQuery('')
+    setStoreFilter('all')
+    setCondition('all')
+    setLanguage('all')
+    setPlaceFilter(NO_PLACE_FILTER)
+  }, [filter])
 
   useEffect(() => {
     let live = true
@@ -108,15 +121,18 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
   // Si la tienda elegida se queda sin cartas al recargar, se vuelve a mostrar todo.
   const activeStore = stores.some(([id]) => id === storeFilter) ? storeFilter : 'all'
 
+  const place = useMemo(() => activePlaceFilter(rows ?? [], placeFilter), [rows, placeFilter])
+
   const visible = useMemo(
     () =>
       (rows ?? []).filter((row) => {
         if (activeStore !== 'all' && row.userId !== activeStore) return false
         if (condition === 'graded' ? !row.isGraded : condition !== 'all' && row.condition !== condition) return false
         if (language !== 'all' && row.language !== language) return false
+        if (!matchesPlaceFilter(row, place)) return false
         return listingMatches(row, query, row.storeName)
       }),
-    [rows, activeStore, condition, language, query],
+    [rows, activeStore, condition, language, place, query],
   )
 
   return (
@@ -140,6 +156,7 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
         <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
         <FilterSelect label="Condición" value={condition} options={CONDITION_OPTIONS} onChange={setCondition} />
         <FilterSelect label="Idioma" value={language} options={LANGUAGE_OPTIONS} onChange={setLanguage} />
+        <PlaceFilters places={rows ?? []} value={place} onChange={setPlaceFilter} />
       </div>
 
       {filter ? (

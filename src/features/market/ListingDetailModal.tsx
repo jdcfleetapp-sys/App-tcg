@@ -5,6 +5,7 @@ import { calculateCardPrices } from '../../engine/priceEngine'
 import { loadPriceCache } from '../../services/binders'
 import { resolveVariant, variantLabel } from '../../services/cardVariants'
 import { getFxRates } from '../../services/fx'
+import { trackListingEvent } from '../../services/listingStats'
 import type { MarketListing } from '../../services/market'
 import { getCardVariantPrices } from '../../services/tcgdex'
 import { listingAction, listingGrade } from './listingContact'
@@ -27,6 +28,8 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
     `${listing.stock} ${listing.stock === 1 ? 'disponible' : 'disponibles'}`,
   ].filter(Boolean)
   const action = listingAction(listing)
+
+  useEffect(() => trackListingEvent(listing.id, 'view'), [listing.id])
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -164,6 +167,7 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
               href={action.href}
               target="_blank"
               rel="noopener noreferrer nofollow"
+              onClick={() => trackListingEvent(listing.id, action.event)}
               className="flex min-h-11 w-full items-center justify-center rounded-full bg-lime px-4 text-sm font-semibold text-accent-fg"
             >
               {action.label}

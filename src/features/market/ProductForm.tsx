@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
+import { LocationFields } from '../../components/LocationFields'
 import { VariantPicker } from '../../components/VariantPicker'
 import { useFxRates } from '../../context/PreferencesContext'
 import type { CardLanguage } from '../../engine/priceEngine'
+import { MEXICO_STATES } from '../../data/mexicoStates'
 import { CONDITIONS } from '../../lib/conditions'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { suggestedPacks } from '../../lib/sealedPacks'
@@ -17,12 +19,14 @@ import {
   type ListingCategory,
   type ListingInput,
 } from '../../services/market'
+import { getMyApplication } from '../../services/profile'
 import { resolveVariantId } from '../../services/cardVariants'
 import { quoteVariant, useCardVariants } from '../../services/variantPrices'
 import { deleteListingPhotos, uploadListingPhoto, type ListingPhotoAsset } from '../../services/mediaStorage'
 import { CardImage } from '../search/CardImage'
 import { CatalogPicker } from './CatalogPicker'
 import type { ListingDraft } from './listingDraft'
+import { DELIVERY_LABELS, deliveryField, offersDelivery } from './listingFilters'
 import { SealedTypeArt } from './SealedTypeArt'
 
 const CARD_PHOTOS_MIN = 3
@@ -54,6 +58,8 @@ export function ProductForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const localUrls = useRef<string[]>([])
+  /** Lo que el vendedor ya cambió no lo pisan los datos de su tienda al llegar. */
+  const touched = useRef({ place: false, delivery: false })
   const isCard = form.category === 'card'
   const known = useCardVariants(isCard ? (form.card?.cardId ?? null) : null)
   const fx = useFxRates()
@@ -66,6 +72,26 @@ export function ProductForm({
     const urls = localUrls.current
     return () => urls.forEach((url) => URL.revokeObjectURL(url))
   }, [])
+
+  useEffect(() => {
+    if (draft.state) return
+    let live = true
+    void getMyApplication(userId)
+      .then((store) => {
+        if (!live || store?.status !== 'approved') return
+        setForm((current) => ({
+          ...current,
+          ...(touched.current.place ? {} : { state: MEXICO_STATES.find((item) => item === store.state) ?? '', city: store.city }),
+          ...(touched.current.delivery || draft.id != null
+            ? {}
+            : { deliveryPersonal: store.meetsInPerson, deliveryShipping: store.ships || !store.meetsInPerson }),
+        }))
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [userId, draft])
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -130,6 +156,9 @@ export function ProductForm({
     if (!Number.isInteger(stock) || stock < 1 || stock > 999) return 'El stock va de 1 a 999.'
     const link = readLink(form.purchaseUrl)
     if (link === undefined) return 'Revisa el link de compra.'
+    if (!form.state) return 'Elige el estado donde está el producto.'
+    if (form.city.trim().length === 1) return 'Escribe la ciudad completa.'
+    if (!DELIVERY_LABELS.some(([id]) => offersDelivery(form, id))) return 'Marca al menos un tipo de entrega.'
     const graded = isCard && form.isGraded
     const image = form.card?.imageUrl
     return {
@@ -153,6 +182,11 @@ export function ProductForm({
       priceMxn: Math.round(price * 100) / 100,
       stock,
       purchaseUrl: link,
+      state: form.state,
+      city: form.city.trim() || null,
+      deliveryPersonal: form.deliveryPersonal,
+      deliveryShipping: form.deliveryShipping,
+      deliveryPickup: form.deliveryPickup,
     }
   }
 
@@ -429,6 +463,44 @@ export function ProductForm({
                 className={`${CONTROL} h-11 tabular-nums`}
               />
             </label>
+          </div>
+
+          <LocationFields
+            state={form.state}
+            city={form.city}
+            onState={(state) => {
+              touched.current.place = true
+              set({ state })
+            }}
+            onCity={(city) => {
+              touched.current.place = true
+              set({ city })
+            }}
+          />
+
+          <div role="group" aria-label="Entregas">
+            <p className="text-xs text-muted">Entregas. Elige al menos una.</p>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {DELIVERY_LABELS.map(([id, label]) => (
+                <label
+                  key={id}
+                  className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm text-paper transition-colors ${
+                    offersDelivery(form, id) ? 'border-accent-text' : 'border-line hover:border-muted'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={offersDelivery(form, id)}
+                    onChange={(event) => {
+                      touched.current.delivery = true
+                      set({ [deliveryField(id)]: event.target.checked })
+                    }}
+                    className="h-4 w-4 accent-accent-text"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
           </div>
 
           <label className="block text-xs text-muted">

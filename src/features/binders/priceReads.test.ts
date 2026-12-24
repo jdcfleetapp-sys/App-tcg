@@ -41,7 +41,7 @@ vi.mock('../../services/sets', async (original) => ({
 }))
 
 import { listBinderCards } from '../../services/binders'
-import { loadPortfolioHistory, loadPortfolioMonthChange, loadPriceDeltas } from '../../services/priceHistory'
+import { loadMonthDeltas, loadPortfolioHistory, loadPortfolioMonthChange, loadPriceDeltas } from '../../services/priceHistory'
 import { refreshMissingBinderPrices, withStoredEuro, type BinderQuoteState } from './binderPricing'
 
 const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
@@ -78,6 +78,16 @@ describe('lecturas de más de 1,000 filas', () => {
   it('las subidas también leen todas las páginas', async () => {
     db.rows = [point('sube', 0, 30, 30), ...filler(1200), point('sube', 1, 20, 20)]
     expect((await loadPriceDeltas(['sube'], 'EN')).get('sube')).toEqual({ deltaMxn: 10, deltaPct: 50 })
+  })
+})
+
+describe('variación de 30 días por carta', () => {
+  it('compara contra hace 30 días y omite la que no tiene historial', async () => {
+    db.rows = [point('sube', 35, 100, 80), point('sube', 1, 130, 100), point('sube', 0, 150, 120), point('nueva', 0, 50, 40)]
+    const line = (cardId: string) => ({ cardId, variant: 'holofoil', language: 'ES-LATAM' as const })
+    const deltas = await loadMonthDeltas([line('sube'), line('nueva')])
+    expect(deltas.get('sube')).toEqual({ deltaMxn: 40, deltaPct: 50 })
+    expect(deltas.has('nueva')).toBe(false)
   })
 })
 

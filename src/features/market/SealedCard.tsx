@@ -1,7 +1,10 @@
 import { sealedSetName, sealedTitle } from '../../lib/sealedTitle'
+import { trackListingEvent } from '../../services/listingStats'
 import type { MarketListing } from '../../services/market'
 import type { SealedProduct } from '../../services/sealed'
+import { DeliveryChips } from './DeliveryChips'
 import { listingAction } from './listingContact'
+import { placeLabel } from './listingFilters'
 import { SealedTypeArt } from './SealedTypeArt'
 import { ActionLink } from './ActionLink'
 import { StoreBadge } from './StoreBadge'
@@ -74,8 +77,9 @@ export function fromListing(listing: MarketListing): SealedOffer {
 /** Las de tiendas verificadas abren su ficha; las de Amazon solo llevan al enlace. */
 export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: (listing: MarketListing) => void }) {
   const { listing } = product
+  const contact = listing ? listingAction(listing) : null
   const action = listing
-    ? listingAction(listing)
+    ? contact
     : product.affiliateUrl && product.inStock
       ? { label: 'Ir al enlace ↗', href: product.affiliateUrl }
       : null
@@ -156,13 +160,19 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
             ) : null}
             {listing ? (
               <p className="mt-0.5 truncate text-xs text-muted">
-                {[listing.stock > 1 ? `${listing.stock} disponibles` : null, listing.city].filter(Boolean).join(' · ')}
+                {[listing.stock > 1 ? `${listing.stock} disponibles` : null, placeLabel(listing)].filter(Boolean).join(' · ')}
               </p>
             ) : null}
             {product.storeName ? <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p> : null}
           </div>
         </div>
-        {action ? <ActionLink action={action} /> : null}
+        {listing ? <DeliveryChips listing={listing} className="mt-3" /> : null}
+        {action ? (
+          <ActionLink
+            action={action}
+            onFollow={listing && contact ? () => trackListingEvent(listing.id, contact.event) : undefined}
+          />
+        ) : null}
       </div>
     </article>
   )

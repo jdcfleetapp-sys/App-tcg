@@ -1,6 +1,6 @@
 # Esquema de base de datos — `app-tcg`
 
-Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `027_security_wave2.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
+Esquema `public` reconstruido desde `supabase/migrations/` (`001_init.sql` a `028_market_growth_and_stats.sql`). Es el estado que esas migraciones dejan si se aplican en orden.
 
 El MCP de esta sesión apunta a otro proyecto. El esquema remoto de la app (`ouvqxykjvgbqqvdwcvcq`) se aplica y se verifica con la CLI de Supabase.
 
@@ -395,13 +395,15 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 | `listing_type` | `text` | — | `NOT NULL`. `'sale'`, `'trade'`, `'both'` |
 | `price_mxn` | `numeric` | — | Check: null o `>= 0`. `market_listings_price_required`: si no es solo cambio, el precio es obligatorio y `> 0` |
 | `photos` | `jsonb` | `'[]'` | `NOT NULL`. Arreglo de hasta 4 fotos WebP |
-| `city` | `text` | — | |
-| `state` | `text` | — | |
+| `state`, `city` | `text` | — | Ubicación de la publicación. Check `market_listings_place_check`: de 2 a 80 caracteres. Sin estado, el trigger pone estado y ciudad de la tienda (`028`) |
+| `delivery_personal` | `boolean` | `false` | `NOT NULL`. Entrega personal (`028`) |
+| `delivery_shipping` | `boolean` | `true` | `NOT NULL`. Envío nacional (`028`) |
+| `delivery_pickup` | `boolean` | `false` | `NOT NULL`. Recoger en tienda (`028`). `market_listings_delivery_check` exige al menos una de las tres |
 | `category` | `text` | `'card'` | `NOT NULL`. `'card'` exige `card_id`; `'sealed'` exige `sealed_type` y no lleva condición |
 | `sealed_type` | `text` | — | `ETB`, `Booster Box`, `Booster Bundle`, `UPC`, `Tin / Colección`, `Blister`, `Mystery Box`, `Otro` |
 | `pack_count` | `integer` | — | Solo sellado, de 1 a 999. Null: no se muestra cantidad ni precio por sobre |
 | `description` | `text` | — | Hasta 400 caracteres |
-| `ships`, `meets_in_person` | `boolean` | `false` | Los escribe el trigger desde la solicitud aprobada |
+| `ships`, `meets_in_person` | `boolean` | `false` | Copias de `delivery_shipping` y `delivery_personal` para versiones anteriores de la app; las escribe el trigger (`028`) |
 | `is_graded`, `grading_company`, `grade` | `boolean`, `text`, `text` | `false` | Gradeada: empresa y nota, sin `condition`. `10 Black Label` solo con `BGS` |
 | `stock` | `integer` | `1` | `NOT NULL`. De 1 a 999 |
 | `purchase_url` | `text` | — | Link `http(s)`. Sin link, el botón abre WhatsApp |
@@ -420,7 +422,7 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 
 **Triggers:**
 
-- `market_listings_apply_rules` — `BEFORE INSERT OR UPDATE`, `apply_listing_rules()`. Limita `expires_at` a 14 días, comprueba que las fotos sean de esa publicación y que `binder_card_id` pertenezca a una carpeta del vendedor (`026`), y copia `store_name`, ciudad, estado y WhatsApp de la solicitud aprobada (`contact_whatsapp` queda null si hay `purchase_url`).
+- `market_listings_apply_rules` — `BEFORE INSERT OR UPDATE`, `apply_listing_rules()`. Limita `expires_at` a 14 días, comprueba que las fotos sean de esa publicación y que `binder_card_id` pertenezca a una carpeta del vendedor (`026`), y copia `store_name` y WhatsApp de la solicitud aprobada (`contact_whatsapp` queda null si hay `purchase_url`). La ubicación es la de la publicación; si no trae estado, usa la de la tienda (`028`).
 - `market_listings_free_cap` — `BEFORE INSERT OR UPDATE`, `enforce_free_listing_cap()`. Tope de **15** activas y vigentes por usuario (`free_active_limit`); los administradores quedan exentos (`025`) y un cambio que no toca `status` ni `expires_at` no se valida (`026`). Sube ese número para Plan PRO.
 - `market_listings_set_updated_at` — `BEFORE UPDATE`, pone `updated_at = now()`.
 
@@ -434,6 +436,34 @@ Capa de mercado, separada del catálogo y del precio oficial. `card_id` enlaza c
 | `market_listings_delete_own` | `DELETE` | `authenticated` | Dueño y `can_publish_listings()` |
 
 **Privilegios:** CRUD para `authenticated`; `anon` no tiene `GRANT` (`027`). `service_role`: CRUD completo.
+
+---
+
+## `listing_stats_daily`
+
+Vistas y clics por publicación y día (`028`). Solo números: no guarda quién vio ni quién hizo clic.
+
+| Columna | Tipo | Default | Notas |
+| --- | --- | --- | --- |
+| `listing_id` | `uuid` | — | **PK.** FK → `market_listings(id)` `ON DELETE CASCADE` |
+| `day` | `date` | `current_date` | **PK.** Día en UTC |
+| `views` | `integer` | `0` | `NOT NULL`. Check: `>= 0` |
+| `whatsapp_clicks` | `integer` | `0` | `NOT NULL`. Check: `>= 0` |
+| `link_clicks` | `integer` | `0` | `NOT NULL`. Check: `>= 0` |
+
+**Índices:** PK compuesta `(listing_id, day)`.
+
+**Triggers:** ninguno.
+
+**RLS:** activa.
+
+| Política | Comando | Roles | Regla |
+| --- | --- | --- | --- |
+| `listing_stats_daily_select_own` | `SELECT` | `authenticated` | Dueño de la publicación o `is_admin()` |
+
+**Escritura:** solo `track_listing_event()`. No hay políticas de `INSERT`, `UPDATE` ni `DELETE`.
+
+**Privilegios:** `SELECT` para `authenticated`; `anon` no tiene `GRANT`. `service_role`: CRUD completo.
 
 ---
 
@@ -521,7 +551,10 @@ Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DEL
 | `snapshot_cached_prices()` | función (sin trigger) | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute solo `service_role`. Copia los precios reales del caché al día actual (`ON CONFLICT` por carta, variante y fecha). La llama la Edge Function `snapshot-prices`. |
 | `consume_scan_quota(text)` | función (sin trigger) | `scan_quota` | `SECURITY INVOKER`; execute solo `service_role` |
 | `consume_daily_quota(text, integer, integer)` | función | `scan_quota` | Execute solo `service_role` (`026`) |
-| `get_store_listings(text)` | función | `market_listings` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. Publicaciones activas y vigentes de una tienda, máximo 200, sin `binder_card_id` (`026`) |
+| `get_store_listings(text)` | función | `market_listings` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. Publicaciones activas y vigentes de una tienda, máximo 200, sin `binder_card_id` (`026`); incluye `delivery_*` (`028`) |
+| `track_listing_event(uuid, text)` | función | `listing_stats_daily` | `SECURITY DEFINER`; execute `anon`, `authenticated`. Suma 1 a `view`, `whatsapp` o `link` del día. Ignora sin error un evento inválido, una publicación no vigente y al propio dueño. No limita por IP: el filtro de repetidos vive en el navegador (`028`) |
+| `get_seller_stats_summary(integer)` | función | `listing_stats_daily` | `SECURITY DEFINER`; execute `authenticated`. JSON con totales y desglose de quien llama, de 1 a 365 días (`028`) |
+| `update_seller_details(jsonb)` | función | `seller_applications`, `market_listings` | `SECURITY DEFINER`; execute `authenticated`. El contacto llega a todas las publicaciones; la ubicación, solo a las que usaban la anterior de la tienda (`028`) |
 | `get_public_binder(text)` | función | `binders` + `binder_cards` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. JSON con la carpeta pública o `NULL` si es privada o no existe (`026`) |
 | `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas, salvo `is_admin()` (`025`) |
 | `touch_market_listing_updated_at()` | función + trigger `market_listings_set_updated_at` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role` |
@@ -600,6 +633,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `028` — `028_market_growth_and_stats.sql`
+
+Sprint 2A. Agrega `delivery_personal`, `delivery_shipping` y `delivery_pickup` a `market_listings`; las publicaciones que ya existían heredan entregas y, si les faltaba, ubicación de su tienda. Cada publicación puede tener su propio estado y ciudad. Recrea `get_store_listings` con las entregas y crea `listing_stats_daily`, `track_listing_event` y `get_seller_stats_summary`. Se aplica antes de publicar el cliente nuevo, que lee las columnas `delivery_*`; el cliente anterior sigue funcionando.
 
 ### `027` — `027_security_wave2.sql`
 

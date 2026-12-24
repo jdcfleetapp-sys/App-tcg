@@ -7,6 +7,8 @@ import { listStoreListings, MARKET_AVAILABILITY, type ListingCategory, type Mark
 import { getStore, type PublicStore } from '../../services/stores'
 import { ListingCard } from '../market/ListingCard'
 import { listingMatches } from '../market/listingContact'
+import { activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER } from '../market/listingFilters'
+import { PlaceFilters } from '../market/PlaceFilters'
 import { ListingDetailModal } from '../market/ListingDetailModal'
 import { fromListing, SealedCard } from '../market/SealedCard'
 import { RatingSummary, StoreReviews, type ReputationState } from '../market/StoreReviews'
@@ -164,6 +166,7 @@ function Catalog({ slug }: { slug: string }) {
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('all')
   const [query, setQuery] = useState('')
+  const [placeFilter, setPlaceFilter] = useState(NO_PLACE_FILTER)
   const [selected, setSelected] = useState<MarketListing | null>(null)
   const close = useCallback(() => setSelected(null), [])
 
@@ -183,12 +186,14 @@ function Catalog({ slug }: { slug: string }) {
 
   const total = (id: Tab) => (rows ?? []).filter((row) => id === 'all' || row.category === id).length
 
+  const place = useMemo(() => activePlaceFilter(rows ?? [], placeFilter), [rows, placeFilter])
+
   const visible = useMemo(() => {
     return (rows ?? []).filter((row) => {
       if (tab !== 'all' && row.category !== tab) return false
-      return listingMatches(row, query)
+      return matchesPlaceFilter(row, place) && listingMatches(row, query)
     })
-  }, [rows, tab, query])
+  }, [rows, tab, place, query])
 
   return (
     <section aria-label="Catálogo">
@@ -219,6 +224,7 @@ function Catalog({ slug }: { slug: string }) {
           aria-label="Buscar en esta tienda"
           className="h-10 min-w-48 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted"
         />
+        <PlaceFilters places={rows ?? []} value={place} onChange={setPlaceFilter} hideSingleState />
       </div>
 
       {error ? (
@@ -229,7 +235,7 @@ function Catalog({ slug }: { slug: string }) {
       {rows == null && !error ? <p className="py-4 text-sm text-muted">Cargando catálogo…</p> : null}
       {rows && visible.length === 0 ? (
         <div className="mt-3 rounded-2xl border border-dashed border-line bg-surface px-4 py-10 text-center text-sm text-muted">
-          {rows.length === 0 ? 'Esta tienda no tiene publicaciones activas por ahora.' : 'No hay publicaciones con esa búsqueda.'}
+          {rows.length === 0 ? 'Esta tienda no tiene publicaciones activas por ahora.' : 'No hay publicaciones con esos filtros.'}
         </div>
       ) : null}
       <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

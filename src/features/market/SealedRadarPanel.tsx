@@ -20,6 +20,8 @@ import {
   type SealedWatchQuery,
 } from '../../services/sealed'
 import { ListingDetailModal } from './ListingDetailModal'
+import { activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER, type PlaceFilter } from './listingFilters'
+import { PlaceFilters } from './PlaceFilters'
 import { fromListing, moneyMxn, presaleDate, pricePerPack, SealedCard, type SealedOffer } from './SealedCard'
 import { storeOptions, type StoreOption } from './storeOptions'
 
@@ -65,6 +67,12 @@ function matchesType(productType: string, filter: string): boolean {
 function offerStore(product: SealedOffer): StoreOption | null {
   if (product.listing) return { id: `vendedor:${product.listing.userId}`, name: product.listing.storeName }
   return product.storeName ? { id: `fuente:${product.storeName}`, name: product.storeName } : null
+}
+
+/** Las ofertas del radar llegan por paquetería y no tienen ubicación: solo cuentan como envío nacional. */
+function matchesPlace(product: SealedOffer, filter: PlaceFilter): boolean {
+  if (product.listing) return matchesPlaceFilter(product.listing, filter)
+  return filter.state === 'all' && (filter.delivery === 'all' || filter.delivery === 'shipping')
 }
 
 function matchesQuery(product: SealedOffer, query: string): boolean {
@@ -121,6 +129,7 @@ export function SealedRadarPanel({
   const [typeFilter, setTypeFilter] = useState<(typeof TYPE_FILTERS)[number][0]>('all')
   const [langFilter, setLangFilter] = useState<(typeof LANG_FILTERS)[number][0]>('all')
   const [storeFilter, setStoreFilter] = useState('all')
+  const [placeFilter, setPlaceFilter] = useState(NO_PLACE_FILTER)
   const [query, setQuery] = useState('')
   const [rows, setRows] = useState<SealedOffer[] | null>(null)
   const [selected, setSelected] = useState<MarketListing | null>(null)
@@ -182,6 +191,9 @@ export function SealedRadarPanel({
   // Si la tienda elegida se queda sin ofertas al recargar, se vuelve a mostrar todo.
   const activeStore = stores.some(([id]) => id === storeFilter) ? storeFilter : 'all'
 
+  const places = useMemo(() => available.flatMap((row) => (row.listing ? [row.listing] : [])), [available])
+  const place = useMemo(() => activePlaceFilter(places, placeFilter), [places, placeFilter])
+
   const visible = useMemo(() => {
     return available
       .filter((row) => {
@@ -189,12 +201,13 @@ export function SealedRadarPanel({
         if (!matchesQuery(row, query)) return false
         if (!matchesType(row.productType, typeFilter)) return false
         if (langFilter !== 'all' && row.language !== langFilter) return false
+        if (!matchesPlace(row, place)) return false
         if (trustedOnly && !isTrustedOffer(row)) return false
         return true
       })
       .slice()
       .sort((left, right) => compareProducts(left, right, sort))
-  }, [available, activeStore, query, typeFilter, langFilter, trustedOnly, sort])
+  }, [available, activeStore, query, typeFilter, langFilter, place, trustedOnly, sort])
 
   return (
     <div>
@@ -232,6 +245,7 @@ export function SealedRadarPanel({
         <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
         <FilterSelect label="Tipo" value={typeFilter} options={TYPE_FILTERS} onChange={setTypeFilter} />
         <FilterSelect label="Idioma" value={langFilter} options={LANG_FILTERS} onChange={setLangFilter} />
+        <PlaceFilters places={places} value={place} onChange={setPlaceFilter} />
         <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
         <FilterToggle label="Solo Full / Oficiales" checked={trustedOnly} onChange={setTrustedOnly} />
         {admin ? (

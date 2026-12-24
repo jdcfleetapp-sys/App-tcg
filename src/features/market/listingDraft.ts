@@ -33,6 +33,12 @@ export type ListingDraft = {
   stock: string
   purchaseUrl: string
   photos: ListingPhotoAsset[]
+  /** Vacío: el formulario lo llena con los datos de la tienda. */
+  state: string
+  city: string
+  deliveryPersonal: boolean
+  deliveryShipping: boolean
+  deliveryPickup: boolean
   /** Precio de referencia de Kardexia, si se conoce. */
   reference: number | null
 }
@@ -55,6 +61,11 @@ export function emptyDraft(): ListingDraft {
     stock: '1',
     purchaseUrl: '',
     photos: [],
+    state: '',
+    city: '',
+    deliveryPersonal: false,
+    deliveryShipping: true,
+    deliveryPickup: false,
     reference: null,
   }
 }
@@ -109,5 +120,10 @@ export function draftFromListing(listing: MarketListing, mode: 'edit' | 'duplica
     stock: String(listing.stock),
     purchaseUrl: listing.purchaseUrl ?? '',
     photos: mode === 'edit' ? listing.photos : [],
+    state: listing.state ?? '',
+    city: listing.city ?? '',
+    deliveryPersonal: listing.deliveryPersonal,
+    deliveryShipping: listing.deliveryShipping,
+    deliveryPickup: listing.deliveryPickup,
   }
 }

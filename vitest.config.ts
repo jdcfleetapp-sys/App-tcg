@@ -6,6 +6,6 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     setupFiles: ['./vitest.setup.ts'],
-    include: ['src/features/scanner/**/*.test.ts', 'src/features/binders/**/*.test.ts'],
+    include: ['src/features/scanner/**/*.test.ts', 'src/features/binders/**/*.test.ts', 'src/features/market/**/*.test.ts'],
   },
 })

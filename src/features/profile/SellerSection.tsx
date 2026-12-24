@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { LocationFields } from '../../components/LocationFields'
 import { MEXICO_STATES } from '../../data/mexicoStates'
 import {
   deleteStorePhotos,
@@ -82,7 +83,7 @@ export function SellerSection({
         {verified ? 'Datos de tienda' : 'Regístrate como vendedor'}
       </h2>
       {verified ? (
-        <p className="mt-1 text-sm text-muted">Los cambios se aplican también a tus publicaciones.</p>
+        <p className="mt-1 text-sm text-muted">El contacto se actualiza en todas tus publicaciones; la ubicación, en las que usaban la de tu tienda.</p>
       ) : application?.status === 'rejected' ? (
         <div className="mt-3 rounded-xl border border-alert px-3 py-2 text-sm">
           <p className="font-semibold text-paper">Tu solicitud no fue aprobada.</p>
@@ -448,98 +449,6 @@ function FormSection({ title, aside, hint, children }: { title: string; aside?: 
       {hint ? <p className="mt-0.5 text-xs text-muted">{hint}</p> : null}
       <div className="mt-3 space-y-3">{children}</div>
     </section>
-  )
-}
-
-const OTHER_CITY = '__other__'
-
-/** Estado y municipio de listas fijas. `Otra` abre un campo libre para lo que no esté en el catálogo. */
-function LocationFields({
-  state,
-  city,
-  onState,
-  onCity,
-}: {
-  state: string
-  city: string
-  onState: (value: string) => void
-  onCity: (value: string) => void
-}) {
-  const [catalog, setCatalog] = useState<Record<string, string> | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [other, setOther] = useState(false)
-
-  useEffect(() => {
-    let live = true
-    import('../../data/mexicoMunicipalities')
-      .then((module) => {
-        if (live) setCatalog(module.MUNICIPALITIES)
-      })
-      .catch(() => {
-        if (live) setFailed(true)
-      })
-    return () => {
-      live = false
-    }
-  }, [])
-
-  const cities = catalog?.[state]?.split('|') ?? []
-  const custom = other || failed || (catalog != null && city !== '' && !cities.includes(city))
-  const place = state === 'Ciudad de México' ? 'Alcaldía' : 'Ciudad o municipio'
-
-  return (
-    <>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-xs text-muted">
-          Estado
-          <select
-            value={state}
-            autoComplete="address-level1"
-            onChange={(event) => {
-              onState(event.target.value)
-              onCity('')
-              setOther(false)
-            }}
-            className={`${CONTROL} h-11`}
-          >
-            <option value="" disabled>
-              Elige tu estado
-            </option>
-            {MEXICO_STATES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-        {failed ? null : (
-          <label className="block text-xs text-muted">
-            {place}
-            <select
-              value={custom ? OTHER_CITY : city}
-              disabled={!state || !catalog}
-              onChange={(event) => {
-                const next = event.target.value
-                setOther(next === OTHER_CITY)
-                onCity(next === OTHER_CITY ? '' : next)
-              }}
-              className={`${CONTROL} h-11`}
-            >
-              <option value="" disabled>
-                {!state ? 'Primero elige tu estado' : catalog ? 'Elige una opción' : 'Cargando…'}
-              </option>
-              {cities.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-              <option value={OTHER_CITY}>Otra</option>
-            </select>
-          </label>
-        )}
-      </div>
-      {custom ? <Field label="Escribe tu ciudad o municipio" value={city} onChange={onCity} maxLength={80} /> : null}
-    </>
   )
 }
 

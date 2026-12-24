@@ -1,8 +1,11 @@
 import { useFormatMoney } from '../../context/PreferencesContext'
+import { trackListingEvent } from '../../services/listingStats'
 import type { MarketListing } from '../../services/market'
 import { variantLabel } from '../../services/cardVariants'
 import { ActionLink } from './ActionLink'
+import { DeliveryChips } from './DeliveryChips'
 import { listingAction, listingGrade } from './listingContact'
+import { placeLabel } from './listingFilters'
 import { StoreBadge } from './StoreBadge'
 
 /** Tarjeta de una carta en venta. El título abre la ficha y su área cubre la tarjeta. */
@@ -10,7 +13,7 @@ export function ListingCard({ listing, onOpen }: { listing: MarketListing; onOpe
   const money = useFormatMoney()
   const thumb = listing.photos[0]?.thumbUrl || listing.officialImageUrl
   const action = listingAction(listing)
-  const place = [listing.city, listing.state].filter(Boolean).join(', ')
+  const place = placeLabel(listing)
   return (
     <article className="relative flex h-full flex-col rounded-xl border border-line bg-surface p-3 transition-all duration-150 hover:-translate-y-0.5 hover:border-accent-text hover:shadow-sm motion-reduce:transform-none">
       <div className="flex gap-3">
@@ -42,7 +45,8 @@ export function ListingCard({ listing, onOpen }: { listing: MarketListing; onOpe
           </div>
         </div>
       </div>
-      {action ? <ActionLink action={action} /> : null}
+      <DeliveryChips listing={listing} className="mt-3" />
+      {action ? <ActionLink action={action} onFollow={() => trackListingEvent(listing.id, action.event)} /> : null}
     </article>
   )
 }

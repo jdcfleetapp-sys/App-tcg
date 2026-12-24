@@ -173,36 +173,59 @@ export async function loadPortfolioHistory(lines: HistoryLine[]): Promise<PriceH
   return points
 }
 
+function daysAgo(days: number): string {
+  const date = new Date()
+  date.setUTCDate(date.getUTCDate() - days)
+  return date.toISOString().slice(0, 10)
+}
+
+function lineMonthChange(
+  line: Omit<HistoryLine, 'quantity'>,
+  grouped: Map<string, SeriesPoint[]>,
+  targetDay: string,
+): { past: number; current: number } | null {
+  const series = grouped.get(`${line.cardId}:${line.variant}`) ?? grouped.get(`${line.cardId}:normal`) ?? []
+  const latest = series[series.length - 1]
+  const earlier = [...series].reverse().find((point) => point.day <= targetDay)
+  if (!latest || !earlier || latest.day === earlier.day) return null
+  const current = priceFor(line.language, latest.en, latest.latam)
+  const past = priceFor(line.language, earlier.en, earlier.latam)
+  return current == null || past == null ? null : { past, current }
+}
+
 export async function loadPortfolioMonthChange(lines: HistoryLine[]): Promise<PortfolioMonthChange | null> {
   if (lines.length === 0) return null
   const cardIds = [...new Set(lines.map((line) => line.cardId).filter(Boolean))]
-  const since = new Date()
-  since.setUTCDate(since.getUTCDate() - 40)
-  const sinceDay = since.toISOString().slice(0, 10)
-  const target = new Date()
-  target.setUTCDate(target.getUTCDate() - 30)
-  const targetDay = target.toISOString().slice(0, 10)
-
-  const grouped = await readSeries(cardIds, sinceDay)
+  const targetDay = daysAgo(30)
+  const grouped = await readSeries(cardIds, daysAgo(40))
 
   let past = 0
   let current = 0
   let matched = 0
   for (const line of lines) {
-    const series = grouped.get(`${line.cardId}:${line.variant}`) ?? grouped.get(`${line.cardId}:normal`) ?? []
-    const latest = series[series.length - 1]
-    const earlier = [...series].reverse().find((point) => point.day <= targetDay)
-    if (!latest || !earlier || latest.day === earlier.day) continue
-    const latestMxn = priceFor(line.language, latest.en, latest.latam)
-    const earlierMxn = priceFor(line.language, earlier.en, earlier.latam)
-    if (latestMxn == null || earlierMxn == null) continue
-    past += earlierMxn * line.quantity
-    current += latestMxn * line.quantity
+    const change = lineMonthChange(line, grouped, targetDay)
+    if (!change) continue
+    past += change.past * line.quantity
+    current += change.current * line.quantity
     matched += 1
   }
   if (matched === 0 || past === 0) return null
   const deltaMxn = current - past
   return { deltaMxn, deltaPct: (deltaMxn / past) * 100 }
+}
+
+/** Variación de cada línea en 30 días, por `cardId`. Sin dos días que comparar, la carta no aparece. */
+export async function loadMonthDeltas(lines: Omit<HistoryLine, 'quantity'>[]): Promise<Map<string, PriceDelta>> {
+  const deltas = new Map<string, PriceDelta>()
+  if (lines.length === 0) return deltas
+  const grouped = await readSeries([...new Set(lines.map((line) => line.cardId))], daysAgo(40))
+  for (const line of lines) {
+    const change = lineMonthChange(line, grouped, daysAgo(30))
+    if (!change || change.past === 0) continue
+    const deltaMxn = change.current - change.past
+    deltas.set(line.cardId, { deltaMxn, deltaPct: (deltaMxn / change.past) * 100 })
+  }
+  return deltas
 }
 
 export type CachedQuote = {

@@ -36,6 +36,10 @@ import {
   sumBinderLines,
 } from './binderPricing'
 import { useBinderQuotes } from './useBinderQuotes'
+import { useWatchlist } from './useWatchlist'
+import { WatchlistPanel } from './WatchlistPanel'
+
+type View = 'binders' | 'watchlist'
 
 export function BindersPanel({
   onOpenCard,
@@ -43,6 +47,8 @@ export function BindersPanel({
   onOpenCard?: (preview: CardPreview) => void
 }) {
   const store = useActiveBinder()
+  const [view, setView] = useState<View>('binders')
+  const watchlist = useWatchlist()
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [sharingId, setSharingId] = useState<string | null>(null)
@@ -100,6 +106,34 @@ export function BindersPanel({
 
   return (
     <section aria-label="Carpetas">
+      {opened ? null : (
+        <div className="pt-4">
+          <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Carpetas o Watchlist">
+            {(
+              [
+                ['binders', 'Mis carpetas'],
+                ['watchlist', 'Watchlist'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={view === id}
+                onClick={() => setView(id)}
+                className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+                  view === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+                }`}
+              >
+                {label}
+                {id === 'watchlist' && watchlist.cardIds?.length ? (
+                  <span className="ml-1.5 text-xs font-normal tabular-nums">{watchlist.cardIds.length}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {error || (store.error && !quotaError) ? (
         <p className="py-3 font-mono text-xs text-alert">{error || store.error}</p>
       ) : null}
@@ -122,6 +156,8 @@ export function BindersPanel({
             setOpenedId(null)
           }}
         />
+      ) : view === 'watchlist' ? (
+        <WatchlistPanel cardIds={watchlist.cardIds} error={watchlist.error} onRetry={watchlist.reload} onOpenCard={onOpenCard} />
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 py-4">

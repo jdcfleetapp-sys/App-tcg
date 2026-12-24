@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { CopyLinkButton } from '../../components/CopyLinkButton'
 import { storePath, storeUrl } from '../../lib/storePath'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
+import { getSellerStats, STATS_DAYS, type ListingStats, type SellerStats } from '../../services/listingStats'
 import {
   deleteListing,
   FREE_ACTIVE_LISTING_LIMIT,
@@ -46,6 +47,8 @@ export function SellerPanel({
 }) {
   const { openForm, revision } = useMarketIntent()
   const [rows, setRows] = useState<MarketListing[] | null>(null)
+  const [stats, setStats] = useState<SellerStats | null>(null)
+  const [statsFailed, setStatsFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -62,6 +65,23 @@ export function SellerPanel({
     void load()
   }, [load, revision])
 
+  // Aparte de las publicaciones: si las métricas fallan, el inventario se sigue pudiendo usar.
+  useEffect(() => {
+    let live = true
+    void getSellerStats()
+      .then((next) => {
+        if (!live) return
+        setStats(next)
+        setStatsFailed(false)
+      })
+      .catch(() => {
+        if (live) setStatsFailed(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [userId, revision])
+
   const states = (rows ?? []).map((row) => listingState(row).state)
   const count = (...wanted: ListingState[]) => (rows ? states.filter((state) => wanted.includes(state)).length : null)
 
@@ -71,6 +91,22 @@ export function SellerPanel({
 
   return (
     <div className="space-y-3">
+      <section aria-labelledby="seller-stats-title" className="rounded-2xl border border-line bg-surface p-4">
+        <h2 id="seller-stats-title" className="text-sm font-semibold text-paper">
+          Últimos {STATS_DAYS} días
+        </h2>
+        <p className="mt-0.5 text-xs text-muted">Personas que vieron tus publicaciones o te contactaron desde Kardexia</p>
+        <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
+          <Kpi label="Vistas" value={stats?.totals.views ?? null} />
+          <Kpi label="Clics a WhatsApp" value={stats?.totals.whatsappClicks ?? null} />
+          <Kpi label="Clics a enlace" value={stats?.totals.linkClicks ?? null} />
+        </dl>
+        {statsFailed ? (
+          <p role="status" className="mt-2 text-xs text-muted">
+            No pude cargar tus métricas. Tus publicaciones no cambian.
+          </p>
+        ) : null}
+      </section>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-2xl border border-line bg-surface p-4">
         <dl className="flex flex-wrap gap-x-8 gap-y-3">
           <Kpi label="Activas" value={count('active', 'soon')} hint={`de ${FREE_ACTIVE_LISTING_LIMIT}`} />
@@ -142,6 +178,7 @@ export function SellerPanel({
             >
               <ListingRow
                 listing={row}
+                stats={stats ? (stats.byListing.get(row.id) ?? NO_STATS) : null}
                 canDuplicate={!blocked}
                 onEdit={() => openForm(draftFromListing(row, 'edit'))}
                 onDuplicate={() => openForm(draftFromListing(row, 'duplicate'))}
@@ -158,12 +195,28 @@ export function SellerPanel({
   )
 }
 
+const NO_STATS: ListingStats = { views: 0, whatsappClicks: 0, linkClicks: 0 }
+
+function plural(value: number, one: string, many: string): string {
+  return `${value.toLocaleString('es-MX')} ${value === 1 ? one : many}`
+}
+
+function statsLabel(stats: ListingStats): string {
+  return [
+    plural(stats.views, 'vista', 'vistas'),
+    plural(stats.whatsappClicks, 'clic a WhatsApp', 'clics a WhatsApp'),
+    stats.linkClicks > 0 ? plural(stats.linkClicks, 'clic a enlace', 'clics a enlace') : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 function Kpi({ label, value, hint }: { label: string; value: number | null; hint?: string }) {
   return (
     <div className="flex flex-col-reverse">
       <dt className="text-xs text-muted">{label}</dt>
       <dd className="font-display text-2xl leading-tight font-bold tracking-tight text-paper tabular-nums">
-        {value ?? '—'}
+        {value?.toLocaleString('es-MX') ?? '—'}
         {hint ? <span className="ml-1 text-xs font-normal text-muted">{hint}</span> : null}
       </dd>
     </div>
@@ -172,12 +225,15 @@ function Kpi({ label, value, hint }: { label: string; value: number | null; hint
 
 function ListingRow({
   listing,
+  stats,
   canDuplicate,
   onEdit,
   onDuplicate,
   onDone,
 }: {
   listing: MarketListing
+  /** null mientras cargan o si no se pudieron leer. */
+  stats: ListingStats | null
   /** Falso en el tope: el duplicado sería una publicación activa más. */
   canDuplicate: boolean
   onEdit: () => void
@@ -222,6 +278,7 @@ function ListingRow({
           <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[state]}`} />
           {stateLabel(state, days)}
         </p>
+        {stats ? <p className="mt-0.5 text-xs text-muted tabular-nums">{statsLabel(stats)}</p> : null}
       </div>
       <div className="text-right">
         <p className="font-display text-base font-semibold text-paper tabular-nums">
