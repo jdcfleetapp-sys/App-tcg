@@ -71,6 +71,7 @@ it('App Store y Google Play llevan a su tienda, sin portal de Stripe ni compra',
     expect(html).toContain(url)
     expect(html).not.toContain('Administrar suscripción')
     expect(openSubscriptions(plan)).toHaveLength(1)
+    expect(status(planWith(bought(provider, { cancelAtPeriodEnd: true })))).toContain('No se renovará: conservas PRO hasta el')
     expect(notice(plan)).toContain(`contratada a través de ${name}. Eliminar tu cuenta aquí no detiene`)
     expect(notice(planWith(bought(provider, { status: 'expired' })))).toBe('')
   }

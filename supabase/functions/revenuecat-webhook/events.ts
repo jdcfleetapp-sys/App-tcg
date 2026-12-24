@@ -54,8 +54,11 @@ function change(type: string, event: Record<string, unknown>): Change | null {
   if (!expires) return null
   const base = { periodEnd: expires, revoke: false }
   if (ACTIVATE.has(type)) return { ...base, status: 'active', cancelAtPeriodEnd: false }
-  if (type === 'EXPIRATION') return { ...base, status: 'expired', cancelAtPeriodEnd: null }
-  if (type === 'SUBSCRIPTION_PAUSED') return { ...base, status: 'paused', cancelAtPeriodEnd: null }
+  if (type === 'EXPIRATION') {
+    return { ...base, status: event.expiration_reason === 'SUBSCRIPTION_PAUSED' ? 'paused' : 'expired', cancelAtPeriodEnd: null }
+  }
+  // Solo programa la pausa: el periodo ya está pagado. PRO termina con el EXPIRATION que llega después.
+  if (type === 'SUBSCRIPTION_PAUSED') return { ...base, status: 'active', cancelAtPeriodEnd: true }
   if (type === 'BILLING_ISSUE') {
     return { ...base, status: 'past_due', periodEnd: time(event.grace_period_expiration_at_ms) ?? expires, cancelAtPeriodEnd: null }
   }

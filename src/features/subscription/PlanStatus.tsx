@@ -48,7 +48,8 @@ function statusText(item: Subscription): string {
   if (item.status === 'past_due') return `No pudimos cobrar tu último pago. ${fix} para conservar PRO.`
   if (!item.periodEnd) return 'Activa.'
   return item.cancelAtPeriodEnd
-    ? `Cancelada: conservas PRO hasta el ${day(item.periodEnd)}.`
+    ? // En una tienda también puede ser una pausa programada.
+      `${store ? 'No se renovará' : 'Cancelada'}: conservas PRO hasta el ${day(item.periodEnd)}.`
     : `Activa. Se renueva el ${day(item.periodEnd)}.`
 }
 

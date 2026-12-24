@@ -757,7 +757,8 @@ PRO desde Stripe, App Store, Google Play o cortesía. Amplía lo que describe `0
 | `INITIAL_PURCHASE`, `RENEWAL`, `UNCANCELLATION`, `PRODUCT_CHANGE`, `REFUND_REVERSED` | `active` hasta `expiration_at_ms`; borra un reembolso anterior |
 | `CANCELLATION` | Conserva PRO hasta `expiration_at_ms`. Con `CUSTOMER_SUPPORT` (reembolso) lo quita en el acto. Con `BILLING_ERROR` queda `past_due` |
 | `BILLING_ISSUE` | `past_due` hasta `grace_period_expiration_at_ms`, o hasta `expiration_at_ms` si no viene |
-| `EXPIRATION`, `SUBSCRIPTION_PAUSED` | `expired` / `paused`: sin PRO. RevenueCat manda `SUBSCRIPTION_PAUSED` al programar la pausa y recomienda esperar a `EXPIRATION`; aquí se quita antes, lo que recorta el periodo ya pagado |
+| `SUBSCRIPTION_PAUSED` | Solo programa la pausa: conserva PRO hasta `expiration_at_ms`, sin renovación |
+| `EXPIRATION` | `expired`, o `paused` si `expiration_reason` es `SUBSCRIPTION_PAUSED`: sin PRO. Al reanudarse, `RENEWAL` lo activa |
 | `TRANSFER` | Pasa la fila a la cuenta destino. El aviso no trae la compra, solo las cuentas |
 
 Va antes de desplegar `billing-checkout`, `billing-portal`, `stripe-webhook`, `delete-account` y `revenuecat-webhook`, y antes de publicar el cliente.

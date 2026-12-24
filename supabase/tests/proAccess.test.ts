@@ -181,7 +181,7 @@ describe('avisos de tienda', () => {
     assert.equal((await access(user)).is_pro, true)
     assert.equal(await apply({ user: '99999999-9999-4999-8999-999999999999' }), 'unknown_user')
   })
-  it('cancelar conserva PRO; vencer y pausar lo quitan', async () => {
+  it('cancelar conserva PRO; vencer y quedar en pausa lo quitan', async () => {
     const user = await newUser()
     await apply({ user })
     await apply({ user, cancel: true })

@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Pausar en Google Play conserva PRO hasta el fin del periodo
+
+- **Bloque:** Edge Functions, Perfil, docs.
+- **Resumen:** `SUBSCRIPTION_PAUSED` ya no quita PRO al momento: lo conserva hasta el fin del periodo pagado y termina con `EXPIRATION`. En una suscripción de tienda sin renovación, el perfil dice `No se renovará` en lugar de `Cancelada`, porque puede ser una pausa.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `src/features/subscription/PlanStatus.tsx`, `src/features/subscription/subscription.test.ts`, `supabase/functions/revenuecat-webhook/events.ts`, `supabase/functions/revenuecat-webhook/webhook.test.ts`, `supabase/tests/proAccess.test.ts`.
+
 ## 2026-12-24 — PRO multi-proveedor, listo para App Store y Google Play
 
 - **Bloque:** Supabase, Edge Functions, Perfil, Ajustes, Admin, docs.

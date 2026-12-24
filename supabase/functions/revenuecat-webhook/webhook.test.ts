@@ -95,9 +95,12 @@ describe('eventos', () => {
     const refunded = await mapped(purchase({ type: 'CANCELLATION', cancel_reason: 'CUSTOMER_SUPPORT' }))
     assert.deepEqual([refunded.status, refunded.revoke], ['canceled', true])
   })
-  it('vencer y pausar desactivan', async () => {
+  it('vencer desactiva; pausar conserva PRO hasta el fin del periodo', async () => {
     assert.equal((await mapped(purchase({ type: 'EXPIRATION' }))).status, 'expired')
-    assert.equal((await mapped(purchase({ type: 'SUBSCRIPTION_PAUSED', store: 'PLAY_STORE' }))).status, 'paused')
+    const paused = await mapped(purchase({ type: 'SUBSCRIPTION_PAUSED', store: 'PLAY_STORE' }))
+    assert.deepEqual([paused.status, paused.periodEnd, paused.cancelAtPeriodEnd, paused.revoke], ['active', new Date(END).toISOString(), true, false])
+    const ended = purchase({ type: 'EXPIRATION', store: 'PLAY_STORE', expiration_reason: 'SUBSCRIPTION_PAUSED' })
+    assert.equal((await mapped(ended)).status, 'paused')
   })
   it('un cobro fallido usa la fecha de gracia si viene', async () => {
     const grace = END + 5 * 86_400_000
