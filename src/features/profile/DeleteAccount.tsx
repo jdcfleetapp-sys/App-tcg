@@ -8,6 +8,7 @@ const LOST = [
   'Tu historial de cambios y borradores',
   'Tus publicaciones, tu tienda y sus fotos',
   'Tu perfil, tu lista de seguimiento y tus reseñas',
+  'Tu suscripción PRO, si tienes una: se cancela al momento',
 ]
 
 export function DeleteAccount() {

@@ -14,14 +14,16 @@ import {
 } from '../../services/profile'
 import { accountName } from '../../lib/accountName'
 import { trustedAvatarUrl } from '../../lib/trustedAvatar'
+import { readCheckoutReturn, SubscriptionPanel, useSubscription } from '../subscription'
 import { AnnouncementsAdmin } from './AnnouncementsAdmin'
 import { ApplicationsAdmin } from './ApplicationsAdmin'
 import { DeleteAccount } from './DeleteAccount'
+import { ProAdmin } from './ProAdmin'
 import { loadProfileStats, type ProfileStats } from './profileStats'
 import { formatDay, SellerSection } from './SellerSection'
 import { StatsAdmin } from './StatsAdmin'
 
-type Section = 'resumen' | 'vendedor' | 'ajustes' | 'solicitudes' | 'estadisticas' | 'avisos'
+type Section = 'resumen' | 'suscripcion' | 'vendedor' | 'ajustes' | 'solicitudes' | 'estadisticas' | 'avisos' | 'cuentas-pro'
 
 export function ProfilePanel({
   session,
@@ -47,7 +49,11 @@ export function ProfilePanel({
   onAvatar: (url: string | null) => void
 }) {
   const userId = session?.user.id ?? null
-  const [section, setSection] = useState<Section>('resumen')
+  const [chosen, setSection] = useState<Section>('resumen')
+  const { pro, canBuy } = useSubscription()
+  // Quien ya tiene PRO, por ejemplo de cortesía, ve su estado y el CSV aunque todavía no se venda.
+  const showPro = canBuy || pro
+  const section = chosen === 'suscripcion' && !showPro ? 'resumen' : chosen
   const [profile, setProfile] = useState<MyProfile | null>(null)
   const [application, setApplication] = useState<SellerApplication | null>(null)
   const [stats, setStats] = useState<ProfileStats | null>(null)
@@ -87,7 +93,7 @@ export function ProfilePanel({
     setProfile(null)
     setApplication(null)
     setStats(null)
-    setSection('resumen')
+    setSection(userId && readCheckoutReturn() ? 'suscripcion' : 'resumen')
   }, [userId])
 
   useEffect(() => {
@@ -142,11 +148,13 @@ export function ProfilePanel({
     ['vendedor', 'Vendedor'],
     ['ajustes', 'Ajustes'],
   ]
+  if (showPro) sections.splice(1, 0, ['suscripcion', 'PRO'])
   if (isAdmin) {
     sections.push(
       ['solicitudes', pending > 0 ? `Solicitudes (${pending})` : 'Solicitudes'],
       ['estadisticas', 'Estadísticas'],
       ['avisos', 'Avisos'],
+      ['cuentas-pro', 'Cuentas PRO'],
     )
   }
 
@@ -177,6 +185,7 @@ export function ProfilePanel({
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
             {profile?.username ? <span className="text-accent-text">@{profile.username}</span> : null}
             {profile?.isVerifiedSeller ? <Badge>Vendedor verificado</Badge> : null}
+            {pro ? <Badge>PRO</Badge> : null}
             {isAdmin ? <Badge>Admin</Badge> : null}
             {profile ? <span className="text-muted">Miembro desde {formatDay(profile.createdAt)}</span> : null}
           </div>
@@ -208,8 +217,9 @@ export function ProfilePanel({
         </p>
       ) : null}
 
-      <div className={`mt-4 ${section === 'resumen' || section === 'ajustes' ? 'max-w-3xl' : ''}`}>
+      <div className={`mt-4 ${section === 'resumen' || section === 'suscripcion' || section === 'ajustes' ? 'max-w-3xl' : ''}`}>
         {section === 'resumen' ? <Summary stats={stats} error={statsError} onGo={onGo} /> : null}
+        {section === 'suscripcion' ? <SubscriptionPanel /> : null}
         {section === 'vendedor' ? (
           profile ? (
             <SellerSection
@@ -248,6 +258,7 @@ export function ProfilePanel({
         ) : null}
         {section === 'estadisticas' && isAdmin ? <StatsAdmin /> : null}
         {section === 'avisos' && isAdmin ? <AnnouncementsAdmin /> : null}
+        {section === 'cuentas-pro' && isAdmin ? <ProAdmin /> : null}
       </div>
     </section>
   )

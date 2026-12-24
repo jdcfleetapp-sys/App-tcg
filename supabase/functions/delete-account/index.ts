@@ -1,5 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { closeBilling } from '../_shared/billing.ts'
+import { asStripeLike, stripeClient, subscriptionStore } from '../_shared/stripe.ts'
 import { deleteAccount, type AdminClient } from './account.ts'
 
 const cors = {
@@ -32,6 +34,9 @@ Deno.serve(async (req) => {
   if (body?.confirm !== 'ELIMINAR') return json({ error: 'Falta confirmar el borrado.' }, 400)
 
   try {
+    // Primero el cobro: si Stripe no responde no se borra nada, para no seguir cobrando a una cuenta que ya no existe.
+    const stripe = stripeClient()
+    await closeBilling(stripe && asStripeLike(stripe), subscriptionStore(admin), data.user.id)
     await deleteAccount(admin as unknown as AdminClient, data.user.id)
     return json({ deleted: true })
   } catch (reason) {

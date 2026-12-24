@@ -11,6 +11,7 @@ import {
   type BinderRow,
 } from '../../services/binders'
 import type { CardVariantPrice } from '../../services/tcgdex'
+import { usePlanLimit } from '../subscription/useSubscription'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
 
@@ -43,6 +44,7 @@ export function AddToBinderDialog({
   initialGradingCompany?: GradingCompany | null
   initialGrade?: string | null
 }) {
+  const limit = usePlanLimit(FREE_BINDER_LIMIT)
   const [binders, setBinders] = useState<BinderRow[]>([])
   const [binderId, setBinderId] = useState('')
   const [newName, setNewName] = useState('')
@@ -120,8 +122,8 @@ export function AddToBinderDialog({
       const createdName = newName.trim()
       if (createdName || !targetId) {
         if (!createdName) throw new Error('Elige o crea una carpeta.')
-        if (binders.length >= FREE_BINDER_LIMIT) {
-          throw new Error(`Puedes tener hasta ${FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.`)
+        if (binders.length >= limit) {
+          throw new Error(`Puedes tener hasta ${limit} carpetas en la cuenta gratuita.`)
         }
         const created = await createBinder(createdName)
         targetId = created.id
@@ -201,9 +203,9 @@ export function AddToBinderDialog({
                 ))}
               </select>
             ) : null}
-            {binders.length >= FREE_BINDER_LIMIT ? (
+            {binders.length >= limit ? (
               <p className="mt-3 text-sm text-muted">
-                Llegaste al máximo de {FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.
+                Llegaste al máximo de {limit} carpetas en la cuenta gratuita.
               </p>
             ) : (
               <>

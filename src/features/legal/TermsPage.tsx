@@ -30,7 +30,7 @@ export function TermsPage() {
 
       <LegalSection title="3. Mercado e intercambios entre usuarios">
         <p>
-          Kardexia es una herramienta de seguimiento y un directorio. No procesa pagos, no custodia cartas ni envíos y no
+          Kardexia es una herramienta de seguimiento y un directorio. No procesa pagos entre usuarios, no custodia cartas ni envíos y no
           es parte de ningún trato, intercambio o compraventa entre usuarios.
         </p>
         <p>
@@ -54,7 +54,24 @@ export function TermsPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="5. Propiedad intelectual">
+      <LegalSection title="5. Kardexia PRO">
+        <p>
+          Kardexia PRO es una suscripción opcional de $79 MXN al mes, con impuestos incluidos. Se cobra por adelantado con
+          Stripe y se renueva cada mes hasta que la canceles. Solo se puede contratar cuando aparece en Mi perfil.
+        </p>
+        <p>
+          Puedes cancelar cuando quieras desde Mi perfil → PRO → Administrar suscripción. Conservas PRO hasta el final del
+          periodo pagado. Después, tus carpetas y publicaciones no se borran, pero vuelven a aplicar los límites de la cuenta
+          gratuita para crear nuevas.
+        </p>
+        <p>
+          Un reembolso total o una disputa del pago terminan PRO y cancelan la suscripción. Si eliminas tu cuenta, la
+          suscripción se cancela al momento. Si cambia el precio, te avisaremos antes de la
+          siguiente renovación.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="6. Propiedad intelectual">
         <p>
           Kardexia es una plataforma independiente. No está afiliada, patrocinada, respaldada ni aprobada por The Pokémon
           Company, Nintendo, Creatures Inc., GAME FREAK Inc. ni por ningún otro titular de marcas de juegos de cartas
@@ -66,7 +83,7 @@ export function TermsPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="6. Disponibilidad, responsabilidad y cambios">
+      <LegalSection title="7. Disponibilidad, responsabilidad y cambios">
         <p>
           El servicio se ofrece tal cual y según disponibilidad. No garantizamos un funcionamiento ininterrumpido, ni que
           el catálogo, las fotos o los precios estén siempre completos.

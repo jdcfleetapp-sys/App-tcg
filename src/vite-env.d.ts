@@ -23,6 +23,7 @@ interface ImportMetaEnv {
   readonly VITE_MEDIA_PROVIDER?: string
   readonly VITE_PUBLIC_APP_URL?: string
   readonly VITE_SENTRY_DSN?: string
+  readonly VITE_PRO_PUBLIC?: string
 }
 
 interface ImportMeta {

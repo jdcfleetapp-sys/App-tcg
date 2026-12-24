@@ -117,6 +117,26 @@ export async function reserveQuota(
   }
 }
 
+/** Si la cuenta tiene PRO. Si no se puede comprobar cuenta como gratuita: todo sigue funcionando con el tope normal. */
+export async function isPro(service: Service, userId: string, fetcher: Fetcher = fetch): Promise<boolean> {
+  try {
+    const response = await fetcher(`${service.url}/rest/v1/rpc/user_is_pro`, {
+      method: 'POST',
+      headers: serviceHeaders(service),
+      body: JSON.stringify({ p_user: userId }),
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      console.error('pro', response.status)
+      return false
+    }
+    return (await response.json()) === true
+  } catch (error) {
+    console.error('pro', error instanceof Error ? error.message : 'unknown')
+    return false
+  }
+}
+
 /** Tope configurable por variable de entorno; un valor que no sea entero positivo se ignora. */
 export function limitFrom(raw: string | undefined, fallback: number): number {
   const value = Number(raw?.trim() || Number.NaN)

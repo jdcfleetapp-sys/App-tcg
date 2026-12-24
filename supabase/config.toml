@@ -31,3 +31,13 @@ verify_jwt = true
 # Pública: precios de catálogo que también se leen sin sesión. Tiene su propio límite por IP.
 [functions.tcgcsv-prices]
 verify_jwt = false
+
+[functions.billing-checkout]
+verify_jwt = true
+
+[functions.billing-portal]
+verify_jwt = true
+
+# Stripe no manda un JWT: la función comprueba la firma `Stripe-Signature`.
+[functions.stripe-webhook]
+verify_jwt = false

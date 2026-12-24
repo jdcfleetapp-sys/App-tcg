@@ -4,6 +4,7 @@ import { CONDITIONS } from '../../lib/conditions'
 import { createNamedBinder, refreshActiveBinderCards, removeActiveBinder } from '../../context/activeBinder'
 import { usePreferences } from '../../context/PreferencesContext'
 import { FREE_BINDER_LIMIT, insertBinderCards } from '../../services/binders'
+import { usePlanLimit } from '../subscription/useSubscription'
 import { listSetSeries, type CatalogSet } from '../../services/sets'
 import { matchesSearchQuery } from '../../services/tcgdex'
 import { PUBLIC_BINDER_NOTE } from './BinderVisibility'
@@ -38,7 +39,8 @@ export function CreateBinderModal({
   const [error, setError] = useState<string | null>(null)
 
   const selected = sets.find((set) => set.id === setId) ?? null
-  const atCap = binderCount >= FREE_BINDER_LIMIT
+  const limit = usePlanLimit(FREE_BINDER_LIMIT)
+  const atCap = binderCount >= limit
 
   useEffect(() => {
     if (!open) return
@@ -92,7 +94,7 @@ export function CreateBinderModal({
 
   async function submit() {
     if (atCap) {
-      setError(`Llegaste al máximo de ${FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.`)
+      setError(`Llegaste al máximo de ${limit} carpetas en la cuenta gratuita.`)
       return
     }
     const trimmed = name.trim()
@@ -156,7 +158,8 @@ export function CreateBinderModal({
               Nueva carpeta
             </h2>
             <p className="mt-1 text-xs text-muted tabular-nums">
-              {binderCount} / {FREE_BINDER_LIMIT} carpetas
+              {binderCount}
+              {Number.isFinite(limit) ? ` / ${limit}` : ''} carpetas
             </p>
           </div>
           <button
@@ -171,7 +174,7 @@ export function CreateBinderModal({
 
         {atCap ? (
           <p className="mt-4 rounded-xl border border-line bg-subtle px-3 py-3 text-sm">
-            Llegaste al máximo de {FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.
+            Llegaste al máximo de {limit} carpetas en la cuenta gratuita.
           </p>
         ) : (
           <>

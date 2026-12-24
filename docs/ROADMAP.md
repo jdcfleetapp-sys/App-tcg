@@ -16,7 +16,7 @@ Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si
 1. **Web Core & Seguridad (Completado):** `kardexia.app`, Google OAuth PKCE, Olas 1–2 (`026`–`027`), rutas protegidas (`/mercado`, `/escanear`, `/carpetas`, `/cambios`) y CSP activa.
 2. **Sprint 2A (Completado, `028`):** Watchlist visible con match en Mercado, filtro Estado/Ciudad y tipos de entrega, telemetría de vistas/clics para vendedores.
 3. **Sprint 2B (Completado, `029`):** fix de CORS en Workbox, banner y logo de tienda independientes de la foto personal, panel Admin de estadísticas (`get_admin_stats` + Vercel Web Analytics) y campana de notificaciones (`announcements` globales/notas de versión + `user_notifications` personales, preparada para push en Expo).
-4. **Sprint 2C (Siguiente, antes de Expo): Monetización v1.** Suscripción única `Kardexia PRO` ($79 MXN/mes) con Stripe Checkout + webhook, límites dinámicos y activación manual en Admin (facturación RESICO).
+4. **Sprint 2C (En curso, `031`, antes de Expo): Monetización v1.** Suscripción única `Kardexia PRO` ($79 MXN/mes) con Stripe Checkout + webhook, límites dinámicos, retiro por reembolso o disputa y activación manual en Admin (cortesías y SPEI). Visible solo para administradores hasta `VITE_PRO_PUBLIC=true`, con llaves reales. Falta resolver la facturación RESICO.
 5. **Expo v1.0 (Android + iOS):** App nativa compartiendo el backend Supabase, cámara nativa, push notifications y Sign in with Apple.
 6. **Landing Page (`/`):** Portada comercial en `kardexia.app` ya con Web + App estables.
 7. **v1.1 (Web + App):**
@@ -78,7 +78,7 @@ Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si
 - [x] **Cotización de Cartas Gradeadas (Slabs) vía PokemonPriceTracker API v2.** Caché global de 72 h; una consulta guarda todos los grados de la carta.
 - [x] **Detección de país y Mercado exclusivo para México (`MX`).** `/api/geo`, preselección de moneda en la primera visita y pestaña Mercado oculta fuera de `MX`.
 - [ ] **Escáner vinculado por QR (PC ↔ Celular):** generar un QR temporal en escritorio y recibir en vivo las cartas escaneadas desde la cámara del celular mediante Supabase Realtime (Broadcast).
-- [ ] **Plan PRO (Freemium):** 5 carpetas gratis / ilimitadas en PRO, escaneos ilimitados, exportación de inventario y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
+- [ ] **Kardexia PRO (Freemium):** 5 carpetas gratis / ilimitadas en PRO, 50 escaneos al día (10 gratis), 100 publicaciones activas y exportación a CSV (Sprint 2C). Pendientes: pre-grading y alertas de precio/wishlist (manteniendo gratis idioma `ES-LATAM/EN`, MXN y balance básico).
 
 ## Fase 3: App Nativa, Comunidad y Mercado Avanzado 🔮 FUTURO
 - [ ] **App Móvil Nativa (Android & iOS):** app en Expo con cámara nativa optimizada, publicación en Google Play Store y Apple App Store (apoyado en las páginas de Términos y Privacidad de Fase 2).

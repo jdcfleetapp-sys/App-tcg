@@ -16,6 +16,8 @@ import {
 } from '../../services/market'
 import { CardImage } from '../search/CardImage'
 import { useMarketIntent } from '../market'
+import { PRO_LISTING_LIMIT } from '../../services/subscription'
+import { SUBSCRIPTION_PATH, usePlanLimit, useSubscription } from '../subscription'
 import { listingGrade } from '../market/listingContact'
 import { draftFromListing, emptyDraft } from '../market/listingDraft'
 import { SealedTypeArt } from '../market/SealedTypeArt'
@@ -53,6 +55,8 @@ export function SellerPanel({
   onBranding: () => void
 }) {
   const { openForm, revision } = useMarketIntent()
+  const limit = usePlanLimit(FREE_ACTIVE_LISTING_LIMIT, PRO_LISTING_LIMIT)
+  const { canBuy } = useSubscription()
   const [rows, setRows] = useState<MarketListing[] | null>(null)
   const [stats, setStats] = useState<SellerStats | null>(null)
   const [statsFailed, setStatsFailed] = useState(false)
@@ -94,7 +98,7 @@ export function SellerPanel({
 
   const active = count('active', 'soon') ?? 0
   // La base aplica el mismo tope y también exime a los administradores (`025`).
-  const blocked = active >= FREE_ACTIVE_LISTING_LIMIT && !isAdmin
+  const blocked = active >= limit && !isAdmin
 
   return (
     <div className="space-y-3">
@@ -116,7 +120,7 @@ export function SellerPanel({
       </section>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-2xl border border-line bg-surface p-4">
         <dl className="flex flex-wrap gap-x-8 gap-y-3">
-          <Kpi label="Activas" value={count('active', 'soon')} hint={`de ${FREE_ACTIVE_LISTING_LIMIT}`} />
+          <Kpi label="Activas" value={count('active', 'soon')} hint={`de ${limit}`} />
           <Kpi label="Por vencer (≤3 días)" value={count('soon')} />
           <Kpi label="Pausadas / Vencidas" value={count('paused', 'expired')} />
         </dl>
@@ -149,7 +153,17 @@ export function SellerPanel({
         </div>
         {blocked ? (
           <p id="listing-limit" role="status" className="w-full border-t border-line pt-3 text-sm text-muted tabular-nums">
-            Límite gratuito alcanzado: {active} de {FREE_ACTIVE_LISTING_LIMIT} activas. Pausa o elimina una para publicar otra.
+            Límite alcanzado: {active} de {limit} activas. Pausa o elimina una para publicar otra.
+            {canBuy && limit < PRO_LISTING_LIMIT ? (
+              <>
+                {' '}
+                Con{' '}
+                <a href={SUBSCRIPTION_PATH} className="text-accent-text hover:underline">
+                  Kardexia PRO
+                </a>{' '}
+                puedes tener {PRO_LISTING_LIMIT}.
+              </>
+            ) : null}
           </p>
         ) : null}
       </div>

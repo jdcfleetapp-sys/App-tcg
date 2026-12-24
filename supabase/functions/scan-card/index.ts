@@ -1,11 +1,13 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { authUser, BodyTooLarge, discardingBody, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, settingLimit, type AuthUser, type Service } from '../_shared/guard.ts'
+import { authUser, BodyTooLarge, discardingBody, isPro, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, settingLimit, type AuthUser, type Service } from '../_shared/guard.ts'
 
 const MODELS = ['gemini-3.5-flash-lite']
 const MAX_IMAGE_CHARS = 1_500_000
 /** Dos imágenes al máximo y el resto del JSON. */
 const MAX_BODY = 2 * MAX_IMAGE_CHARS + 4096
-const DAILY_LIMIT = 40
+/** Lecturas por cuenta y día. Los mismos números que muestra `src/services/subscription.ts`. */
+const DAILY_LIMIT = 10
+const PRO_DAILY_LIMIT = 50
 /**
  * Llamadas a Gemini por día entre todas las cuentas. Se cambia en Admin → Estadísticas (`app_settings`);
  * SCAN_GLOBAL_DAILY_LIMIT y este valor solo son el respaldo si no se puede leer.
@@ -122,11 +124,12 @@ Deno.serve(discardingBody(async (req) => {
   const unlimited = user.email != null && unlimitedEmails().has(user.email)
   let remaining: number | null = null
   if (!unlimited) {
-    const quota = await reserveScan(service, user.id)
+    const limit = (await isPro(service, user.id)) ? PRO_DAILY_LIMIT : DAILY_LIMIT
+    const quota = await reserveQuota(service, `user:${user.id}`, limit)
     if (quota === 'limited') {
       return json(
         {
-          error: `Hoy ya usaste las ${DAILY_LIMIT} lecturas del escáner. Mañana puedes volver a intentarlo.`,
+          error: `Hoy ya usaste las ${limit} lecturas del escáner. Mañana puedes volver a intentarlo.`,
         },
         429,
       )
@@ -134,7 +137,7 @@ Deno.serve(discardingBody(async (req) => {
     if (quota === 'unavailable') {
       return json({ error: 'No pude comprobar el límite de lecturas. Intenta más tarde.' }, 503)
     }
-    remaining = DAILY_LIMIT - quota
+    remaining = limit - quota
   }
 
   try {
@@ -182,25 +185,6 @@ function serviceConfig(): Service | null {
   const url = Deno.env.get('SUPABASE_URL')?.replace(/\/$/, '')
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
   return url && key ? { url, key } : null
-}
-
-async function reserveScan(service: Service, userId: string): Promise<number | 'limited' | 'unavailable'> {
-  try {
-    const response = await fetch(`${service.url}/rest/v1/rpc/consume_scan_quota`, {
-      method: 'POST',
-      headers: serviceHeaders(service),
-      body: JSON.stringify({ p_subject: `user:${userId}` }),
-    })
-    if (!response.ok) {
-      console.error('scan-card quota', response.status)
-      return 'unavailable'
-    }
-    const count = await response.json()
-    return typeof count === 'number' ? count : 'limited'
-  } catch (error) {
-    console.error('scan-card quota', error instanceof Error ? error.message : 'unknown')
-    return 'unavailable'
-  }
 }
 
 /** Fusible de gasto: cuenta cada llamada a Gemini, también los reintentos y las cuentas sin límite. */

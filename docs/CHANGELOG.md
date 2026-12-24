@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Escáner: 10 lecturas al día gratis, 50 con PRO
+
+- **Bloque:** Escáner, Perfil, Edge Functions, docs.
+- **Resumen:** La cuenta gratuita baja de 40 a 10 lecturas al día; PRO sigue en 50. `scan-card` aplica ese tope por cuenta y, aparte, el tope global que se edita en Admin → Estadísticas (`app_settings`). La pantalla de entrada del escáner toma el número de la misma constante que `Mi perfil → PRO`.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `docs/ROADMAP.md`, `src/features/scanner/ScannerGate.tsx`, `src/services/subscription.ts`, `supabase/functions/scan-card/index.ts`.
+
+## 2026-12-23 — Kardexia PRO: suscripción única con Stripe Billing
+
+- **Bloque:** cobros, Supabase, Edge Functions, Perfil, Carpetas, Escáner, legal, docs.
+- **Resumen:** `Mi perfil → PRO` vende una sola suscripción de $79 MXN al mes con Stripe Checkout; tarjeta, recibos y cancelación van en el portal de Stripe. PRO quita el tope de carpetas, sube a 50 escaneos al día (40 gratis), 100 consultas de gradeadas al día (30 gratis) y 100 publicaciones activas (15 gratis), y descarga el inventario en CSV. `stripe-webhook` comprueba la firma y vuelve a leer la suscripción en Stripe, así que no importan avisos repetidos ni en desorden. Un reembolso total o una disputa quitan PRO, guardan el motivo y cancelan la suscripción. `Mi perfil → Cuentas PRO` (administradores) busca por correo y da, extiende o quita PRO hasta una fecha, sin tocar Stripe. Mientras `VITE_PRO_PUBLIC` no sea `true` la compra solo la ven administradores, y con claves de prueba `billing-checkout` rechaza a los demás. Los topes los aplican la base y las funciones, no la pantalla. Eliminar la cuenta cancela primero la suscripción; si Stripe no responde, no se borra nada. La migración `031` va antes de desplegar las funciones.
+- **Archivos:** `.env.example`, `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `docs/ROADMAP.md`, `src/features/binders/AddToBinderDialog.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/binders/CreateBinderModal.tsx`, `src/features/legal/PrivacyPage.tsx`, `src/features/legal/TermsPage.tsx`, `src/features/profile/DeleteAccount.tsx`, `src/features/profile/ProAdmin.tsx`, `src/features/profile/ProfilePanel.tsx`, `src/features/profile/SellerPanel.tsx`, `src/features/subscription/*`, `src/services/proAdmin.ts`, `src/services/subscription.ts`, `src/vite-env.d.ts`, `supabase/config.toml`, `supabase/functions/_shared/billing.test.ts`, `supabase/functions/_shared/billing.ts`, `supabase/functions/_shared/guard.ts`, `supabase/functions/_shared/stripe.ts`, `supabase/functions/billing-checkout/index.ts`, `supabase/functions/billing-portal/index.ts`, `supabase/functions/delete-account/index.ts`, `supabase/functions/graded-prices/index.ts`, `supabase/functions/scan-card/index.ts`, `supabase/functions/stripe-webhook/index.ts`, `supabase/migrations/031_subscriptions.sql`, `vitest.config.ts`.
+
 ## 2026-12-23 — Gráficas en Estadísticas, tope de IA editable y avisos como posts
 
 - **Bloque:** Perfil (administración), navegación, Escáner, Service Worker, Supabase, docs.

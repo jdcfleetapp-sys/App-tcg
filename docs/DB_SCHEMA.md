@@ -266,12 +266,12 @@ Contadores diarios de las Edge Functions (`005`, ampliada en `026`). Todas exige
 
 | `subject` | Función | Tope por día | Secreto para cambiarlo |
 | --- | --- | --- | --- |
-| `user:{id}` | `scan-card` | 40 lecturas | Vive en `consume_scan_quota` |
+| `user:{id}` | `scan-card` | 10 lecturas gratis, 50 con PRO | Sin secreto: `DAILY_LIMIT` y `PRO_DAILY_LIMIT` en la función |
 | `global:scan` | `scan-card` | 1000 llamadas a Gemini entre todas las cuentas | `SCAN_GLOBAL_DAILY_LIMIT` |
 | `graded:{id}` | `graded-prices` | 30 consultas nuevas; el caché no cuenta | `GRADED_DAILY_LIMIT` |
 | `prices:{id}` | `refresh-prices` | 1500 cartas | `PRICES_DAILY_LIMIT` |
 
-Los tres últimos usan `consume_daily_quota(p_subject, p_limit, p_amount)`, que devuelve el conteo o `NULL` si se pasa del tope. Solo la ejecuta `service_role`.
+Todos usan `consume_daily_quota(p_subject, p_limit, p_amount)`, que devuelve el conteo o `NULL` si se pasa del tope. Solo la ejecuta `service_role`.
 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
@@ -281,7 +281,7 @@ Los tres últimos usan `consume_daily_quota(p_subject, p_limit, p_amount)`, que 
 
 **Índices:** PK compuesta `(subject, scan_date)`.
 
-**Triggers:** ninguno. El incremento lo hace `public.consume_scan_quota(p_subject text)`:
+**Triggers:** ninguno. `public.consume_scan_quota(p_subject text)` es la función original de `005`, con tope fijo de 40. `scan-card` ya no la usa desde Kardexia PRO:
 
 - `SECURITY INVOKER`, `search_path = ''`, devuelve `integer`.
 - Rechaza subject vacío o de más de 80 caracteres.
@@ -727,6 +727,18 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `031` — `031_subscriptions.sql`
+
+- `subscriptions (user_id)`: copia de la suscripción de Stripe (`stripe_customer_id`, `stripe_subscription_id`, `status`, `current_period_end`, `cancel_at_period_end`). `revoked_subscription_id`, `revoked_reason` (`refund` / `dispute`) y `revoked_at` guardan a qué suscripción se le quitó PRO; una nueva no queda afectada. El dueño solo la lee; la escriben `billing-checkout`, `stripe-webhook` y `delete-account` con `service_role`.
+- `pro_grants (user_id)`: PRO dado a mano hasta `expires_at`, con `note` y `granted_by`. El dueño solo lee `user_id` y `expires_at`. Stripe nunca la toca.
+- `user_is_pro(uuid)`: solo `service_role`. PRO si la suscripción está `active`, `trialing` o `past_due`, no fue revocada y su periodo no terminó hace más de 3 días, o si hay un `pro_grants` vigente.
+- `is_pro()`: lo mismo para quien llama.
+- `admin_find_pro_user(text)` y `admin_set_user_pro(uuid, date, text)`: solo admin. Buscar por correo exacto, y dar, extender o quitar (`null`) el PRO manual. La fecha cuenta completa en hora del centro de México, hasta 5 años.
+- `enforce_free_binder_cap()`: sin tope para PRO. `enforce_free_listing_cap()`: 100 activas para PRO, 15 gratis.
+- Topes diarios en las Edge Functions: `scan-card` 10 gratis y 50 PRO; `graded-prices` 30 gratis y 100 PRO.
+
+Se aplica antes de desplegar `delete-account`: esa función ya lee `subscriptions`.
 
 ### `030` — `030_admin_charts_and_rich_announcements.sql`
 

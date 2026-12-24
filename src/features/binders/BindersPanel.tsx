@@ -36,6 +36,8 @@ import {
   sumBinderLines,
 } from './binderPricing'
 import { useBinderQuotes } from './useBinderQuotes'
+import { SUBSCRIPTION_PATH } from '../subscription/checkoutReturn'
+import { usePlanLimit, useSubscription } from '../subscription/useSubscription'
 import { useWatchlist } from './useWatchlist'
 import { WatchlistPanel } from './WatchlistPanel'
 
@@ -62,7 +64,9 @@ export function BindersPanel({
   if (!openedId) openedRef.current = null
   const opened = openedFromStore ?? (openedId && openedRef.current?.id === openedId ? openedRef.current : null)
   const sharing = store.binders.find((binder) => binder.id === sharingId) ?? null
-  const atCap = store.binders.length >= FREE_BINDER_LIMIT
+  const limit = usePlanLimit(FREE_BINDER_LIMIT)
+  const { canBuy } = useSubscription()
+  const atCap = store.binders.length >= limit
   const quotaError = /QuotaExceededError|exceeded the quota/i.test(store.error ?? '')
 
   useEffect(() => {
@@ -162,7 +166,7 @@ export function BindersPanel({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 py-4">
             <p className="font-mono text-xs text-muted tabular-nums">
-              {store.bindersFailed ? null : `${store.binders.length} / ${FREE_BINDER_LIMIT} carpetas`}
+              {store.bindersFailed ? null : `${store.binders.length}${Number.isFinite(limit) ? ` / ${limit}` : ''} carpetas`}
             </p>
             <button
               type="button"
@@ -175,7 +179,17 @@ export function BindersPanel({
           </div>
           {atCap ? (
             <p className="mb-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-muted">
-              Llegaste al máximo de {FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.
+              Llegaste al máximo de {limit} carpetas en la cuenta gratuita.
+              {canBuy ? (
+                <>
+                  {' '}
+                  Con{' '}
+                  <a href={SUBSCRIPTION_PATH} className="text-accent-text hover:underline">
+                    Kardexia PRO
+                  </a>{' '}
+                  no hay límite.
+                </>
+              ) : null}
             </p>
           ) : null}
           {!store.bindersReady && store.binders.length === 0 ? (

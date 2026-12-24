@@ -36,6 +36,10 @@ export function PrivacyPage() {
           <li>Foto de perfil y nombre de usuario, si los agregas. Son públicos junto a tus publicaciones y reseñas.</li>
           <li>Reseñas de tiendas: calificación, comentario y fecha. Son públicas y puedes editarlas o borrarlas.</li>
           <li>
+            Datos de suscripción, solo si contratas Kardexia PRO: el estado, la fecha de renovación y los identificadores que
+            asigna Stripe. Los datos de tu tarjeta los recibe Stripe; Kardexia no los ve ni los guarda.
+          </li>
+          <li>
             Preferencias guardadas en este navegador: tema, idioma, moneda y carpeta activa.
           </li>
         </ul>
@@ -52,7 +56,8 @@ export function PrivacyPage() {
       <LegalSection title="4. Proveedores y uso de los datos">
         <p>
           Usamos proveedores de infraestructura solo para operar el servicio: Supabase para autenticación, base de datos
-          y funciones; Vercel para publicar la aplicación; y APIs de catálogo y precios para mostrar cartas y valores de
+          y funciones; Vercel para publicar la aplicación; Stripe para cobrar Kardexia PRO, con tu correo y un identificador de
+          tu cuenta; y APIs de catálogo y precios para mostrar cartas y valores de
           referencia.
         </p>
         <p>
@@ -75,7 +80,8 @@ export function PrivacyPage() {
         </p>
         <p>
           Puedes eliminar tu cuenta cuando quieras desde Mi perfil → Ajustes → Eliminar cuenta. Se borran de inmediato y
-          para siempre tu perfil, carpetas, historial de cambios, publicaciones, tienda, reseñas y fotos.
+          para siempre tu perfil, carpetas, historial de cambios, publicaciones, tienda, reseñas y fotos. Si tienes Kardexia PRO, la
+          suscripción se cancela al momento. Stripe conserva los registros de pago que exige la ley.
         </p>
         <p>
           También puedes solicitar acceso, rectificación, cancelación u oposición, una exportación de tu información o la

@@ -1,11 +1,12 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { authUser, discardingBody, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
+import { authUser, discardingBody, isPro, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, type AuthUser, type Service } from '../_shared/guard.ts'
 import { isCardId, resolveCard } from '../_shared/cardSource.ts'
 
 const CACHE_TTL_MS = 72 * 60 * 60 * 1000
 const API_URL = 'https://www.pokemonpricetracker.com/api/v2/cards'
 /** Consultas nuevas a PokemonPriceTracker por cuenta y día. Lo guardado no cuenta. */
 const DAILY_LIMIT = 30
+const PRO_DAILY_LIMIT = 100
 const COMPANIES = ['PSA', 'BGS', 'CGC', 'TAG', 'ACE', 'SGC'] as const
 
 const cors = {
@@ -245,7 +246,9 @@ Deno.serve(discardingBody(async (req) => {
   if (!apiKey) return json({ available: false, reason: 'not_configured' })
 
   try {
-    const quota = await reserveQuota(service, `graded:${user.id}`, limitFrom(Deno.env.get('GRADED_DAILY_LIMIT'), DAILY_LIMIT))
+    const free = limitFrom(Deno.env.get('GRADED_DAILY_LIMIT'), DAILY_LIMIT)
+    const limit = (await isPro(service, user.id)) ? Math.max(free, PRO_DAILY_LIMIT) : free
+    const quota = await reserveQuota(service, `graded:${user.id}`, limit)
     if (quota === 'limited') return json({ available: false, reason: 'daily_limit' }, 429)
     if (quota === 'unavailable') return json({ available: false, reason: 'upstream' }, 503)
 
