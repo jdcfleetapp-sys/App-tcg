@@ -1,3 +1,5 @@
+import type { CardLanguage } from '../../engine/priceEngine'
+
 const ENERGY_LABEL: Record<string, string> = {
   fire: 'Fuego',
   r: 'Fuego',
@@ -44,7 +46,10 @@ function decodeEntities(value: string): string {
     .replace(/&#39;/gi, "'")
 }
 
-export function formatCardEffectText(text: string): string {
+/** TCGdex deja el tipo en inglés dentro del texto en español: `Descarta 3 Energías Fire`, `Pokémon Water`. */
+const ENGLISH_ENERGY = /\b(?:Fire|Water|Grass|Lightning|Psychic|Fighting|Darkness|Metal|Dragon|Fairy|Colorless)\b/g
+
+export function formatCardEffectText(text: string, language: CardLanguage = 'ES-LATAM'): string {
   let next = text.replace(ENERGY_SPAN, (tag) => {
     const type = /energy-symbol\s+([a-z]+)/i.exec(tag)?.[1]
     return `[${energyLabel(type)}]`
@@ -52,5 +57,6 @@ export function formatCardEffectText(text: string): string {
   next = next.replace(/\{([A-Za-z])\}/g, (_match, token: string) => `[${energyLabel(token)}]`)
   next = next.replace(/<[^>]+>/g, ' ')
   next = decodeEntities(next)
+  if (language === 'ES-LATAM') next = next.replace(ENGLISH_ENERGY, (type) => energyLabel(type))
   return next.replace(/\s+/g, ' ').trim()
 }

@@ -27,7 +27,9 @@ import { preferredVariant, resolveVariantId, variantLabel } from '../../services
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
 import { loadGradedPrice, type GradedPriceResult } from '../../services/gradedPrices'
-import { loadCardPriceHistory, type PriceHistoryPoint } from '../../services/priceHistory'
+import { loadCardPriceHistory } from '../../services/priceHistory'
+import { formatPercent } from '../../lib/currency'
+import { cardHistoryView, priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { readableJapaneseCardName } from '../../data/pokemonNamesJa'
 import { readableJapaneseSetName } from '../../data/japaneseSetNames'
@@ -42,12 +44,7 @@ import { useTrade } from '../trade'
 import { cardAssetUrl } from './cardAssets'
 import { formatCardEffectText } from './formatCardEffectText'
 import type { CardPreview } from './cardPreview'
-import {
-  historyChange,
-  PriceHistoryCard,
-  filterHistory,
-  type HistoryRange,
-} from './PriceHistoryCard'
+import { PriceHistoryCard } from './PriceHistoryCard'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
 
@@ -333,18 +330,20 @@ export function CardSheet({
   const selectedCm = selected ? selected.cmEur : (detail?.cmEur ?? null)
   const marketUsd = detail?.priceSource === 'tcgcsv' ? selectedUsd : null
   const money = (mxn: number | null | undefined) => formatDisplayAmount(mxn, prefs.currency, fx)
-  const quote: PriceQuote | null = detail
-    ? calculateCardPrices({
-        tcgUsd: selectedUsd,
-        marketUsd,
-        cmEur: selectedCm,
-        usdToMxn: fx.usdToMxn,
-        eurToMxn: fx.eurToMxn,
-        rarity: detail.rarity,
-        condition,
-        language,
-      })
-    : null
+  function quoteFor(quoteLanguage: CardLanguage, quoteCondition = condition): PriceQuote | null {
+    if (!detail) return null
+    return calculateCardPrices({
+      tcgUsd: selectedUsd,
+      marketUsd,
+      cmEur: selectedCm,
+      usdToMxn: fx.usdToMxn,
+      eurToMxn: fx.eurToMxn,
+      rarity: detail.rarity,
+      condition: quoteCondition,
+      language: quoteLanguage,
+    })
+  }
+  const quote = quoteFor(language)
   const title = detail
     ? language === 'JP'
       ? readableJapaneseCardName(detail.nameJa || detail.nameEn || detail.nameEs || 'Carta', detail.nameEn)
@@ -356,32 +355,8 @@ export function CardSheet({
     language === 'JP'
       ? (detail?.nameJa || (preview?.name && /[\u3040-\u30ff\u3400-\u9fff]/.test(preview.name) ? preview.name : null))
       : null
-  const enQuote =
-    detail
-      ? calculateCardPrices({
-          tcgUsd: selectedUsd,
-          marketUsd,
-          cmEur: selectedCm,
-          usdToMxn: fx.usdToMxn,
-          eurToMxn: fx.eurToMxn,
-          rarity: detail.rarity,
-          condition,
-          language: 'EN',
-        })
-      : null
-  const esQuote =
-    detail
-      ? calculateCardPrices({
-          tcgUsd: selectedUsd,
-          marketUsd,
-          cmEur: selectedCm,
-          usdToMxn: fx.usdToMxn,
-          eurToMxn: fx.eurToMxn,
-          rarity: detail.rarity,
-          condition,
-          language: 'ES-LATAM',
-        })
-      : null
+  const enQuote = quoteFor('EN')
+  const esQuote = quoteFor('ES-LATAM')
   const caption = detail ? setCaption(language, detail) : null
   const previewImage = preview?.imageUrl || preview?.imageFallbackUrl || ''
   const sheetImage = detail ? cardImageForLanguage(detail, language) : { src: previewImage, fallback: preview?.imageFallbackUrl ?? null }
@@ -401,7 +376,15 @@ export function CardSheet({
   const headlineMxn = detail
     ? (quote?.intercambio ?? (selected ? null : (preview?.priceMxn ?? null)))
     : (preview?.priceMxn ?? null)
-  const change = historyChange(filterHistory(historyPoints ?? [], range))
+  // El historial es de cartas NM: con otra condición se lleva a la misma escala antes de compararlo con el precio de hoy.
+  const nmMxn = condition === 'NM' || !detail ? null : quoteFor(language, 'NM')?.intercambio
+  const conditionShare = nmMxn && headlineMxn != null ? headlineMxn / nmMxn : 1
+  const historyView = cardHistoryView(
+    (historyPoints ?? []).map((point) => ({ ...point, mxn: point.mxn * conditionShare })),
+    range,
+    headlineMxn,
+  )
+  const change = historyStatus === 'ready' ? priceChange(historyView) : null
   const setId = setIdFromCard(detail?.id || preview?.id || cardId)
   const stack =
     binder.cards.find(
@@ -561,9 +544,8 @@ export function CardSheet({
                 {headlineMxn == null && detail ? 'Sin precio' : money(headlineMxn)}
               </p>
               {change != null ? (
-                <p className={`mt-1 font-sans text-sm tabular-nums ${change >= 0 ? 'text-up' : 'text-down'}`}>
-                  {change >= 0 ? '+' : ''}
-                  {change.toFixed(1)}% · {range}
+                <p className={`mt-1 font-sans text-sm tabular-nums ${change.deltaPct >= 0 ? 'text-up' : 'text-down'}`}>
+                  {formatPercent(change.deltaPct)} · {range}
                 </p>
               ) : (
                 <p className="mt-1 text-xs text-muted">{prefs.currency}</p>
@@ -897,7 +879,7 @@ export function CardSheet({
 
         <div className="order-4 flex flex-col gap-4 lg:order-3 lg:col-span-5">
           <PriceHistoryCard
-            points={historyPoints}
+            points={historyView}
             status={historyStatus}
             range={range}
             onRange={setRange}
@@ -926,7 +908,7 @@ export function CardSheet({
               </Detail>
             </dl>
           </section>
-          {hasCardPlay(play) && play ? <CardPlaySection play={play} /> : null}
+          {hasCardPlay(play) && play ? <CardPlaySection play={play} language={language} /> : null}
         </div>
       </div>
 
@@ -1054,7 +1036,7 @@ function Bone({ className }: { className?: string }) {
   return <span aria-hidden className={`block animate-pulse rounded-md bg-line ${className ?? ''}`} />
 }
 
-function CardPlaySection({ play }: { play: CardPlay }) {
+function CardPlaySection({ play, language }: { play: CardPlay; language: CardLanguage }) {
   const facts = [
     play.hp ? { label: 'PS', value: String(play.hp) } : null,
     play.types.length ? { label: 'Tipo', value: play.types.join(', ') } : null,
@@ -1075,14 +1057,14 @@ function CardPlaySection({ play }: { play: CardPlay }) {
           ))}
         </dl>
       ) : null}
-      {play.description ? <p className="mt-3 text-sm leading-relaxed text-paper">{formatCardEffectText(play.description)}</p> : null}
-      {play.abilities.length > 0 ? <MoveList title="Habilidades" moves={play.abilities} /> : null}
-      {play.attacks.length > 0 ? <MoveList title="Ataques" moves={play.attacks} /> : null}
+      {play.description ? <p className="mt-3 text-sm leading-relaxed text-paper">{formatCardEffectText(play.description, language)}</p> : null}
+      {play.abilities.length > 0 ? <MoveList title="Habilidades" moves={play.abilities} language={language} /> : null}
+      {play.attacks.length > 0 ? <MoveList title="Ataques" moves={play.attacks} language={language} /> : null}
     </section>
   )
 }
 
-function MoveList({ title, moves }: { title: string; moves: CardPlay['attacks'] }) {
+function MoveList({ title, moves, language }: { title: string; moves: CardPlay['attacks']; language: CardLanguage }) {
   return (
     <div className="mt-3">
       <p className="font-sans text-[10px] tracking-wider text-muted uppercase">{title}</p>
@@ -1091,7 +1073,7 @@ function MoveList({ title, moves }: { title: string; moves: CardPlay['attacks'] 
           <li key={`${title}-${move.name}`} className="text-sm text-paper">
             <span className="font-medium">{move.name}</span>
             {move.damage ? <span className="ml-2 font-sans text-accent-text tabular-nums">{move.damage}</span> : null}
-            {move.effect ? <p className="mt-0.5 text-muted">{formatCardEffectText(move.effect)}</p> : null}
+            {move.effect ? <p className="mt-0.5 text-muted">{formatCardEffectText(move.effect, language)}</p> : null}
           </li>
         ))}
       </ul>

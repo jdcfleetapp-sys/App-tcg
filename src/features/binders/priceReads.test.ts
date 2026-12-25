@@ -41,7 +41,8 @@ vi.mock('../../services/sets', async (original) => ({
 }))
 
 import { listBinderCards } from '../../services/binders'
-import { loadMonthDeltas, loadPortfolioHistory, loadPortfolioMonthChange, loadPriceDeltas } from '../../services/priceHistory'
+import { loadMonthDeltas, loadPortfolioSeries, loadPriceDeltas } from '../../services/priceHistory'
+import { portfolioHistoryView, priceChange } from '../../lib/priceChange'
 import { refreshMissingBinderPrices, withStoredEuro, type BinderQuoteState } from './binderPricing'
 
 const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
@@ -69,10 +70,10 @@ describe('lecturas de más de 1,000 filas', () => {
     expect(db.orders.slice(0, 2)).toEqual(['created_at', 'id'])
   })
 
-  it('el cambio del mes usa el precio de hoy aunque quede después de la fila 1,000', async () => {
+  it('el cambio de la carpeta usa el precio de hoy aunque quede después de la fila 1,000', async () => {
     db.rows = [point('meta', 35, 100, 80), ...filler(1200), point('meta', 0, 150, 120)]
-    const change = await loadPortfolioMonthChange([{ cardId: 'meta', variant: 'normal', language: 'EN', quantity: 2 }])
-    expect(change).toEqual({ deltaMxn: 100, deltaPct: 50 })
+    const series = await loadPortfolioSeries([{ cardId: 'meta', variant: 'normal', language: 'EN', quantity: 2 }])
+    expect(priceChange(portfolioHistoryView(series, '3M').points)).toEqual({ deltaMxn: 100, deltaPct: 50 })
   })
 
   it('las subidas también leen todas las páginas', async () => {
@@ -95,9 +96,9 @@ describe('precio por idioma en el historial', () => {
   it('JP usa el precio base y ES-LATAM el suyo', async () => {
     db.rows = [point('ja:SV2a-025', 35, 100, 70), point('ja:SV2a-025', 0, 200, 140)]
     const line = { cardId: 'ja:SV2a-025', variant: 'normal', quantity: 1 }
-    expect((await loadPortfolioHistory([{ ...line, language: 'JP' }])).map((row) => row.mxn)).toEqual([100, 200])
-    expect((await loadPortfolioHistory([{ ...line, language: 'ES-LATAM' }])).map((row) => row.mxn)).toEqual([70, 140])
-    expect((await loadPortfolioMonthChange([{ ...line, language: 'JP' }]))?.deltaMxn).toBe(100)
+    const prices = async (language: 'JP' | 'ES-LATAM') => (await loadPortfolioSeries([{ ...line, language }]))[0]?.points.map((row) => row.mxn)
+    expect(await prices('JP')).toEqual([100, 200])
+    expect(await prices('ES-LATAM')).toEqual([70, 140])
   })
 })
 

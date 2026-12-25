@@ -4,17 +4,14 @@ import { dedupe } from '../lib/inflight'
 import { readAllRows } from '../lib/readAllRows'
 import { supabase } from '../lib/supabase'
 import { getFxRates } from './fx'
+import { isSheetPrice } from './tcgdex'
+import type { PortfolioSeries, PriceChange, PriceHistoryPoint } from '../lib/priceChange'
 
 const deltaMemory = new Map<string, Map<string, PriceDelta>>()
 const quoteMemory = new Map<string, Map<string, CachedQuote>>()
 
 function cacheKey(cardIds: string[], language: CardLanguage): string {
   return `${language}:${[...new Set(cardIds.filter((id) => id.trim()))].sort().join(',')}`
-}
-
-export type PriceHistoryPoint = {
-  recordedAt: string
-  mxn: number
 }
 
 const historyMemory = new Map<string, PriceHistoryPoint[]>()
@@ -67,10 +64,7 @@ async function readHistory(
   return points
 }
 
-export type PriceDelta = {
-  deltaMxn: number
-  deltaPct: number
-}
+export type PriceDelta = PriceChange
 
 const TOP_GAINER_MIN = 8
 
@@ -84,11 +78,6 @@ export function orderTopGainers<T extends { id: string }>(
   if (ranked.length < TOP_GAINER_MIN) return null
   const seen = new Set(ranked.map((card) => card.id))
   return [...ranked, ...cards.filter((card) => !seen.has(card.id))]
-}
-
-export type PortfolioMonthChange = {
-  deltaMxn: number
-  deltaPct: number
 }
 
 type HistoryLine = {
@@ -135,42 +124,33 @@ async function readSeries(cardIds: string[], sinceDay: string): Promise<Map<stri
   return grouped
 }
 
-const portfolioHistoryMemory = new Map<string, PriceHistoryPoint[]>()
+const portfolioMemory = new Map<string, PortfolioSeries[]>()
 
-export async function loadPortfolioHistory(lines: HistoryLine[]): Promise<PriceHistoryPoint[]> {
+/** Historial de cada línea de la carpeta. `portfolioHistoryView` lo suma sin mezclar cartas con distinto historial. */
+export async function loadPortfolioSeries(lines: HistoryLine[]): Promise<PortfolioSeries[]> {
   if (lines.length === 0) return []
   const cardIds = [...new Set(lines.map((line) => line.cardId).filter(Boolean))]
   const key = lines
     .map((line) => `${line.cardId}:${line.variant}:${line.language}:${line.quantity}`)
     .sort()
     .join('|')
-  const cached = portfolioHistoryMemory.get(key)
+  const cached = portfolioMemory.get(key)
   if (cached) return cached
 
-  const since = new Date()
-  since.setUTCDate(since.getUTCDate() - 370)
-  const sinceDay = since.toISOString().slice(0, 10)
-  const grouped = await readSeries(cardIds, sinceDay)
-
-  const days = [...new Set([...grouped.values()].flatMap((series) => series.map((point) => point.day)))].sort()
-  const points: PriceHistoryPoint[] = []
-  for (const day of days) {
-    let total = 0
-    let covered = 0
-    for (const line of lines) {
-      const series = grouped.get(`${line.cardId}:${line.variant}`) ?? grouped.get(`${line.cardId}:normal`) ?? []
-      const point = [...series].reverse().find((item) => item.day <= day)
-      if (!point) continue
+  const grouped = await readSeries(cardIds, daysAgo(370))
+  const series = lines.map((line) => ({
+    quantity: line.quantity,
+    points: seriesOf(line, grouped).flatMap((point) => {
       const mxn = priceFor(line.language, point.en, point.latam)
-      if (mxn == null) continue
-      total += mxn * line.quantity
-      covered += 1
-    }
-    if (covered === 0) continue
-    points.push({ recordedAt: day, mxn: total })
-  }
-  portfolioHistoryMemory.set(key, points)
-  return points
+      return mxn == null ? [] : [{ recordedAt: point.day, mxn }]
+    }),
+  }))
+  portfolioMemory.set(key, series)
+  return series
+}
+
+function seriesOf(line: Omit<HistoryLine, 'quantity'>, grouped: Map<string, SeriesPoint[]>): SeriesPoint[] {
+  return grouped.get(`${line.cardId}:${line.variant}`) ?? grouped.get(`${line.cardId}:normal`) ?? []
 }
 
 function daysAgo(days: number): string {
@@ -184,34 +164,13 @@ function lineMonthChange(
   grouped: Map<string, SeriesPoint[]>,
   targetDay: string,
 ): { past: number; current: number } | null {
-  const series = grouped.get(`${line.cardId}:${line.variant}`) ?? grouped.get(`${line.cardId}:normal`) ?? []
+  const series = seriesOf(line, grouped)
   const latest = series[series.length - 1]
   const earlier = [...series].reverse().find((point) => point.day <= targetDay)
   if (!latest || !earlier || latest.day === earlier.day) return null
   const current = priceFor(line.language, latest.en, latest.latam)
   const past = priceFor(line.language, earlier.en, earlier.latam)
   return current == null || past == null ? null : { past, current }
-}
-
-export async function loadPortfolioMonthChange(lines: HistoryLine[]): Promise<PortfolioMonthChange | null> {
-  if (lines.length === 0) return null
-  const cardIds = [...new Set(lines.map((line) => line.cardId).filter(Boolean))]
-  const targetDay = daysAgo(30)
-  const grouped = await readSeries(cardIds, daysAgo(40))
-
-  let past = 0
-  let current = 0
-  let matched = 0
-  for (const line of lines) {
-    const change = lineMonthChange(line, grouped, targetDay)
-    if (!change) continue
-    past += change.past * line.quantity
-    current += change.current * line.quantity
-    matched += 1
-  }
-  if (matched === 0 || past === 0) return null
-  const deltaMxn = current - past
-  return { deltaMxn, deltaPct: (deltaMxn / past) * 100 }
 }
 
 /** Variación de cada línea en 30 días, por `cardId`. Sin dos días que comparar, la carta no aparece. */
@@ -236,6 +195,8 @@ export type CachedQuote = {
   cmEur?: number | null
   /** Variante del precio mostrado; null si la fuente no la dice. */
   variantId?: string | null
+  /** Guardado hace menos de un día con las dos fuentes: es el mismo que muestra la ficha. */
+  current?: boolean
 }
 
 export async function loadPriceDeltas(cardIds: string[], language: CardLanguage): Promise<Map<string, PriceDelta>> {
@@ -308,7 +269,7 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
     for (const slice of chunks(cardIds, 60)) {
       const { data, error } = await supabase
         .from('card_prices_cache')
-        .select('card_id, rarity, base_en_mxn, latam_mxn, tcg_usd, cm_eur, variants_pricing')
+        .select('card_id, rarity, base_en_mxn, latam_mxn, tcg_usd, cm_eur, variants_pricing, updated_at')
         .in('card_id', slice)
         .abortSignal(AbortSignal.timeout(9000))
       if (error) {
@@ -341,6 +302,7 @@ export async function loadCachedQuotes(cardIds: string[], language: CardLanguage
           tcgUsd,
           cmEur,
           variantId: variantOfPrice(row.variants_pricing, tcgUsd, cmEur),
+          current: isSheetPrice(row.updated_at, row.variants_pricing),
         })
       }
     }

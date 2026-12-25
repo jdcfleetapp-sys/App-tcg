@@ -49,11 +49,14 @@ export function ExploreGrid({
   deltas,
   money,
   onOpenCard,
+  onShown,
 }: {
   cards: ExploreCard[]
   deltas: Map<string, PriceDelta>
   money: (mxn: number | null | undefined) => string
   onOpenCard: (preview: CardPreview) => void
+  /** Ids en pantalla, separados por comas; cambia al bajar o al ordenar. */
+  onShown?: (ids: string) => void
 }) {
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [marketImages, setMarketImages] = useState<Map<string, string>>(new Map())
@@ -77,6 +80,10 @@ export function ExploreGrid({
   shownRef.current = shown
   const shownKey = shown.map((card) => card.id).join(',')
   const more = visible < uniqueCards.length
+
+  useEffect(() => {
+    onShown?.(shownKey)
+  }, [onShown, shownKey])
 
   useEffect(() => {
     const ids = sourceKey ? sourceKey.split(',') : []

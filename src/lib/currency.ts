@@ -74,28 +74,45 @@ export function currencyToMxn(
 
 function fractionDigits(currency: DisplayCurrency, amount: number): number {
   if (currency === 'USD' || currency === 'PEN') return 2
-  if (currency === 'MXN' && !Number.isInteger(amount)) return 2
-  return 0
+  if (currency === 'MXN') return Number.isInteger(amount) ? 0 : 2
+  // Sin centavos, un cambio real de medio peso se leería como 0.
+  return amount !== 0 && Math.abs(amount) < 0.5 ? 2 : 0
 }
 
-function roundForCurrency(amount: number, currency: DisplayCurrency): number {
-  const digits = currency === 'USD' || currency === 'PEN' ? 2 : currency === 'MXN' && !Number.isInteger(amount) ? 2 : 0
-  const factor = 10 ** digits
-  return Math.round(amount * factor) / factor
-}
-
-/** Convierte un monto interno en MXN a la moneda activa y lo formatea. */
+/** Convierte un monto interno en MXN a la moneda activa y lo formatea. El signo va antes del símbolo: `-MX$ 2.95`. */
 export function formatCurrency(
   amountMxn: number | null | undefined,
   currency: DisplayCurrency,
   rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
 ): string {
   if (amountMxn == null || !Number.isFinite(amountMxn)) return '—'
-  const converted = roundForCurrency(mxnToCurrency(amountMxn, currency, rates), currency)
-  const digits = fractionDigits(currency, converted)
+  return formatAmount(mxnToCurrency(amountMxn, currency, rates), currency)
+}
+
+function formatAmount(amount: number, currency: DisplayCurrency): string {
+  const cents = Math.round(Math.abs(amount) * 100) / 100
+  const digits = fractionDigits(currency, cents)
   const formatted = new Intl.NumberFormat('es-MX', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-  }).format(converted)
-  return `${SYMBOL[currency]} ${formatted}`
+  }).format(cents)
+  return `${amount < 0 && cents > 0 ? '-' : ''}${SYMBOL[currency]} ${formatted}`
+}
+
+/** Monto que ya está en pesos y no se convierte, como el precio de una publicación. */
+export function formatMxn(amount: number): string {
+  return formatAmount(amount, 'MXN')
+}
+
+/** Ganancia o variación: `+MX$ 2.95`, `-MX$ 2.95`, y sin signo si se muestra como cero. */
+export function withSign(amountMxn: number, format: (mxn: number) => string): string {
+  const text = format(amountMxn)
+  return amountMxn > 0 && /[1-9]/.test(text) ? `+${text}` : text
+}
+
+/** `+1.9%`, `-1.9%` o `0.0%`. */
+export function formatPercent(percent: number): string {
+  const text = Math.abs(percent).toFixed(1)
+  if (Number(text) === 0) return `${text}%`
+  return `${percent > 0 ? '+' : '-'}${text}%`
 }

@@ -3,6 +3,7 @@
 // Usa SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY. Con `--dry-run` calcula todo y no guarda nada.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { calculateCardPrices } from '../src/engine/priceEngine'
+import { assessSnapshot, withRetry } from './snapshotHealth'
 import {
   matchGroups,
   matchImageGroup,
@@ -122,9 +123,11 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function fetchJson<T>(url: string, headers?: Record<string, string>): Promise<T> {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
-  if (!response.ok) throw new Error(`${response.status} ${url}`)
-  return (await response.json()) as T
+  return withRetry(async () => {
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    if (!response.ok) throw new Error(`${response.status} ${url}`)
+    return (await response.json()) as T
+  })
 }
 
 async function loadFx(): Promise<{ usdToMxn: number; eurToMxn: number }> {
@@ -292,13 +295,40 @@ async function upsertHistory(supabase: SupabaseClient, rows: HistoryRow[]): Prom
   let written = 0
   for (let index = 0; index < rows.length; index += UPSERT_BATCH) {
     const batch = rows.slice(index, index + UPSERT_BATCH)
-    const { error } = await supabase.from('card_price_history').upsert(batch, {
-      onConflict: 'card_id,variant,recorded_at',
+    await withRetry(async () => {
+      const { error } = await supabase.from('card_price_history').upsert(batch, {
+        onConflict: 'card_id,variant,recorded_at',
+      })
+      if (error) throw new Error(error.message)
     })
-    if (error) throw new Error(error.message)
     written += batch.length
   }
   return written
+}
+
+const REFERENCE_DAYS = 7
+
+/** Filas de un día que solo escribe este trabajo: la app guarda siempre la variante `normal`. */
+async function countDay(supabase: SupabaseClient, day: string): Promise<number> {
+  return withRetry(async () => {
+    const { count, error } = await supabase
+      .from('card_price_history')
+      .select('card_id', { count: 'exact', head: true })
+      .eq('recorded_at', day)
+      .neq('variant', 'normal')
+    if (error || count == null) throw new Error(`card_price_history: ${error?.message || 'sin conteo'}`)
+    return count
+  })
+}
+
+function dayBefore(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+/** Falla el trabajo y deja el motivo como anotación en GitHub Actions. */
+function alertFailure(message: string) {
+  console.error(process.env.GITHUB_ACTIONS ? `::error title=Snapshot de precios::${message.replace(/\r?\n/g, ' ')}` : message)
+  process.exitCode = 1
 }
 
 async function main() {
@@ -387,10 +417,15 @@ async function main() {
   console.log(`Errores: ${errors.length}`)
   for (const error of errors) console.log(`- ${error}`)
   console.log(`Tiempo total: ${seconds}s`)
-  if (errors.length > 0) process.exitCode = 1
+  if (errors.length > 0) alertFailure(`${errors.length} de ${bySet.size} sets fallaron: ${errors.slice(0, 5).join('; ')}`)
+  if (DRY_RUN) return
+
+  const recent = await Promise.all(Array.from({ length: REFERENCE_DAYS }, (_, index) => countDay(supabase, dayBefore(recordedAt, index + 1))))
+  const health = assessSnapshot(await countDay(supabase, recordedAt), recent)
+  if (health.ok) console.log(health.message)
+  else alertFailure(health.message)
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : 'No pude guardar el snapshot.')
-  process.exitCode = 1
+  alertFailure(error instanceof Error ? error.message : 'No pude guardar el snapshot.')
 })

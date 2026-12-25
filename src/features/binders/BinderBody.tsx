@@ -13,10 +13,12 @@ import { quoteVariant, useCardVariants } from '../../services/variantPrices'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { PriceDeltaPill } from '../search/PriceDeltaPill'
-import { filterHistory, historyChange, PriceHistoryCard, type HistoryRange } from '../search/PriceHistoryCard'
+import { PriceHistoryCard } from '../search/PriceHistoryCard'
+import { formatPercent, withSign } from '../../lib/currency'
+import { portfolioHistoryView, priceChange, type HistoryRange, type PortfolioView } from '../../lib/priceChange'
 import { loadPriceDeltas, type PriceDelta } from '../../services/priceHistory'
 import { matchesSearchQuery } from '../../services/tcgdex'
-import { useBinderHistory, useBinderMonthChange, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
+import { useBinderHistory, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
 import { readBinderCardNote, writeBinderCardNote } from './binderNotes'
 import { PaidField, useTodayPrice } from './PaidField'
 import { parsePaid } from './paidPrice'
@@ -105,20 +107,11 @@ export function BinderPortfolio({
   const [editing, setEditing] = useState(false)
   const money = useFormatMoney()
   const { currency } = usePreferences()
-  const month = useBinderMonthChange(lines)
   const history = useBinderHistory(lines)
+  const [range, setRange] = useState<HistoryRange>('3M')
+  const view = useMemo(() => portfolioHistoryView(history.series ?? [], range), [history.series, range])
+  const variation = priceChange(view.points)
   const unique = useMemo(() => new Set(lines.map((line) => line.cardId)).size, [lines])
-  const livePoints = filterHistory(history.points ?? [], '3M')
-  const livePct = historyChange(livePoints)
-  const liveDelta =
-    livePoints.length >= 2 && livePoints[0] && livePoints[livePoints.length - 1]
-      ? livePoints[livePoints.length - 1]!.mxn - livePoints[0]!.mxn
-      : null
-  const variation = month
-    ? { deltaMxn: month.deltaMxn, deltaPct: month.deltaPct }
-    : liveDelta != null && livePct != null
-      ? { deltaMxn: liveDelta, deltaPct: livePct }
-      : null
 
   return (
     <div>
@@ -142,9 +135,7 @@ export function BinderPortfolio({
           </p>
           {variation ? (
             <p className={`mt-2 text-xs tabular-nums ${variation.deltaMxn > 0 ? 'text-up' : variation.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
-              {variation.deltaMxn > 0 ? '+' : ''}
-              {money(variation.deltaMxn)} ({variation.deltaPct > 0 ? '+' : ''}
-              {variation.deltaPct.toFixed(1)}%)
+              {withSign(variation.deltaMxn, money)} ({formatPercent(variation.deltaPct)}) · {range}
             </p>
           ) : (
             <p className="mt-2 text-xs text-muted">Sin variación todavía</p>
@@ -153,7 +144,7 @@ export function BinderPortfolio({
         <MetricCard label="Efectivo 85%" value={money(totals.efectivo)} />
         <MetricCard label="Progreso / Cartas" value={`${totals.quantity} / ${unique}`} />
         {totals.balance != null ? (
-          <MetricCard label="Ganancia / Pérdida" value={money(totals.balance)} tone={totals.balance} />
+          <MetricCard label="Ganancia / Pérdida" value={withSign(totals.balance, money)} tone={totals.balance} />
         ) : null}
       </div>
       {totals.unpriced > 0 && !refreshing ? <p className="mt-2 text-xs text-muted">{unpricedNote(totals.unpriced)}</p> : null}
@@ -175,7 +166,16 @@ export function BinderPortfolio({
         ))}
       </div>
       {tab === 'resumen' ? (
-        <BinderOverview lines={lines} totals={totals} fx={fx} onOpenCard={onOpenCard} />
+        <BinderOverview
+          lines={lines}
+          totals={totals}
+          fx={fx}
+          view={view}
+          status={history.status}
+          range={range}
+          onRange={setRange}
+          onOpenCard={onOpenCard}
+        />
       ) : (
         <BinderCardsTab lines={lines} editable={editable} onOpenCard={onOpenCard} onQuantity={onQuantity} onSave={onSave} />
       )}
@@ -187,34 +187,45 @@ function BinderOverview({
   lines,
   totals,
   fx,
+  view,
+  status,
+  range,
+  onRange,
   onOpenCard,
 }: {
   lines: PricedBinderLine[]
   totals: BinderTotals
   fx?: import('../../services/fx').FxRates
+  view: PortfolioView
+  status: 'loading' | 'ready' | 'error'
+  range: HistoryRange
+  onRange: (range: HistoryRange) => void
   onOpenCard?: (preview: CardPreview) => void
 }) {
   const money = useFormatMoney()
   const { currency } = usePreferences()
   const liveFx = useFxRates()
   const rates = fx ?? liveFx
-  const history = useBinderHistory(lines)
-  const [range, setRange] = useState<HistoryRange>('3M')
   const top = useMemo(() => topBinderLines(lines), [lines])
 
   return (
     <div className="mt-4 grid gap-4">
       <PriceHistoryCard
-        points={history.points}
-        status={history.status}
+        points={view.points}
+        status={status}
         range={range}
-        onRange={setRange}
+        onRange={onRange}
         currency={currency}
         fx={rates}
         currentMxn={totals.intercambio}
         format={money}
         title="Evolución del portafolio"
         label="Evolución del portafolio"
+        note={
+          view.points.length >= 2 && view.compared < view.total
+            ? `La variación compara ${view.compared} de ${view.total} cartas: las que tienen precio guardado al inicio y al final del periodo.`
+            : undefined
+        }
         emptyNote="Historial de carpeta en construcción — se actualiza diariamente"
       />
       <TopCards lines={top} onOpenCard={onOpenCard} />

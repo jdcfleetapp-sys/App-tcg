@@ -31,3 +31,20 @@ describe('imagen de Trainer Gallery y otras subcolecciones', () => {
     expect(expandImageCandidates(small, 'grid').filter((url) => !big.includes(url))).toEqual([])
   })
 })
+
+describe('sets que nunca tuvieron foto en español', () => {
+  it('piden la foto en inglés desde el principio', () => {
+    for (const path of ['base/base4/4', 'ex/ex1/70', 'dp/dp1/3', 'sm/smp/SM01']) {
+      const spanish = resolveCardImageCandidates({ imageUrl: `https://assets.tcgdex.net/es/${path}/low.webp` }, 'ES-LATAM')
+      const english = resolveCardImageCandidates({ imageEn: `https://assets.tcgdex.net/en/${path}` }, 'ES-LATAM')
+      expect(spanish[0]).toBe(`https://assets.tcgdex.net/en/${path}/low.webp`)
+      expect([...spanish, ...english, ...expandImageCandidates(spanish, 'high')].filter((url) => url.includes('/es/'))).toEqual([])
+    }
+  })
+
+  it('los que sí la tienen siguen en español', () => {
+    for (const path of ['sm/sm3/20', 'sv/sv03.5/006', 'swsh/swshp/SWSH020', 'hgss/hgss1/1']) {
+      expect(resolveCardImageCandidates({ imageEn: `https://assets.tcgdex.net/en/${path}` }, 'ES-LATAM')[0]).toContain('/es/')
+    }
+  })
+})

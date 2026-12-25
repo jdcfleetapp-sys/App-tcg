@@ -1,3 +1,4 @@
+import { printedNumber } from '../lib/collectorNumber'
 import type { CardLanguage, PriceConfidence } from '../engine/priceEngine'
 import {
   declaredVariantIds,
@@ -16,7 +17,7 @@ import { requestPriceRefresh } from './refreshPrices'
 import { cardImageFromTcgcsv, listJapaneseSetSeries, listDatedSetSeries, loadSetCardImages, loadSetQuotes, quoteForCard } from './sets'
 import { supabase } from '../lib/supabase'
 import { foldText, isPocketCard, needsMarketArt, setIdOf } from '../lib/cardIdentity'
-import { cardAssetUrl, galleryAsset, resolveCardImageCandidates } from '../lib/cardImages'
+import { availableArt, cardAssetUrl, galleryAsset, resolveCardImageCandidates } from '../lib/cardImages'
 import { catalogCardId, isJapaneseCardId, toJapaneseCardId } from '../lib/cardLanguage'
 import { hasJapaneseScript, readableJapaneseCardName, translateLatinPokemonQuery } from '../data/pokemonNamesJa'
 import { readableJapaneseSetName } from '../data/japaneseSetNames'
@@ -187,12 +188,6 @@ export function parseCardQuery(query: string): ParsedQuery {
   return { name: tokens[0] ?? '', localId: null, cardId: null, filters: tokens.slice(1) }
 }
 
-export function formatCollectorNumber(localId: string, total: number | null): string {
-  const printed = /^\d+$/.test(localId) ? String(Number(localId)) : localId
-  if (total == null) return printed
-  return `${printed}/${total}`
-}
-
 function positive(value: unknown): number | null {
   const numeric = typeof value === 'string' ? Number(value) : value
   if (typeof numeric !== 'number' || !Number.isFinite(numeric) || numeric <= 0) return null
@@ -319,23 +314,42 @@ export async function getBilingualSets(): Promise<BilingualSet[]> {
   return refreshBilingualSets()
 }
 
+const ACCENTED: Record<string, string> = { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'ú', n: 'ñ' }
+const MAX_ACCENTABLE = 8
+
+/**
+ * TCGdex distingue acentos: `flabebe` no encuentra `Flabébé`. Acepta varias grafías separadas por `|`, así que
+ * una sola consulta lleva la palabra sin acentos y con uno o dos (`Flabébé` es la que más tiene).
+ */
+export function accentSpellings(name: string): string[] {
+  const plain = foldSearchText(name)
+  const places = [...plain].flatMap((letter, index) => (ACCENTED[letter] ? [index] : []))
+  const accent = (...at: number[]) => [...plain].map((letter, index) => (at.includes(index) ? ACCENTED[letter] : letter)).join('')
+  const spellings = [name.toLowerCase(), plain, ...places.map((place) => accent(place))]
+  if (places.length <= MAX_ACCENTABLE) {
+    places.forEach((first, order) => places.slice(order + 1).forEach((second) => spellings.push(accent(first, second))))
+  }
+  return [...new Set(spellings)]
+}
+
 async function searchLanguage(lang: 'es' | 'en' | 'ja', parsed: ParsedQuery, setId: string | null) {
   const url = new URL(`https://api.tcgdex.net/v2/${lang}/cards`)
   if (parsed.cardId) url.searchParams.set('id', parsed.cardId)
-  else if (parsed.name) url.searchParams.set('name', parsed.name)
+  else if (parsed.name) url.searchParams.set('name', lang === 'ja' ? parsed.name : accentSpellings(parsed.name).join('|'))
   if (parsed.localId && !parsed.cardId) url.searchParams.set('localId', parsed.localId)
   if (setId) url.searchParams.set('set', setId)
   const rows = (await fetchJson<TcgdexListItem[]>(url.toString())) ?? []
   return rows.filter((row) => !isPocketCard(row) && !/^CS/i.test(setIdOf(row.id, row.localId ?? '')))
 }
 
-async function japaneseCatalogIndex(): Promise<{ id: string; name: string; cardCount: number | null; releaseDate: string | null }[]> {
+async function japaneseCatalogIndex(): Promise<{ id: string; name: string; cardCount: number | null; printedTotal: number | null; releaseDate: string | null }[]> {
   try {
     return (await listJapaneseSetSeries()).flatMap((serie) =>
       serie.sets.map((set) => ({
         id: set.id,
         name: readableJapaneseSetName(set.id, set.nameLatam),
         cardCount: set.cardCountTotal ?? set.cardCountOfficial,
+        printedTotal: set.cardCountOfficial ?? set.cardCountTotal,
         releaseDate: set.releaseDate,
       })),
     )
@@ -443,8 +457,8 @@ async function runJapaneseSearch(parsed: ParsedQuery, expansion: string | null, 
       ? rows
       : rows.filter((row) => {
           const setKey = setIdOf(row.id, row.localId ?? '')
-          const count = catalog.find((set) => set.id === setKey)?.cardCount
-          return count == null || count === total
+          const set = catalog.find((item) => item.id === setKey)
+          return set?.cardCount == null || set.cardCount === total || set.printedTotal === total
         })
   const setsById = new Map(catalog.map((set) => [set.id, set]))
   const dates = new Map(catalog.map((set) => [set.id, set.releaseDate ?? '']))
@@ -464,7 +478,7 @@ async function runJapaneseSearch(parsed: ParsedQuery, expansion: string | null, 
         nameEs: name,
         nameJa: printed,
         localId,
-        numberLabel: formatCollectorNumber(localId, setInfo?.cardCount ?? null),
+        numberLabel: printedNumber(localId, setInfo?.printedTotal ?? null, setKey),
         setId: setKey,
         setName,
         setNameEs: setName,
@@ -594,7 +608,7 @@ async function runSearch(parsed: ParsedQuery, expansion: string | null, language
         nameEn: card.nameEn,
         nameEs: card.nameEs,
         localId: card.localId,
-        numberLabel: formatCollectorNumber(card.localId, setInfo?.cardCount ?? null),
+        numberLabel: printedNumber(card.localId, setInfo?.officialCount ?? setInfo?.cardCount ?? null, setKey),
         setId: setKey,
         setName,
         setNameEs: setInfo?.nameEs ?? null,
@@ -780,14 +794,14 @@ async function cacheToDetail(
       if (found) {
         setNameEs = found.nameEs
         setNameEn = found.nameEn
-        total = found.cardCount
+        total = found.officialCount ?? found.cardCount
       }
     } catch {
       total = null
     }
   }
   const stored = row.image_url
-  const high = cardAssetUrl(stored, 'high') ?? sizedAsset(galleryAsset(row.card_id, 'es'), 'high')
+  const high = cardAssetUrl(stored ? availableArt(stored) : null, 'high') ?? sizedAsset(galleryAsset(row.card_id, 'es'), 'high')
   const images =
     high && high.includes('/assets.tcgdex.net/es/')
       ? { imageUrl: high, imageFallbackUrl: withAssetLang(high, 'en') }
@@ -807,7 +821,7 @@ async function cacheToDetail(
     setNameEs,
     setNameEn,
     localId,
-    numberLabel: formatCollectorNumber(localId, total),
+    numberLabel: printedNumber(localId, total, setId),
     rarity: row.rarity ?? '',
     imageUrl: preferMarket ? marketImage : images.imageUrl,
     imageFallbackUrl: preferMarket ? images.imageUrl ?? images.imageFallbackUrl : images.imageFallbackUrl ?? marketImage,
@@ -893,7 +907,7 @@ async function loadJapaneseCardDetail(cardId: string): Promise<CardDetail> {
   }
   writeVariantMemory(cardId, variants)
   const preferred = preferredVariant(variants)
-  const total = positive(source.set?.cardCount?.total)
+  const total = positive(source.set?.cardCount?.official) ?? positive(source.set?.cardCount?.total)
   const imageBase = source.image?.replace(/\/+$/, '') ?? null
   const imageUrl = imageBase ? `${imageBase}/high.webp` : null
   const marketImage = await marketImageForCard(cardId, localId, name, expansionId, setName)
@@ -906,7 +920,7 @@ async function loadJapaneseCardDetail(cardId: string): Promise<CardDetail> {
     setNameEs: setName,
     setNameEn: setName,
     localId,
-    numberLabel: formatCollectorNumber(localId, total),
+    numberLabel: printedNumber(localId, total, expansionId),
     rarity: source.rarity || '',
     imageUrl: imageUrl || marketImage,
     imageFallbackUrl: marketImage || (imageBase ? `${imageBase}/high.png` : null),
@@ -928,6 +942,22 @@ async function fetchCardPair(cardId: string): Promise<[TcgdexCard | null, Tcgdex
     fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/es/cards/${encodeURIComponent(cardId)}`),
     fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`),
   ])
+}
+
+/** Precio de Cardmarket y rareza que usa la ficha. La respuesta queda en memoria y la ficha la vuelve a usar. */
+export async function getEuropeanPrices(cardId: string): Promise<{ variants: CardVariantPrice[]; rarity: string } | null> {
+  const read = (lang: 'en' | 'es') => fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/${lang}/cards/${encodeURIComponent(cardId)}`)
+  try {
+    const card = (await read('en')) ?? (await read('es'))
+    return card ? { variants: extractVariantPrices(card, null), rarity: card.rarity ?? '' } : null
+  } catch {
+    return null
+  }
+}
+
+/** La ficha usa tal cual un precio guardado hace menos de un día; uno más viejo lo vuelve a consultar. */
+export function isSheetPrice(updatedAt: unknown, pricing: unknown): boolean {
+  return typeof updatedAt === 'string' && isFresh(updatedAt) && parseStoredVariants(pricing) != null && cachePricingSource(pricing) === 'tcgcsv'
 }
 
 export async function getCardVariantPrices(cardId: string): Promise<CardVariantPrice[]> {
@@ -1094,7 +1124,8 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
   writeVariantMemory(cardId, variants)
   const preferred = preferredVariant(variants)
   const setName = setNameEs || setNameEn || expansionId.toUpperCase()
-  const total = positive(spanish?.set?.cardCount?.total) ?? positive(english?.set?.cardCount?.total)
+  const printed = english?.set?.cardCount ?? spanish?.set?.cardCount
+  const total = positive(printed?.official) ?? positive(printed?.total)
   const images = assetPair(spanish?.image ?? galleryAsset(cardId, 'es'), english?.image ?? galleryAsset(cardId, 'en'), 'high')
   const marketImage = needsMarketArt(expansionId, localId, images.imageUrl)
     ? await marketImageForCard(cardId, localId, nameEn, expansionId, setNameEn || setName)
@@ -1108,7 +1139,7 @@ async function loadCardDetail(cardId: string): Promise<CardDetail> {
     setNameEs,
     setNameEn,
     localId,
-    numberLabel: formatCollectorNumber(localId, total),
+    numberLabel: printedNumber(localId, total, expansionId),
     rarity: english?.rarity || spanish?.rarity || '',
     imageUrl: preferMarket ? marketImage : images.imageUrl || marketImage,
     imageFallbackUrl: preferMarket ? images.imageUrl || images.imageFallbackUrl : images.imageFallbackUrl || marketImage,

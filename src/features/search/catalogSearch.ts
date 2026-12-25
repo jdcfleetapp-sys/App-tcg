@@ -59,7 +59,13 @@ export async function findPrintedCards(query: string, sets: BilingualSet[], lang
   if (printed) {
     const [, name = '', number = '', total = ''] = printed
     const ofTotal = sets.filter((set) => set.officialCount === Number(total) || set.cardCount === Number(total))
-    if (!name) return (await Promise.all(ofTotal.slice(0, MAX_SETS_BY_TOTAL).map((set) => cardsByNumber(set, number)))).flat()
+    if (!name) {
+      const inSets = async (group: BilingualSet[]) =>
+        (await Promise.all(group.slice(0, MAX_SETS_BY_TOTAL).map((set) => cardsByNumber(set, number, language)))).flat()
+      // El denominador impreso es el oficial; el que suma las secretas solo vale si ninguna carta lo lleva.
+      const official = await inSets(ofTotal.filter((set) => set.officialCount === Number(total)))
+      return official.length > 0 ? official : inSets(ofTotal)
+    }
     const hits = (await fetchCardHits(name, sets, 'western', language)).filter((hit) => sameCollectorNumber(hit.localId, number))
     const inTotal = (hit: CardHit) => ofTotal.some((set) => set.id === hit.setId)
     return [...hits.filter(inTotal), ...hits.filter((hit) => !inTotal(hit))]
@@ -67,13 +73,36 @@ export async function findPrintedCards(query: string, sets: BilingualSet[], lang
   const resolved = resolveSearch(text, sets)
   const number = NUMBER_ONLY.exec(resolved.name)?.[1]
   const set = resolved.setId ? sets.find((item) => item.id === resolved.setId) : null
-  if (set && number) return cardsByNumber(set, number)
+  if (set && number) return cardsByNumber(set, number, language)
   return fetchCardHits(text, sets, 'western', language)
 }
 
-async function cardsByNumber(set: BilingualSet, number: string): Promise<CardHit[]> {
+async function cardsByNumber(set: BilingualSet, number: string, language: CardLanguage): Promise<CardHit[]> {
   const { cards } = await getSetCards(set.id).catch(() => ({ cards: [] }))
   return cards
     .filter((card) => sameCollectorNumber(card.localId, number))
-    .map((card) => hitFromSetCard(card, set.id, { es: set.nameEs || set.nameEn, en: set.nameEn }))
+    .map((card) => {
+      const hit = hitFromSetCard(card, set.id, { es: set.nameEs || set.nameEn, en: set.nameEn })
+      return language === 'EN' ? { ...hit, name: hit.nameEn, setName: set.nameEn } : hit
+    })
+}
+
+function nameWords(value: string | null | undefined): string {
+  return fold(value ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+}
+
+/** Primero las que se llaman igual que lo escrito y luego las que empiezan así: `Charizard ex` antes de `Mega-Charizard X ex`. */
+export function exactNameFirst(hits: CardHit[], query: string, sets: BilingualSet[]): CardHit[] {
+  const text = query.trim()
+  const wanted = nameWords(PRINTED.exec(text)?.[1] || resolveSearch(text, sets).name.replace(/\s#?\d{1,3}$/, ''))
+  if (!wanted) return hits
+  const rank = (hit: CardHit) => {
+    const names = [hit.name, hit.nameEn, hit.nameEs].map(nameWords)
+    if (names.includes(wanted)) return 0
+    return names.some((name) => name.startsWith(`${wanted} `)) ? 1 : 2
+  }
+  return hits
+    .map((hit, index) => ({ hit, index, rank: rank(hit) }))
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map((item) => item.hit)
 }

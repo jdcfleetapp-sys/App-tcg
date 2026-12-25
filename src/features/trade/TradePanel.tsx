@@ -1,3 +1,4 @@
+import { withSign } from '../../lib/currency'
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useRef, useState } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
@@ -109,10 +110,9 @@ export function TradePanel({ session }: { session: Session }) {
     })
   }
   const fair = isFairTrade(diff, giveValue, receiveValue)
-  const gapLabel = money(Math.abs(diff))
   const gapBase = Math.max(Math.abs(giveValue), Math.abs(receiveValue), 1)
   const gapPercent = Math.round((Math.abs(diff) / gapBase) * 100)
-  const signedGap = `${diff > 0 ? '+' : '-'}${gapLabel}${currency === 'MXN' ? ' MXN' : ''}`
+  const signedGap = `${withSign(diff, money)}${currency === 'MXN' ? ' MXN' : ''}`
   const statusText = fair ? 'Trato justo' : diff > 0 ? `${signedGap} a tu favor` : `${signedGap} en tu contra`
   const giveShare = shareOf(Math.max(giveValue, 0), Math.max(receiveValue, 0))
   const givePercentLabel = Math.round(giveShare)

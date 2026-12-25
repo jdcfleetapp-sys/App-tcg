@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { getSetCards, marketSetName } from '../../services/sets'
-import { getBilingualSets } from '../../services/tcgdex'
+import { accentSpellings, getBilingualSets, searchCards } from '../../services/tcgdex'
 import { joinSuffix } from '../scanner/matchScan'
-import { findPrintedCards } from './catalogSearch'
+import { exactNameFirst, findPrintedCards } from './catalogSearch'
 
 const ids = async (query: string) => (await findPrintedCards(query, await getBilingualSets(), 'ES-LATAM')).map((hit) => hit.id)
 
@@ -14,6 +14,42 @@ describe('buscar una carta como viene impresa', () => {
     expect((await ids('Pikachu 23/128'))[0]).toBe('30th-023')
     expect(await ids('151 205')).toEqual(['sv03.5-205'])
     expect(await ids('Eevee TG11/TG30')).toContain('swsh9tg-TG11')
+  })
+
+  it('Base Set y número con ceros', async () => {
+    const found = await findPrintedCards('4/102', await getBilingualSets(), 'ES-LATAM')
+    expect(found.map((hit) => hit.id)).toContain('base1-4')
+    expect(found.every((hit) => hit.numberLabel.endsWith('/102'))).toBe(true)
+    expect(await ids('004/102')).toEqual(await ids('4/102'))
+  })
+
+  it('en inglés muestra el nombre y el set en inglés', async () => {
+    const [hit] = await findPrintedCards('151 205', await getBilingualSets(), 'EN')
+    expect(hit).toMatchObject({ name: 'Mew ex', setName: '151', numberLabel: '205/165' })
+  })
+
+  it('sin acentos encuentra lo mismo que con acentos', async () => {
+    const plain = await ids('flabebe')
+    expect(plain.length).toBeGreaterThan(5)
+    expect(plain).toEqual(await ids('Flabébé'))
+    expect(accentSpellings('flabebe')).toContain('flabébé')
+    expect(accentSpellings('pokemon')).toContain('pokémon')
+  })
+
+  it('el número usa el total oficial, no el que suma las secretas', async () => {
+    const hits = await searchCards('Charizard ex', 'sv03.5')
+    expect(hits.map((hit) => hit.numberLabel).sort()).toEqual(['006/165', '183/165', '199/165'])
+    const { cards } = await getSetCards('sv03.5')
+    expect(cards[5]?.numberLabel).toBe('006/165')
+  })
+
+  it('en el escáner, el nombre exacto va primero', async () => {
+    const sets = await getBilingualSets()
+    const hits = exactNameFirst(await findPrintedCards('Charizard ex', sets, 'ES-LATAM'), 'Charizard ex', sets)
+    const exact = hits.map((hit) => /^charizard[ -]ex$/i.test(hit.nameEn))
+    expect(exact[0]).toBe(true)
+    expect(exact.lastIndexOf(true)).toBe(exact.filter(Boolean).length - 1)
+    expect(hits.some((hit) => /mega/i.test(hit.nameEn))).toBe(true)
   })
 
   it('una terminación leída como número vuelve al nombre', () => {

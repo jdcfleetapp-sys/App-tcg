@@ -55,6 +55,14 @@ export function galleryAsset(cardId: string, lang: 'en' | 'es'): string | null {
   return setId && localId ? `https://assets.tcgdex.net/${lang}/swsh/${setId.toLowerCase()}/${localId}` : null
 }
 
+/** Series y sets que TCGdex solo fotografió en inglés: su ruta `/es/` siempre da 404. Las nuevas no van aquí. */
+const NO_SPANISH_ART = /:\/\/assets\.tcgdex\.net\/es(?:-mx)?\/(?:(?:base|gym|neo|lc|ecard|ex|pop|dp|pl)\/|[a-z]+\/(?:hgssp|bwp|smp|sma|fut2020)\/)/i
+
+/** La misma foto en un idioma que existe. */
+export function availableArt(url: string): string {
+  return NO_SPANISH_ART.test(url) ? withAssetLang(url, 'en') : url
+}
+
 function isTcgdexAsset(url: string): boolean {
   return /assets\.tcgdex\.net/i.test(url)
 }
@@ -71,7 +79,8 @@ function sizedLow(base: string, ext: 'webp' | 'png'): string {
   return `${assetBase(base)}/low.${ext}`
 }
 
-function pushUrl(urls: string[], url: string | null | undefined) {
+function pushUrl(urls: string[], source: string | null | undefined) {
+  const url = source ? availableArt(source) : null
   if (!url || urls.includes(url)) return
   urls.push(url)
 }

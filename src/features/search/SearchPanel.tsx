@@ -18,17 +18,15 @@ import { CardImage } from './CardImage'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
 import { lastFeatured, readFeatured, readHits, writeFeatured, writeHits } from './exploreCache'
 import type { CardPreview } from './cardPreview'
-import { collectorLabel } from '../../lib/collectorNumber'
+import { collectorLabel, printedNumber } from '../../lib/collectorNumber'
 import { rarityLabel } from '../../lib/rarity'
 import { safeGetItem, safeSetItem } from '../../lib/storage'
-import { fetchCardHits, type ExploreLanguage } from './catalogSearch'
+import { findPrintedCards, type ExploreLanguage } from './catalogSearch'
 import { loadSearchQuotes } from './searchQuotes'
 
 const RECENT_KEY = 'app-tcg.recentSearches.v1'
 const SUGGEST_LIMIT = 10
 const SUGGEST_DELAY_MS = 220
-/** Primera pantalla: solo estas cartas se vuelven a cotizar contra su expansión. */
-const FEATURED_QUOTED = 24
 const EXPLORE_SEED_KEY = 'app-tcg.exploreSeed.v1'
 const EXPLORE_SCROLL_KEY = 'app-tcg.exploreScroll.v1'
 type SortKey = 'destacadas' | 'precio-desc' | 'precio-asc' | 'subidas' | 'nombre'
@@ -151,6 +149,7 @@ export function SearchPanel({
   const [suggestQuery, setSuggestQuery] = useState('')
   const [suggestQuotes, setSuggestQuotes] = useState<Map<string, CachedQuote>>(new Map())
   const [activeIndex, setActiveIndex] = useState(-1)
+  const [shownIds, setShownIds] = useState('')
   const searchBox = useRef<HTMLDivElement>(null)
   const money = useFormatMoney()
   const quoteLang: CardLanguage = exploreLang === 'jp' ? 'JP' : cardLang
@@ -196,11 +195,14 @@ export function SearchPanel({
         const unique = uniqueFeatured(rows)
         previousBatch.current = unique.slice(0, 24).map((card) => card.id)
         writeExploreBatch(previousBatch.current)
-        writeFeatured({ language, seed: exploreSeed, at: Date.now(), quoted: false, cards: unique })
+        writeFeatured({ language, seed: exploreSeed, at: Date.now(), quoted: [], cards: unique })
         // Conserva los precios que ya se actualizaron en la primera pantalla.
         setFeatured((current) => {
-          const prices = new Map(current.map((card) => [card.id, card.priceMxn]))
-          return unique.map((card) => ({ ...card, priceMxn: prices.get(card.id) ?? card.priceMxn }))
+          const prices = new Map(current.map((card) => [card.id, card]))
+          return unique.map((card) => {
+            const shown = prices.get(card.id)
+            return shown?.priceMxn == null ? card : { ...card, priceMxn: shown.priceMxn, variantId: shown.variantId }
+          })
         })
         setFeaturedStatus('ready')
       })
@@ -214,56 +216,60 @@ export function SearchPanel({
     }
   }, [cardLang, exploreLang, exploreSeed])
 
-  const quotedKey = featured
-    .slice(0, FEATURED_QUOTED)
-    .map((card) => card.id)
-    .join(',')
+  // La caché puede tener precios de hace días: cada carta de Destacadas se vuelve a cotizar al aparecer en pantalla.
+  const lotKey = `${quoteLang}:${exploreSeed}`
+  const lot = useRef({ key: lotKey, asked: new Set<string>() })
   useEffect(() => {
-    if (!quotedKey) return
-    const entry = readFeatured(quoteLang, exploreSeed)
-    if (entry?.quoted) return
-    let active = true
-    const hits: CardHit[] = featured.slice(0, FEATURED_QUOTED).map((card) => ({
+    if (!shownIds) return
+    if (lot.current.key !== lotKey) lot.current = { key: lotKey, asked: new Set() }
+    const { asked } = lot.current
+    const quoted = readFeatured(quoteLang, exploreSeed)?.quoted ?? []
+    const wanted = new Set(shownIds.split(','))
+    const pending = featured.filter((card) => wanted.has(card.id) && !asked.has(card.id) && !quoted.includes(card.id))
+    if (pending.length === 0) return
+    for (const card of pending) asked.add(card.id)
+    const hits: CardHit[] = pending.map((card) => ({
       id: card.id,
       name: card.name,
-      nameEn: card.name,
+      nameEn: card.nameEn || card.name,
       nameEs: card.name,
       localId: card.localId,
       numberLabel: card.numberLabel,
       setId: setIdFromCard(card.id),
       setName: card.setName,
       setNameEs: card.setName,
-      setNameEn: card.setName,
+      // `loadSearchQuotes` busca el nombre en inglés: aquí puede venir en español.
+      setNameEn: null,
       imageUrl: card.imageUrl,
       imageFallbackUrl: card.imageFallbackUrl,
       imageEs: card.imageUrl,
       imageEn: card.imageFallbackUrl,
     }))
+    const repriced = (cards: FeaturedCard[], next: Map<string, CachedQuote>) =>
+      cards.map((card) => {
+        const quote = next.get(card.id)
+        if (quote?.priceMxn == null) return card
+        const variantId = quote.variantId ?? card.variantId
+        return quote.priceMxn === card.priceMxn && variantId === card.variantId ? card : { ...card, priceMxn: quote.priceMxn, variantId }
+      })
+    // Bajar en la lista no cancela lo pedido; otro lote o idioma sí.
     void loadSearchQuotes(hits, quoteLang, (next) => {
-      if (!active) return
-      setFeatured((current) =>
-        current.map((card) => {
-          const priceMxn = next.get(card.id)?.priceMxn
-          return priceMxn == null ? card : { ...card, priceMxn }
-        }),
-      )
-    })
+      if (lot.current.key === lotKey) setFeatured((current) => repriced(current, next))
+    }, { sheetPrices: true })
       .then((next) => {
-        const current = readFeatured(quoteLang, exploreSeed)
-        if (!current) return
+        const entry = readFeatured(quoteLang, exploreSeed)
+        if (!entry) return
         writeFeatured({
-          ...current,
-          quoted: true,
-          cards: current.cards.map((card) => ({ ...card, priceMxn: next.get(card.id)?.priceMxn ?? card.priceMxn })),
+          ...entry,
+          quoted: [...new Set([...entry.quoted, ...hits.map((hit) => hit.id)])],
+          cards: repriced(entry.cards, next),
         })
       })
       .catch(() => {
         // Destacadas conserva el precio del set si el lote híbrido no responde.
+        for (const hit of hits) asked.delete(hit.id)
       })
-    return () => {
-      active = false
-    }
-  }, [quotedKey, quoteLang, exploreSeed])
+  }, [shownIds, featured, lotKey, quoteLang, exploreSeed])
 
   const wasVisible = useRef(false)
   useEffect(() => {
@@ -321,7 +327,7 @@ export function SearchPanel({
     setHits([])
     setStatus('loading')
     setError(null)
-    void fetchCardHits(next, sets, exploreLang, cardLang)
+    void findPrintedCards(next, sets, quoteLang)
       .then((rows) => {
         if (!active) return
         // Sin expansiones cargadas la búsqueda no reconoce sets: ese resultado no se guarda.
@@ -338,7 +344,7 @@ export function SearchPanel({
     return () => {
       active = false
     }
-  }, [committed, sets, cardLang, exploreLang])
+  }, [committed, sets, cardLang, exploreLang, quoteLang])
 
   useEffect(() => {
     const next = query.trim()
@@ -352,7 +358,7 @@ export function SearchPanel({
     const handle = window.setTimeout(() => {
       const key = catalogKey(exploreLang, cardLang, next)
       const cached = readHits(key)
-      void (cached ? Promise.resolve(cached) : fetchCardHits(next, sets, exploreLang, cardLang))
+      void (cached ? Promise.resolve(cached) : findPrintedCards(next, sets, quoteLang))
         .then((rows) => {
           if (!active) return
           if (sets.length > 0) writeHits(key, rows)
@@ -369,7 +375,7 @@ export function SearchPanel({
       active = false
       window.clearTimeout(handle)
     }
-  }, [query, sets, cardLang, exploreLang])
+  }, [query, sets, cardLang, exploreLang, quoteLang])
 
   useEffect(() => {
     if (suggestions.length === 0) return
@@ -411,13 +417,20 @@ export function SearchPanel({
     Number(minPrice.trim() !== '') +
     Number(maxPrice.trim() !== '') +
     Number(exploreLang !== 'western')
+  const officialTotals = useMemo(() => new Map(sets.map((set) => [set.id, set.officialCount ?? set.cardCount])), [sets])
   const exploreCards = useMemo(() => {
+    // Las cartas que vienen de la caché de precios no traen denominador.
+    const featuredNumber = (card: FeaturedCard) => {
+      const setId = setIdFromCard(card.id)
+      const total = card.id.startsWith('ja:') ? null : officialTotals.get(setId)
+      return total && !card.numberLabel.includes('/') ? printedNumber(card.localId, total, setId) : card.numberLabel
+    }
     const source: (ExploreCard & { rank: number })[] = !showingResults
       ? featured.map((card, index) => ({
           id: card.id,
           name: card.name,
           localId: card.localId,
-          numberLabel: card.numberLabel,
+          numberLabel: featuredNumber(card),
           setId: card.id.startsWith('ja:')
             ? card.id.slice(3, Math.max(3, card.id.lastIndexOf('-'))) || undefined
             : card.id.slice(0, Math.max(0, card.id.lastIndexOf('-'))) || undefined,
@@ -474,7 +487,7 @@ export function SearchPanel({
       sorted.sort((left, right) => left.rank - right.rank)
     } else sorted.sort((left, right) => left.rank - right.rank)
     return sorted
-  }, [cardLang, currency, deltas, exploreLang, featured, fx, hits, maxPrice, minPrice, quotes, quotesPending, rarity, showingResults, sort])
+  }, [cardLang, currency, deltas, exploreLang, featured, fx, hits, maxPrice, minPrice, officialTotals, quotes, quotesPending, rarity, showingResults, sort])
   const rarities = useMemo(() => {
     // La clave es el nombre en español: `Double Rare` y `Rara Doble` son la misma opción.
     const names = new Map<string, string>()
@@ -867,6 +880,7 @@ export function SearchPanel({
             cards={exploreCards}
             deltas={deltas}
             money={money}
+            onShown={setShownIds}
             onOpenCard={(preview) => {
               writeExploreScroll(window.scrollY)
               onOpenCard(preview)

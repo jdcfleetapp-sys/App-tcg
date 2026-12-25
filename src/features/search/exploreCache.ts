@@ -4,15 +4,15 @@ import type { CardHit } from '../../services/tcgdex'
 
 /** Al recargar dentro de este plazo se muestra el mismo lote; `Mezclar` siempre pide otro. */
 const FEATURED_TTL_MS = 30 * 60 * 1000
-const FEATURED_KEY = 'app-tcg.exploreFeatured.v1'
+const FEATURED_KEY = 'app-tcg.exploreFeatured.v2'
 const HITS_LIMIT = 20
 
 export type FeaturedEntry = {
   language: CardLanguage
   seed: string
   at: number
-  /** Los precios de la primera pantalla ya se actualizaron. */
-  quoted: boolean
+  /** Cartas cuyo precio ya se actualizó contra su expansión. */
+  quoted: string[]
   cards: FeaturedCard[]
 }
 
@@ -38,7 +38,7 @@ function readSessionEntry(): FeaturedEntry | null {
       language: entry.language,
       seed: entry.seed,
       at: entry.at,
-      quoted: entry.quoted === true,
+      quoted: Array.isArray(entry.quoted) ? entry.quoted.filter((id) => typeof id === 'string') : [],
       cards: entry.cards,
     }
     return isFresh(full) ? full : null

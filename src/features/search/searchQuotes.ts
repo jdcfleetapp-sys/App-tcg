@@ -1,14 +1,15 @@
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
-import { preferredVariant } from '../../services/cardVariants'
+import { mergeMarketPrices, preferredVariant, type CardVariantPrice } from '../../services/cardVariants'
 import { getFxRates, peekFxRates } from '../../services/fx'
 import { loadCachedQuotes, type CachedQuote } from '../../services/priceHistory'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { cleanMarketCardName, hasJapaneseScript, readableJapaneseCardName } from '../../data/pokemonNamesJa'
-import { cardImageFromTcgcsv, baseQuote, loadSetCardImages, loadSetQuotes, quoteForCard, type SetCard } from '../../services/sets'
-import { getCardVariantPrices, type CardHit } from '../../services/tcgdex'
+import { cardImageFromTcgcsv, baseQuote, loadSetCardImages, loadSetQuotes, quoteForCard, type SetCard, type SetQuote } from '../../services/sets'
+import { getBilingualSets, getCardVariantPrices, getEuropeanPrices, type CardHit } from '../../services/tcgdex'
 
 const API_BATCH = 6
 const API_CONCURRENCY = 3
+const EURO_CONCURRENCY = 6
 
 function asSetCard(hit: CardHit): SetCard {
   return {
@@ -58,10 +59,19 @@ async function mapPool<T>(items: T[], limit: number, task: (item: T) => Promise<
   await Promise.all(Array.from({ length: workers }, () => worker()))
 }
 
+/** USD del set con el EUR de Cardmarket, unidos igual que en la ficha. */
+function sheetVariants(match: SetQuote | null, european: CardVariantPrice[]): CardVariantPrice[] {
+  if (match?.variants?.length) return mergeMarketPrices(match.variants, european)
+  if (match?.marketUsd == null || european.length > 1) return european
+  return mergeMarketPrices([{ id: european[0]?.id ?? 'normal', tcgUsd: match.marketUsd }], european)
+}
+
+/** Con `sheetPrices` consulta además Cardmarket carta por carta, para mostrar el mismo precio que la ficha. */
 export async function loadSearchQuotes(
   hits: CardHit[],
   language: CardLanguage,
   onProgress: (quotes: Map<string, CachedQuote>) => void,
+  { sheetPrices = false }: { sheetPrices?: boolean } = {},
 ): Promise<Map<string, CachedQuote>> {
   const quotes = await loadCachedQuotes(
     hits.map((hit) => hit.id),
@@ -77,8 +87,17 @@ export async function loadSearchQuotes(
     bySet.set(hit.setId, list)
   }
 
+  // TCGCSV solo conoce el nombre en inglés: con `Sombras Ardientes` no devuelve precios y queda el guardado.
+  const englishNames = new Map((await getBilingualSets().catch(() => [])).map((set) => [set.id, set.nameEn]))
+  const european = new Map<string, NonNullable<Awaited<ReturnType<typeof getEuropeanPrices>>>>()
+  if (sheetPrices && language !== 'JP') {
+    await mapPool(hits.filter((hit) => !quotes.get(hit.id)?.current), EURO_CONCURRENCY, async (hit) => {
+      const prices = await getEuropeanPrices(hit.id)
+      if (prices) european.set(hit.id, prices)
+    })
+  }
   for (const [setId, setHits] of bySet) {
-    const setNameEn = setHits.find((hit) => hit.setNameEn)?.setNameEn || setHits[0]?.setName || ''
+    const setNameEn = (language === 'JP' ? null : englishNames.get(setId)) || setHits.find((hit) => hit.setNameEn)?.setNameEn || setHits[0]?.setName || ''
     try {
       const japanese = language === 'JP' || setHits.some((hit) => isJapaneseCardId(hit.id))
       const setQuotes = await loadSetQuotes(setId, setNameEn, japanese ? 'jp' : 'western')
@@ -95,6 +114,17 @@ export async function loadSearchQuotes(
         const marketImage = images ? cardImageFromTcgcsv(asSetCard(hit), images) : null
         if (marketImage) hit.imageMarket = marketImage
         const previous = quotes.get(hit.id)
+        if (sheetPrices && previous?.current) continue
+        const euro = european.get(hit.id)
+        const sheet = euro ? preferredVariant(sheetVariants(match, euro.variants)) : null
+        if (euro && sheet) {
+          const priceMxn = quoteFromUsd(sheet.tcgUsd, sheet.cmEur, euro.rarity, language, fx)
+          if (priceMxn != null) {
+            const rarity = match?.rarity?.trim() || previous?.rarity || euro.rarity || null
+            quotes.set(hit.id, { priceMxn, rarity, label, tcgUsd: sheet.tcgUsd, cmEur: sheet.cmEur, variantId: sheet.id })
+            continue
+          }
+        }
         const base = baseQuote(match)
         const marketUsd = base.tcgUsd ?? previous?.tcgUsd ?? null
         const variantId = base.tcgUsd != null ? base.variantId : (previous?.variantId ?? null)

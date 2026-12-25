@@ -3,12 +3,8 @@ import { getFxRates, type FxRates } from '../../services/fx'
 import type { CardVariantPrice } from '../../services/cardVariants'
 import { requestPriceRefresh } from '../../services/refreshPrices'
 import { type BinderCardRow, type CachePrice } from '../../services/binders'
-import {
-  loadPortfolioHistory,
-  loadPortfolioMonthChange,
-  type PortfolioMonthChange,
-  type PriceHistoryPoint,
-} from '../../services/priceHistory'
+import { loadPortfolioSeries } from '../../services/priceHistory'
+import type { PortfolioSeries } from '../../lib/priceChange'
 import type { CatalogIdentity } from './binderCatalog'
 import {
   FALLBACK_FX,
@@ -109,52 +105,20 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
   return { lines, totals, loading, refreshing, error, fx }
 }
 
-export function useBinderMonthChange(lines: PricedBinderLine[]) {
-  const [change, setChange] = useState<PortfolioMonthChange | null>(null)
-  const key = lines.map((line) => `${line.cardId}:${line.variant}:${line.language}:${line.quantity}`).join('|')
-
-  useEffect(() => {
-    let active = true
-    if (!key) {
-      setChange(null)
-      return
-    }
-    void loadPortfolioMonthChange(
-      lines.map((line) => ({
-        cardId: line.cardId,
-        variant: line.variant,
-        language: line.language,
-        quantity: line.quantity,
-      })),
-    )
-      .then((next) => {
-        if (active) setChange(next)
-      })
-      .catch(() => {
-        if (active) setChange(null)
-      })
-    return () => {
-      active = false
-    }
-  }, [key, lines])
-
-  return change
-}
-
 export function useBinderHistory(lines: PricedBinderLine[]) {
-  const [points, setPoints] = useState<PriceHistoryPoint[] | null>(null)
+  const [series, setSeries] = useState<PortfolioSeries[] | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const key = lines.map((line) => `${line.cardId}:${line.variant}:${line.language}:${line.quantity}`).join('|')
 
   useEffect(() => {
     let active = true
     if (!key) {
-      setPoints([])
+      setSeries([])
       setStatus('ready')
       return
     }
     setStatus('loading')
-    void loadPortfolioHistory(
+    void loadPortfolioSeries(
       lines.map((line) => ({
         cardId: line.cardId,
         variant: line.variant,
@@ -164,12 +128,12 @@ export function useBinderHistory(lines: PricedBinderLine[]) {
     )
       .then((next) => {
         if (!active) return
-        setPoints(next)
+        setSeries(next)
         setStatus('ready')
       })
       .catch(() => {
         if (!active) return
-        setPoints([])
+        setSeries([])
         setStatus('error')
       })
     return () => {
@@ -177,5 +141,5 @@ export function useBinderHistory(lines: PricedBinderLine[]) {
     }
   }, [key, lines])
 
-  return { points, status }
+  return { series, status }
 }

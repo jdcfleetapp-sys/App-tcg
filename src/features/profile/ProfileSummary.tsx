@@ -1,3 +1,4 @@
+import { withSign } from '../../lib/currency'
 import { ArrowLeftRight, ExternalLink, ScanLine, Store, type LucideIcon } from 'lucide-react'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import { storePath } from '../../lib/storePath'
@@ -65,8 +66,7 @@ export function ProfileSummary({
           {gain != null ? (
             <>
               <p className={`mt-1 font-display text-2xl font-bold tabular-nums ${gain >= 0 ? 'text-up' : 'text-down'}`}>
-                {gain >= 0 ? '+' : '-'}
-                {money(Math.abs(gain))}
+                {withSign(gain, money)}
                 {gainPct != null ? <span className="ml-2 text-sm font-semibold">({gainPct}%)</span> : null}
               </p>
               <p className="mt-1 text-sm text-muted">

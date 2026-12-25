@@ -6,7 +6,7 @@ import { CONTROL, SECONDARY_BUTTON } from '../../lib/formStyles'
 import type { FxRates } from '../../services/fx'
 import { getBilingualSets, type CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
-import { findPrintedCards } from '../search/catalogSearch'
+import { exactNameFirst, findPrintedCards } from '../search/catalogSearch'
 import { loadSearchQuotes } from '../search/searchQuotes'
 import { hydrateMatch } from './matchScan'
 
@@ -62,7 +62,7 @@ export function ScanSearch({
     const timer = window.setTimeout(() => {
       void getBilingualSets()
         .catch(() => [])
-        .then((sets) => findPrintedCards(text, sets, searchLanguage))
+        .then(async (sets) => exactNameFirst(await findPrintedCards(text, sets, searchLanguage), text, sets))
         .then((next) => {
           if (!active) return
           setShown(PAGE_SIZE)

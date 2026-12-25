@@ -1,32 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { amountInCurrency, type DisplayCurrency } from '../../engine/priceEngine'
 import { currencyToMxn, type FxRates } from '../../services/fx'
-import type { PriceHistoryPoint } from '../../services/priceHistory'
-
-export const HISTORY_RANGES = [
-  { id: '1M', days: 31 },
-  { id: '3M', days: 92 },
-  { id: '6M', days: 183 },
-  { id: '1A', days: 366 },
-] as const
-
-export type HistoryRange = (typeof HISTORY_RANGES)[number]['id']
-
-export function filterHistory(points: PriceHistoryPoint[], range: HistoryRange): PriceHistoryPoint[] {
-  const days = HISTORY_RANGES.find((item) => item.id === range)?.days ?? 92
-  const cutoff = new Date()
-  cutoff.setUTCDate(cutoff.getUTCDate() - days)
-  const limit = cutoff.toISOString().slice(0, 10)
-  return points.filter((point) => point.recordedAt >= limit)
-}
-
-export function historyChange(points: PriceHistoryPoint[]): number | null {
-  if (points.length < 2) return null
-  const first = points[0]?.mxn
-  const last = points[points.length - 1]?.mxn
-  if (first == null || last == null || first === 0) return null
-  return ((last - first) / first) * 100
-}
+import { formatPercent, withSign } from '../../lib/currency'
+import { HISTORY_RANGES, priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
 
 export function PriceHistoryCard({
   points,
@@ -40,8 +16,10 @@ export function PriceHistoryCard({
   title = 'Historial de precios',
   emptyNote = 'Historial en construcción — se actualiza diariamente',
   label = 'Historial de precios',
+  note,
 }: {
-  points: PriceHistoryPoint[] | null
+  /** Los puntos que se dibujan, ya con el rango aplicado: la variación sale de ellos. */
+  points: PriceHistoryPoint[]
   status: 'loading' | 'ready' | 'error'
   range: HistoryRange
   onRange: (range: HistoryRange) => void
@@ -52,8 +30,8 @@ export function PriceHistoryCard({
   title?: string
   emptyNote?: string
   label?: string
+  note?: string
 }) {
-  const shown = useMemo(() => withLiveToday(filterHistory(points ?? [], range), currentMxn), [points, range, currentMxn])
   const current = amountInCurrency(currentMxn, currency, fx)
 
   return (
@@ -79,36 +57,23 @@ export function PriceHistoryCard({
       {currentMxn != null ? (
         <p className="mt-4 font-display text-3xl leading-none font-bold text-paper tabular-nums">{format(currentMxn)}</p>
       ) : null}
-      {status === 'ready' && shown.length >= 2 ? <HistoryDelta points={shown} format={format} /> : null}
+      {status === 'ready' && points.length >= 2 ? <HistoryDelta points={points} format={format} /> : null}
       {status === 'loading' ? <div className="mt-4 h-44 animate-pulse rounded-xl bg-line" /> : null}
       {status === 'error' ? <p className="mt-4 text-sm text-muted">No pude leer el historial.</p> : null}
-      {status === 'ready' && shown.length < 2 ? (
+      {status === 'ready' && points.length < 2 ? (
         <div className="mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center">
           <p className="text-sm text-muted">{emptyNote}</p>
         </div>
       ) : null}
-      {status === 'ready' && shown.length >= 2 ? (
-        <PriceChart points={shown} currency={currency} fx={fx} format={format} />
+      {status === 'ready' && points.length >= 2 ? (
+        <PriceChart points={points} currency={currency} fx={fx} format={format} />
       ) : null}
-      {status === 'ready' && current != null && shown.length >= 2 ? (
+      {status === 'ready' && current != null && points.length >= 2 ? (
         <p className="mt-2 text-right font-sans text-[11px] text-muted tabular-nums">Hoy {format(currentMxn)}</p>
       ) : null}
+      {status === 'ready' && note ? <p className="mt-2 text-[11px] text-muted">{note}</p> : null}
     </section>
   )
-}
-
-function withLiveToday(points: PriceHistoryPoint[], currentMxn: number | null): PriceHistoryPoint[] {
-  if (currentMxn == null || !Number.isFinite(currentMxn)) return points
-  const today = new Date().toISOString().slice(0, 10)
-  if (points.length === 0) return [{ recordedAt: today, mxn: currentMxn }]
-  const last = points[points.length - 1]
-  if (!last) return [{ recordedAt: today, mxn: currentMxn }]
-  if (last.recordedAt === today) {
-    if (last.mxn === currentMxn) return points
-    return [...points.slice(0, -1), { recordedAt: today, mxn: currentMxn }]
-  }
-  if (last.recordedAt > today) return points
-  return [...points, { recordedAt: today, mxn: currentMxn }]
 }
 
 function HistoryDelta({
@@ -118,16 +83,11 @@ function HistoryDelta({
   points: PriceHistoryPoint[]
   format: (mxn: number | null | undefined) => string
 }) {
-  const first = points[0]?.mxn
-  const last = points[points.length - 1]?.mxn
-  if (first == null || last == null) return null
-  const delta = last - first
-  const pct = first === 0 ? 0 : (delta / first) * 100
+  const change = priceChange(points)
+  if (!change) return null
   return (
-    <p className={`mt-2 text-sm tabular-nums ${delta > 0 ? 'text-up' : delta < 0 ? 'text-down' : 'text-muted'}`}>
-      {delta > 0 ? '+' : ''}
-      {format(delta)} ({pct > 0 ? '+' : ''}
-      {pct.toFixed(1)}%)
+    <p className={`mt-2 text-sm tabular-nums ${change.deltaMxn > 0 ? 'text-up' : change.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
+      {withSign(change.deltaMxn, format)} ({formatPercent(change.deltaPct)})
     </p>
   )
 }

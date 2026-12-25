@@ -1,3 +1,4 @@
+import { formatMxn } from '../../lib/currency'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
 import { LocationFields } from '../../components/LocationFields'
@@ -284,7 +285,7 @@ export function ProductForm({
                     </p>
                     {reference != null || known ? (
                       <p className="mt-0.5 text-xs text-muted tabular-nums">
-                        Referencia Kardexia: {reference == null ? 'sin precio' : `MX$ ${reference.toLocaleString('es-MX')}`}
+                        Referencia Kardexia: {reference == null ? 'sin precio' : formatMxn(reference)}
                       </p>
                     ) : null}
                   </div>

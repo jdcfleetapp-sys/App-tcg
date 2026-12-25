@@ -27,3 +27,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # El 22-dic el script ni siquiera cargó, así que no pudo avisar él mismo.
+      - if: failure()
+        run: |
+          echo "::error title=Snapshot de precios::El historial de precios de hoy quedó sin guardar o incompleto. Revisa el paso anterior y vuelve a correr este trabajo hoy mismo: repetirlo no duplica filas."
+          echo "El historial de precios de hoy quedó sin guardar o incompleto." >> "$GITHUB_STEP_SUMMARY"

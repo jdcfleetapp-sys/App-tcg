@@ -1,3 +1,4 @@
+import { withSign } from '../../lib/currency'
 import { useEffect, useState } from 'react'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import { getFxRates } from '../../services/fx'
@@ -27,11 +28,6 @@ function outcomeOf(diff: number): Outcome {
   return diff > 0 ? 'win' : 'loss'
 }
 
-function signed(diff: number, money: (mxn: number) => string): string {
-  if (diff === 0) return money(0)
-  return `${diff > 0 ? '+' : '-'}${money(Math.abs(diff))}`
-}
-
 function HistorySummary({ trades }: { trades: ClosedTrade[] }) {
   const money = useFormatMoney()
   const diffs = trades.map(tradeDiff)
@@ -45,7 +41,7 @@ function HistorySummary({ trades }: { trades: ClosedTrade[] }) {
           Balance de {trades.length} {trades.length === 1 ? 'intercambio' : 'intercambios'}
         </p>
         <p className={`mt-1 font-display text-2xl font-bold tracking-tight tabular-nums ${OUTCOME[outcomeOf(total)].text}`}>
-          {signed(total, money)}
+          {withSign(total, money)}
         </p>
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
@@ -198,7 +194,7 @@ function TradeReceipt({
           {OUTCOME[outcome].label}
         </span>
         <p className={`ml-auto font-display text-lg font-semibold tracking-tight tabular-nums sm:order-last ${OUTCOME[outcome].text}`}>
-          {signed(diff, money)}
+          {withSign(diff, money)}
         </p>
         <p className="w-full text-xs text-muted tabular-nums sm:w-auto">
           Diste {money(trade.giveTotalMxn)} → Recibiste {money(trade.receiveTotalMxn)}

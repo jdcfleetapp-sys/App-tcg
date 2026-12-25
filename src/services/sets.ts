@@ -1,3 +1,4 @@
+import { printedNumber } from '../lib/collectorNumber'
 import { japaneseLocalLogo, localLogoUrl } from '../data/localLogoFiles'
 import { galleryAsset, upgradeTcgplayerImage } from '../lib/cardImages'
 import { SET_RELEASE_DATES } from '../data/setReleaseDates'
@@ -332,7 +333,7 @@ export async function getJapaneseSetCards(setId: string): Promise<{ cards: SetCa
     if (hit) return hit
     const detail = await fetchJson<SetDetail>(`${API}/ja/sets/${encodeURIComponent(setId)}`)
     if (!detail) throw new Error('No pude abrir las cartas de la expansión japonesa.')
-    const total = positive(detail.cardCount?.total) ?? positive(detail.cardCount?.official)
+    const total = positive(detail.cardCount?.official) ?? positive(detail.cardCount?.total)
     const cards: SetCard[] = []
     for (const row of detail.cards ?? []) {
       const rawId = row.id?.trim()
@@ -346,7 +347,7 @@ export async function getJapaneseSetCards(setId: string): Promise<{ cards: SetCa
         localId,
         name,
         nameEn: name,
-        numberLabel: total ? `${stripNumber(localId)}/${total}` : stripNumber(localId),
+        numberLabel: printedNumber(localId, total, setId),
         imageEs: image,
         imageEn: image,
         imageMarket: null,
@@ -454,10 +455,10 @@ export async function getSetCards(
       fetchJson<SetDetail>(`${API}/es/sets/${encodeURIComponent(setId)}`),
     ])
     const total =
-      positive(english?.cardCount?.total) ??
-      positive(spanish?.cardCount?.total) ??
       positive(english?.cardCount?.official) ??
-      positive(spanish?.cardCount?.official)
+      positive(spanish?.cardCount?.official) ??
+      positive(english?.cardCount?.total) ??
+      positive(spanish?.cardCount?.total)
     const serieId = clean(english?.serie?.id) || clean(spanish?.serie?.id) || guessSerie(setId) || ''
     const byId = new Map<string, SetCard>()
     for (const row of english?.cards ?? []) addCard(byId, row, 'en', total, serieId, setId)
@@ -1014,6 +1015,8 @@ export async function loadSetQuotes(
 export type FeaturedCard = {
   id: string
   name: string
+  /** Con él se busca el producto de TCGplayer; el mostrado puede estar en español. */
+  nameEn?: string
   localId: string
   numberLabel: string
   setName: string
@@ -1171,6 +1174,7 @@ async function loadCachedFeatured(
       rows.push({
         id: row.card_id,
         name,
+        nameEn: nameEn || undefined,
         localId,
         numberLabel: localId,
         setName: typeof row.set_name === 'string' && row.set_name.trim() ? row.set_name.trim() : 'Pokémon TCG',
@@ -1222,6 +1226,7 @@ async function loadFeaturedFromSet(
       return {
         id: card.id,
         name: language === 'EN' ? card.nameEn : card.name,
+        nameEn: card.nameEn || undefined,
         localId: card.localId,
         numberLabel: card.numberLabel,
         setName,
@@ -1370,7 +1375,7 @@ function addCard(
       localId,
       name,
       nameEn: lang === 'en' ? name : '',
-      numberLabel: total ? `${stripNumber(localId)}/${total}` : stripNumber(localId),
+      numberLabel: printedNumber(localId, total, setId),
       imageEs: lang === 'es' ? image : null,
       imageEn: lang === 'en' ? image : null,
       imageMarket: null,
@@ -1395,10 +1400,6 @@ function compareLocalId(left: string, right: string): number {
   if (leftNumber) return -1
   if (rightNumber) return 1
   return left.localeCompare(right, 'en', { numeric: true })
-}
-
-function stripNumber(localId: string): string {
-  return /^\d+$/.test(localId) ? String(Number(localId)) : localId
 }
 
 function isPocket(id: string, logo?: string | null, symbol?: string | null): boolean {

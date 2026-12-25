@@ -4,6 +4,7 @@ import { confirmBroken, isBroken } from '../../lib/brokenImages'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { collectorLabel } from '../../lib/collectorNumber'
 import {
+  availableArt,
   cardAssetUrl,
   resolveCardImageCandidates,
   tcgplayerOriginalImage,
@@ -133,7 +134,8 @@ function imageCandidates(src: string | null, fallbackSrc: string | null): string
   return urls
 }
 
-function addImage(urls: string[], url: string | null) {
+function addImage(urls: string[], source: string | null) {
+  const url = source ? availableArt(source) : null
   if (!url || urls.includes(url)) return
   urls.push(url)
   const english = url.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es)\//, '://assets.tcgdex.net/en/')

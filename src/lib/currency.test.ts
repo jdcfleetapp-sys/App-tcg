@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { FX_FALLBACK, formatCurrency, formatMxn, formatPercent, withSign } from './currency'
+
+const mxn = (value: number) => formatCurrency(value, 'MXN', FX_FALLBACK)
+
+test('el signo va antes del símbolo', () => {
+  assert.equal(mxn(-2.95), '-MX$ 2.95')
+  assert.equal(mxn(-1200), '-MX$ 1,200')
+  assert.equal(withSign(-2.95, mxn), '-MX$ 2.95')
+  assert.equal(withSign(2.95, mxn), '+MX$ 2.95')
+  assert.equal(formatCurrency(-20, 'USD', FX_FALLBACK), '-US$ 1.00')
+  assert.equal(formatMxn(1234.5), 'MX$ 1,234.50')
+})
+
+test('un cambio pequeño no se lee como cero, y un cero no lleva signo', () => {
+  assert.equal(mxn(-0.3), '-MX$ 0.30')
+  assert.match(formatCurrency(-0.004, 'CLP', FX_FALLBACK), /^-CL\$ 0\.20$/)
+  assert.equal(withSign(-0.001, mxn), 'MX$ 0')
+  assert.equal(withSign(0.001, mxn), 'MX$ 0')
+  assert.equal(withSign(0, mxn), 'MX$ 0')
+})
+
+test('los enteros siguen sin decimales', () => {
+  assert.equal(mxn(283), 'MX$ 283')
+  assert.equal(formatCurrency(20, 'COP', FX_FALLBACK), 'CO$ 3,420')
+})
+
+test('porcentaje con un solo formato', () => {
+  assert.deepEqual([1.94, -1.94, 0, -0.01].map(formatPercent), ['+1.9%', '-1.9%', '0.0%', '0.0%'])
+})

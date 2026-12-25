@@ -1,3 +1,4 @@
+import { formatMxn } from '../../lib/currency'
 import { sealedSetName, sealedTitle } from '../../lib/sealedTitle'
 import { trackListingEvent } from '../../services/listingStats'
 import type { MarketListing } from '../../services/market'
@@ -20,7 +21,7 @@ const HOT_RULE = {
 } as const
 
 export function moneyMxn(value: number): string {
-  return `MX$ ${Math.round(value).toLocaleString('es-MX')}`
+  return formatMxn(Math.round(value))
 }
 
 /** Fecha de salida legible si todavía no llega; null si ya se vende. */

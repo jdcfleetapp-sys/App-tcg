@@ -1,3 +1,4 @@
+import { formatMxn } from '../../lib/currency'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { CopyLinkButton } from '../../components/CopyLinkButton'
 import { storePath, storeUrl } from '../../lib/storePath'
@@ -305,7 +306,7 @@ function ListingRow({
       </div>
       <div className="text-right">
         <p className="font-display text-base font-semibold text-paper tabular-nums">
-          {listing.priceMxn == null ? 'Sin precio' : `MX$ ${listing.priceMxn.toLocaleString('es-MX')}`}
+          {listing.priceMxn == null ? 'Sin precio' : formatMxn(listing.priceMxn)}
         </p>
         <p className="text-xs text-muted tabular-nums">Stock {listing.stock}</p>
       </div>
