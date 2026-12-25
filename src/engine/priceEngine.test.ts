@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { calculateCardPrices, latamFactorForRarity } from './priceEngine'
+import { calculateCardPrices, latamFactorForRarity, storedLatamMxn } from './priceEngine'
 
 const rates = { usdToMxn: 20, eurToMxn: 21.5 }
 
 describe('calculateCardPrices', () => {
-  it('EN usa TCGplayer y ES-LATAM mezcla 60/40 cuando hay ambos precios', () => {
+  it('EN usa TCGplayer y ES-LATAM mezcla 60/40 con techo cuando hay ambos precios', () => {
     const shared = {
       tcgUsd: 10,
       cmEur: 8,
@@ -17,16 +17,38 @@ describe('calculateCardPrices', () => {
     const es = calculateCardPrices({ ...shared, language: 'ES-LATAM' })
 
     assert.equal(en.baseEnMxn, 200)
-    assert.equal(en.latamMxn, 183.2)
+    assert.equal(en.latamMxn, 180)
     assert.equal(en.confidence, 'Referencia Híbrida')
     assert.equal(en.intercambio, 200)
     assert.equal(en.efectivo, 170)
     assert.equal(en.tienda, 230)
 
-    assert.equal(es.intercambio, 183)
-    assert.equal(es.efectivo, 156)
-    assert.equal(es.tienda, 211)
+    assert.equal(es.intercambio, 180)
+    assert.equal(es.efectivo, 153)
+    assert.equal(es.tienda, 207)
     assert.equal(es.confidence, 'Referencia Híbrida')
+  })
+
+  it('ES-LATAM queda entre 55 % y 90 % de EN cuando hay ambos precios', () => {
+    // Tasas en 1: los montos ya están en pesos.
+    const latam = (usdMxn: number, eurMxn: number) =>
+      calculateCardPrices({ tcgUsd: usdMxn, cmEur: eurMxn, usdToMxn: 1, eurToMxn: 1, rarity: 'Rare', condition: 'NM', language: 'ES-LATAM' })
+    // Zinnia's Trust 131/103: salía en 75 con EN en 54.
+    assert.equal(latam(54, 89).intercambio, 49)
+    assert.equal(latam(54, 89).baseEnMxn, 54)
+    assert.equal(latam(100, 1).intercambio, 55)
+    // Dentro de los límites, la mezcla no cambia.
+    assert.equal(latam(100, 60).intercambio, 76)
+    assert.equal(latam(100, 100_000).intercambio, 90)
+  })
+
+  it('acota al leer los precios guardados antes del techo, sin tocar los de una sola fuente', () => {
+    assert.equal(storedLatamMxn(100, 139), 90)
+    assert.equal(Math.round(storedLatamMxn(100, 20)!), 55)
+    assert.equal(storedLatamMxn(100, 80), 80)
+    assert.equal(storedLatamMxn(172, 172), 172)
+    assert.equal(storedLatamMxn(null, 50), 50)
+    assert.equal(storedLatamMxn(50, null), 50)
   })
 
   it('JP usa el market USD igual que EN', () => {

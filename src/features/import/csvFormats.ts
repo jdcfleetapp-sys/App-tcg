@@ -76,7 +76,7 @@ const ALIASES: Record<CsvField, string[]> = {
 
 /** Columnas que se entienden y no se importan: no hace falta preguntar por ellas. */
 const IGNORED =
-  /^(id|sku|notes?|notas?|rarity|rareza|portfolio name|folder|carpeta|date .*|fecha.*|market price.*|price.*|tcg.*|product id|title|photo url|include string|add to quantity|intercambio.*|efectivo.*|product name|unidad.*|motivo|texto original)$/
+  /^(id|sku|notes?|notas?|rarity|rareza|portfolio name|folder|carpeta|date .*|fecha.*|market price.*|price.*|tcg.*|product id|title|photo url|include string|add to quantity|intercambio.*|efectivo.*|mercado.*|trato.*|product name|unidad.*|motivo|texto original)$/
 
 export function mapColumns(headers: string[]): ColumnMap {
   const folded = headers.map(fold)

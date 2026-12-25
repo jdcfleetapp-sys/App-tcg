@@ -8,7 +8,7 @@ const USAGE_STEPS: { title: string; text: string }[] = [
   },
   {
     title: 'Ajusta la condición',
-    text: 'Marca el estado real de cada carta. Si dudas, revisa la pestaña “Condición de cartas”. El porcentaje aplica a todo el lado.',
+    text: 'Marca el estado real de cada carta. Si dudas, revisa la pestaña “Condición de cartas”. El porcentaje aplica a todo el lado: 100 % es Mercado y 85 % es Trato / Efectivo.',
   },
   {
     title: 'Balancea la diferencia',

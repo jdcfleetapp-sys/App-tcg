@@ -946,9 +946,10 @@ async function fetchCardPair(cardId: string): Promise<[TcgdexCard | null, Tcgdex
 
 /** Precio de Cardmarket y rareza que usa la ficha. La respuesta queda en memoria y la ficha la vuelve a usar. */
 export async function getEuropeanPrices(cardId: string): Promise<{ variants: CardVariantPrice[]; rarity: string } | null> {
-  const read = (lang: 'en' | 'es') => fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/${lang}/cards/${encodeURIComponent(cardId)}`)
+  const read = (lang: 'en' | 'es' | 'ja') =>
+    fetchJson<TcgdexCard>(`https://api.tcgdex.net/v2/${lang}/cards/${encodeURIComponent(catalogCardId(cardId))}`)
   try {
-    const card = (await read('en')) ?? (await read('es'))
+    const card = isJapaneseCardId(cardId) ? await read('ja') : ((await read('en')) ?? (await read('es')))
     return card ? { variants: extractVariantPrices(card, null), rarity: card.rarity ?? '' } : null
   } catch {
     return null

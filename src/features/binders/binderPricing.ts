@@ -1,5 +1,6 @@
 import {
   calculateCardPrices,
+  CASH_SHARE,
   type CardCondition,
   type CardLanguage,
 } from '../../engine/priceEngine'
@@ -215,7 +216,7 @@ export function lineFrom(
   })
   const graded = card.grading_company ? positivePrice(card.graded_value_mxn) : null
   const intercambio = positivePrice(graded ?? quote.intercambio)
-  const efectivo = intercambio == null ? null : graded == null ? quote.efectivo : Math.round(graded * 0.85)
+  const efectivo = intercambio == null ? null : graded == null ? quote.efectivo : Math.round(graded * CASH_SHARE)
   return {
     id: card.id,
     cardId: card.card_id,

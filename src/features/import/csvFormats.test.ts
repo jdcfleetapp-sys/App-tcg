@@ -95,14 +95,16 @@ describe('formatos', () => {
     expect(template.rows[1]).toMatchObject({ number: '1', total: 165, variant: 'reverse-holofoil', language: 'ES-LATAM', paid: { amount: 15, currency: 'MXN' } })
     expect(template.rows[2]).toMatchObject({ gradingCompany: 'PSA', grade: '10', paid: { amount: 900, currency: 'USD' } })
 
-    const inventory = read(
-      'Carpeta,Carta,Expansión,Número,Idioma,Condición,Variante,Cantidad,Certificadora,Grado,Certificado,Pagado c/u (MXN),Intercambio c/u (MXN),Efectivo c/u (MXN)\n' +
-        'Principal,Bulbasaur,151,001,EN,NM,Holo,2,CGC,Pristine 10,123,99.5,1,1',
-    )
-    expect(inventory).toMatchObject({ format: 'kardexia', mapping: false })
-    expect(inventory.rows[0]).toMatchObject({
-      name: 'Bulbasaur', gradingCompany: 'CGC', grade: 'Pristine 10', certNumber: '123', paid: { amount: 99.5, currency: 'MXN' },
-    })
+    for (const values of ['Intercambio c/u (MXN),Efectivo c/u (MXN)', 'Mercado c/u (MXN),Trato / Efectivo c/u (MXN)']) {
+      const inventory = read(
+        'Carpeta,Carta,Expansión,Número,Idioma,Condición,Variante,Cantidad,Certificadora,Grado,Certificado,Pagado c/u (MXN),' + values + '\n' +
+          'Principal,Bulbasaur,151,001,EN,NM,Holo,2,CGC,Pristine 10,123,99.5,1,1',
+      )
+      expect(inventory).toMatchObject({ format: 'kardexia', mapping: false })
+      expect(inventory.rows[0]).toMatchObject({
+        name: 'Bulbasaur', gradingCompany: 'CGC', grade: 'Pristine 10', certNumber: '123', paid: { amount: 99.5, currency: 'MXN' },
+      })
+    }
   })
 
   it('pide asignar columnas solo cuando no las reconoce', () => {

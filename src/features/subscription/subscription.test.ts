@@ -39,6 +39,7 @@ it('el CSV escapa comillas, comas y fórmulas', () => {
   } as PricedBinderLine
   const [header, row] = inventoryCsv([{ folder: '=HYPERLINK("x")', line }]).split('\r\n')
   expect(header!.startsWith('\uFEFFCarpeta,')).toBe(true)
+  expect(header!.endsWith(',Mercado c/u (MXN),Trato / Efectivo c/u (MXN)')).toBe(true)
   expect(row!.startsWith(`"'=HYPERLINK(""x"")","Pikachu, ""Surf""",Base,58,EN,NM,`)).toBe(true)
   expect(row!.endsWith(',2,,,,10.5,100,85')).toBe(true)
 })

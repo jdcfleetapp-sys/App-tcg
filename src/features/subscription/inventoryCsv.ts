@@ -10,7 +10,7 @@ import {
 
 const HEADER = [
   'Carpeta', 'Carta', 'Expansión', 'Número', 'Idioma', 'Condición', 'Variante', 'Cantidad', 'Certificadora', 'Grado',
-  'Certificado', 'Pagado c/u (MXN)', 'Intercambio c/u (MXN)', 'Efectivo c/u (MXN)',
+  'Certificado', 'Pagado c/u (MXN)', 'Mercado c/u (MXN)', 'Trato / Efectivo c/u (MXN)',
 ]
 
 export function inventoryCsv(rows: { folder: string; line: PricedBinderLine }[]): string {

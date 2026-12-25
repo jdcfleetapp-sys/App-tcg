@@ -2,8 +2,9 @@
 // `src/lib/supabase.ts`, el cliente del navegador: `npm run check:scripts` lo comprueba en cada build.
 // Usa SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY. Con `--dry-run` calcula todo y no guarda nada.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { calculateCardPrices } from '../src/engine/priceEngine'
+import { extractVariantPrices, type CardVariantPrice, type VariantSource } from '../src/services/cardVariants'
 import { assessSnapshot, withRetry } from './snapshotHealth'
+import { historyRows, storedEuropean, type HistoryRow } from './snapshotRows'
 import {
   matchGroups,
   matchImageGroup,
@@ -18,6 +19,7 @@ const POKEMON_CATEGORY = 3
 const POKEMON_JP_CATEGORY = 85
 const UPSERT_BATCH = 500
 const SET_PAUSE_MS = 300
+const TCGDEX_CONCURRENCY = 6
 const PAGE_SIZE = 1000
 /** Una fuente que no contesta no debe dejar colgado el trabajo diario. */
 const FETCH_TIMEOUT_MS = 30_000
@@ -33,15 +35,8 @@ type ActiveCard = {
   localId: string
   nameEn: string
   rarity: string
-  cmEur: number | null
-}
-
-type HistoryRow = {
-  card_id: string
-  variant: string
-  base_en_mxn: number
-  latam_mxn: number
-  recorded_at: string
+  /** EUR de Cardmarket por variante. Primero el guardado; `loadEuropean` lo cambia por el del día. */
+  european: CardVariantPrice[]
 }
 
 type CacheRow = {
@@ -50,18 +45,10 @@ type CacheRow = {
   local_id: string | null
   rarity: string | null
   cm_eur: number | null
+  variants_pricing: unknown
 }
 
 type IdRow = { card_id: string }
-
-const NORMAL_PREFERENCE = [
-  'normal',
-  'unlimited',
-  'holofoil',
-  'unlimitedHolofoil',
-  'shadowlessHolofoil',
-  'reverse-holofoil',
-]
 
 function requiredEnv(name: string): string {
   const value = process.env[name]?.trim() ?? ''
@@ -153,9 +140,38 @@ async function readAll<T>(supabase: SupabaseClient, table: string, columns: stri
   return rows
 }
 
+/**
+ * Cardmarket del día, variante por variante, y los datos que falten para igualar el producto de TCGCSV.
+ * Si TCGdex no contesta por una carta, se queda el EUR guardado.
+ */
+async function loadEuropean(cards: ActiveCard[]): Promise<void> {
+  const queue = [...cards]
+  let failed = 0
+  await Promise.all(
+    Array.from({ length: TCGDEX_CONCURRENCY }, async () => {
+      for (let card = queue.shift(); card; card = queue.shift()) {
+        try {
+          const language = card.cardId.startsWith('ja:') ? 'ja' : 'en'
+          const detail = await fetchJson<VariantSource & { name?: string; localId?: string; rarity?: string }>(
+            `https://api.tcgdex.net/v2/${language}/cards/${encodeURIComponent(catalogCardId(card.cardId))}`,
+          )
+          card.european = extractVariantPrices(detail, null)
+          if (card.nameEn) continue
+          card.nameEn = detail.name?.trim() ?? ''
+          card.localId = detail.localId?.trim() || card.localId
+          card.rarity = detail.rarity?.trim() || card.rarity
+        } catch {
+          failed += 1
+        }
+      }
+    }),
+  )
+  if (failed > 0) console.log(`Cardmarket: ${failed} cartas sin respuesta de TCGdex, se usa el EUR guardado`)
+}
+
 async function loadActiveCards(supabase: SupabaseClient): Promise<ActiveCard[]> {
   const [cache, binders, watchlist, listings] = await Promise.all([
-    readAll<CacheRow>(supabase, 'card_prices_cache', 'card_id, name_en, local_id, rarity, cm_eur'),
+    readAll<CacheRow>(supabase, 'card_prices_cache', 'card_id, name_en, local_id, rarity, cm_eur, variants_pricing'),
     readAll<IdRow>(supabase, 'binder_cards', 'card_id'),
     readAll<IdRow>(supabase, 'user_watchlist', 'card_id'),
     readAll<IdRow>(supabase, 'market_listings', 'card_id'),
@@ -171,7 +187,7 @@ async function loadActiveCards(supabase: SupabaseClient): Promise<ActiveCard[]> 
       localId: localIdFromCard(cardId, row.local_id),
       nameEn: row.name_en?.trim() ?? '',
       rarity: row.rarity?.trim() ?? '',
-      cmEur: asNumber(row.cm_eur),
+      european: storedEuropean(row.variants_pricing, asNumber(row.cm_eur)),
     })
   }
 
@@ -184,25 +200,11 @@ async function loadActiveCards(supabase: SupabaseClient): Promise<ActiveCard[]> 
       localId: localIdFromCard(cardId, null),
       nameEn: '',
       rarity: '',
-      cmEur: null,
+      european: [],
     })
   }
 
-  const missing = [...byId.values()].filter((card) => !card.nameEn)
-  for (const card of missing) {
-    try {
-      const japanese = card.cardId.startsWith('ja:')
-      const detail = await fetchJson<{ name?: string; localId?: string; rarity?: string }>(
-        `https://api.tcgdex.net/v2/${japanese ? 'ja' : 'en'}/cards/${encodeURIComponent(catalogCardId(card.cardId))}`,
-      )
-      card.nameEn = detail.name?.trim() ?? ''
-      card.localId = detail.localId?.trim() || card.localId
-      card.rarity = detail.rarity?.trim() || card.rarity
-    } catch {
-      // Sin nombre en inglés no se puede igualar el producto de TCGCSV.
-    }
-  }
-
+  await loadEuropean([...byId.values()])
   return [...byId.values()].filter((card) => card.setId && card.localId && card.nameEn)
 }
 
@@ -253,41 +255,6 @@ async function loadCatalog(group: TcgcsvGroup, categoryId = POKEMON_CATEGORY): P
     ),
   ])
   return { group, products: productsBody.results ?? [], prices: pricesBody.results ?? [] }
-}
-
-function quoteRow(
-  card: ActiveCard,
-  variant: string,
-  marketUsd: number,
-  fx: { usdToMxn: number; eurToMxn: number },
-  recordedAt: string,
-): HistoryRow | null {
-  const quote = calculateCardPrices({
-    tcgUsd: marketUsd,
-    marketUsd,
-    cmEur: card.cmEur,
-    usdToMxn: fx.usdToMxn,
-    eurToMxn: fx.eurToMxn,
-    rarity: card.rarity,
-    condition: 'NM',
-    language: 'EN',
-  })
-  if (quote.baseEnMxn == null || quote.latamMxn == null) return null
-  return {
-    card_id: card.cardId,
-    variant,
-    base_en_mxn: quote.baseEnMxn,
-    latam_mxn: quote.latamMxn,
-    recorded_at: recordedAt,
-  }
-}
-
-function preferredNormal(rows: HistoryRow[]): HistoryRow | null {
-  for (const key of NORMAL_PREFERENCE) {
-    const hit = rows.find((row) => row.variant === key)
-    if (hit) return hit
-  }
-  return rows[0] ?? null
 }
 
 async function upsertHistory(supabase: SupabaseClient, rows: HistoryRow[]): Promise<number> {
@@ -384,17 +351,7 @@ async function main() {
       const rows: HistoryRow[] = []
       for (const card of setCards) {
         const variants = variantsFromCatalogs(card.localId, card.nameEn, catalogs)
-        const priced: HistoryRow[] = []
-        for (const variant of variants) {
-          if (variant.marketUsd == null) continue
-          const row = quoteRow(card, variant.key, variant.marketUsd, fx, recordedAt)
-          if (row) priced.push(row)
-        }
-        const normal = preferredNormal(priced)
-        if (normal && normal.variant !== 'normal') {
-          priced.push({ ...normal, variant: 'normal' })
-        }
-        rows.push(...priced)
+        rows.push(...historyRows(card, variants, card.european, fx, recordedAt))
       }
 
       pricesWritten += await upsertHistory(supabase, rows)

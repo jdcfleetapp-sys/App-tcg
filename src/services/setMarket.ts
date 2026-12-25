@@ -2,7 +2,7 @@
  * Cruce de una carta de TCGdex con precios y fotos de TCGCSV. Sin red ni cliente de Supabase:
  * lo usan el navegador y las Edge Functions (`refresh-prices`), por eso importa con extensión.
  */
-import { preferredVariant, sortVariants, type CardVariantPrice } from './cardVariants.ts'
+import { mergeMarketPrices, preferredVariant, sortVariants, type CardVariantPrice } from './cardVariants.ts'
 
 /** Lo que hace falta de una carta para encontrarla en TCGCSV. */
 export type MarketCard = {
@@ -43,6 +43,14 @@ function readQuoteVariants(value: unknown): CardVariantPrice[] {
 export function baseQuote(quote: SetQuote | null): { variantId: string | null; tcgUsd: number | null } {
   const base = preferredVariant(quote?.variants ?? [])
   return base ? { variantId: base.id, tcgUsd: base.tcgUsd } : { variantId: null, tcgUsd: quote?.marketUsd ?? null }
+}
+
+/** USD del set con el EUR de Cardmarket, unidos igual que en la ficha. */
+export function sheetVariants(match: SetQuote | null, european: CardVariantPrice[]): CardVariantPrice[] {
+  if (match?.variants?.length) return mergeMarketPrices(match.variants, european)
+  // Un precio sin acabado solo sirve cuando la carta tiene una única variante.
+  if (match?.marketUsd == null || european.length > 1) return european
+  return mergeMarketPrices([{ id: european[0]?.id ?? 'normal', tcgUsd: match.marketUsd }], european)
 }
 
 /** Filas de `tcgcsv-prices` en modo `quotes`, ya comprobadas. */

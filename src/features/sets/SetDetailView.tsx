@@ -38,6 +38,7 @@ import type { CardPreview } from '../search/cardPreview'
 import { SetChecklistModal } from './SetChecklistModal'
 import { SetLogo } from './SetLogo'
 import { buildSetEntries, rowsOfVariant } from './setEntries'
+import { loadSheetFacts, type SheetFacts } from './setPrices'
 
 const MASTER_KEY = 'app-tcg.masterSet'
 const PAGE_SIZE = 120
@@ -70,6 +71,7 @@ export function SetDetailView({
   const [sort, setSort] = useState<SortKey>('numero')
   const [query, setQuery] = useState('')
   const [quotesBySet, setQuotesBySet] = useState<SetQuote[]>([])
+  const [facts, setFacts] = useState<Map<string, SheetFacts>>(() => new Map())
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [checklistOpen, setChecklistOpen] = useState(false)
   const [masterSet, setMasterSet] = useState(() => safeGetItem(MASTER_KEY) === '1')
@@ -109,6 +111,19 @@ export function SetDetailView({
     }
   }, [catalog, market, set.id, set.nameEn, set.searchTerms])
 
+  // Las fotos que llegan después cambian `cards`, no qué cartas son: no repiten la lectura.
+  const latestCards = useRef(cards)
+  latestCards.current = cards
+  const cardKey = useMemo(() => cards.map((card) => card.id).join(), [cards])
+  useEffect(() => {
+    if (!cardKey) return
+    let active = true
+    void loadSheetFacts(latestCards.current, quotesBySet, viewLang, setFacts, () => active)
+    return () => {
+      active = false
+    }
+  }, [cardKey, quotesBySet, viewLang])
+
   const entries = useMemo(
     () =>
       buildSetEntries(
@@ -117,8 +132,9 @@ export function SetDetailView({
         masterSet,
         viewLang,
         fx,
+        facts,
       ),
-    [cards, fx, masterSet, quotesBySet, viewLang],
+    [cards, facts, fx, masterSet, quotesBySet, viewLang],
   )
   const hasVariantData = useMemo(() => quotesBySet.some((quote) => quote.variants), [quotesBySet])
   const rowsByCard = useMemo(() => {

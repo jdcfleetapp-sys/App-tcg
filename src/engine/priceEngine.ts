@@ -21,8 +21,12 @@ export const CONDITION_MULTIPLIER: Record<CardCondition, number> = {
   DMG: 0.3,
 }
 
-const CASH_SHARE = 0.85
-const STORE_SHARE = 1.15
+export const CASH_SHARE = 0.85
+export const STORE_SHARE = 1.15
+
+/** Límites de ES-LATAM respecto al inglés cuando hay precio de las dos fuentes. */
+export const LATAM_FLOOR = 0.55
+export const LATAM_CEILING = 0.9
 
 export type PriceEngineInput = {
   tcgUsd: number | null
@@ -91,6 +95,19 @@ function roundMxn(value: number): number {
   return Math.round(Number(value.toFixed(8)))
 }
 
+function boundLatam(latamMxn: number, usdMxn: number): number {
+  return Math.min(Math.max(latamMxn, usdMxn * LATAM_FLOOR), usdMxn * LATAM_CEILING)
+}
+
+/**
+ * ES-LATAM de un precio ya guardado. Los anteriores al techo y al piso se acotan al leerlos: si no, el historial
+ * mostraría una caída que no existió. Con solo EUR los dos precios son iguales y no hay nada que acotar.
+ */
+export function storedLatamMxn(baseEnMxn: number | null, latamMxn: number | null): number | null {
+  if (latamMxn == null || baseEnMxn == null || latamMxn === baseEnMxn) return latamMxn ?? baseEnMxn
+  return boundLatam(latamMxn, baseEnMxn)
+}
+
 export function calculateCardPrices(input: PriceEngineInput): PriceQuote {
   const marketUsd = usablePrice(input.marketUsd) ?? usablePrice(input.tcgUsd)
   const cmEur = usablePrice(input.cmEur)
@@ -107,7 +124,7 @@ export function calculateCardPrices(input: PriceEngineInput): PriceQuote {
   let latamMxn: number | null
   let confidence: PriceConfidence
   if (marketMxn != null && cmMxn != null) {
-    latamMxn = 0.6 * cmMxn + 0.4 * marketMxn
+    latamMxn = boundLatam(0.6 * cmMxn + 0.4 * marketMxn, marketMxn)
     confidence = 'Referencia Híbrida'
   } else if (marketMxn != null) {
     latamMxn = marketMxn * latamFactorForRarity(input.rarity)

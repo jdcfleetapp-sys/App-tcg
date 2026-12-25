@@ -1,3 +1,4 @@
+import { levelOfPercent } from '../../lib/priceLevels'
 import { withSign } from '../../lib/currency'
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useRef, useState } from 'react'
@@ -687,6 +688,7 @@ function PercentPicker({ value, onChange }: { value: number; onChange: (value: n
   const preset = (PRESETS as readonly number[]).includes(value)
   const [customOn, setCustomOn] = useState(!preset)
   const [custom, setCustom] = useState(preset ? '' : String(value))
+  const level = levelOfPercent(value)
 
   return (
     <div className="flex flex-wrap items-center gap-1 border-b border-line px-3 py-2">
@@ -727,6 +729,8 @@ function PercentPicker({ value, onChange }: { value: number; onChange: (value: n
           }}
           className="w-16 border border-line bg-ink px-2 py-1 font-sans text-[12px] text-paper outline-none"
         />
+      ) : level ? (
+        <span className="ml-1 text-[11px] whitespace-nowrap text-muted">{level}</span>
       ) : null}
     </div>
   )

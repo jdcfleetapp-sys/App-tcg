@@ -3,8 +3,10 @@ import { plural } from '../../lib/plural'
 import { rarityLabel } from '../../lib/rarity'
 import type { Session } from '@supabase/supabase-js'
 import { Bookmark } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
+import { PriceGuideModal } from '../../components/PriceGuideModal'
+import { PRICE_LEVEL_LABEL } from '../../lib/priceLevels'
 import { HoloCard } from '../../components/HoloCard'
 import {
   addToActiveBinder,
@@ -148,6 +150,8 @@ export function CardSheet({
   const [notice, setNotice] = useState<string | null>(null)
   const [savingCopy, setSavingCopy] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
+  const [priceGuideOpen, setPriceGuideOpen] = useState(false)
+  const closePriceGuide = useCallback(() => setPriceGuideOpen(false), [])
   const [market, setMarket] = useState<MarketSummary | null>(null)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [historyPoints, setHistoryPoints] = useState<PriceHistoryPoint[] | null>(null)
@@ -744,7 +748,7 @@ export function CardSheet({
           <Panel
             title="Referencia de precios"
             action={
-              <PriceHint />
+              <ConditionGuideButton label="Cómo se calculan estos precios" onClick={() => setPriceGuideOpen(true)} />
             }
           >
             {pending ? (
@@ -755,9 +759,9 @@ export function CardSheet({
               </div>
             ) : (
               <dl>
-                <PriceLine label="Intercambio (100%)" value={money(quote?.intercambio)} />
-                <PriceLine label="Efectivo (85%)" value={money(quote?.efectivo)} />
-                <PriceLine label="Tienda (115%)" value={money(quote?.tienda)} />
+                <PriceLine label={PRICE_LEVEL_LABEL.mercado} value={money(quote?.intercambio)} />
+                <PriceLine label={PRICE_LEVEL_LABEL.trato} value={money(quote?.efectivo)} />
+                <PriceLine label={PRICE_LEVEL_LABEL.tienda} value={money(quote?.tienda)} />
               </dl>
             )}
             {quote?.intercambio == null && !pending ? (
@@ -914,6 +918,7 @@ export function CardSheet({
       </div>
 
       <ConditionGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      {priceGuideOpen ? <PriceGuideModal onClose={closePriceGuide} /> : null}
       {detail ? (
         <AddToBinderDialog
           open={binderOpen}
@@ -974,29 +979,6 @@ function Panel({ title, children, action }: { title: string; children: ReactNode
       </div>
       <div className="mt-3">{children}</div>
     </section>
-  )
-}
-
-function PriceHint() {
-  const [open, setOpen] = useState(false)
-  return (
-    <span className="relative">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label="Cómo se calculan estos precios"
-        title="Se calculan automáticamente sobre el valor de mercado en tiempo real."
-        onClick={() => setOpen((value) => !value)}
-        className="grid h-5 w-5 place-items-center rounded-full border border-line text-[11px] text-muted hover:text-paper"
-      >
-        ?
-      </button>
-      {open ? (
-        <span className="absolute top-6 right-0 z-10 w-52 rounded-lg border border-line bg-subtle px-2 py-1.5 text-left text-[11px] leading-snug text-paper shadow-sm">
-          Se calculan automáticamente sobre el valor de mercado en tiempo real.
-        </span>
-      ) : null}
-    </span>
   )
 }
 

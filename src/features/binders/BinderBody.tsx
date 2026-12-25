@@ -8,6 +8,8 @@ import { useFormatMoney, useFxRates, usePreferences } from '../../context/Prefer
 import { currencyToMxn } from '../../services/fx'
 import { GRADING_COMPANIES, gradeBadge, gradesFor, type GradingCompany } from '../../lib/grading'
 import { useTrade } from '../trade'
+import { STORE_SHARE } from '../../engine/priceEngine'
+import { PRICE_LEVEL_LABEL } from '../../lib/priceLevels'
 import { useMarketIntent } from '../market'
 import { VariantPicker } from '../../components/VariantPicker'
 import { resolveVariantId, variantLabel, type CardVariantPrice } from '../../services/cardVariants'
@@ -150,7 +152,7 @@ export function BinderPortfolio({
       {editing && onRename && onDelete ? <BinderActions onRename={onRename} onDelete={onDelete} /> : null}
       <div className="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-3">
         <div className="rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4">
-          <p className="text-[11px] text-muted">Valor total · {currency}</p>
+          <p className="text-[11px] text-muted">{PRICE_LEVEL_LABEL.mercado} · {currency}</p>
           <p className="mt-2 font-display text-xl leading-none font-bold tracking-tight tabular-nums sm:text-2xl">
             {money(totals.intercambio)}
           </p>
@@ -162,7 +164,7 @@ export function BinderPortfolio({
             <p className="mt-2 text-xs text-muted">Sin variación todavía</p>
           )}
         </div>
-        <MetricCard label="Efectivo 85%" value={money(totals.efectivo)} />
+        <MetricCard label={PRICE_LEVEL_LABEL.trato} value={money(totals.efectivo)} />
         <MetricCard label="Copias y cartas" value={progressLabel(totals.quantity, unique)} compact />
         {totals.balance != null ? (
           <MetricCard label="Ganancia / Pérdida" value={withSign(totals.balance, money)} tone={totals.balance} />
@@ -618,7 +620,7 @@ export function BinderCardList({
       suggested: {
         intercambio: line.intercambio,
         efectivo: line.efectivo,
-        tienda: line.intercambio == null ? null : Math.round(line.intercambio * 1.15),
+        tienda: line.intercambio == null ? null : Math.round(line.intercambio * STORE_SHARE),
       },
     })
     setMenuId(null)

@@ -3,7 +3,7 @@ import { japaneseLocalLogo, localLogoUrl } from '../data/localLogoFiles'
 import { galleryAsset, upgradeTcgplayerImage } from '../lib/cardImages'
 import { SET_RELEASE_DATES } from '../data/setReleaseDates'
 import { SET_LOGO_OVERRIDES, SET_NAMES_LATAM, resolveSetNames } from '../data/setNamesLatam'
-import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
+import { calculateCardPrices, storedLatamMxn, type CardLanguage } from '../engine/priceEngine'
 import { variantOfPrice } from './cardVariants'
 import {
   baseQuote,
@@ -1137,7 +1137,7 @@ function cachePriceMxn(
   }
   const base = cacheNumber(row.base_en_mxn)
   const latam = cacheNumber(row.latam_mxn)
-  const stored = language === 'ES-LATAM' ? (latam ?? base) : language === 'JP' ? (base ?? latam) : (base ?? latam)
+  const stored = language === 'ES-LATAM' ? storedLatamMxn(base, latam) : (base ?? latam)
   return stored != null && stored > 0 ? stored : null
 }
 

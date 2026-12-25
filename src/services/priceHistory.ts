@@ -1,4 +1,4 @@
-import { calculateCardPrices, type CardLanguage } from '../engine/priceEngine'
+import { calculateCardPrices, storedLatamMxn, type CardLanguage } from '../engine/priceEngine'
 import { variantOfPrice } from './cardVariants'
 import { dedupe } from '../lib/inflight'
 import { readAllRows } from '../lib/readAllRows'
@@ -89,7 +89,7 @@ type HistoryLine = {
 
 /** El precio LATAM solo es de las cartas ES-LATAM: EN y JP usan el base. */
 function priceFor(language: CardLanguage, base: number | null, latam: number | null): number | null {
-  return language === 'ES-LATAM' ? (latam ?? base) : (base ?? latam)
+  return language === 'ES-LATAM' ? storedLatamMxn(base, latam) : (base ?? latam)
 }
 
 type SeriesPoint = { day: string; en: number | null; latam: number | null }

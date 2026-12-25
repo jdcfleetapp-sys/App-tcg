@@ -7,7 +7,7 @@ Tracker de cartas Pokémon TCG *zero-friction* y *mobile-first* en **MXN**, dise
 - **Catálogo e Imágenes:** `TCGdex` (búsqueda unificada `EN + ES` y catálogo japonés `JA`, filtro estricto anti-TCG Pocket).
 - **Precios y Variantes:** `TCGCSV` (espejo diario gratuito de TCGplayer) + fallback `TCGdex` + caché 24h.
 - **Escáner IA:** Gemini 3.5 Flash-Lite en `scan-card` (carta recortada + zoom de esquina, cuota diaria). Sin `thinkingBudget`.
-- **Motor de Precios (`priceEngine.ts`):** Moneda **MXN**, idiomas **`EN`** / **`ES-LATAM`** / **`JP`**, condiciones (`NM` a `DMG`) y 3 niveles (**Intercambio 100%**, **Efectivo 85%**, **Tienda 115%**).
+- **Motor de Precios (`priceEngine.ts`):** Moneda **MXN**, idiomas **`EN`** / **`ES-LATAM`** / **`JP`**, condiciones (`NM` a `DMG`) y 3 niveles (**Mercado 100 %**, **Trato / Efectivo 85 %**, **Tienda 115 %**).
 
 ## Roadmap oficial
 
@@ -42,7 +42,7 @@ Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si
 ### Cierre de Fase 1 (por bloques)
 - [x] **Bloque A — Carpetas y Portafolio rápido (mejorando UX vs Collectr):**
   - Selector de **carpeta activa por defecto** (`Agregando a: [Carpeta]`) con botón rápido `+` y stepper `- 1 +` directo en grid y ficha.
-  - Vista de carpeta dividida en **`Resumen`** (valor total Intercambio/Efectivo MXN, ganancia/pérdida real gratis, Top cartas más valiosas, link público) y **`Cartas`** (filtros de idioma/precio gratis).
+  - Vista de carpeta dividida en **`Resumen`** (Mercado y Trato / Efectivo en MXN, ganancia/pérdida real gratis, Top cartas más valiosas, link público) y **`Cartas`** (filtros de idioma/precio gratis).
 - [x] **Bloque B — Selector de Set visual + Calculadora de Cambios real:**
   - Explorador denso en Buscar (`Cartas | Expansiones`), ordenado de más reciente a más antiguo, con idioma `ES-LATAM` / `EN` sincronizado a la barra, logos y progreso sutil.
   - El detalle lista las cartas por número en el idioma activo, con `Todas | Tengo | Faltan` y stepper bajo el arte. Si falta la foto en español, usa la inglesa. Portada y fotos que TCGdex no trae se piden a TCGCSV por la Edge Function.
@@ -74,7 +74,7 @@ Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si
 - [x] **Radar local Amazon MX y caducidad:** script Playwright en Windows, caducidad `hot`/`normal`, purga a 14 días y vista pública solo con stock vigente.
 - [x] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**
 - [x] **Soporte para Cartas Gradeadas (Slabs):** registro de certificadora (`PSA`, `BGS`, `CGC`, `TAG`, `ACE`) y grado.
-  - **Punto de la ficha:** panel `Gradeadas` en la columna derecha de `CardSheet`, justo debajo de `Referencia de precios` y encima de `Acciones`. La cotización raw (`NM`–`DMG`, Intercambio / Efectivo / Tienda) se queda como está. El panel elige certificadora y grado, y muestra precio de mercado en MXN (`tabular-nums`) y **pop** (cuántas copias existen en ese grado). Si no hay fuente real, se muestra `Sin dato` y no se inventa un precio.
+  - **Punto de la ficha:** panel `Gradeadas` en la columna derecha de `CardSheet`, justo debajo de `Referencia de precios` y encima de `Acciones`. La cotización raw (`NM`–`DMG`, Mercado / Trato / Tienda) se queda como está. El panel elige certificadora y grado, y muestra precio de mercado en MXN (`tabular-nums`) y **pop** (cuántas copias existen en ese grado). Si no hay fuente real, se muestra `Sin dato` y no se inventa un precio.
   - **Alta a carpeta:** con un grado seleccionado, `Mi colección` → `+ Agregar a carpeta` y `Editar detalles` guardan esa copia como slab (`certificadora`, `grado`, número de certificado opcional), distinta de una copia raw de la misma carta. La carpeta muestra el badge del grado y el valor del portafolio usa el precio gradeado cuando existe.
   - **Datos:** TCGCSV hoy cotiza raw. La ficha pide la mediana de ventas gradeadas a PokemonPriceTracker vía la Edge Function `graded-prices`, con caché global de 72 h en `graded_prices_cache`. Si no hay ventas o la API no está configurada, la ficha deja registrar el valor a mano en la carpeta.
 - [x] **Cotización de Cartas Gradeadas (Slabs) vía PokemonPriceTracker API v2.** Caché global de 72 h; una consulta guarda todos los grados de la carta.

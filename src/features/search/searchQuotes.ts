@@ -1,10 +1,11 @@
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
-import { mergeMarketPrices, preferredVariant, type CardVariantPrice } from '../../services/cardVariants'
+import { preferredVariant } from '../../services/cardVariants'
 import { getFxRates, peekFxRates } from '../../services/fx'
 import { loadCachedQuotes, type CachedQuote } from '../../services/priceHistory'
+import { sheetVariants } from '../../services/setMarket'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { cleanMarketCardName, hasJapaneseScript, readableJapaneseCardName } from '../../data/pokemonNamesJa'
-import { cardImageFromTcgcsv, baseQuote, loadSetCardImages, loadSetQuotes, quoteForCard, type SetCard, type SetQuote } from '../../services/sets'
+import { cardImageFromTcgcsv, baseQuote, loadSetCardImages, loadSetQuotes, quoteForCard, type SetCard } from '../../services/sets'
 import { getBilingualSets, getCardVariantPrices, getEuropeanPrices, type CardHit } from '../../services/tcgdex'
 
 const API_BATCH = 6
@@ -57,13 +58,6 @@ async function mapPool<T>(items: T[], limit: number, task: (item: T) => Promise<
   const workers = Math.min(limit, items.length)
   if (workers === 0) return
   await Promise.all(Array.from({ length: workers }, () => worker()))
-}
-
-/** USD del set con el EUR de Cardmarket, unidos igual que en la ficha. */
-function sheetVariants(match: SetQuote | null, european: CardVariantPrice[]): CardVariantPrice[] {
-  if (match?.variants?.length) return mergeMarketPrices(match.variants, european)
-  if (match?.marketUsd == null || european.length > 1) return european
-  return mergeMarketPrices([{ id: european[0]?.id ?? 'normal', tcgUsd: match.marketUsd }], european)
 }
 
 /** Con `sheetPrices` consulta además Cardmarket carta por carta, para mostrar el mismo precio que la ficha. */

@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Techo ES-LATAM, precios consistentes y niveles Mercado, Trato / Efectivo y Tienda
+
+- **Bloque:** Motor de precios, Expansiones, historial diario, ficha, Carpetas, Cambios, docs.
+- **Resumen:**
+  - **Techo y piso ES-LATAM:** con precio de las dos fuentes, la mezcla 60 % Cardmarket y 40 % TCGplayer queda entre el 55 % y el 90 % del precio EN. *Zinnia's Trust* 131 pasa de MX$ 75 a MX$ 49 con EN en MX$ 54. Con una sola fuente no cambia.
+  - **Precios ya guardados:** los de antes del techo se acotan al leerlos, para que el historial no muestre una caída falsa. La base no se modifica.
+  - **Expansiones:** cada carta usa Cardmarket y los mismos límites que su ficha. El EUR se pide carta por carta, 8 a la vez; mientras llega se ve el precio provisional.
+  - **Historial diario:** cada variante usa su propio EUR. Sin EUR propio se calcula solo con el USD (80 % u 85 %). Antes todas tomaban el de la variante base.
+  - **Niveles:** `Mercado (100 %)`, `Trato / Efectivo (85 %)` y `Tienda (115 %)` en ficha, Carpetas, Cambios, CSV y Términos. Los porcentajes no cambian. El importador acepta el CSV con los encabezados anteriores y los nuevos.
+  - **Botón `?` de Referencia de precios:** abre una explicación de fuentes, condición, niveles y gradeadas.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/ROADMAP.md`, `scripts/daily-price-snapshot.ts`, `scripts/snapshotRows.test.ts`, `scripts/snapshotRows.ts`, `src/components/ConditionGuideModal.tsx`, `src/components/PriceGuideModal.tsx`, `src/engine/priceEngine.test.ts`, `src/engine/priceEngine.ts`, `src/features/binders/BinderBody.tsx`, `src/features/binders/binderPricing.ts`, `src/features/import/csvFormats.test.ts`, `src/features/import/csvFormats.ts`, `src/features/legal/LegalLayout.tsx`, `src/features/legal/TermsPage.tsx`, `src/features/search/CardSheet.tsx`, `src/features/search/priceLevels.test.ts`, `src/features/search/searchQuotes.ts`, `src/features/sets/SetDetailView.tsx`, `src/features/sets/setEntries.test.ts`, `src/features/sets/setEntries.ts`, `src/features/sets/setPrices.ts`, `src/features/subscription/inventoryCsv.ts`, `src/features/subscription/subscription.test.ts`, `src/features/trade/TradePanel.tsx`, `src/lib/priceLevels.ts`, `src/services/priceHistory.ts`, `src/services/setMarket.ts`, `src/services/sets.ts`, `src/services/tcgdex.ts`.
+
 ## 2026-12-25 — Bloque 4 de la auditoría QA: página 404, plurales, pestañas de perfil, bundle y pruebas
 
 - **Bloque:** Navegación, Mi perfil, Explorar, textos, build, pruebas, docs.

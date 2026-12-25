@@ -19,8 +19,8 @@ export function TermsPage() {
       <LegalSection title="2. Naturaleza del servicio y precios de mercado">
         <p>
           Kardexia te ayuda a consultar cartas, organizar carpetas, estimar valores y preparar intercambios. Los precios
-          en MXN o USD provienen de fuentes de terceros, como TCGCSV y TCGdex, y de cálculos referenciales: Intercambio
-          100%, Efectivo 85% y Tienda 115%.
+          en MXN o USD provienen de fuentes de terceros, como TCGCSV y TCGdex, y de cálculos referenciales: Mercado
+          (100&nbsp;%), Trato / Efectivo (85&nbsp;%) y Tienda (115&nbsp;%).
         </p>
         <p>
           Esos montos son estrictamente informativos. Pueden cambiar sin aviso, diferir del precio de una venta real y no
