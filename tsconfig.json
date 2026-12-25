@@ -16,7 +16,11 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "verbatimModuleSyntax": true,
-    "noUncheckedSideEffectImports": true
+    "noUncheckedSideEffectImports": true,
+    "paths": {
+      "@kardexia/shared": ["./packages/shared/src/index.ts"],
+      "@kardexia/shared/*": ["./packages/shared/src/*"]
+    }
   },
-  "include": ["src", "vite.config.ts", "scripts"]
+  "include": ["src", "packages/shared/src", "vite.config.ts", "scripts"]
 }

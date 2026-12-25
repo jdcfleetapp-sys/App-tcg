@@ -1,13 +1,9 @@
 import { compressListingImage } from '../lib/imageCompression'
 import { supabase } from '../lib/supabase'
 
-export type ListingPhotoAsset = {
-  fullPath: string
-  thumbPath: string
-  fullUrl: string
-  thumbUrl: string
-  provider: 'supabase' | 'r2'
-}
+import type { ListingPhotoAsset } from '@kardexia/shared'
+
+export type { ListingPhotoAsset } from '@kardexia/shared'
 
 export type ListingPhotoTarget = {
   userId: string

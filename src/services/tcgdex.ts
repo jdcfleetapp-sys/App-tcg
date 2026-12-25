@@ -1,4 +1,5 @@
 import { printedNumber } from '../lib/collectorNumber'
+import type { BilingualSet, CardHit } from '@kardexia/shared'
 import type { CardLanguage, PriceConfidence } from '../engine/priceEngine'
 import {
   declaredVariantIds,
@@ -26,24 +27,7 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const SETS_TTL_MS = CATALOG_TTL_MS
 export type { CardVariantPrice } from './cardVariants'
 
-export type CardHit = {
-  id: string
-  name: string
-  nameEn: string
-  nameEs: string | null
-  localId: string
-  numberLabel: string
-  setId: string
-  setName: string
-  setNameEs: string | null
-  setNameEn: string | null
-  imageUrl: string | null
-  imageFallbackUrl: string | null
-  imageEs: string | null
-  imageEn: string | null
-  imageMarket?: string | null
-  nameJa?: string | null
-}
+export type { BilingualSet, CardHit } from '@kardexia/shared'
 
 export type CardDetail = {
   id: string
@@ -63,16 +47,6 @@ export type CardDetail = {
   variants: CardVariantPrice[]
   declaredVariants: string[]
   priceSource: 'tcgcsv' | 'tcgdex'
-}
-
-export type BilingualSet = {
-  id: string
-  nameEs: string
-  nameEn: string
-  logo: string | null
-  cardCount: number | null
-  /** Total impreso en la carta (sin secretas): el 165 de `1/165`. */
-  officialCount: number | null
 }
 
 type RawSet = {

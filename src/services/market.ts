@@ -1,3 +1,4 @@
+import type { ListingCategory, ListingInput, ListingStatus, MarketListing } from '@kardexia/shared'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { dedupe } from '../lib/inflight'
 import { readStoredCountry } from '../lib/geo'
@@ -20,8 +21,7 @@ export const DESCRIPTION_MAX = 400
 export const LISTING_GRADERS = ['PSA', 'BGS', 'CGC', 'TAG', 'SGC', 'Otra'] as const
 export const LISTING_GRADES = ['10 Black Label', '10', '9.5', '9', '8.5', '8', '7', '6', '5', '4', '3', '2', '1'] as const
 
-export type ListingCategory = 'card' | 'sealed'
-export type ListingStatus = 'active' | 'sold' | 'expired' | 'paused'
+export type { ListingCategory, ListingInput, ListingStatus, MarketListing } from '@kardexia/shared'
 
 export type MarketSummary = {
   activeCount: number
@@ -29,53 +29,6 @@ export type MarketSummary = {
 }
 
 const marketSummaryMemory = new Map<string, MarketSummary>()
-
-/** Lo que escribe el vendedor. Tienda, WhatsApp y vigencia los pone la base. */
-export type ListingInput = {
-  id: string
-  userId: string
-  category: ListingCategory
-  /** Nombre de la carta o título del producto sellado. */
-  title: string
-  cardId: string | null
-  setName: string | null
-  localId: string | null
-  officialImageUrl: string | null
-  binderCardId: string | null
-  language: CardLanguage
-  /** null en gradeadas y sellado. */
-  condition: CardCondition | null
-  variant: string
-  isGraded: boolean
-  gradingCompany: string | null
-  grade: string | null
-  sealedType: string | null
-  /** Solo sellado. null: no se muestra cantidad ni precio por sobre. */
-  packCount: number | null
-  description: string | null
-  priceMxn: number | null
-  stock: number
-  purchaseUrl: string | null
-  photos: ListingPhotoAsset[]
-  /** Sin estado, la base usa la ubicación de la tienda. */
-  state: string | null
-  city: string | null
-  deliveryPersonal: boolean
-  deliveryShipping: boolean
-  deliveryPickup: boolean
-}
-
-export type MarketListing = ListingInput & {
-  storeName: string
-  /** null si la cuenta no tiene página de tienda. */
-  storeSlug: string | null
-  /** Logo de la tienda o foto del vendedor. null en su propia página, donde ya sale en la cabecera. */
-  storePhotoUrl: string | null
-  contactWhatsapp: string | null
-  status: ListingStatus
-  expiresAt: string
-  createdAt: string
-}
 
 export type MarketBrowseFilter = {
   category: ListingCategory

@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Kardexia",
+    "slug": "kardexia",
+    "version": "0.1.0",
+    "scheme": "kardexia",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0B0E0C",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#101410"
+    },
+    "ios": {
+      "bundleIdentifier": "app.kardexia.mobile",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "app.kardexia.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#101410",
+        "foregroundImage": "./assets/icon.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

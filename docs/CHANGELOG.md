@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Fase 0 móvil: `packages/shared` y base Expo en `apps/mobile`
+
+- **Bloque:** Arquitectura, app móvil, docs. La web no cambia de comportamiento.
+- **Resumen:**
+  - **`packages/shared` (`@kardexia/shared`):** TypeScript puro, sin navegador, React ni dependencias. Compila sin librerías DOM. Pasan ahí, sin cambios en su lógica: motor de precios (techo y piso ES-LATAM, condición, niveles), moneda y formato, `priceLevels` (`Mercado`, `Trato / Efectivo`, `Tienda`), `priceChange`, `plural()`, `foldText` y `matchesSearch`, `friendlyAuthError`, condiciones, gradeadoras, reimpresiones clásicas, la parte pura de `traits` y `matchScan` (normalización de nombres, sellos, idioma, puntaje de total, código y número, orden de candidatas), y los tipos de cartas, expansiones, carpetas, tiendas, publicaciones y lote del escáner.
+  - **Web:** los archivos de `src/` siguen en su lugar y reexportan desde `@kardexia/shared`. Las consultas a TCGdex del escáner (`matchScan`, `traits`) se quedan en `src/`. `priceEngine` y `currency` reexportan con ruta relativa `.ts` porque la Edge Function `refresh-prices` (Deno) los importa. Alias en `tsconfig.json`, `vite.config.ts` y `vitest.config.ts`. Bundle igual: 61 archivos, +0.12 KB en total.
+  - **Aislamiento:** la raíz no usa `workspaces`. `npm install` / `npm ci` de la raíz (Vercel y Actions) no instalan Expo ni React Native. `package.json` y `package-lock.json` de la raíz no cambian.
+  - **`apps/mobile`:** Expo SDK 58 (React Native 0.88, React 19.3.0), TypeScript y Expo Router. `Kardexia`, esquema `kardexia`, `app.kardexia.mobile` en Android e iOS, Claro y Oscuro automáticos. Pestañas Explorar, Carpetas, Escanear, Mercado y Perfil con los tokens de `DESIGN.md`. Acceso real con Supabase (iniciar sesión, crear cuenta, `¿Olvidaste tu contraseña?`) con la sesión en SecureStore. Explorar usa el motor de precios, `plural()` y el formato de moneda compartidos, y Carpetas lee las carpetas de la cuenta.
+  - **Estilos:** tokens propios en vez de NativeWind. La versión estable pide Tailwind v3 y no declara soporte para SDK 58; la v5 sigue en RC. Detalle en `docs/MOBILE_SETUP.md`.
+  - **Pruebas:** web 445 de 445 (160 `node:test` y 285 Vitest), `tsc` y `npm run build` en verde. Móvil: `tsc --noEmit` y `expo export --platform android` en verde, con los 13 módulos de `packages/shared` en el bundle.
+- **Archivos:** `.gitignore`, `apps/mobile/**` (nuevo), `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`, `packages/shared/**` (nuevo), `src/data/classicReprints.ts`, `src/engine/priceEngine.ts`, `src/features/scanner/matchScan.ts`, `src/features/scanner/scanBatch.ts`, `src/features/scanner/traits.ts`, `src/lib/authErrors.ts`, `src/lib/conditions.ts`, `src/lib/currency.ts`, `src/lib/grading.ts`, `src/lib/plural.ts`, `src/lib/priceChange.ts`, `src/lib/priceLevels.ts`, `src/lib/searchText.ts`, `src/services/binders.ts`, `src/services/market.ts`, `src/services/mediaStorage.ts`, `src/services/profile.ts`, `src/services/stores.ts`, `src/services/tcgdex.ts`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`.
+
 ## 2026-12-25 — Techo ES-LATAM, precios consistentes y niveles Mercado, Trato / Efectivo y Tienda
 
 - **Bloque:** Motor de precios, Expansiones, historial diario, ficha, Carpetas, Cambios, docs.

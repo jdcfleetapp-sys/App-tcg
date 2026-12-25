@@ -22,5 +22,16 @@ npm-debug.log*
 # Archivos que deja Claude fuera del código
 Claude outputs/
 
+# Notas locales con llaves de RevenueCat
+revenue cat.txt
+revenue*cat*.txt
+
+# App móvil (apps/mobile tiene su propio .gitignore; esto cubre también los temporales de Expo)
+apps/mobile/.env
+apps/mobile/.expo/
+apps/mobile/dist-check/
+*.tmp
+*.temp
+
 # Estado local de la CLI de Supabase
 supabase/.temp

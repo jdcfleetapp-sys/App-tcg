@@ -2,6 +2,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { sharedAlias } from './packages/shared/alias'
 
 /** Commit y hora: volver a desplegar el mismo commit también cuenta como versión nueva. */
 const buildId = `${process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local'}-${Date.now().toString(36)}`
@@ -15,6 +16,7 @@ function publicAppUrl(mode: string): string {
 
 export default defineConfig(({ mode }) => ({
   define: { __BUILD_ID__: JSON.stringify(buildId) },
+  resolve: { alias: sharedAlias },
   build: {
     rolldownOptions: {
       output: {

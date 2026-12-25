@@ -1,3 +1,4 @@
+import type { SellerType } from '@kardexia/shared'
 import { compressAvatar, compressStorePhoto } from '../lib/imageCompression'
 import { supabase } from '../lib/supabase'
 import { storeImageUrl, trustedAvatarUrl } from '../lib/trustedAvatar'
@@ -19,7 +20,7 @@ export type MyProfile = {
 
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected'
 
-export type SellerType = 'physical' | 'online' | 'both' | 'individual'
+export type { SellerType } from '@kardexia/shared'
 
 export type SellerApplicationInput = {
   sellerType: SellerType

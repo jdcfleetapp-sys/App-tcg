@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config'
+import { sharedAlias } from './packages/shared/alias'
 
 export default defineConfig({
+  resolve: { alias: sharedAlias },
   test: {
     environment: 'node',
     testTimeout: 120_000,
