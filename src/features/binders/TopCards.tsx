@@ -95,6 +95,7 @@ function TopRow({ line, position }: { line: PricedBinderLine; position: number }
       <span className="shrink-0 text-right whitespace-nowrap tabular-nums">
         <span className="block text-base font-bold text-paper sm:text-lg">{money(price * line.quantity)}</span>
         {line.quantity > 1 ? <span className="block text-xs text-muted">{money(price)} c/u</span> : null}
+        {line.gradedAsRaw ? <span className="block text-xs text-muted">valuada como raw</span> : null}
       </span>
     </span>
   )

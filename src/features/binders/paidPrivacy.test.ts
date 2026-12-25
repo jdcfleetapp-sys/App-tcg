@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/supabase', () => ({ supabase: { rpc } }))
 
-const PRIVATE = ['price_paid_mxn', 'cert_number', 'graded_value_mxn']
+const PRIVATE = ['price_paid_mxn', 'cert_number', 'graded_value_mxn', 'notes']
 const folder = 'supabase/migrations'
 const migrations = readdirSync(folder)
   .sort()
@@ -25,12 +25,12 @@ describe('el costo pagado no sale en vistas públicas', () => {
   it('la carpeta de /c/:slug lo descarta aunque el servidor llegara a mandarlo', async () => {
     const card = { id: '1', card_id: 'sv03.5-1', language: 'EN', condition: 'NM', variant: 'normal', quantity: 1, grading_company: 'PSA', grade: '10' }
     rpc.mockResolvedValue({
-      data: { name: 'Carpeta', share_slug: 'abc', owner_name: null, cards: [{ ...card, price_paid_mxn: 999, cert_number: '123', graded_value_mxn: 5000 }] },
+      data: { name: 'Carpeta', share_slug: 'abc', owner_name: null, cards: [{ ...card, price_paid_mxn: 999, cert_number: '123', graded_value_mxn: 5000, notes: 'nota secreta' }] },
       error: null,
     })
     const { getPublicBinder } = await import('../../services/binders')
     const binder = await getPublicBinder('abc')
-    expect(binder!.cards[0]).toMatchObject({ card_id: 'sv03.5-1', price_paid_mxn: null, cert_number: null, graded_value_mxn: null })
-    expect(JSON.stringify(binder)).not.toMatch(/999|5000|123/)
+    expect(binder!.cards[0]).toMatchObject({ card_id: 'sv03.5-1', price_paid_mxn: null, cert_number: null, graded_value_mxn: null, notes: null })
+    expect(JSON.stringify(binder)).not.toMatch(/999|5000|123|secreta/)
   })
 })

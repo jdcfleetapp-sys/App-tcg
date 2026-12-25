@@ -11,6 +11,8 @@ const PROTECTED_KEYS = new Set([
   'app-tcg.recentSearches.v1',
   'app-tcg.fx.v1',
   'app-tcg.dataOwner',
+  // Notas que aún no pasan a la cuenta: no hay otra copia.
+  'app-tcg.binderCardNotes.v1',
   'kardexia.cache.version',
 ])
 

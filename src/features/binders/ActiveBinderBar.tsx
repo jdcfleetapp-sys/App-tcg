@@ -1,20 +1,24 @@
 import { ChevronDown } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { selectActiveBinder, useActiveBinder } from '../../context/activeBinder'
+import { CONTROL } from '../../lib/formStyles'
 
-export function ActiveBinderBar({ placement = 'page' }: { placement?: 'page' | 'sheet' }) {
+/** Carpeta donde se guarda el lote del escáner. */
+export function ActiveBinderBar() {
+  const id = useId()
   const { session, binders, active, bindersReady, bindersFailed } = useActiveBinder()
   const [error, setError] = useState<string | null>(null)
-  const position = placement === 'page' ? 'sticky top-16 z-10' : ''
 
   if (!session) return null
 
   return (
-    <div className={`${position} border-b border-line bg-ink py-2`}>
+    <div className="border-b border-line pb-3">
       <div className="flex items-center gap-2">
-        <span className="shrink-0 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Agregando a:</span>
+        <label htmlFor={id} className="shrink-0 text-xs text-muted">
+          Agregando a
+        </label>
         <select
-          aria-label="Carpeta activa"
+          id={id}
           value={active?.id ?? ''}
           disabled={!bindersReady || binders.length === 0}
           onChange={(event) => {
@@ -22,7 +26,7 @@ export function ActiveBinderBar({ placement = 'page' }: { placement?: 'page' | '
               setError(reason instanceof Error ? reason.message : 'No pude cambiar la carpeta.')
             })
           }}
-          className="min-w-0 flex-1 truncate border border-line bg-ink px-2 py-1 font-display text-lg tracking-wide text-paper uppercase"
+          className={`${CONTROL} mt-0! h-10 min-w-0 flex-1 truncate font-semibold`}
         >
           {binders.length === 0 ? <option value="">Principal</option> : null}
           {binders.map((binder) => (
@@ -33,9 +37,9 @@ export function ActiveBinderBar({ placement = 'page' }: { placement?: 'page' | '
         </select>
       </div>
       {bindersReady && !bindersFailed && binders.length === 0 ? (
-        <p className="mt-1 font-mono text-[11px] text-muted">Principal se crea al agregar la primera carta.</p>
+        <p className="mt-1 text-xs text-muted">Principal se crea al agregar la primera carta.</p>
       ) : null}
-      {error ? <p className="mt-1 font-mono text-[11px] text-alert">{error}</p> : null}
+      {error ? <p className="mt-1 text-xs text-alert">{error}</p> : null}
     </div>
   )
 }

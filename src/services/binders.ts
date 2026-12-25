@@ -28,6 +28,8 @@ export type BinderCardRow = {
   grade: string | null
   cert_number: string | null
   graded_value_mxn: number | null
+  /** Privadas: nunca salen en una carpeta compartida. */
+  notes?: string | null
 }
 
 export type NewBinderCard = {
@@ -112,11 +114,12 @@ export function mapCard(row: Record<string, unknown>): BinderCardRow {
     grade: typeof row.grade === 'string' && row.grade.trim() ? row.grade.trim() : null,
     cert_number: typeof row.cert_number === 'string' && row.cert_number.trim() ? row.cert_number.trim() : null,
     graded_value_mxn: asNumber(row.graded_value_mxn),
+    notes: typeof row.notes === 'string' && row.notes.trim() ? row.notes : null,
   }
 }
 
 const BINDER_CARD_SELECT =
-  'id,binder_id,card_id,language,condition,variant,quantity,price_paid_mxn,grading_company,grade,cert_number,graded_value_mxn'
+  'id,binder_id,card_id,language,condition,variant,quantity,price_paid_mxn,grading_company,grade,cert_number,graded_value_mxn,notes'
 
 function failure(error: { message: string; code?: string }): Error {
   if (error.code === '42501') return new Error('No tienes permiso para hacer eso.')
@@ -202,7 +205,7 @@ export type PublicBinderData = {
 
 /**
  * Carpeta compartida por su enlace; null si es privada o no existe. La base nunca manda lo que se pagó,
- * el certificado ni el valor gradeado, así que esos campos quedan en null.
+ * el certificado, el valor gradeado ni las notas, así que esos campos quedan en null.
  */
 export async function getPublicBinder(slug: string): Promise<PublicBinderData | null> {
   const { data, error } = await supabase.rpc('get_public_binder', { p_share_slug: slug })
@@ -214,12 +217,13 @@ export async function getPublicBinder(slug: string): Promise<PublicBinderData | 
     name: String(row.name ?? ''),
     share_slug: String(row.share_slug ?? slug),
     ownerName: typeof row.owner_name === 'string' && row.owner_name ? row.owner_name : null,
-    // Aunque la base llegara a mandarlos, estos tres datos nunca salen de aquí hacia una vista pública.
+    // Aunque la base llegara a mandarlos, estos datos nunca salen de aquí hacia una vista pública.
     cards: cards.map((card) => ({
       ...mapCard({ ...card, binder_id: '' }),
       price_paid_mxn: null,
       cert_number: null,
       graded_value_mxn: null,
+      notes: null,
     })),
   }
 }
@@ -307,6 +311,17 @@ export async function insertBinderCards(
     if (error) throw failure(error)
     onProgress?.(Math.min(total, start + batch.length), total)
   }
+}
+
+/** Notas de esas filas. Las que no existen o no son de la persona no vienen. */
+export async function listCardNotes(ids: string[]): Promise<Map<string, string | null>> {
+  const notes = new Map<string, string | null>()
+  for (let start = 0; start < ids.length; start += 60) {
+    const { data, error } = await supabase.from('binder_cards').select('id,notes').in('id', ids.slice(start, start + 60))
+    if (error) throw failure(error)
+    for (const row of data ?? []) notes.set(String(row.id), typeof row.notes === 'string' ? row.notes : null)
+  }
+  return notes
 }
 
 export async function removeBinderCard(id: string): Promise<void> {

@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BinderCardRow, BinderRow } from '../../services/binders'
 
 const api = vi.hoisted(() => ({
   listMyBinders: vi.fn(),
   listBinderCards: vi.fn(),
+  listCardNotes: vi.fn(),
   createBinder: vi.fn(),
   addBinderCard: vi.fn(),
   removeBinderCard: vi.fn(),
@@ -64,6 +65,7 @@ beforeEach(() => {
   api.listMyBinders.mockResolvedValue([binder('a'), binder('b'), binder('c')])
   api.listBinderCards.mockImplementation(async (id: string) => [card(`${id}1`, id), card(`${id}2`, id)])
   api.patchBinderCard.mockResolvedValue(undefined)
+  api.listCardNotes.mockResolvedValue(new Map())
   api.removeBinderCard.mockResolvedValue(undefined)
 })
 
@@ -200,5 +202,107 @@ describe('costo pagado al agregar', () => {
     await store.saveCardPaid('9', 250)
     expect(api.patchBinderCard).toHaveBeenCalledWith('9', { price_paid_mxn: 250 })
     expect(store.getSnapshot().cards[0]!.price_paid_mxn).toBe(250)
+  })
+})
+
+describe('control rápido con copias gradeadas', () => {
+  const psa = { ...card('psa', 'a', 3), card_id: 'x', grading_company: 'PSA' as const, grade: '10' }
+
+  it('no cuenta una gradeada, con o sin variante conocida', async () => {
+    const store = await open()
+    expect(store.stackForCard([psa], 'x', 'normal')).toBeNull()
+    expect(store.stackForCard([psa], 'x')).toBeNull()
+    const raw = { ...card('raw', 'a', 2), card_id: 'x', condition: 'LP' as const }
+    expect(store.stackForCard([psa, raw], 'x', 'normal')).toMatchObject({ id: 'raw', quantity: 2 })
+    expect(store.stackForCard([psa, raw], 'x')).toMatchObject({ id: 'raw', quantity: 2 })
+  })
+
+  it('el + crea una copia sin gradear y deja intacta la PSA 10', async () => {
+    api.listBinderCards.mockResolvedValue([psa])
+    api.addBinderCard.mockImplementation(async (input: { cardId: string }) => ({ ...card('raw', 'a'), card_id: input.cardId, language: 'ES-LATAM' }))
+    const store = await open()
+    await store.addDefaultCopy('x', 'ES-LATAM')
+    expect(api.addBinderCard).toHaveBeenCalledWith(expect.objectContaining({ gradingCompany: null, grade: null, quantity: 1 }))
+    expect(api.patchBinderCard).not.toHaveBeenCalled()
+    expect(quantities(store.getSnapshot().cards)).toEqual(['psa:3', 'raw:1'])
+    // El − hasta cero quita la sin gradear, no la PSA.
+    await store.changeCardQuantity(store.stackForCard(store.getSnapshot().cards, 'x', 'normal')!.id, 0)
+    expect(quantities(store.getSnapshot().cards)).toEqual(['psa:3'])
+  })
+})
+
+describe('mover y quitar', () => {
+  it('mover solo cambia la carpeta de la fila: lo demás viaja con ella', async () => {
+    const store = await open()
+    await store.moveBinderCard('a1', 'b')
+    expect(api.patchBinderCard.mock.calls).toEqual([['a1', { binder_id: 'b' }]])
+    expect(quantities(store.getSnapshot().cards)).toEqual(['a2:1'])
+  })
+
+  it('si no se pudo mover, la carta vuelve a su lugar', async () => {
+    const store = await open()
+    api.patchBinderCard.mockRejectedValue(new Error('sin red'))
+    await expect(store.moveBinderCard('a1', 'b')).rejects.toThrow('sin red')
+    expect(quantities(store.getSnapshot().cards)).toEqual(['a1:1', 'a2:1'])
+    await expect(store.moveBinderCard('a1', 'ajena')).rejects.toThrow('No encontré')
+  })
+
+  it('quitar borra la fila entera aunque tenga varias copias', async () => {
+    api.listBinderCards.mockResolvedValue([card('a1', 'a', 7), card('a2', 'a')])
+    const store = await open()
+    await store.changeCardQuantity('a1', 0)
+    expect(api.removeBinderCard).toHaveBeenCalledWith('a1')
+    expect(quantities(store.getSnapshot().cards)).toEqual(['a2:1'])
+  })
+})
+
+describe('notas que estaban en el navegador', () => {
+  const KEY = 'app-tcg.binderCardNotes.v1'
+  let stored: Map<string, string>
+  const local = () => JSON.parse(stored.get(KEY) ?? '{}') as Record<string, string>
+
+  beforeEach(() => {
+    stored = new Map()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('pasan a la cuenta, también las de carpetas sin abrir, y se quitan de aquí', async () => {
+    stored.set(KEY, JSON.stringify({ a1: 'firmada', b9: 'regalo', borrada: 'x' }))
+    api.listCardNotes.mockResolvedValue(new Map([['b9', null]]))
+    const store = await open()
+    await vi.waitFor(() => expect(local()).toEqual({ borrada: 'x' }))
+    expect(api.patchBinderCard.mock.calls).toEqual([['a1', { notes: 'firmada' }], ['b9', { notes: 'regalo' }]])
+    expect(store.getSnapshot().cards[0]!.notes).toBe('firmada')
+  })
+
+  it('no pisa la nota de la cuenta: junta las dos', async () => {
+    stored.set(KEY, JSON.stringify({ a1: 'de este equipo' }))
+    api.listBinderCards.mockResolvedValue([{ ...card('a1', 'a'), notes: 'de la cuenta' }])
+    await open()
+    await vi.waitFor(() => expect(local()).toEqual({}))
+    expect(api.patchBinderCard).toHaveBeenCalledWith('a1', { notes: 'de la cuenta\nde este equipo' })
+  })
+
+  it('si no se pudo guardar, la nota sigue en el navegador', async () => {
+    stored.set(KEY, JSON.stringify({ a1: 'firmada' }))
+    api.patchBinderCard.mockRejectedValue(new Error('sin red'))
+    await open()
+    await vi.waitFor(() => expect(api.patchBinderCard).toHaveBeenCalled())
+    await new Promise((done) => setTimeout(done, 5))
+    expect(local()).toEqual({ a1: 'firmada' })
+  })
+
+  it('editar la carta guarda la nota en la cuenta', async () => {
+    const store = await open()
+    const draft = { language: 'EN' as const, condition: 'NM' as const, variant: 'normal', quantity: 1, pricePaidMxn: null, gradingCompany: null, grade: null, certNumber: null, gradedValueMxn: null }
+    await store.saveBinderCard('a1', { ...draft, notes: '  de mi hermano ' })
+    expect(api.patchBinderCard).toHaveBeenCalledWith('a1', expect.objectContaining({ notes: 'de mi hermano' }))
+    await store.saveBinderCard('a1', { ...draft, notes: ' ' })
+    expect(store.getSnapshot().cards[0]!.notes).toBeNull()
   })
 })

@@ -2,6 +2,7 @@ import { LayoutGrid, List, Minus, MoreVertical, Plus, SlidersHorizontal } from '
 import { useEffect, useMemo, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { languageBadge } from '../../lib/cardLanguage'
+import type { BinderCardDraft } from '../../context/activeBinder'
 import { useFormatMoney, useFxRates, usePreferences } from '../../context/PreferencesContext'
 import { currencyToMxn } from '../../services/fx'
 import { GRADING_COMPANIES, gradeBadge, gradesFor, type GradingCompany } from '../../lib/grading'
@@ -19,10 +20,11 @@ import { portfolioHistoryView, priceChange, type HistoryRange, type PortfolioVie
 import { loadPriceDeltas, type PriceDelta } from '../../services/priceHistory'
 import { matchesSearchQuery } from '../../services/tcgdex'
 import { useBinderHistory, type BinderTotals, type PricedBinderLine } from './useBinderQuotes'
-import { readBinderCardNote, writeBinderCardNote } from './binderNotes'
+import { NOTE_MAX, readLocalNotes } from './binderNotes'
+import { CardMenu, MoveCardDialog, RemoveCardDialog, type FolderOption } from './CardActions'
 import { PaidField, useTodayPrice } from './PaidField'
 import { parsePaid } from './paidPrice'
-import { topBinderLines, unpricedNote } from './binderPricing'
+import { gradedNotice, progressLabel, topBinderLines, unpricedNote } from './binderPricing'
 import { previewFromLine, TopCards } from './TopCards'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
@@ -32,12 +34,12 @@ type ConditionFilter = 'all' | CardCondition
 type SortKey = 'price-desc' | 'price-asc' | 'name'
 type CardsView = 'grid' | 'lista'
 
-function MetricCard({ label, value, tone }: { label: string; value: string; tone?: number }) {
+function MetricCard({ label, value, tone, compact = false }: { label: string; value: string; tone?: number; compact?: boolean }) {
   const color = tone == null ? '' : tone > 0 ? 'text-up' : tone < 0 ? 'text-down' : ''
   return (
     <div className="rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4">
       <p className="text-[11px] text-muted">{label}</p>
-      <p className={`mt-2 font-display text-xl leading-none font-bold tracking-tight tabular-nums sm:text-2xl ${color}`}>{value}</p>
+      <p className={`mt-2 font-display font-bold tracking-tight tabular-nums ${compact ? 'text-base leading-tight sm:text-xl' : 'text-xl leading-none sm:text-2xl'} ${color}`}>{value}</p>
     </div>
   )
 }
@@ -60,6 +62,31 @@ function GradeBadge({
   )
 }
 
+function GradedNotice({
+  line,
+  own,
+  onSetValue,
+  className = '',
+}: {
+  line: PricedBinderLine
+  own: boolean
+  onSetValue?: () => void
+  className?: string
+}) {
+  const notice = gradedNotice(line, own)
+  if (!notice) return null
+  return (
+    <div className={`mt-2 rounded-lg border border-line bg-subtle px-2 py-1.5 text-[11px] leading-snug text-muted ${className}`} data-graded-notice>
+      <p>{notice}</p>
+      {own && onSetValue ? (
+        <button type="button" onClick={onSetValue} className="min-h-8 touch-manipulation text-left font-semibold text-accent-text hover:underline">
+          Ingresa valor manual
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 function parseBound(value: string): number | null {
   const trimmed = value.trim().replace(',', '.')
   if (!trimmed) return null
@@ -78,6 +105,9 @@ export function BinderPortfolio({
   onDelete,
   onQuantity,
   onSave,
+  folders = [],
+  onMove,
+  onRemove,
 }: {
   lines: PricedBinderLine[]
   totals: BinderTotals
@@ -88,20 +118,10 @@ export function BinderPortfolio({
   onRename?: (name: string) => Promise<void>
   onDelete?: () => Promise<void>
   onQuantity?: (id: string, quantity: number) => Promise<void>
-  onSave?: (
-    id: string,
-    patch: {
-      language: CardLanguage
-      condition: CardCondition
-      variant: string
-      quantity: number
-      pricePaidMxn: number | null
-      gradingCompany: GradingCompany | null
-      grade: string | null
-      certNumber: string | null
-      gradedValueMxn: number | null
-    },
-  ) => Promise<void>
+  onSave?: (id: string, patch: BinderCardDraft) => Promise<void>
+  folders?: FolderOption[]
+  onMove?: (id: string, binderId: string) => Promise<void>
+  onRemove?: (id: string) => Promise<void>
 }) {
   const [tab, setTab] = useState<'resumen' | 'cartas'>('resumen')
   const [editing, setEditing] = useState(false)
@@ -142,7 +162,7 @@ export function BinderPortfolio({
           )}
         </div>
         <MetricCard label="Efectivo 85%" value={money(totals.efectivo)} />
-        <MetricCard label="Progreso / Cartas" value={`${totals.quantity} / ${unique}`} />
+        <MetricCard label="Copias y cartas" value={progressLabel(totals.quantity, unique)} compact />
         {totals.balance != null ? (
           <MetricCard label="Ganancia / Pérdida" value={withSign(totals.balance, money)} tone={totals.balance} />
         ) : null}
@@ -177,7 +197,7 @@ export function BinderPortfolio({
           onOpenCard={onOpenCard}
         />
       ) : (
-        <BinderCardsTab lines={lines} editable={editable} onOpenCard={onOpenCard} onQuantity={onQuantity} onSave={onSave} />
+        <BinderCardsTab lines={lines} editable={editable} onOpenCard={onOpenCard} onQuantity={onQuantity} onSave={onSave} folders={folders} onMove={onMove} onRemove={onRemove} />
       )}
     </div>
   )
@@ -310,25 +330,18 @@ function BinderCardsTab({
   onOpenCard,
   onQuantity,
   onSave,
+  folders = [],
+  onMove,
+  onRemove,
 }: {
   lines: PricedBinderLine[]
   editable: boolean
   onOpenCard?: (preview: CardPreview) => void
   onQuantity?: (id: string, quantity: number) => Promise<void>
-  onSave?: (
-    id: string,
-    patch: {
-      language: CardLanguage
-      condition: CardCondition
-      variant: string
-      quantity: number
-      pricePaidMxn: number | null
-      gradingCompany: GradingCompany | null
-      grade: string | null
-      certNumber: string | null
-      gradedValueMxn: number | null
-    },
-  ) => Promise<void>
+  onSave?: (id: string, patch: BinderCardDraft) => Promise<void>
+  folders?: FolderOption[]
+  onMove?: (id: string, binderId: string) => Promise<void>
+  onRemove?: (id: string) => Promise<void>
 }) {
   const [query, setQuery] = useState('')
   const [language, setLanguage] = useState<LanguageFilter>('all')
@@ -521,6 +534,9 @@ function BinderCardsTab({
           onOpenCard={onOpenCard}
           onQuantity={onQuantity}
           onSave={onSave}
+          folders={folders}
+          onMove={onMove}
+          onRemove={onRemove}
         />
       )}
     </div>
@@ -532,34 +548,27 @@ export function BinderCardList({
   editable,
   view = 'lista',
   deltas,
-  onRemove,
   onOpenCard,
   onQuantity,
   onSave,
+  folders = [],
+  onMove,
+  onRemove,
 }: {
   lines: PricedBinderLine[]
   editable: boolean
   view?: CardsView
   deltas?: Map<string, PriceDelta>
-  onRemove?: (id: string) => void
   onOpenCard?: (preview: CardPreview) => void
   onQuantity?: (id: string, quantity: number) => Promise<void>
-  onSave?: (
-    id: string,
-    patch: {
-      language: CardLanguage
-      condition: CardCondition
-      variant: string
-      quantity: number
-      pricePaidMxn: number | null
-      gradingCompany: GradingCompany | null
-      grade: string | null
-      certNumber: string | null
-      gradedValueMxn: number | null
-    },
-  ) => Promise<void>
+  onSave?: (id: string, patch: BinderCardDraft) => Promise<void>
+  folders?: FolderOption[]
+  onMove?: (id: string, binderId: string) => Promise<void>
+  onRemove?: (id: string) => Promise<void>
 }) {
   const [editing, setEditing] = useState<string | null>(null)
+  const [focusGraded, setFocusGraded] = useState(false)
+  const [asking, setAsking] = useState<{ id: string; action: 'move' | 'remove' } | null>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const money = useFormatMoney()
@@ -614,11 +623,40 @@ export function BinderCardList({
     setMenuId(null)
   }
 
+  function edit(line: PricedBinderLine, graded = false) {
+    setFocusGraded(graded)
+    setEditing(line.id)
+    setMenuId(null)
+  }
+
+  function ask(line: PricedBinderLine, action: 'move' | 'remove') {
+    setAsking({ id: line.id, action })
+    setMenuId(null)
+  }
+
+  function menuFor(line: PricedBinderLine, className: string) {
+    if (menuId !== line.id || !editable) return null
+    return (
+      <CardMenu
+        className={className}
+        sent={flash === line.id}
+        onEdit={onSave ? () => edit(line) : undefined}
+        onTrade={() => sendToTrade(line)}
+        onPublish={marketEnabled && canPublish ? () => publish(line) : undefined}
+        onMove={onMove ? () => ask(line, 'move') : undefined}
+        onRemove={onRemove ? () => ask(line, 'remove') : undefined}
+      />
+    )
+  }
+
+  const askedLine = asking ? (lines.find((line) => line.id === asking.id) ?? null) : null
+  const closeAsk = () => setAsking(null)
   const editingLine = editing ? (lines.find((line) => line.id === editing) ?? null) : null
   const editor =
     editingLine && onSave ? (
       <CardEditor
         line={editingLine}
+        focusGraded={focusGraded}
         onClose={() => setEditing(null)}
         onSave={async (patch) => {
           await onSave(editingLine.id, patch)
@@ -626,6 +664,17 @@ export function BinderCardList({
         }}
       />
     ) : null
+  const dialogs = (
+    <>
+      {editor}
+      {askedLine && asking?.action === 'move' && onMove ? (
+        <MoveCardDialog line={askedLine} folders={folders} onMove={(binderId) => onMove(askedLine.id, binderId)} onClose={closeAsk} />
+      ) : null}
+      {askedLine && asking?.action === 'remove' && onRemove ? (
+        <RemoveCardDialog line={askedLine} onRemove={() => onRemove(askedLine.id)} onClose={closeAsk} />
+      ) : null}
+    </>
+  )
 
   if (view === 'grid') {
     return (
@@ -669,6 +718,7 @@ export function BinderCardList({
                 {delta ? <PriceDeltaPill delta={delta} money={money} /> : null}
               </div>
             </button>
+            <GradedNotice line={line} own={editable} onSetValue={onSave ? () => edit(line, true) : undefined} className="mx-2.5" />
             <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-2">
               {editable && onQuantity ? (
                 <QuantityStepper
@@ -691,40 +741,12 @@ export function BinderCardList({
                 </button>
               ) : null}
             </div>
-            {menuId === line.id && editable ? (
-              <div className="absolute right-2 bottom-12 z-10 grid min-w-36 gap-1 rounded-xl border border-line bg-surface p-1 shadow-sm">
-                {onSave ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditing(line.id)
-                      setMenuId(null)
-                    }}
-                    className="min-h-9 rounded-lg px-3 text-left text-sm"
-                  >
-                    Editar
-                  </button>
-                ) : null}
-                <button type="button" onClick={() => sendToTrade(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
-                  {flash === line.id ? 'Agregada' : 'A intercambio'}
-                </button>
-                {marketEnabled && canPublish ? (
-                  <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
-                    Publicar
-                  </button>
-                ) : null}
-                {onRemove ? (
-                  <button type="button" onClick={() => onRemove(line.id)} className="min-h-9 rounded-lg px-3 text-left text-sm">
-                    Quitar
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+            {menuFor(line, 'right-2 bottom-12')}
           </li>
           )
         })}
       </ul>
-      {editor}
+      {dialogs}
       </>
     )
   }
@@ -759,6 +781,7 @@ export function BinderCardList({
                 </p>
               </button>
               {line.setName ? <p className="line-clamp-1 text-[12px] text-muted">{line.setName}</p> : null}
+              <GradedNotice line={line} own={editable} onSetValue={onSave ? () => edit(line, true) : undefined} />
               {editable && onQuantity ? (
                 <QuantityStepper
                   quantity={line.quantity}
@@ -779,42 +802,14 @@ export function BinderCardList({
                 >
                   <MoreVertical size={16} />
                 </button>
-                {menuId === line.id ? (
-                  <div className="absolute top-10 right-0 z-10 grid min-w-36 gap-1 rounded-xl border border-line bg-surface p-1 shadow-sm">
-                    {onSave ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditing(line.id)
-                          setMenuId(null)
-                        }}
-                        className="min-h-9 rounded-lg px-3 text-left text-sm"
-                      >
-                        Editar
-                      </button>
-                    ) : null}
-                    <button type="button" onClick={() => sendToTrade(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
-                      {flash === line.id ? 'Agregada' : 'A intercambio'}
-                    </button>
-                    {marketEnabled && canPublish ? (
-                      <button type="button" onClick={() => publish(line)} className="min-h-9 rounded-lg px-3 text-left text-sm">
-                        Publicar
-                      </button>
-                    ) : null}
-                    {onRemove ? (
-                      <button type="button" onClick={() => onRemove(line.id)} className="min-h-9 rounded-lg px-3 text-left text-sm">
-                        Quitar
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
+                {menuFor(line, 'top-10 right-0')}
               </div>
             ) : null}
           </div>
         </li>
       ))}
     </ul>
-    {editor}
+    {dialogs}
     </>
   )
 }
@@ -869,21 +864,14 @@ export function QuantityStepper({
 
 function CardEditor({
   line,
+  focusGraded = false,
   onSave,
   onClose,
 }: {
   line: PricedBinderLine
-  onSave: (patch: {
-    language: CardLanguage
-    condition: CardCondition
-    variant: string
-    quantity: number
-    pricePaidMxn: number | null
-    gradingCompany: GradingCompany | null
-    grade: string | null
-    certNumber: string | null
-    gradedValueMxn: number | null
-  }) => Promise<void>
+  onSave: (patch: BinderCardDraft) => Promise<void>
+  /** Abre con el cursor en el valor de gradeada. */
+  focusGraded?: boolean
   onClose: () => void
 }) {
   const [language, setLanguage] = useState<CardLanguage>(line.language)
@@ -895,7 +883,7 @@ function CardEditor({
   const [grade, setGrade] = useState(line.grade ?? '')
   const [certNumber, setCertNumber] = useState(line.certNumber ?? '')
   const [gradedValue, setGradedValue] = useState(line.gradedValueMxn == null ? '' : String(line.gradedValueMxn))
-  const [notes, setNotes] = useState(() => readBinderCardNote(line.id))
+  const [notes, setNotes] = useState(() => line.notes ?? readLocalNotes()[line.id] ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const known = useCardVariants(line.cardId)
@@ -954,7 +942,6 @@ function CardEditor({
           }
           setBusy(true)
           setError(null)
-          writeBinderCardNote(line.id, notes)
           void onSave({
             language,
             condition,
@@ -965,6 +952,7 @@ function CardEditor({
             grade: gradingCompany ? grade.trim() : null,
             certNumber: gradingCompany ? certNumber.trim() || null : null,
             gradedValueMxn,
+            notes,
           })
             .catch((reason: unknown) => {
               setError(reason instanceof Error ? reason.message : 'No pude guardar la carta.')
@@ -1126,10 +1114,12 @@ function CardEditor({
                     inputMode="decimal"
                     value={gradedValue}
                     onChange={(event) => setGradedValue(event.target.value)}
+                    autoFocus={focusGraded}
                     placeholder="MXN"
                     aria-label="Valor estimado"
                     className="mt-1 h-9 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper tabular-nums outline-none"
                   />
+                  {gradedToday == null || gradedToday <= 0 ? <span className="mt-1 block">Sin este valor, se valúa como raw.</span> : null}
                 </label>
               </>
             ) : null}
@@ -1138,7 +1128,7 @@ function CardEditor({
               <textarea
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
-                maxLength={500}
+                maxLength={NOTE_MAX}
                 rows={2}
                 aria-label="Notas"
                 className="mt-1 w-full rounded-lg border border-line bg-subtle px-2 py-1.5 text-sm text-paper outline-none"

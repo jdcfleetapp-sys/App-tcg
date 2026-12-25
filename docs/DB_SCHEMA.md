@@ -99,6 +99,7 @@ Cartas dentro de una carpeta. `card_id` es el id de TCGdex (texto); las cartas j
 | `grade` | `text` | — | `013`. Obligatorio si hay certificadora. Ejemplos: `10`, `9.5`, `Pristine 10`, `Black Label 10` |
 | `cert_number` | `text` | — | `013`. Número de certificado opcional |
 | `graded_value_mxn` | `numeric` | — | `013`. Valor manual o de mercado del slab en MXN. Null o `>= 0` |
+| `notes` | `text` | — | `035`. Notas privadas del dueño, de 1 a 2000 caracteres. `get_public_binder` no las incluye |
 
 **Índices:** PK en `id`; `binder_cards_binder_id_idx` en `binder_id`. No hay unique de carta+variante+idioma: la misma carta puede repetirse en filas distintas.
 
@@ -728,6 +729,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `035` — `035_binder_card_notes.sql`
+
+Agrega `binder_cards.notes` (opcional, hasta 2000 caracteres). Las notas vivían en el `localStorage` de cada navegador; el cliente las sube la primera vez que abre las carpetas. No cambia políticas: la RLS de `binder_cards` ya limita lectura y escritura al dueño. Se puede correr más de una vez.
 
 ### `034` — `034_entitlement_kardexia_pro.sql`
 

@@ -9,6 +9,7 @@ import {
   forgetScanBatch,
   languageForCard,
   lastScanGroup,
+  leaveWarning,
   paidOf,
   recallScanBatch,
   rememberScanBatch,
@@ -276,5 +277,21 @@ describe('batchNotice', () => {
 
   it('no cuenta lo que sigue leyéndose ni lo ilegible', () => {
     expect(batchNotice([item('x', { status: 'reading', selectedId: null }), item('y', { status: 'error', selectedId: null })])).toBe('')
+  })
+})
+
+describe('salir del escáner', () => {
+  it('con el lote vacío sale directo', () => {
+    expect(leaveWarning([])).toBeNull()
+  })
+
+  it('con una carta o más pide confirmar y dice cuántas se pierden', () => {
+    expect(leaveWarning([item('a')])).toBe('Se descarta la carta escaneada que no has guardado.')
+    expect(leaveWarning([item('a', { quantity: 2 }), item('b')])).toContain('3 cartas')
+  })
+
+  it('una foto que todavía se analiza también cuenta', () => {
+    expect(leaveWarning([item('a', { status: 'reading', selectedId: null })])).toContain('analizando')
+    expect(leaveWarning([], 1)).toContain('analizando')
   })
 })

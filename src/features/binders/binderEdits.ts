@@ -12,6 +12,9 @@ export type BinderCardPatch = {
   grade?: string | null
   cert_number?: string | null
   graded_value_mxn?: number | null
+  notes?: string | null
+  /** Otra carpeta de la misma persona. */
+  binder_id?: string
 }
 
 function failure(error: { message: string; code?: string }): Error {

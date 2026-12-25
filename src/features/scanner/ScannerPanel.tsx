@@ -5,7 +5,8 @@ import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../cont
 import { usePreferences } from '../../context/PreferencesContext'
 import { formatDisplayAmount, type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
-import { SECONDARY_BUTTON } from '../../lib/formStyles'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { PaidField } from '../binders/PaidField'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { supabase } from '../../lib/supabase'
@@ -29,6 +30,7 @@ import {
   batchTotal,
   chooseCard,
   forgetScanBatch,
+  leaveWarning,
   lastScanGroup,
   paidOf,
   paidText,
@@ -118,6 +120,7 @@ export function ScannerPanel({
   /** La bandeja empieza cerrada: abierta tapa la parte baja del visor. */
   const [trayOpen, setTrayOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const page = activeScanMode(mode, { ready: planReady, pro }) === 'page'
   const tunedForPage = useRef(false)
@@ -139,6 +142,7 @@ export function ScannerPanel({
   const lotNotice = batchNotice(items)
   /** En el visor espera a que terminen las lecturas, para no contar a medias. */
   const cameraNotice = notice || (showLot && jobs.pending === 0 ? lotNotice : '')
+  const warning = leaveWarning(items, jobs.pending)
   const lastGroup = lastScanGroup(items)
   const lastGroupId = lastGroup?.id
   /** En una página, las cartas reemplazan a la foto cuando termina la lectura. */
@@ -711,6 +715,12 @@ export function ScannerPanel({
     }
   }
 
+  function leave() {
+    forgetScanBatch()
+    void keepOnlyPhotos([])
+    onClose()
+  }
+
   if (screen === 'review') {
     return (
       <div className="fixed inset-0 z-50 overflow-y-auto bg-ink text-paper">
@@ -722,7 +732,7 @@ export function ScannerPanel({
             <h1 className="font-display text-2xl tracking-wide uppercase">Revisar lote</h1>
           </header>
           <div className="mt-3">
-            <ActiveBinderBar placement="sheet" />
+            <ActiveBinderBar />
           </div>
           {jobs.pending > 0 ? (
             <p className="sticky top-2 z-10 mt-3 flex items-center gap-2 rounded-2xl border border-line bg-surface px-3 py-2.5 text-sm" role="status" data-scan-pending>
@@ -743,7 +753,7 @@ export function ScannerPanel({
             </button>
           ) : null}
           {resolved.length === 0 ? (
-            <p className="mt-6 font-mono text-sm text-muted">No hay cartas listas para agregar.</p>
+            <p className="mt-6 text-sm text-muted">No hay cartas listas para agregar.</p>
           ) : (
             <ul className="mt-4 flex flex-1 flex-col gap-3">
               {resolved.map((item) => (
@@ -774,12 +784,12 @@ export function ScannerPanel({
             </ul>
           )}
           {notice ? (
-            <p className="mt-3 font-mono text-xs text-alert" role="alert">
+            <p className="mt-3 rounded-2xl border border-alert/50 bg-surface px-3 py-2.5 text-sm text-alert" role="alert">
               {notice}
             </p>
           ) : null}
           {lotNotice ? (
-            <p className="mt-3 font-mono text-xs text-alert" role="status" data-lot-notice>
+            <p className="mt-3 rounded-2xl border border-line bg-surface px-3 py-2.5 text-sm text-muted" role="status" data-lot-notice>
               {lotNotice}
             </p>
           ) : null}
@@ -787,7 +797,7 @@ export function ScannerPanel({
             type="button"
             disabled={saving || batchCount < 1}
             onClick={() => void saveBatch()}
-            className="mt-4 bg-lime px-4 py-3 font-display text-lg tracking-wide text-accent-fg uppercase disabled:bg-white/10 disabled:text-white/40"
+            className={`${PRIMARY_BUTTON} mt-4 min-h-12 text-base`}
           >
             {saving ? 'Agregando…' : session ? `Agregar ${batchCount} ${batchCount === 1 ? 'carta' : 'cartas'} a mi carpeta` : 'Inicia sesión para guardar'}
           </button>
@@ -819,7 +829,7 @@ export function ScannerPanel({
               <span className="rounded-full bg-lime px-2 py-0.5 font-medium text-accent-fg">Usar Página</span>
             </button>
           ) : cameraNotice ? (
-            <p className="rounded-2xl bg-black/70 px-3 py-1 text-[#ffb4a4]" role="alert">
+            <p className={`rounded-2xl bg-black/70 px-3 py-1 ${notice ? 'text-[#ffb4a4]' : 'text-white'}`} role={notice ? 'alert' : 'status'}>
               {cameraNotice}
             </p>
           ) : (
@@ -872,11 +882,7 @@ export function ScannerPanel({
       <header className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button
           type="button"
-          onClick={() => {
-            forgetScanBatch()
-            void keepOnlyPhotos([])
-            onClose()
-          }}
+          onClick={() => (warning ? setLeaving(true) : leave())}
           className="grid h-10 w-10 place-items-center rounded-full bg-black/45 text-xl" aria-label="Salir del escáner">
           ←
         </button>
@@ -1024,6 +1030,11 @@ export function ScannerPanel({
       </div>
 
       {detailModal}
+      {leaving && warning ? (
+        <ConfirmDialog title="¿Salir del escáner?" confirmLabel="Descartar y salir" cancelLabel="Seguir aquí" danger onConfirm={leave} onClose={() => setLeaving(false)}>
+          {warning}
+        </ConfirmDialog>
+      ) : null}
     </div>
   )
 }
@@ -1163,11 +1174,7 @@ function ScanDetail({
           </figure>
         </div>
         {item.message ? <p className="mt-3 font-mono text-xs text-muted">{item.message}</p> : null}
-        <p className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted">
-          <span>
-            Sello leído: {item.read?.stamp ?? 'null'}
-            {hit?.setId ? ` · ${hit.setId}` : ''}
-          </span>
+        <p className="mt-3">
           <LanguageBadge language={item.language} />
         </p>
         <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Resultados alternativos</p>
@@ -1195,7 +1202,7 @@ function ScanDetail({
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => setSearching(true)} className="mt-4 w-full border border-line py-2 font-display tracking-wide uppercase">
+        <button type="button" onClick={() => setSearching(true)} className={`${SECONDARY_BUTTON} mt-4 w-full`}>
           Buscar manualmente
         </button>
       </div>
@@ -1221,6 +1228,8 @@ function useVisibleArea(active: boolean): { top: number; height: number } | null
   return area
 }
 
+const REVIEW_FIELD = `${CONTROL} h-10`
+
 function ReviewRow({
   item,
   fx,
@@ -1241,8 +1250,8 @@ function ReviewRow({
   const number = printedNumber(item.read, hit)
   const canSwitch = item.confidence === 'review' || item.candidates.length > 1
   return (
-    <li className="relative border border-line p-3">
-      <button type="button" onClick={onRemove} className="absolute top-2 right-2 px-1 text-lg leading-none text-muted" aria-label="Quitar del lote">
+    <li className="relative rounded-2xl border border-line bg-surface p-3">
+      <button type="button" onClick={onRemove} className="absolute top-1 right-1 grid h-9 w-9 place-items-center rounded-full text-lg leading-none text-muted hover:text-paper" aria-label="Quitar del lote">
         ×
       </button>
       <div className="flex gap-3 pr-6">
@@ -1251,7 +1260,7 @@ function ReviewRow({
           fallbackSrc={hit?.imageFallbackUrl ?? item.previewUrl}
           name={name}
           number={number}
-          className="h-20 w-14 object-cover"
+          className="h-20 w-14 rounded-md object-cover"
           lang={item.language}
           imageMarket={hit?.imageMarket}
         />
@@ -1260,7 +1269,7 @@ function ReviewRow({
           <p className="font-mono text-xs text-muted">{[number, hit?.setName].filter(Boolean).join(' · ') || item.message || 'Sin coincidencia'}</p>
           <LanguageBadge language={item.language} />
           {item.confidence === 'review' && item.status === 'ready' ? (
-            <button type="button" onClick={onChangeCard} className="mt-1 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">
+            <button type="button" onClick={onChangeCard} className="mt-1 ml-1.5 inline-block rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] text-black">
               Revisar
             </button>
           ) : null}
@@ -1269,7 +1278,7 @@ function ReviewRow({
       {item.selectedId ? (
         <>
           <div className="mt-3 grid grid-cols-2 gap-2">
-            <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
+            <label className="text-xs text-muted">
               Idioma
               <select
                 value={item.language}
@@ -1277,19 +1286,19 @@ function ReviewRow({
                   const next = event.target.value
                   onChange({ language: next === 'EN' || next === 'JP' ? next : 'ES-LATAM' })
                 }}
-                className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
+                className={REVIEW_FIELD}
               >
                 <option value="ES-LATAM">ES-LATAM</option>
                 <option value="EN">EN</option>
                 <option value="JP">JP</option>
               </select>
             </label>
-            <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
+            <label className="text-xs text-muted">
               Condición
               <select
                 value={item.condition}
                 onChange={(event) => onChange({ condition: event.target.value as CardCondition })}
-                className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
+                className={REVIEW_FIELD}
               >
                 {CONDITIONS.map((condition) => (
                   <option key={condition} value={condition}>
@@ -1298,7 +1307,7 @@ function ReviewRow({
                 ))}
               </select>
             </label>
-            <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
+            <label className="text-xs text-muted">
               Variante
               <select
                 value={item.variant}
@@ -1306,7 +1315,7 @@ function ReviewRow({
                   const next = item.variants.find((variant) => variant.id === event.target.value)
                   onChange({ variant: event.target.value, priceMxn: next?.priceMxn ?? null })
                 }}
-                className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
+                className={REVIEW_FIELD}
               >
                 {item.variants.map((variant) => (
                   <option key={variant.id} value={variant.id}>
@@ -1315,14 +1324,14 @@ function ReviewRow({
                 ))}
               </select>
             </label>
-            <label className="font-mono text-[10px] tracking-wide text-muted uppercase">
+            <label className="text-xs text-muted">
               Cantidad
               <input
                 type="number"
                 min={1}
                 value={item.quantity}
                 onChange={(event) => onChange({ quantity: Math.max(1, Number(event.target.value) || 1) })}
-                className="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper"
+                className={REVIEW_FIELD}
               />
             </label>
             <div className="col-span-2">
@@ -1332,16 +1341,16 @@ function ReviewRow({
                 onToday={() => onChange({ paid: '', paidToday: true })}
                 todayMxn={todayPrice(item, fx)}
                 perCopy={item.quantity > 1}
-                inputClassName="mt-1 w-full border border-line bg-ink px-2 py-1 text-sm text-paper tabular-nums"
+                inputClassName={`${REVIEW_FIELD} tabular-nums`}
               />
             </div>
           </div>
           <div className="mt-3 flex items-center gap-4">
-            <button type="button" onClick={onOpen} className="font-mono text-xs text-lime">
+            <button type="button" onClick={onOpen} className="min-h-9 text-sm text-accent-text hover:underline">
               Abrir ficha
             </button>
             {canSwitch ? (
-              <button type="button" onClick={onChangeCard} className="font-mono text-xs text-paper">
+              <button type="button" onClick={onChangeCard} className="min-h-9 text-sm text-paper hover:underline">
                 Cambiar
               </button>
             ) : null}

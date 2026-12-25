@@ -3,12 +3,14 @@ import { useSyncExternalStore } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { sameSlab, type GradingCompany } from '../lib/grading'
 import { patchBinderCard } from '../features/binders/binderEdits'
+import { cleanNote, forgetLocalNote, joinNotes, readLocalNotes } from '../features/binders/binderNotes'
 import { mergePaid } from '../features/binders/paidPrice'
 import {
   addBinderCard,
   createBinder,
   deleteBinder,
   listBinderCards,
+  listCardNotes,
   listMyBinders,
   removeBinderCard,
   renameBinder,
@@ -90,6 +92,7 @@ async function loadCards(binderId: string, background = false) {
     const cards = await listBinderCards(binderId)
     if (token !== cardsToken) return
     commit({ cards, cardsReady: true, cardsFailed: false, activeId: binderId, error: null })
+    void uploadLocalNotes(cards)
   } catch (reason: unknown) {
     if (token !== cardsToken) return
     if (background && snapshot.cardsReady) {
@@ -97,6 +100,44 @@ async function loadCards(binderId: string, background = false) {
       return
     }
     commit({ cards: [], cardsReady: true, cardsFailed: true, error: message(reason, 'No pude abrir la carpeta.') })
+  }
+}
+
+/** Filas con una nota que ya se está subiendo, o que no aparecieron en la cuenta. */
+const settledNotes = new Set<string>()
+
+/**
+ * Pasa a la cuenta las notas que quedaron en este navegador, también las de carpetas que no ha abierto: cerrar
+ * sesión borra las locales. Cada copia local se quita solo cuando ya se guardó.
+ */
+async function uploadLocalNotes(cards: BinderCardRow[]) {
+  const ids = Object.keys(readLocalNotes()).filter((id) => !settledNotes.has(id))
+  if (ids.length === 0) return
+  for (const id of ids) settledNotes.add(id)
+  const saved = new Map(cards.map((card) => [card.id, card.notes ?? null]))
+  const elsewhere = ids.filter((id) => !saved.has(id))
+  if (elsewhere.length > 0) {
+    try {
+      for (const [id, notes] of await listCardNotes(elsewhere)) saved.set(id, notes)
+    } catch {
+      for (const id of elsewhere) settledNotes.delete(id)
+    }
+  }
+  for (const id of ids) {
+    // Se lee otra vez: mientras subían las anteriores pudo editar esta.
+    const local = readLocalNotes()[id]
+    if (!local || !saved.has(id) || rowEdits.has(id)) continue
+    const row = snapshot.cards.find((card) => card.id === id)
+    const before = row ? (row.notes ?? null) : (saved.get(id) ?? null)
+    const notes = joinNotes(before, local)
+    if (notes == null) continue
+    try {
+      if (notes !== before) await editRow(id, (card) => ({ ...card, notes }), () => patchBinderCard(id, { notes }))
+      forgetLocalNote(id)
+    } catch {
+      // Sigue en este navegador y se intenta de nuevo en la siguiente lectura.
+      settledNotes.delete(id)
+    }
   }
 }
 
@@ -199,23 +240,19 @@ export function useActiveBinder() {
   return { ...current, active }
 }
 
-/** Copias de la variante base si se conoce; `normal` es el valor de los registros viejos. */
+/**
+ * Copias sin gradear que cuenta y cambia el control rápido. Una gradeada vale distinto y es única: solo se toca
+ * desde la carpeta. Se prefiere la variante base si se conoce; `normal` es el valor de los registros viejos.
+ */
 export function stackForCard(cards: BinderCardRow[], cardId: string, baseVariant?: string | null): BinderCardRow | null {
+  const raw = cards.filter((card) => card.card_id === cardId && !card.grading_company && !card.grade)
   if (baseVariant) {
-    const rows = cards.filter(
-      (card) => card.card_id === cardId && (card.variant === baseVariant || card.variant === 'normal'),
-    )
+    const rows = raw.filter((card) => card.variant === baseVariant || card.variant === 'normal')
     return rows.find((card) => card.condition === 'NM') ?? rows[0] ?? null
   }
   return (
-    cards.find(
-      (card) =>
-        card.card_id === cardId &&
-        card.variant === 'normal' &&
-        card.language === 'ES-LATAM' &&
-        card.condition === 'NM',
-    ) ??
-    cards.find((card) => card.card_id === cardId) ??
+    raw.find((card) => card.variant === 'normal' && card.language === 'ES-LATAM' && card.condition === 'NM') ??
+    raw[0] ??
     null
   )
 }
@@ -360,6 +397,14 @@ export async function changeCardQuantity(rowId: string, quantity: number) {
   else await editRow(rowId, (row) => ({ ...row, quantity }), () => patchBinderCard(rowId, { quantity }))
 }
 
+/** Cambia la fila de carpeta: conserva certificación, costo, notas y cantidad porque sigue siendo la misma. */
+export async function moveBinderCard(rowId: string, binderId: string) {
+  if (!snapshot.binders.some((binder) => binder.id === binderId)) throw new Error('No encontré esa carpeta.')
+  await editRow(rowId, () => null, () => patchBinderCard(rowId, { binder_id: binderId }))
+  // La abrió mientras se guardaba: la lectura pudo llegar antes que la carta.
+  if (snapshot.activeId === binderId) await loadCards(binderId, true)
+}
+
 export async function saveCardPaid(rowId: string, pricePaidMxn: number | null) {
   await editRow(rowId, (row) => ({ ...row, price_paid_mxn: pricePaidMxn }), () => patchBinderCard(rowId, { price_paid_mxn: pricePaidMxn }))
 }
@@ -477,20 +522,20 @@ export async function addDefaultCopy(cardId: string, language: CardLanguage = 'E
   })
 }
 
-export async function saveBinderCard(
-  rowId: string,
-  patch: {
-    language: CardLanguage
-    condition: CardCondition
-    variant: string
-    quantity: number
-    pricePaidMxn: number | null
-    gradingCompany: GradingCompany | null
-    grade: string | null
-    certNumber: string | null
-    gradedValueMxn: number | null
-  },
-) {
+export type BinderCardDraft = {
+  language: CardLanguage
+  condition: CardCondition
+  variant: string
+  quantity: number
+  pricePaidMxn: number | null
+  gradingCompany: GradingCompany | null
+  grade: string | null
+  certNumber: string | null
+  gradedValueMxn: number | null
+  notes: string
+}
+
+export async function saveBinderCard(rowId: string, patch: BinderCardDraft) {
   if (patch.quantity < 1) {
     await changeCardQuantity(rowId, 0)
     return
@@ -505,8 +550,10 @@ export async function saveBinderCard(
     grade: patch.gradingCompany ? patch.grade : null,
     cert_number: patch.certNumber,
     graded_value_mxn: patch.gradedValueMxn,
+    notes: cleanNote(patch.notes),
   }
   await editRow(rowId, (row) => ({ ...row, ...fields }), () => patchBinderCard(rowId, fields))
+  forgetLocalNote(rowId)
 }
 
 export async function renameActiveBinder(id: string, name: string) {

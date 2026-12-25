@@ -101,6 +101,14 @@ export function batchNotice(items: ScanItem[]): string {
   return `${lot}, ${doubtful} por revisar. ${doubtful === 1 ? 'Compruébala' : 'Compruébalas'} antes de guardar.`
 }
 
+/** Qué se pierde al salir del escáner; null si no hay nada y se puede salir directo. */
+export function leaveWarning(items: ScanItem[], pending = 0): string | null {
+  if (items.length === 0 && pending === 0) return null
+  const { cards } = batchCounts(items)
+  if (cards === 0) return 'Se descartan las fotos que se están analizando.'
+  return cards === 1 ? 'Se descarta la carta escaneada que no has guardado.' : `Se descartan las ${cards} cartas escaneadas que no has guardado.`
+}
+
 /** El último disparo que sigue en el lote. */
 export function lastScanGroup(items: ScanItem[]): { id: string; fromPage: boolean } | null {
   const last = [...items].reverse().find((item) => item.scanGroupId)

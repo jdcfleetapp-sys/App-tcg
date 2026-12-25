@@ -33,6 +33,8 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
   const variantKey = cards.map((card) => `${card.card_id}:${card.variant}`).join('|')
   const cardsRef = useRef(cards)
   cardsRef.current = cards
+  /** Cartas que ya se ven: al mover, quitar o editar una no se tapa la carpeta para volver a leer las demás. */
+  const loadedRef = useRef(new Set<string>())
 
   useEffect(() => {
     let active = true
@@ -57,7 +59,7 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
       return
     }
 
-    setLoading(true)
+    if (cardIds.some((id) => !loadedRef.current.has(id))) setLoading(true)
     setRefreshing(false)
     setError(null)
 
@@ -69,6 +71,7 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
         setIdentities(state.identities)
         setVariants(state.variants)
         setFx(state.fx)
+        loadedRef.current = new Set(cardIds)
         setLoading(false)
         requestPriceRefresh(cardIds.filter((id) => isStalePrice(state.cache.get(id))))
 

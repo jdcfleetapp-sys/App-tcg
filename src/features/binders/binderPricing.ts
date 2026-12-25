@@ -56,6 +56,9 @@ export type PricedBinderLine = {
   grade: string | null
   certNumber: string | null
   gradedValueMxn: number | null
+  /** Gradeada sin valor anotado: su precio es el de la carta sin gradear. */
+  gradedAsRaw: boolean
+  notes: string | null
   intercambio: number | null
   efectivo: number | null
 }
@@ -132,6 +135,21 @@ export function unpricedNote(count: number): string {
     : `${count} cartas sin precio de referencia excluidas del rendimiento.`
 }
 
+export function progressLabel(copies: number, cards: number): string {
+  return `${copiesLabel(copies)} · ${cards} ${cards === 1 ? 'carta' : 'cartas'}`
+}
+
+export function copiesLabel(copies: number): string {
+  return `${copies} ${copies === 1 ? 'copia' : 'copias'}`
+}
+
+/** Aviso de una gradeada sin valor propio; null si no hace falta. En una carpeta ajena no dice qué anotó su dueño. */
+export function gradedNotice(line: Pick<PricedBinderLine, 'gradedAsRaw' | 'intercambio'>, own: boolean): string | null {
+  if (!line.gradedAsRaw) return null
+  if (line.intercambio == null) return own ? 'Sin precio de gradeada' : null
+  return own ? 'Sin precio de gradeada — valuada como raw' : 'Valuada como raw'
+}
+
 /** Las de mayor valor total, contando todas las copias. */
 export function topBinderLines(lines: PricedBinderLine[], limit = 5): PricedBinderLine[] {
   return lines
@@ -194,7 +212,7 @@ export function lineFrom(
     condition,
     language,
   })
-  const graded = card.grading_company && card.graded_value_mxn != null ? card.graded_value_mxn : null
+  const graded = card.grading_company ? positivePrice(card.graded_value_mxn) : null
   const intercambio = positivePrice(graded ?? quote.intercambio)
   const efectivo = intercambio == null ? null : graded == null ? quote.efectivo : Math.round(graded * 0.85)
   return {
@@ -214,6 +232,8 @@ export function lineFrom(
     grade: card.grade,
     certNumber: card.cert_number,
     gradedValueMxn: card.graded_value_mxn,
+    gradedAsRaw: card.grading_company != null && graded == null,
+    notes: card.notes ?? null,
     intercambio,
     efectivo,
   }

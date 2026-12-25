@@ -2,6 +2,20 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Bloque 2 de la auditoría QA: carpetas, gradeadas y escáner
+
+- **Bloque:** Carpetas, Explorar, Escáner, base de datos, docs.
+- **Resumen:**
+  - **Control rápido (P1-05):** en Explorar solo cuenta y cambia copias sin gradear. Con solo una PSA 10 guardada, el `+` crea una copia raw aparte.
+  - **Progreso (P2-03):** `233 copias · 146 cartas`, con singular y plural. Las tarjetas de carpeta también dicen `copias`.
+  - **Mover y Quitar (P2-04):** en el menú de cada carta. Mover cambia la carpeta de la misma fila, así que conserva certificación, costo, notas y cantidad. Quitar pide confirmación. La carpeta ya no regresa a Resumen al cambiar sus cartas.
+  - **Notas (P2-05):** se guardan en la cuenta, en `binder_cards.notes` (migración `035`): cada nota es de una carta, no de la carpeta. Las que estaban en el navegador suben solas, también las de carpetas sin abrir, y se unen a la de la cuenta si ya había una. La copia local se borra solo después de guardarse. No salen en carpetas públicas.
+  - **Gradeadas sin valor (P2-06):** dicen `Sin precio de gradeada — valuada como raw`, con un acceso para anotar el valor. Un valor de 0 cuenta como sin valor.
+  - **Salir del escáner (P2-07):** `←` pide confirmar si hay cartas en el lote o fotos en análisis.
+  - **Revisar lote (P2-08, P3-05, P3-06):** sin la línea `Sello leído`; el aviso del lote es neutro; tarjetas, campos y botones usan los estilos comunes en Claro y Oscuro.
+  - **Nueva carpeta (P3-11):** se cierra con `Escape`, salvo mientras se crea.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `src/components/ConfirmDialog.tsx`, `src/context/activeBinder.tsx`, `src/features/binders/ActiveBinderBar.tsx`, `src/features/binders/BinderBody.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/binders/CardActions.tsx`, `src/features/binders/CreateBinderModal.tsx`, `src/features/binders/TopCards.tsx`, `src/features/binders/activeBinder.test.ts`, `src/features/binders/binderEdits.ts`, `src/features/binders/binderNotes.ts`, `src/features/binders/binderPricing.ts`, `src/features/binders/gradedAndProgress.test.ts`, `src/features/binders/paidPrivacy.test.ts`, `src/features/binders/useBinderQuotes.ts`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/scanBatch.test.ts`, `src/features/scanner/scanBatch.ts`, `src/lib/storage.ts`, `src/services/binders.ts`, `supabase/migrations/035_binder_card_notes.sql`.
+
 ## 2026-12-25 — Bloque 1 de la auditoría QA: precios, búsqueda y catálogo
 
 - **Bloque:** Explorar, Carpetas, Escáner, Mercado, precios, scripts, docs.

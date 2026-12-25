@@ -2,6 +2,7 @@ import { Check, FolderOpen, Share2, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   changeCardQuantity,
+  moveBinderCard,
   reloadActiveBinder,
   removeActiveBinder,
   renameActiveBinder,
@@ -31,6 +32,7 @@ import {
 } from './folderPreviewCache'
 import {
   loadBinderQuoteState,
+  copiesLabel,
   needsPrice,
   priceBinderCards,
   refreshMissingBinderPrices,
@@ -157,6 +159,7 @@ export function BindersPanel({
       {opened ? (
         <OpenedBinder
           binder={opened}
+          folders={store.binders.filter((binder) => binder.id !== opened.id)}
           cardsReady={store.activeId === opened.id && store.cardsReady}
           cards={store.activeId === opened.id ? store.cards : []}
           onOpenCard={onOpenCard}
@@ -354,7 +357,7 @@ function FolderCard({
         {ready && preview ? (
           <>
             <p className="mt-3 font-display text-2xl leading-none font-bold tracking-tight tabular-nums">{money(preview.value)}</p>
-            <p className="mt-1.5 text-sm text-muted tabular-nums">{preview.quantity} cartas</p>
+            <p className="mt-1.5 text-sm text-muted tabular-nums">{copiesLabel(preview.quantity)}</p>
           </>
         ) : (
           <>
@@ -505,6 +508,7 @@ async function loadFolderPreviews(
 
 function OpenedBinder({
   binder,
+  folders,
   cards,
   cardsReady,
   onOpenCard,
@@ -514,6 +518,8 @@ function OpenedBinder({
   onDeleted,
 }: {
   binder: BinderRow
+  /** Las demás carpetas, para mover cartas. */
+  folders: BinderRow[]
   cards: ReturnType<typeof useActiveBinder>['cards']
   cardsReady: boolean
   onOpenCard?: (preview: CardPreview) => void
@@ -594,6 +600,9 @@ function OpenedBinder({
           onSave={async (id, patch) => {
             await saveBinderCard(id, patch)
           }}
+          folders={folders}
+          onMove={moveBinderCard}
+          onRemove={(id) => changeCardQuantity(id, 0)}
         />
       ) : null}
     </div>

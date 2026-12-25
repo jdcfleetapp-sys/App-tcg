@@ -83,6 +83,15 @@ export function CreateBinderModal({
     setName(suggestedSetBinderName(selected, mode, language))
   }, [selected, mode, language, nameTouched])
 
+  useEffect(() => {
+    if (!open || busy) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, busy, onClose])
+
   const shownSets = useMemo(() => {
     const next = query.trim()
       ? sets.filter((set) => matchesSearchQuery(query, [set.nameLatam, set.nameEn, set.id]))
