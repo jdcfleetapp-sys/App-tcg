@@ -2,6 +2,20 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Bloque 1 de la auditoría QA: precios, búsqueda y catálogo
+
+- **Bloque:** Explorar, Carpetas, Escáner, Mercado, precios, scripts, docs.
+- **Resumen:**
+  - **Variación de carpeta (P1-01):** `src/lib/priceChange.ts` es el único cálculo. Solo suma las cartas con precio al inicio y al final del periodo, que empieza cuando al menos la mitad de la carpeta ya tenía precio. Encabezado y gráfica usan los mismos puntos y el mismo rango. Una nota dice cuántas cartas se comparan si no son todas.
+  - **Variación de la ficha (P2-11):** encabezado y gráfica parten de los mismos puntos, con el precio de hoy al final. Con otra condición, el historial (que es NM) se escala antes de comparar.
+  - **Destacadas (P1-02):** el set se cotiza por su nombre en inglés y cada carta se actualiza al aparecer en pantalla, con el mismo EUR de Cardmarket que la ficha. Es una consulta más a TCGdex por carta sin precio de hoy.
+  - **Búsqueda (P1-03, P2-10, P2-09):** Explorar entiende `4/102`, `80/128` y `151 205`, e ignora acentos. En el buscador del Escáner va primero el nombre exacto. `matchScan.ts` no cambia.
+  - **Número impreso (P2-02):** el denominador es el oficial (`006/165`), con tres cifras donde la carta las lleva; las secretas quedan por encima (`199/165`). La meta de una colección sigue contando todas las cartas.
+  - **Textos (P3-08, P3-09):** un solo formato de dinero y porcentaje, con el signo antes del símbolo (`-MX$ 2.95`). Las energías del texto en español salen en español.
+  - **Fotos (P3-12):** los sets que TCGdex solo tiene en inglés ya no piden `/es/`.
+  - **Hueco del 22-dic (P2-12):** el trabajo diario de GitHub Actions no llegó a cargar: `4d80e14` hizo que importara el cliente web y murió con `Falta VITE_SUPABASE_URL`. Las 17 filas de ese día las escribió el uso normal de la app. El arreglo es de `4095aa7`. Ahora el trabajo reintenta fallas pasajeras, compara lo guardado con la mediana de los 7 días anteriores y falla con una anotación si es menos del 60 %. Ninguna Edge Function cambia.
+- **Archivos:** `.github/workflows/daily-price-snapshot.yml`, `docs/CHANGELOG.md`, `scripts/daily-price-snapshot.ts`, `scripts/snapshotHealth.test.ts`, `scripts/snapshotHealth.ts`, `src/features/binders/BinderBody.tsx`, `src/features/binders/portfolioChange.test.ts`, `src/features/binders/priceReads.test.ts`, `src/features/binders/useBinderQuotes.ts`, `src/features/market/ProductForm.tsx`, `src/features/market/SealedCard.tsx`, `src/features/market/listingContact.ts`, `src/features/profile/ProfileSummary.tsx`, `src/features/profile/SellerPanel.tsx`, `src/features/scanner/ScanSearch.tsx`, `src/features/search/CardImage.tsx`, `src/features/search/CardSheet.tsx`, `src/features/search/ExploreGrid.tsx`, `src/features/search/PriceDeltaPill.tsx`, `src/features/search/PriceHistoryCard.tsx`, `src/features/search/SearchPanel.tsx`, `src/features/search/cardImage.test.ts`, `src/features/search/catalogSearch.test.ts`, `src/features/search/catalogSearch.ts`, `src/features/search/exploreCache.ts`, `src/features/search/formatCardEffectText.test.ts`, `src/features/search/formatCardEffectText.ts`, `src/features/search/searchQuotes.test.ts`, `src/features/search/searchQuotes.ts`, `src/features/trade/TradeHistory.tsx`, `src/features/trade/TradePanel.tsx`, `src/lib/cardImages.ts`, `src/lib/collectorNumber.test.ts`, `src/lib/collectorNumber.ts`, `src/lib/currency.test.ts`, `src/lib/currency.ts`, `src/lib/priceChange.ts`, `src/services/priceHistory.ts`, `src/services/sets.ts`, `src/services/tcgdex.ts`.
+
 ## 2026-12-24 — Explorar: control rápido de agregar en círculo y píldora
 
 - **Bloque:** Explorar, Carpetas, docs.
