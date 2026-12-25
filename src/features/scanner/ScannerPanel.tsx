@@ -25,6 +25,7 @@ import { eachLimited } from './pageBox'
 import {
   applyTodayPrice,
   batchCounts,
+  batchNotice,
   batchTotal,
   chooseCard,
   forgetScanBatch,
@@ -111,6 +112,8 @@ export function ScannerPanel({
   const [cameraError, setCameraError] = useState('')
   const [remaining, setRemaining] = useState<number | null>(null)
   const [notice, setNotice] = useState('')
+  /** Tras leer una página, el visor muestra el total del lote hasta el siguiente aviso. */
+  const [showLot, setShowLot] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
   /** La bandeja empieza cerrada: abierta tapa la parte baja del visor. */
   const [trayOpen, setTrayOpen] = useState(false)
@@ -133,6 +136,9 @@ export function ScannerPanel({
   const pagesFull = page && jobs.pages >= MAX_PENDING_PAGES
   const shutterLocked = shutterBusy || pagesFull
   const counts = batchCounts(items)
+  const lotNotice = batchNotice(items)
+  /** En el visor espera a que terminen las lecturas, para no contar a medias. */
+  const cameraNotice = notice || (showLot && jobs.pending === 0 ? lotNotice : '')
   const lastGroup = lastScanGroup(items)
   const lastGroupId = lastGroup?.id
   /** En una página, las cartas reemplazan a la foto cuando termina la lectura. */
@@ -486,6 +492,7 @@ export function ScannerPanel({
       const shot = await shutter.shoot(PAGE_COOLDOWN_MS, async () => {
         navigator.vibrate?.(25)
         setNotice('')
+        setShowLot(false)
         const taken = await capture()
         setItems((current) => [...current, { ...blankItem(pageId, keepPhoto(pageId, taken.photo), langRef.current), ...group }])
         return taken
@@ -510,7 +517,8 @@ export function ScannerPanel({
       }
       dropPhoto(pageId)
       setItems((current) => replaceWithCards(current, pageId, found.map((entry) => entry.item)))
-      setNotice(`${found.length === 1 ? 'Encontré 1 carta' : `Encontré ${found.length} cartas`}. Compáralas con tu página antes de guardar.`)
+      setNotice('')
+      setShowLot(true)
       const settled: (SettledCard & { id: string })[] = []
       await eachLimited(found, PAGE_LOOKUPS, async ({ item, read }) => {
         try {
@@ -555,6 +563,7 @@ export function ScannerPanel({
     }
     setOfferPro(false)
     setNotice('')
+    setShowLot(false)
     setMode(next)
     saveScanMode(next)
     if (next === 'page') setAuto(false)
@@ -769,13 +778,18 @@ export function ScannerPanel({
               {notice}
             </p>
           ) : null}
+          {lotNotice ? (
+            <p className="mt-3 font-mono text-xs text-alert" role="status" data-lot-notice>
+              {lotNotice}
+            </p>
+          ) : null}
           <button
             type="button"
             disabled={saving || batchCount < 1}
             onClick={() => void saveBatch()}
             className="mt-4 bg-lime px-4 py-3 font-display text-lg tracking-wide text-accent-fg uppercase disabled:bg-white/10 disabled:text-white/40"
           >
-            {saving ? 'Agregando…' : session ? `Agregar ${batchCount} cartas a mi carpeta` : 'Inicia sesión para guardar'}
+            {saving ? 'Agregando…' : session ? `Agregar ${batchCount} ${batchCount === 1 ? 'carta' : 'cartas'} a mi carpeta` : 'Inicia sesión para guardar'}
           </button>
         </div>
         {detailModal}
@@ -804,9 +818,9 @@ export function ScannerPanel({
               Hay varias cartas en la foto
               <span className="rounded-full bg-lime px-2 py-0.5 font-medium text-accent-fg">Usar Página</span>
             </button>
-          ) : notice ? (
+          ) : cameraNotice ? (
             <p className="rounded-2xl bg-black/70 px-3 py-1 text-[#ffb4a4]" role="alert">
-              {notice}
+              {cameraNotice}
             </p>
           ) : (
             <p className="rounded-full bg-black/55 px-3 py-1 text-white/90">

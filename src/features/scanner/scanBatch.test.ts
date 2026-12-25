@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   applyTodayPrice,
   batchCounts,
+  batchNotice,
   batchTotal,
   chooseCard,
   replaceWithCards,
@@ -242,5 +243,38 @@ describe('costo pagado del lote', () => {
     expect(paidOf(played, fx)).toBeLessThan(paidOf(card!, fx) as number)
     expect(paidOf({ ...played, paidToday: false, paid: '80' }, fx)).toBe(80)
     expect(paidOf({ ...played, paidToday: false, paid: 'x' }, fx)).toBe('invalid')
+  })
+})
+
+describe('batchNotice', () => {
+  const page = (group: string, count: number, patch: Partial<ScanItem> = {}) =>
+    Array.from({ length: count }, (_, index) => item(`${group}-${index}`, { scanGroupId: group, fromPage: true, ...patch }))
+
+  it('una sola toma dice cuántas cartas encontró', () => {
+    expect(batchNotice(page('a', 1))).toBe('Encontré 1 carta. Revísala antes de guardar.')
+    expect(batchNotice(page('a', 8))).toBe('Encontré 8 cartas. Compáralas con tu página antes de guardar.')
+    expect(batchNotice([item('x', { scanGroupId: 'x', quantity: 2 })])).toBe('Encontré 2 cartas. Revísalas antes de guardar.')
+  })
+
+  it('con varias páginas dice el total del lote, no el de la última', () => {
+    const lot = [...page('a', 8), ...page('b', 8), ...page('c', 1), ...page('d', 8)]
+    expect(batchNotice(lot)).toBe('Lote con 25 cartas (4 páginas). Revísalas antes de guardar.')
+  })
+
+  it('baja al quitar cartas y sube con la cantidad, igual que el botón', () => {
+    const lot = [...page('a', 2), ...page('b', 1)]
+    expect(batchNotice(lot.slice(1))).toBe('Lote con 2 cartas (2 páginas). Revísalas antes de guardar.')
+    expect(batchNotice(lot.slice(2))).toBe('Encontré 1 carta. Revísala antes de guardar.')
+    expect(batchNotice(lot.map((entry) => ({ ...entry, quantity: 2 })))).toContain('Lote con 6 cartas')
+  })
+
+  it('menciona las dudosas y no llama página a una carta suelta', () => {
+    const lot = [...page('a', 3, { confidence: 'review' }), ...page('b', 5)]
+    expect(batchNotice(lot)).toBe('Lote con 8 cartas (2 páginas), 3 por revisar. Compruébalas antes de guardar.')
+    expect(batchNotice([...page('a', 3), item('x', { scanGroupId: 'x' })])).toBe('Lote con 4 cartas (2 tomas). Revísalas antes de guardar.')
+  })
+
+  it('no cuenta lo que sigue leyéndose ni lo ilegible', () => {
+    expect(batchNotice([item('x', { status: 'reading', selectedId: null }), item('y', { status: 'error', selectedId: null })])).toBe('')
   })
 })

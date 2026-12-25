@@ -81,6 +81,26 @@ export function batchTotal(items: ScanItem[]): number {
   return items.filter(readyToAdd).reduce((sum, item) => sum + (item.priceMxn ?? 0) * item.quantity, 0)
 }
 
+/**
+ * Aviso de «Revisar lote». Cuenta las mismas copias que el botón de guardar y solo las tomas que siguen en el lote.
+ * Vacío mientras no haya cartas listas.
+ */
+export function batchNotice(items: ScanItem[]): string {
+  const ready = items.filter(readyToAdd)
+  const cards = ready.reduce((sum, item) => sum + item.quantity, 0)
+  if (cards < 1) return ''
+  const shots = new Set(ready.map((item) => item.scanGroupId ?? item.id)).size
+  const fromPages = ready.every((item) => item.fromPage)
+  if (shots === 1) {
+    if (cards === 1) return 'Encontré 1 carta. Revísala antes de guardar.'
+    return `Encontré ${cards} cartas. ${fromPages ? 'Compáralas con tu página' : 'Revísalas'} antes de guardar.`
+  }
+  const lot = `Lote con ${cards} cartas (${shots} ${fromPages ? 'páginas' : 'tomas'})`
+  const doubtful = ready.filter((item) => item.confidence === 'review').length
+  if (doubtful === 0) return `${lot}. Revísalas antes de guardar.`
+  return `${lot}, ${doubtful} por revisar. ${doubtful === 1 ? 'Compruébala' : 'Compruébalas'} antes de guardar.`
+}
+
 /** El último disparo que sigue en el lote. */
 export function lastScanGroup(items: ScanItem[]): { id: string; fromPage: boolean } | null {
   const last = [...items].reverse().find((item) => item.scanGroupId)

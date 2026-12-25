@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Mercado: pestaña Tiendas; Escáner: el aviso de Revisar lote cuenta todo el lote
+
+- **Bloque:** Mercado, Escáner, docs.
+- **Resumen:** Mercado tiene una tercera pestaña, `Tiendas`, con las tiendas que tienen página pública. Busca por nombre, ciudad o estado; filtra por estado (con conteo, sin distinguir acentos), entrega y publicaciones activas; y ordena por más publicaciones, publicación más reciente o A–Z. No hay filtro `Verificadas` porque solo una tienda verificada tiene página. Sin migración: `listStores` lee los slugs de `profiles`, el conteo de `market_listings` y pide cada tienda a `get_store`, que decide si es pública; con muchas tiendas convendrá una sola función. La pestaña queda en la dirección (`?tab=cartas`, `?tab=tiendas`) y Atrás regresa a ella. En el escáner, el aviso de `Revisar lote` sale de las cartas del lote y no de la última página: cuenta las mismas copias que el botón, cuántas páginas y cuántas quedan por revisar, y cambia al quitar cartas.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/market/FilterToggle.tsx`, `src/features/market/MarketPanel.tsx`, `src/features/market/SealedRadarPanel.tsx`, `src/features/market/StoreCard.tsx`, `src/features/market/StoresPanel.tsx`, `src/features/market/marketSection.test.ts`, `src/features/market/marketSection.ts`, `src/features/market/storeFilters.test.ts`, `src/features/market/storeFilters.ts`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/scanBatch.test.ts`, `src/features/scanner/scanBatch.ts`, `src/services/stores.ts`.
+
 ## 2026-12-24 — Escáner: escaneos en curso siempre visibles, foto real de la cámara y números inventados que existen
 
 - **Bloque:** Escáner, docs.

@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
 import { usePreferences } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
@@ -11,7 +11,9 @@ import { activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER } from './listin
 import { ListingDetailModal } from './ListingDetailModal'
 import { PlaceFilters } from './PlaceFilters'
 import { SealedRadarPanel } from './SealedRadarPanel'
+import { StoresPanel } from './StoresPanel'
 import { useMarketIntent } from './marketIntent'
+import { searchForSection, sectionFromSearch, type MarketSection } from './marketSection'
 import { storeOptions } from './storeOptions'
 
 type ConditionFilter = CardCondition | 'graded' | 'all'
@@ -28,37 +30,67 @@ const LANGUAGE_OPTIONS: [CardLanguage | 'all', string][] = [
   ['JP', 'JP'],
 ]
 
+const SECTIONS: [MarketSection, string][] = [
+  ['sealed', 'Producto Cerrado'],
+  ['p2p', 'Cartas'],
+  ['stores', 'Tiendas'],
+]
+
+/** Deja la pestaña en la dirección, sin sumar pasos al historial, para volver a ella con Atrás. */
+function writeSection(section: MarketSection) {
+  const { pathname, search, hash } = window.location
+  if (pathname.replace(/\/+$/, '') !== '/mercado') return
+  const next = searchForSection(search, section)
+  if (next !== search) history.replaceState(history.state, '', `${pathname}${next}${hash}`)
+}
+
 /** `onSeller` lleva a Mi perfil → Vendedor: registro o panel, según la cuenta. */
 export function MarketPanel({ session, onSeller }: { session: Session | null; onSeller: () => void }) {
   const { filter, revision, published } = useMarketIntent()
   const { country } = usePreferences()
-  const [section, setSection] = useState<'p2p' | 'sealed'>(filter ? 'p2p' : 'sealed')
+  const [section, setSection] = useState<MarketSection>(
+    () => sectionFromSearch(window.location.search) ?? (filter || published === 'card' ? 'p2p' : 'sealed'),
+  )
+  /** Lo ya atendido: al volver de una tienda no se repite y manda la pestaña de la dirección. */
+  const handled = useRef({ filter, published, revision })
 
   // Llegar desde una carta o recién publicarla lleva a las cartas, no al producto cerrado.
   useEffect(() => {
+    if (handled.current.filter === filter) return
+    handled.current.filter = filter
     if (filter) setSection('p2p')
   }, [filter])
   useEffect(() => {
+    if (handled.current.published === published && handled.current.revision === revision) return
+    handled.current = { ...handled.current, published, revision }
     if (published) setSection(published === 'card' ? 'p2p' : 'sealed')
   }, [published, revision])
+
+  useEffect(() => {
+    writeSection(section)
+    // Al volver a Mercado desde otra sección la dirección llega sin pestaña: se conserva la que estaba abierta.
+    const onRoute = () => {
+      if (window.location.pathname.replace(/\/+$/, '') !== '/mercado') return
+      const next = sectionFromSearch(window.location.search)
+      if (next) setSection(next)
+      else writeSection(section)
+    }
+    window.addEventListener('popstate', onRoute)
+    return () => window.removeEventListener('popstate', onRoute)
+  }, [section])
 
   return (
     <section aria-label="Mercado" className="py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
-          {(
-            [
-              ['sealed', 'Producto Cerrado'],
-              ['p2p', 'Cartas'],
-            ] as const
-          ).map(([id, label]) => (
+        <div className="inline-flex max-w-full overflow-x-auto rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
+          {SECTIONS.map(([id, label]) => (
             <button
               key={id}
               type="button"
               role="tab"
               aria-selected={section === id}
               onClick={() => setSection(id)}
-              className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm ${
+              className={`min-h-10 touch-manipulation rounded-full px-3 py-1.5 text-sm whitespace-nowrap min-[375px]:px-4 ${
                 section === id ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
               }`}
             >
@@ -71,8 +103,10 @@ export function MarketPanel({ session, onSeller }: { session: Session | null; on
       <div className="mt-3">
         {section === 'sealed' ? (
           <SealedRadarPanel session={session} country={country} revision={revision} />
-        ) : (
+        ) : section === 'p2p' ? (
           <CardMarket country={country} onSeller={onSeller} />
+        ) : (
+          <StoresPanel revision={revision} />
         )}
       </div>
     </section>
