@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   addDefaultCopy,
@@ -303,10 +304,10 @@ function QuickCopy({
   }
 
   return (
-    <div className="absolute top-1 right-1 z-10">
+    <div className="absolute top-2 right-2 z-10 flex flex-col items-end">
       {signedIn && stack ? (
         <QuantityStepper
-          className="inline-flex items-center border border-line bg-surface"
+          overlay
           quantity={stack.quantity}
           pending={pending}
           onChange={(quantity) => void run(() => changeCardQuantity(stack.id, quantity))}
@@ -323,12 +324,12 @@ function QuickCopy({
             }
             void run(() => addDefaultCopy(cardId, language, variantId, name))
           }}
-          className="grid h-9 w-9 place-items-center bg-lime font-display text-xl leading-none text-accent-fg"
+          className="relative grid h-8 w-8 touch-manipulation place-items-center rounded-full bg-lime text-accent-fg shadow-sm ring-1 ring-black/10 transition ring-inset before:absolute before:-inset-2 hover:scale-105 active:scale-95 disabled:opacity-60 motion-reduce:transform-none"
         >
-          +
+          <Plus size={16} strokeWidth={2.25} aria-hidden="true" />
         </button>
       )}
-      {error ? <p className="mt-1 max-w-32 bg-surface px-1 font-sans text-[10px] text-alert">{error}</p> : null}
+      {error ? <p className="mt-1 max-w-32 rounded-lg bg-surface px-1.5 py-0.5 font-sans text-[10px] text-alert">{error}</p> : null}
     </div>
   )
 }

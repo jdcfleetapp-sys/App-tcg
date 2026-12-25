@@ -1,4 +1,4 @@
-import { LayoutGrid, List, MoreVertical, SlidersHorizontal } from 'lucide-react'
+import { LayoutGrid, List, Minus, MoreVertical, Plus, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { languageBadge } from '../../lib/cardLanguage'
@@ -808,37 +808,49 @@ export function BinderCardList({
   )
 }
 
+const OVERLAY_PILL =
+  'inline-flex h-8 items-center rounded-full bg-surface/95 px-0.5 text-paper shadow-sm ring-1 ring-black/10 backdrop-blur-sm dark:bg-surface/85 dark:ring-white/15'
+/** Se ve de 28 px; el área táctil invisible llega al borde de la carta. */
+const OVERLAY_BUTTON =
+  'relative grid h-7 w-7 touch-manipulation place-items-center rounded-full transition before:absolute before:inset-x-0 before:-inset-y-2 hover:bg-paper/10 active:scale-95 disabled:opacity-50 motion-reduce:transform-none'
+
 export function QuantityStepper({
   quantity,
   onChange,
   pending,
   className,
+  overlay = false,
 }: {
   quantity: number
   onChange: (quantity: number) => void
   pending?: boolean
   className?: string
+  /** Píldora de 32 px para ir encima del arte de la carta. */
+  overlay?: boolean
 }) {
+  const button = overlay
+    ? OVERLAY_BUTTON
+    : 'grid min-h-10 min-w-10 touch-manipulation place-items-center font-display text-lg leading-none'
   return (
-    <div className={className ?? 'mt-2 inline-flex min-h-9 items-center border border-line'}>
+    <div className={overlay ? OVERLAY_PILL : (className ?? 'mt-2 inline-flex min-h-9 items-center rounded-full border border-line')}>
       <button
         type="button"
         disabled={pending}
         aria-label="Quitar una copia"
         onClick={() => onChange(quantity - 1)}
-        className="grid min-h-10 min-w-10 touch-manipulation place-items-center font-display text-lg leading-none"
+        className={`${button} ${overlay ? 'before:-left-2' : ''}`}
       >
-        -
+        {overlay ? <Minus size={14} strokeWidth={2.25} aria-hidden="true" /> : '-'}
       </button>
-      <span className="min-w-6 text-center font-sans text-sm tabular-nums">{quantity}</span>
+      <span className={`text-center font-sans tabular-nums ${overlay ? 'min-w-4 text-[13px] font-semibold' : 'min-w-6 text-sm'}`}>{quantity}</span>
       <button
         type="button"
         disabled={pending}
         aria-label="Sumar una copia"
         onClick={() => onChange(quantity + 1)}
-        className="grid min-h-10 min-w-10 touch-manipulation place-items-center font-display text-lg leading-none"
+        className={`${button} ${overlay ? 'before:-right-2' : ''}`}
       >
-        +
+        {overlay ? <Plus size={14} strokeWidth={2.25} aria-hidden="true" /> : '+'}
       </button>
     </div>
   )

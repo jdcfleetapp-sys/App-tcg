@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Explorar: control rápido de agregar en círculo y píldora
+
+- **Bloque:** Explorar, Carpetas, docs.
+- **Resumen:** Solo visual. El `+` sobre el arte es un círculo lima de 32 px y, con la carta agregada, una píldora translúcida de la misma altura y 76 px de ancho (antes 106). Los dos van a 8 px de la esquina y su área táctil invisible llega al borde de la carta. El control de cantidad de la vista de lista de Carpetas también es redondeado.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/binders/BinderBody.tsx`, `src/features/search/ExploreGrid.tsx`.
+
 ## 2026-12-24 — Mercado: pestaña Tiendas; Escáner: el aviso de Revisar lote cuenta todo el lote
 
 - **Bloque:** Mercado, Escáner, docs.
