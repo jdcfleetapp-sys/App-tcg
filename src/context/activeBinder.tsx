@@ -18,6 +18,7 @@ import {
   type BinderCardRow,
   type BinderRow,
 } from '../services/binders'
+import { friendlyAuthError } from '../lib/authErrors'
 import { rememberReturnPath } from '../lib/authReturn'
 import { safeGetItem, safeRemoveItem, safeSetItem } from '../lib/storage'
 import { supabase } from '../lib/supabase'
@@ -263,7 +264,7 @@ export async function signInWithGoogle() {
     provider: 'google',
     options: { redirectTo: window.location.origin },
   })
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(friendlyAuthError(error))
 }
 
 export async function selectActiveBinder(id: string) {

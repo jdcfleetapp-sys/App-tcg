@@ -1,9 +1,22 @@
 import type { Provider } from '@supabase/supabase-js'
 import { useEffect, useId, useState, type FormEvent } from 'react'
+import { friendlyAuthError, MIN_PASSWORD } from '../lib/authErrors'
 import { rememberReturnPath } from '../lib/authReturn'
+import { publicUrl } from '../lib/publicUrl'
+import { RECOVERY_PATH } from '../lib/recoveryLink'
 import { supabase } from '../lib/supabase'
 
-type Mode = 'signin' | 'signup'
+export type AuthMode = 'signin' | 'signup' | 'recover'
+
+const COPY: Record<AuthMode, { title: string; lead: string; submit: string }> = {
+  signin: { title: 'Iniciar sesión', lead: 'Entra para guardar carpetas, cambios y publicaciones.', submit: 'Iniciar sesión' },
+  signup: { title: 'Crear cuenta', lead: 'Entra para guardar carpetas, cambios y publicaciones.', submit: 'Crear cuenta' },
+  recover: {
+    title: 'Recuperar contraseña',
+    lead: 'Escribe el correo de tu cuenta y te enviamos un enlace para crear una contraseña nueva.',
+    submit: 'Enviar enlace',
+  },
+}
 
 type ProviderId = 'google' | 'apple'
 
@@ -15,9 +28,9 @@ const PROVIDERS: { id: ProviderId; label: string; enabled: boolean }[] = [
 ]
 const VISIBLE_PROVIDERS = PROVIDERS.filter((provider) => provider.enabled)
 
-export function AuthModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AuthModal({ initialMode = 'signin', onClose }: { initialMode?: AuthMode; onClose: () => void }) {
   const titleId = useId()
-  const [mode, setMode] = useState<Mode>('signin')
+  const [mode, setMode] = useState(initialMode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -25,15 +38,19 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (!open) return
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [onClose, open])
+  }, [onClose])
 
-  if (!open) return null
+  function changeMode(next: AuthMode) {
+    setMode(next)
+    setPassword('')
+    setError(null)
+    setNotice(null)
+  }
 
   async function submitEmail(event: FormEvent) {
     event.preventDefault()
@@ -42,10 +59,17 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
     setNotice(null)
     const trimmed = email.trim()
     try {
+      if (mode === 'recover') {
+        const { error: authError } = await supabase.auth.resetPasswordForEmail(trimmed, { redirectTo: publicUrl(RECOVERY_PATH) })
+        if (authError) setError(friendlyAuthError(authError))
+        // No dice si la cuenta existe: cualquiera podría probar correos ajenos.
+        else setNotice(`Si ${trimmed} tiene cuenta, en unos minutos recibirá un enlace. Ábrelo en este mismo navegador y revisa también la carpeta de spam.`)
+        return
+      }
       if (mode === 'signin') {
         const { error: authError } = await supabase.auth.signInWithPassword({ email: trimmed, password })
         if (authError) {
-          setError(friendlyAuthError(authError.message))
+          setError(friendlyAuthError(authError))
           return
         }
         onClose()
@@ -57,7 +81,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
         options: { emailRedirectTo: window.location.origin },
       })
       if (authError) {
-        setError(friendlyAuthError(authError.message))
+        setError(friendlyAuthError(authError))
         return
       }
       if (!data.session) {
@@ -66,6 +90,8 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
         return
       }
       onClose()
+    } catch (reason) {
+      setError(friendlyAuthError(reason))
     } finally {
       setBusy(false)
     }
@@ -80,7 +106,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
       options: { redirectTo: window.location.origin, skipBrowserRedirect: true },
     })
     if (authError || !data.url) {
-      setError(friendlyAuthError(authError?.message ?? 'No pude iniciar sesión.', label))
+      setError(friendlyAuthError(authError, label))
       setBusy(false)
       return
     }
@@ -88,7 +114,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
       const probe = await fetch(data.url, { redirect: 'manual' })
       if (probe.status >= 400) {
         const body = (await probe.json().catch(() => null)) as { msg?: string; error_code?: string } | null
-        setError(friendlyAuthError(body?.msg || body?.error_code || 'No pude abrir ese proveedor.', label))
+        setError(friendlyAuthError({ code: body?.error_code, message: body?.msg, status: probe.status }, label))
         setBusy(false)
         return
       }
@@ -102,7 +128,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
   }
 
   return (
-    <div className="fixed inset-0 z-[90] grid place-items-center bg-black/60 px-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[90] grid place-items-center overflow-y-auto bg-black/60 p-4" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -113,9 +139,9 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id={titleId} className="font-display text-2xl leading-none font-bold tracking-tight">
-              {mode === 'signin' ? 'Iniciar sesión' : 'Crear cuenta'}
+              {COPY[mode].title}
             </h2>
-            <p className="mt-2 text-sm text-muted">Entra para guardar carpetas, cambios y publicaciones.</p>
+            <p className="mt-2 text-sm text-muted">{COPY[mode].lead}</p>
           </div>
           <button type="button" onClick={onClose} className="text-sm text-muted" aria-label="Cerrar">
             Cerrar
@@ -135,98 +161,90 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
               className="mt-1 w-full rounded-lg border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
             />
           </label>
-          <label className="mt-3 block text-sm text-muted" htmlFor="auth-password">
-            Contraseña
-            <input
-              id="auth-password"
-              type="password"
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              required
-              minLength={6}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
-            />
-          </label>
+          {mode === 'recover' ? null : (
+            <label className="mt-3 block text-sm text-muted" htmlFor="auth-password">
+              Contraseña
+              <input
+                id="auth-password"
+                type="password"
+                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                required
+                minLength={MIN_PASSWORD}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+              />
+            </label>
+          )}
+          {mode === 'signin' ? (
+            <button type="button" onClick={() => changeMode('recover')} className="mt-1 min-h-10 text-sm text-accent-text hover:underline">
+              ¿Olvidaste tu contraseña?
+            </button>
+          ) : null}
           {error ? (
             <p className="mt-3 text-sm text-alert" role="alert">
               {error}
             </p>
           ) : null}
-          {notice ? <p className="mt-3 text-sm text-paper">{notice}</p> : null}
+          {notice ? (
+            <p role="status" className="mt-3 rounded-xl border border-line bg-surface p-3 text-sm break-words text-paper">
+              {notice}
+            </p>
+          ) : null}
           <button
             type="submit"
             disabled={busy}
             className="mt-4 w-full rounded-full bg-lime py-2.5 font-display font-bold tracking-tight text-accent-fg disabled:opacity-60"
           >
-            {busy ? 'Espera…' : mode === 'signin' ? 'Iniciar sesión' : 'Crear cuenta'}
+            {busy ? 'Espera…' : mode === 'recover' && notice ? 'Enviar otra vez' : COPY[mode].submit}
           </button>
         </form>
 
         <button
           type="button"
-          className="mt-3 text-sm text-muted"
-          onClick={() => {
-            setMode((current) => (current === 'signin' ? 'signup' : 'signin'))
-            setError(null)
-            setNotice(null)
-          }}
+          className="mt-2 min-h-10 text-sm text-muted hover:text-paper"
+          onClick={() => changeMode(mode === 'signin' ? 'signup' : 'signin')}
         >
-          {mode === 'signin' ? '¿No tienes cuenta? Crear cuenta' : '¿Ya tienes cuenta? Iniciar sesión'}
+          {mode === 'signin' ? '¿No tienes cuenta? Crear cuenta' : mode === 'signup' ? '¿Ya tienes cuenta? Iniciar sesión' : 'Volver a iniciar sesión'}
         </button>
 
-        <div className="mt-5 flex items-center gap-3 text-[11px] tracking-wide text-muted uppercase">
-          <span className="h-px flex-1 bg-line" />
-          o continúa con
-          <span className="h-px flex-1 bg-line" />
-        </div>
-        <div className="mt-3 grid gap-2">
-          {VISIBLE_PROVIDERS.map((provider) => (
-            <button
-              key={provider.id}
-              type="button"
-              disabled={busy}
-              onClick={() => void signInProvider(provider.id, provider.label)}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-60"
-            >
-              <ProviderMark id={provider.id} />
-              {provider.label}
-            </button>
-          ))}
-        </div>
-        <p className="mt-4 text-xs leading-5 text-muted">
-          Al continuar, aceptas los{' '}
-          <a href="/terminos" className="text-accent-text hover:underline">
-            Términos y Condiciones
-          </a>{' '}
-          y el{' '}
-          <a href="/privacidad" className="text-accent-text hover:underline">
-            Aviso de Privacidad
-          </a>{' '}
-          de Kardexia.
-        </p>
+        {mode === 'recover' ? null : (
+          <>
+            <div className="mt-3 flex items-center gap-3 text-[11px] tracking-wide text-muted uppercase">
+              <span className="h-px flex-1 bg-line" />
+              o continúa con
+              <span className="h-px flex-1 bg-line" />
+            </div>
+            <div className="mt-3 grid gap-2">
+              {VISIBLE_PROVIDERS.map((provider) => (
+                <button
+                  key={provider.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void signInProvider(provider.id, provider.label)}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-60"
+                >
+                  <ProviderMark id={provider.id} />
+                  {provider.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-4 text-xs leading-5 text-muted">
+              Al continuar, aceptas los{' '}
+              <a href="/terminos" className="text-accent-text hover:underline">
+                Términos y Condiciones
+              </a>{' '}
+              y el{' '}
+              <a href="/privacidad" className="text-accent-text hover:underline">
+                Aviso de Privacidad
+              </a>{' '}
+              de Kardexia.
+            </p>
+          </>
+        )}
       </div>
     </div>
   )
-}
-
-function friendlyAuthError(message: string, provider?: string): string {
-  const text = message.toLowerCase()
-  if (
-    text.includes('provider is not enabled') ||
-    text.includes('unsupported provider') ||
-    text.includes('not enabled') ||
-    text.includes('validation_failed')
-  ) {
-    const name = provider ?? 'Ese proveedor'
-    return `${name} todavía no está habilitado en Kardexia. Entra con correo o con Google.`
-  }
-  if (text.includes('invalid login') || text.includes('invalid credentials')) return 'Correo o contraseña incorrectos.'
-  if (text.includes('already registered') || text.includes('already been registered')) {
-    return 'Ese correo ya tiene cuenta. Inicia sesión.'
-  }
-  if (text.includes('password')) return 'La contraseña debe tener al menos 6 caracteres.'
-  return message
 }
 
 function ProviderMark({ id }: { id: ProviderId }) {

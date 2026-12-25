@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
 import { listStores, type StoreSummary } from '../../services/stores'
+import { FilterGroup } from './FilterGroup'
 import { FilterToggle } from './FilterToggle'
+import { activeFilterCount } from './listingFilters'
 import { StoreCard } from './StoreCard'
 import { hasStoreFilter, NO_STORE_FILTER, storeStateOptions, visibleStores, type StoreDelivery, type StoreSort } from './storeFilters'
 
@@ -59,30 +61,32 @@ export function StoresPanel({ revision }: { revision: number }) {
           onChange={(event) => setFilter({ ...active, query: event.target.value })}
           placeholder="Buscar tienda, ciudad o estado..."
           aria-label="Buscar tienda, ciudad o estado"
-          className="h-10 w-full rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80"
+          className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80 sm:flex-none"
         />
-        <FilterSelect label="Estado" value={active.state} options={states} onChange={(state) => setFilter({ ...active, state })} />
-        <FilterSelect
-          label="Tipo de entrega"
-          value={active.delivery}
-          options={DELIVERY_OPTIONS}
-          onChange={(delivery) => setFilter({ ...active, delivery })}
-        />
-        <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
-        <FilterToggle
-          label="Con publicaciones activas"
-          checked={active.active}
-          onChange={(only) => setFilter({ ...active, active: only })}
-        />
-        {hasStoreFilter(active) ? (
-          <button
-            type="button"
-            onClick={() => setFilter(NO_STORE_FILTER)}
-            className="h-10 rounded-full border border-line px-4 text-sm text-paper transition-colors hover:border-accent-text hover:text-accent-text"
-          >
-            Limpiar filtros
-          </button>
-        ) : null}
+        <FilterGroup count={activeFilterCount([active.state, active.delivery], [active.active])}>
+          <FilterSelect label="Estado" value={active.state} options={states} onChange={(state) => setFilter({ ...active, state })} />
+          <FilterSelect
+            label="Tipo de entrega"
+            value={active.delivery}
+            options={DELIVERY_OPTIONS}
+            onChange={(delivery) => setFilter({ ...active, delivery })}
+          />
+          <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
+          <FilterToggle
+            label="Con publicaciones activas"
+            checked={active.active}
+            onChange={(only) => setFilter({ ...active, active: only })}
+          />
+          {hasStoreFilter(active) ? (
+            <button
+              type="button"
+              onClick={() => setFilter(NO_STORE_FILTER)}
+              className="h-10 rounded-full border border-line px-4 text-sm text-paper transition-colors hover:border-accent-text hover:text-accent-text"
+            >
+              Limpiar filtros
+            </button>
+          ) : null}
+        </FilterGroup>
       </div>
 
       {error ? <p className="mt-3 text-sm text-alert">{error}</p> : null}

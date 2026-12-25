@@ -5,9 +5,10 @@ import { usePreferences } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { listMarketListings, MARKET_AVAILABILITY, type MarketListing } from '../../services/market'
+import { FilterGroup } from './FilterGroup'
 import { ListingCard } from './ListingCard'
 import { listingMatches } from './listingContact'
-import { activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER } from './listingFilters'
+import { activeFilterCount, activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER } from './listingFilters'
 import { ListingDetailModal } from './ListingDetailModal'
 import { PlaceFilters } from './PlaceFilters'
 import { SealedRadarPanel } from './SealedRadarPanel'
@@ -185,12 +186,14 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Buscar carta, expansión o tienda..."
           aria-label="Buscar carta, expansión o tienda"
-          className="h-10 w-full rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80"
+          className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80 sm:flex-none"
         />
-        <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
-        <FilterSelect label="Condición" value={condition} options={CONDITION_OPTIONS} onChange={setCondition} />
-        <FilterSelect label="Idioma" value={language} options={LANGUAGE_OPTIONS} onChange={setLanguage} />
-        <PlaceFilters places={rows ?? []} value={place} onChange={setPlaceFilter} />
+        <FilterGroup count={activeFilterCount([activeStore, condition, language, place.state, place.city, place.delivery])}>
+          <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
+          <FilterSelect label="Condición" value={condition} options={CONDITION_OPTIONS} onChange={setCondition} />
+          <FilterSelect label="Idioma" value={language} options={LANGUAGE_OPTIONS} onChange={setLanguage} />
+          <PlaceFilters places={rows ?? []} value={place} onChange={setPlaceFilter} />
+        </FilterGroup>
       </div>
 
       {filter ? (

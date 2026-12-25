@@ -264,7 +264,7 @@ Búsquedas completas que el radar escanea (`016`). Comentario: términos como `P
 
 ## `scan_quota`
 
-Contadores diarios de las Edge Functions (`005`, ampliada en `026`). Todas exigen sesión.
+Contadores diarios de las Edge Functions (`005`, ampliada en `026`). Todas exigen sesión. El día empieza a las 00:00 de la Ciudad de México (`036`).
 
 | `subject` | Función | Tope por día | Secreto para cambiarlo |
 | --- | --- | --- | --- |
@@ -278,7 +278,7 @@ Todos usan `consume_daily_quota(p_subject, p_limit, p_amount)`, que devuelve el 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
 | `subject` | `text` | — | **PK** (con `scan_date`). Check `scan_quota_subject_check`: longitud del trim entre 1 y 80 |
-| `scan_date` | `date` | `current_date` | **PK**. `NOT NULL` |
+| `scan_date` | `date` | `mexico_day()` | **PK**. `NOT NULL`. Día en hora de México (`036`) |
 | `scan_count` | `integer` | `0` | `NOT NULL`. Check `scan_quota_count_check`: `scan_count >= 0` |
 
 **Índices:** PK compuesta `(subject, scan_date)`.
@@ -450,7 +450,7 @@ Vistas y clics por publicación y día (`028`). Solo números: no guarda quién 
 | Columna | Tipo | Default | Notas |
 | --- | --- | --- | --- |
 | `listing_id` | `uuid` | — | **PK.** FK → `market_listings(id)` `ON DELETE CASCADE` |
-| `day` | `date` | `current_date` | **PK.** Día en UTC |
+| `day` | `date` | `mexico_day()` | **PK.** Día en hora de México desde la `036`; antes, en UTC |
 | `views` | `integer` | `0` | `NOT NULL`. Check: `>= 0` |
 | `whatsapp_clicks` | `integer` | `0` | `NOT NULL`. Check: `>= 0` |
 | `link_clicks` | `integer` | `0` | `NOT NULL`. Check: `>= 0` |
@@ -642,6 +642,8 @@ Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DEL
 | `snapshot_cached_prices()` | función (sin trigger) | `card_prices_cache` → `card_price_history` | `SECURITY INVOKER`; execute solo `service_role`. Copia los precios reales del caché al día actual (`ON CONFLICT` por carta, variante y fecha). La llama la Edge Function `snapshot-prices`. |
 | `consume_scan_quota(text)` | función (sin trigger) | `scan_quota` | `SECURITY INVOKER`; execute solo `service_role` |
 | `consume_daily_quota(text, integer, integer)` | función | `scan_quota` | Execute solo `service_role` (`026`) |
+| `mexico_day(timestamptz)` | función | — | Día de calendario en `America/Mexico_City`; sin argumento, el de hoy. Execute solo `service_role` (`036`) |
+| `list_stores()` | función | `profiles`, `seller_applications`, `market_listings` | `SECURITY DEFINER`; execute `authenticated`, `service_role`. Las mismas tiendas que `get_store`, con `active_listings` y `last_listing_at`, sin datos de contacto (`036`) |
 | `get_store_listings(text)` | función | `market_listings` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. Publicaciones activas y vigentes de una tienda, máximo 200, sin `binder_card_id` (`026`); incluye `delivery_*` (`028`) |
 | `track_listing_event(uuid, text)` | función | `listing_stats_daily` | `SECURITY DEFINER`; execute `anon`, `authenticated`. Suma 1 a `view`, `whatsapp` o `link` del día. Ignora sin error un evento inválido, una publicación no vigente y al propio dueño. No limita por IP: el filtro de repetidos vive en el navegador (`028`) |
 | `get_seller_stats_summary(integer)` | función | `listing_stats_daily` | `SECURITY DEFINER`; execute `authenticated`. JSON con totales y desglose de quien llama, de 1 a 365 días (`028`) |
@@ -649,7 +651,7 @@ Una tabla nueva con datos de usuario debe referenciar `profiles(id)` con `ON DEL
 | `is_store_branding_url(uuid, text)` | función | `profiles` | `IMMUTABLE`; la usan los checks de logo y banner (`029`) |
 | `set_store_image(text, text)` | función | `profiles`, `storage.objects` | `SECURITY DEFINER`; execute `authenticated`. Cambia o quita `logo` o `banner` de quien llama; exige `can_publish_listings()` y que el archivo exista en su carpeta (`029`) |
 | `get_store(text)` | función | `profiles`, `seller_applications` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. Desde la `029` devuelve también `store_logo_url` y `store_banner_url` |
-| `get_admin_stats(integer)` | función | varias | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. JSON de totales, sin datos de personas, de 1 a 365 días (`029`). Desde la `030` incluye `scan_global_daily_limit` y `daily_series`: una fila por día (UTC) con `new_users`, `scans`, `graded_lookups`, `listing_views`, `whatsapp_clicks` y `link_clicks`, en 0 si no hubo actividad |
+| `get_admin_stats(integer)` | función | varias | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. JSON de totales, sin datos de personas, de 1 a 365 días (`029`). Desde la `030` incluye `scan_global_daily_limit` y `daily_series`: una fila por día (hora de México desde la `036`) con `new_users`, `scans`, `graded_lookups`, `listing_views`, `whatsapp_clicks` y `link_clicks`, en 0 si no hubo actividad |
 | `set_scan_daily_limit(integer)` | función | `app_settings` | `SECURITY DEFINER`; execute `authenticated`, y rechaza a quien no sea `is_admin()`. Acepta de 100 a 100000 (`030`) |
 | `get_public_binder(text)` | función | `binders` + `binder_cards` | `SECURITY DEFINER`; execute `anon`, `authenticated`, `service_role`. JSON con la carpeta pública y el nombre visible de su dueño (`owner_name`, `032`), o `NULL` si es privada o no existe (`026`) |
 | `enforce_free_listing_cap()` | función + trigger `market_listings_free_cap` | `market_listings` | `SECURITY INVOKER`; execute `authenticated`, `service_role`. Tope 15 activas, salvo `is_admin()` (`025`) |
@@ -729,6 +731,10 @@ Radar de producto cerrado. `packs_count` pasa a nullable con check `packs_count 
 ### `016` — `016_sealed_watch_queries.sql`
 
 Búsquedas automáticas del radar. Crea `sealed_watch_queries` (query, fuente, idioma, piso/techo por sobre, Full/oficial, prioridad, activa). RLS de lectura pública; escritura solo `service_role`. En `sealed_products` agrega `external_id` único, `seller_badge` y `fulfillment_type`.
+
+### `036` — `036_mexico_day_and_store_list.sql`
+
+Los topes diarios y las estadísticas por día cambian a las 00:00 de la Ciudad de México y no a las 00:00 UTC, que son las 18:00 en México. Crea `mexico_day()`, la usa como valor por defecto en `scan_quota.scan_date` y `listing_stats_daily.day`, y reescribe `consume_daily_quota`, `consume_scan_quota`, `track_listing_event`, `get_seller_stats_summary` y `get_admin_stats` sin otro cambio. El historial de precios sigue por día UTC. Agrega `list_stores()` para Mercado. Se puede correr más de una vez.
 
 ### `035` — `035_binder_card_notes.sql`
 

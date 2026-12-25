@@ -108,7 +108,7 @@ export function StatsAdmin() {
         />
         <Group
           title="IA hoy"
-          note="El día cambia a las 00:00 UTC."
+          note="El día cambia a las 00:00, hora de México."
           items={[
             ['Escaneos', stats?.ai.scansToday, stats?.scanLimit ? `de ${stats.scanLimit.toLocaleString('es-MX')}` : undefined],
             ['Consultas de gradeadas', stats?.ai.gradedToday],

@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
-import { AuthModal } from '../components/AuthModal'
+import { AuthModal, type AuthMode } from '../components/AuthModal'
+import { NewPasswordModal } from '../components/NewPasswordModal'
 
 type AuthDialogValue = {
   openAuth: () => void
@@ -8,13 +9,14 @@ type AuthDialogValue = {
 const AuthDialogContext = createContext<AuthDialogValue | null>(null)
 
 export function AuthDialogProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const value = useMemo<AuthDialogValue>(() => ({ openAuth: () => setOpen(true) }), [])
+  const [mode, setMode] = useState<AuthMode | null>(null)
+  const value = useMemo<AuthDialogValue>(() => ({ openAuth: () => setMode('signin') }), [])
 
   return (
     <AuthDialogContext.Provider value={value}>
       {children}
-      <AuthModal open={open} onClose={() => setOpen(false)} />
+      {mode ? <AuthModal initialMode={mode} onClose={() => setMode(null)} /> : null}
+      <NewPasswordModal onRequest={() => setMode('recover')} />
     </AuthDialogContext.Provider>
   )
 }

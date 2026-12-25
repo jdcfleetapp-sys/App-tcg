@@ -2,6 +2,19 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Bloque 3 de la auditoría QA: contraseña, límites en hora de México y Mercado
+
+- **Bloque:** Acceso, límites diarios, Mercado, Mi tienda, base de datos, docs.
+- **Resumen:**
+  - **Recuperar contraseña (P1-04):** `¿Olvidaste tu contraseña?` pide el correo y envía un enlace a `/restablecer-contrasena`. Ahí se escribe y confirma la contraseña nueva. El aviso no dice si el correo tiene cuenta. Un enlace vencido, usado o abierto en otro navegador lo explica y ofrece pedir otro. La página también acepta `token_hash`, para cuando la plantilla del correo lo use y el enlace sirva en cualquier equipo.
+  - **Errores de acceso (P2-14):** `friendlyAuthError` pasa a `src/lib/authErrors.ts` y traduce por código y por mensaje, incluidas contraseñas filtradas, límites de correo y falta de conexión. Lo desconocido da un texto general en español.
+  - **Límites diarios (P2-15):** vuelven a cero a las 00:00 de la Ciudad de México y no a las 18:00 (migración `036`, aplicada). Las estadísticas por día usan el mismo horario. Las Edge Functions no cambian: el día lo pone la base.
+  - **Tiendas (P2-16):** la lista de Mercado sale de una sola consulta, `list_stores()`, con las publicaciones ya contadas. Antes hacía una por tienda.
+  - **Vigencia (P3-07):** una publicación nueva nunca dice más de `14 días`, aunque el reloj del equipo vaya atrasado.
+  - **Filtros de Mercado (P3-03):** en móvil quedan detrás de `Filtros`, con el número de filtros activos, en las tres pestañas. En escritorio no cambia nada.
+  - **Mercado sin sesión (P3-04):** la pantalla de acceso es más compacta en móvil y el botón `Escanear` ya no tapa `Seguir explorando cartas`.
+- **Archivos:** `docs/CHANGELOG.md`, `docs/DB_SCHEMA.md`, `src/App.tsx`, `src/components/AccessGate.tsx`, `src/components/AuthModal.tsx`, `src/components/NewPasswordModal.tsx`, `src/context/activeBinder.tsx`, `src/context/authDialog.tsx`, `src/features/market/FilterGroup.tsx`, `src/features/market/MarketPanel.tsx`, `src/features/market/SealedRadarPanel.tsx`, `src/features/market/StoresPanel.tsx`, `src/features/market/listingFilters.ts`, `src/features/market/listingState.test.ts`, `src/features/market/storesQuery.test.ts`, `src/features/profile/DailyChart.tsx`, `src/features/profile/StatsAdmin.tsx`, `src/lib/authErrors.test.ts`, `src/lib/authErrors.ts`, `src/lib/dailySeries.ts`, `src/lib/passwordRecovery.ts`, `src/lib/recoveryLink.ts`, `src/services/binders.ts`, `src/services/market.ts`, `src/services/stores.ts`, `supabase/migrations/036_mexico_day_and_store_list.sql`, `supabase/tests/mexicoDay.test.ts`, `supabase/tests/platform.ts`, `supabase/tests/proAccess.test.ts`.
+
 ## 2026-12-25 — Bloque 2 de la auditoría QA: carpetas, gradeadas y escáner
 
 - **Bloque:** Carpetas, Explorar, Escáner, base de datos, docs.

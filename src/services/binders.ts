@@ -1,4 +1,5 @@
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
+import { friendlyAuthError } from '../lib/authErrors'
 import { isGradingCompany, type GradingCompany } from '../lib/grading'
 import { publicUrl } from '../lib/publicUrl'
 import { readAllRows } from '../lib/readAllRows'
@@ -138,7 +139,7 @@ export function binderShareUrl(slug: string): string {
 
 export async function listMyBinders(): Promise<BinderRow[]> {
   const { data: userData, error: userError } = await supabase.auth.getUser()
-  if (userError) throw new Error(userError.message)
+  if (userError) throw new Error(friendlyAuthError(userError))
   const userId = userData.user?.id
   if (!userId) throw new Error('No pude comprobar tu sesión. Vuelve a entrar.')
 
@@ -155,7 +156,7 @@ export async function createBinder(name: string, isPublic = false): Promise<Bind
   const trimmed = name.trim()
   if (!trimmed) throw new Error('Escribe un nombre para la carpeta.')
   const { data: userData, error: userError } = await supabase.auth.getUser()
-  if (userError) throw new Error(userError.message)
+  if (userError) throw new Error(friendlyAuthError(userError))
   const userId = userData.user?.id
   if (!userId) throw new Error('Inicia sesión con Google para crear carpetas.')
 

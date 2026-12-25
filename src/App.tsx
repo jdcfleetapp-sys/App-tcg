@@ -35,16 +35,20 @@ import { PageTitle } from './components/PageTitle'
 import { UpdateNotice } from './components/UpdateNotice'
 import { PaidPrompt } from './features/binders/PaidPrompt'
 import { claimPersonalData, erasePersonalData, onSignedOutElsewhere } from './lib/personalData'
+import { startPasswordRecovery } from './lib/passwordRecovery'
 import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
 import { toggleTheme, useTheme } from './lib/theme'
 import { accountName } from './lib/accountName'
+import { friendlyAuthError } from './lib/authErrors'
 import { trustedAvatarUrl } from './lib/trustedAvatar'
 import { analyticsUrl } from './lib/webAnalytics'
 import { forgetAccountDeleted, wasAccountDeleted } from './services/account'
 import { countPendingApplications, getMyProfile, type MyProfile } from './services/profile'
 
 type TabId = AppTabId
+
+startPasswordRecovery()
 
 const tabs: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'buscar', label: 'Explorar', icon: Search },
@@ -231,7 +235,7 @@ function AppShell() {
     setAuthError(null)
     const { error } = await supabase.auth.signOut()
     if (error) {
-      setAuthError(error.message)
+      setAuthError(friendlyAuthError(error))
       return
     }
     erasePersonalData()

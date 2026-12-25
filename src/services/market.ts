@@ -347,7 +347,8 @@ export async function deleteListing(listing: MarketListing): Promise<void> {
 export type ListingState = 'active' | 'soon' | 'paused' | 'expired'
 
 export function listingState(listing: MarketListing): { state: ListingState; days: number } {
-  const days = Math.ceil((Date.parse(listing.expiresAt) - Date.now()) / DAY_MS)
+  // Si el reloj del equipo va atrasado respecto al del servidor, una recién publicada parecería durar un día más.
+  const days = Math.min(Math.ceil((Date.parse(listing.expiresAt) - Date.now()) / DAY_MS), LISTING_DAYS)
   if (!(days > 0) || listing.status === 'expired' || listing.status === 'sold') return { state: 'expired', days: 0 }
   if (listing.status === 'paused') return { state: 'paused', days }
   return { state: days <= 3 ? 'soon' : 'active', days }

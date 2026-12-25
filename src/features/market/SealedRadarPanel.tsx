@@ -19,9 +19,10 @@ import {
   type SealedSource,
   type SealedWatchQuery,
 } from '../../services/sealed'
+import { FilterGroup } from './FilterGroup'
 import { FilterToggle } from './FilterToggle'
 import { ListingDetailModal } from './ListingDetailModal'
-import { activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER, type PlaceFilter } from './listingFilters'
+import { activeFilterCount, activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER, type PlaceFilter } from './listingFilters'
 import { PlaceFilters } from './PlaceFilters'
 import { fromListing, moneyMxn, presaleDate, pricePerPack, SealedCard, type SealedOffer } from './SealedCard'
 import { storeOptions, type StoreOption } from './storeOptions'
@@ -241,27 +242,29 @@ export function SealedRadarPanel({
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Buscar producto, expansión o tienda..."
           aria-label="Buscar producto, expansión o tienda"
-          className="h-10 w-full rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80"
+          className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80 sm:flex-none"
         />
-        <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
-        <FilterSelect label="Tipo" value={typeFilter} options={TYPE_FILTERS} onChange={setTypeFilter} />
-        <FilterSelect label="Idioma" value={langFilter} options={LANG_FILTERS} onChange={setLangFilter} />
-        <PlaceFilters places={places} value={place} onChange={setPlaceFilter} />
-        <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
-        <FilterToggle label="Solo Full / Oficiales" checked={trustedOnly} onChange={setTrustedOnly} />
-        {admin ? (
-          <>
-            <FilterToggle label="Ver agotados" checked={showSoldOut} onChange={setShowSoldOut} />
-            <button
-              type="button"
-              disabled={scanning}
-              onClick={() => void onScan()}
-              className="h-10 rounded-full border border-line px-4 text-sm text-paper transition-colors hover:border-accent-text hover:text-accent-text disabled:opacity-50"
-            >
-              {scanning ? 'Escaneando…' : 'Escanear ahora'}
-            </button>
-          </>
-        ) : null}
+        <FilterGroup count={activeFilterCount([activeStore, typeFilter, langFilter, place.state, place.city, place.delivery], [trustedOnly, admin && showSoldOut])}>
+          <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
+          <FilterSelect label="Tipo" value={typeFilter} options={TYPE_FILTERS} onChange={setTypeFilter} />
+          <FilterSelect label="Idioma" value={langFilter} options={LANG_FILTERS} onChange={setLangFilter} />
+          <PlaceFilters places={places} value={place} onChange={setPlaceFilter} />
+          <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
+          <FilterToggle label="Solo Full / Oficiales" checked={trustedOnly} onChange={setTrustedOnly} />
+          {admin ? (
+            <>
+              <FilterToggle label="Ver agotados" checked={showSoldOut} onChange={setShowSoldOut} />
+              <button
+                type="button"
+                disabled={scanning}
+                onClick={() => void onScan()}
+                className="h-10 rounded-full border border-line px-4 text-sm text-paper transition-colors hover:border-accent-text hover:text-accent-text disabled:opacity-50"
+              >
+                {scanning ? 'Escaneando…' : 'Escanear ahora'}
+              </button>
+            </>
+          ) : null}
+        </FilterGroup>
       </div>
       {scanNote ? (
         <p role="status" className="mt-2 text-xs text-muted">

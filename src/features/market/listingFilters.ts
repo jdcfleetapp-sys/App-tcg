@@ -61,6 +61,11 @@ export function activePlaceFilter(places: ListingPlace[], filter: PlaceFilter): 
   return has(cityOptions(places, filter.state), filter.city) ? filter : { ...filter, city: 'all' }
 }
 
+/** Cuántos filtros están puestos: `values` son los selectores, que sin filtrar valen `all`. */
+export function activeFilterCount(values: string[], toggles: boolean[] = []): number {
+  return values.filter((value) => value !== 'all').length + toggles.filter(Boolean).length
+}
+
 const STATE_SHORT: Record<(typeof MEXICO_STATES)[number], string> = {
   Aguascalientes: 'Ags.',
   'Baja California': 'B.C.',

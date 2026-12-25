@@ -132,7 +132,7 @@ export function DailyChart({ title, points, panels }: { title: string; points: D
           <table className="w-full text-right tabular-nums">
             <thead className="sticky top-0 bg-surface text-muted">
               <tr>
-                <th scope="col" className="py-1.5 pr-2 text-left font-normal">Día (UTC)</th>
+                <th scope="col" className="py-1.5 pr-2 text-left font-normal">Día (México)</th>
                 {series.map((item) => (
                   <th key={item.metric} scope="col" className="py-1.5 pl-2 font-normal">{item.label}</th>
                 ))}

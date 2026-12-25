@@ -1,5 +1,5 @@
 export type DayPoint = {
-  /** `AAAA-MM-DD`, en UTC como los contadores de la base. */
+  /** `AAAA-MM-DD`, en hora de México como los contadores de la base. */
   day: string
   newUsers: number
   scans: number

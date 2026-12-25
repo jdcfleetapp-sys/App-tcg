@@ -60,40 +60,22 @@ export async function getStore(slug: string): Promise<PublicStore | null> {
   }
 }
 
-/**
- * Tiendas con página pública. `get_store` decide cuáles lo son, igual que en `/tienda/:slug`, y es la única lectura
- * que da nombre y ubicación: `seller_applications` solo la ve su dueño. Pide una por tienda.
- */
+/** Tiendas con página pública, las mismas que abre `get_store`. La base las devuelve juntas y con sus publicaciones contadas. */
 export async function listStores(): Promise<StoreSummary[]> {
   try {
-    const [profiles, listings] = await Promise.all([
-      readAllRows((from, to) =>
-        supabase.from('profiles').select('id,store_slug').not('store_slug', 'is', null).order('id', { ascending: true }).range(from, to),
-      ),
-      readAllRows((from, to) =>
-        supabase
-          .from('market_listings')
-          .select('id,user_id,created_at')
-          .eq('status', 'active')
-          .gt('expires_at', new Date().toISOString())
-          .order('id', { ascending: true })
-          .range(from, to),
-      ),
-    ])
-    const activity = new Map<string, { count: number; last: string }>()
-    for (const row of listings) {
-      const seller = String(row.user_id)
-      const created = text(row.created_at)
-      const current = activity.get(seller)
-      activity.set(seller, { count: (current?.count ?? 0) + 1, last: current && current.last > created ? current.last : created })
-    }
-    const stores = await Promise.all(profiles.map((row) => getStore(text(row.store_slug))))
-    return stores.flatMap((store) => {
-      if (!store) return []
-      const { sellerId, slug, name, photoUrl, city, state, ships, meetsInPerson } = store
-      const active = activity.get(sellerId)
-      return [{ sellerId, slug, name, photoUrl, city, state, ships, meetsInPerson, listings: active?.count ?? 0, lastListingAt: active?.last ?? null }]
-    })
+    const rows = await readAllRows((from, to) => supabase.rpc('list_stores').order('seller_id', { ascending: true }).range(from, to))
+    return rows.map((row) => ({
+      sellerId: String(row.seller_id),
+      slug: text(row.store_slug),
+      name: text(row.store_name),
+      photoUrl: storeImageUrl(row.store_logo_url) ?? trustedAvatarUrl(row.avatar_url),
+      city: text(row.city),
+      state: text(row.state),
+      ships: row.ships === true,
+      meetsInPerson: row.meets_in_person === true,
+      listings: Number(row.active_listings) || 0,
+      lastListingAt: text(row.last_listing_at) || null,
+    }))
   } catch {
     throw new Error('No pude cargar las tiendas. Revisa tu conexión e intenta otra vez.')
   }
