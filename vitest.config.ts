@@ -6,6 +6,7 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     setupFiles: ['./vitest.setup.ts'],
-    include: ['src/features/import/**/*.test.ts', 'src/features/profile/**/*.test.ts', 'src/features/scanner/**/*.test.ts', 'src/features/search/**/*.test.ts', 'src/features/binders/**/*.test.ts', 'src/features/market/**/*.test.ts', 'src/features/notifications/**/*.test.ts', 'src/features/subscription/**/*.test.ts'],
+    // El resto usa `node:test`: lo corre `npm run test:node`.
+    include: ['src/features/**/*.test.ts'],
   },
 })

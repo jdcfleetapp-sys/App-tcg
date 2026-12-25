@@ -1,4 +1,5 @@
 import { storePath } from '../../lib/storePath'
+import { plural } from '../../lib/plural'
 import type { StoreSummary } from '../../services/stores'
 import { DeliveryChips } from './DeliveryChips'
 
@@ -20,7 +21,7 @@ export function StoreCard({ store }: { store: StoreSummary }) {
           <p className="mt-1 text-xs text-accent-text">✓ Vendedor verificado</p>
           {place ? <p className="mt-0.5 truncate text-xs text-muted">{place}</p> : null}
           <p className="mt-1 text-xs font-semibold text-paper tabular-nums">
-            {store.listings === 0 ? 'Sin publicaciones activas' : `${store.listings} ${store.listings === 1 ? 'publicación' : 'publicaciones'}`}
+            {store.listings === 0 ? 'Sin publicaciones activas' : plural(store.listings, 'publicación', 'publicaciones')}
           </p>
         </div>
       </div>

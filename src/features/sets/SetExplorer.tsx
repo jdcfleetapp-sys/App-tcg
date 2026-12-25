@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { plural } from '../../lib/plural'
 import { useActiveBinder } from '../../context/activeBinder'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import type { CardLanguage } from '../../engine/priceEngine'
@@ -214,7 +215,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
                         {title}
                       </span>
                       <span className="mt-auto flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
-                        <span>{target ? `${owned.unique}/${target} cartas` : `${owned.unique} cartas`}</span>
+                        <span>{target ? `${owned.unique}/${plural(target, 'carta')}` : plural(owned.unique, 'carta')}</span>
                         {owned.unique > 0 ? <span className="font-medium text-paper">{value}</span> : null}
                       </span>
                       {owned.unique > 0 ? (

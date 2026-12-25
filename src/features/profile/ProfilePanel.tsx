@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   getMyApplication,
   getMyProfile,
@@ -11,18 +11,20 @@ import {
 import { accountName } from '../../lib/accountName'
 import { trustedAvatarUrl } from '../../lib/trustedAvatar'
 import type { CardPreview } from '../search/cardPreview'
-import { SubscriptionPanel, useSubscription } from '../subscription'
-import { AnnouncementsAdmin } from './AnnouncementsAdmin'
-import { ApplicationsAdmin } from './ApplicationsAdmin'
-import { ProAdmin } from './ProAdmin'
+import { lazyPanel, PanelLoading } from '../../lib/lazyPanel'
+import { SubscriptionPanel } from '../subscription/SubscriptionPanel'
+import { useSubscription } from '../subscription'
 import { ProfileSettings } from './ProfileSettings'
 import { ProfileSummary } from './ProfileSummary'
 import { formatDay, SellerSection } from './SellerSection'
-import { StatsAdmin } from './StatsAdmin'
+import type { AdminSection, ProfileSection } from './profileSection'
 import { useProfileStats } from './useProfileStats'
 
-type AdminSection = 'solicitudes' | 'estadisticas' | 'avisos' | 'cuentas-pro'
-export type ProfileSection = 'resumen' | 'suscripcion' | 'vendedor' | 'ajustes' | AdminSection
+// Solo los descarga una cuenta de administrador.
+const AnnouncementsAdmin = lazyPanel(() => import('./AnnouncementsAdmin'), 'AnnouncementsAdmin')
+const ApplicationsAdmin = lazyPanel(() => import('./ApplicationsAdmin'), 'ApplicationsAdmin')
+const ProAdmin = lazyPanel(() => import('./ProAdmin'), 'ProAdmin')
+const StatsAdmin = lazyPanel(() => import('./StatsAdmin'), 'StatsAdmin')
 
 const ADMIN_SECTIONS: readonly [AdminSection, string][] = [
   ['solicitudes', 'Solicitudes'],
@@ -291,17 +293,19 @@ export function ProfilePanel({
             onSignOut={onSignOut}
           />
         ) : null}
-        {section === 'solicitudes' && isAdmin ? (
-          <ApplicationsAdmin
-            onReviewed={() => {
-              void loadAccount()
-              onSellerChange()
-            }}
-          />
-        ) : null}
-        {section === 'estadisticas' && isAdmin ? <StatsAdmin /> : null}
-        {section === 'avisos' && isAdmin ? <AnnouncementsAdmin /> : null}
-        {section === 'cuentas-pro' && isAdmin ? <ProAdmin /> : null}
+        <Suspense fallback={<PanelLoading />}>
+          {section === 'solicitudes' && isAdmin ? (
+            <ApplicationsAdmin
+              onReviewed={() => {
+                void loadAccount()
+                onSellerChange()
+              }}
+            />
+          ) : null}
+          {section === 'estadisticas' && isAdmin ? <StatsAdmin /> : null}
+          {section === 'avisos' && isAdmin ? <AnnouncementsAdmin /> : null}
+          {section === 'cuentas-pro' && isAdmin ? <ProAdmin /> : null}
+        </Suspense>
       </div>
     </section>
   )

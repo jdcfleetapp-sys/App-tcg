@@ -1,4 +1,5 @@
 import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react'
+import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { currencyToMxn, getFxRates, peekFxRates, type FxRates } from '../../services/fx'
@@ -21,6 +22,7 @@ import type { CardPreview } from './cardPreview'
 import { collectorLabel, printedNumber } from '../../lib/collectorNumber'
 import { rarityLabel } from '../../lib/rarity'
 import { safeGetItem, safeSetItem } from '../../lib/storage'
+import { useMediaQuery } from '../../lib/useMediaQuery'
 import { findPrintedCards, type ExploreLanguage } from './catalogSearch'
 import { loadSearchQuotes } from './searchQuotes'
 
@@ -613,7 +615,8 @@ export function SearchPanel({
     runSearch(query)
   }
 
-  const resultLabel = `${exploreCards.length} ${exploreCards.length === 1 ? 'resultado' : 'resultados'} para "${query.trim()}"`
+  const wide = useMediaQuery('(min-width: 768px)')
+  const resultLabel = `${plural(exploreCards.length, 'resultado')} para "${query.trim()}"`
 
   return (
     <section aria-label="Buscar cartas" hidden={!visible}>
@@ -649,7 +652,7 @@ export function SearchPanel({
             }}
             onKeyDown={onSearchKey}
             onFocus={() => setMenuOpen(true)}
-            placeholder="Nombre, número o expansión"
+            placeholder={wide ? 'Nombre, número o expansión' : 'Buscar carta'}
             aria-label="Buscar por nombre, número o expansión"
             className="h-10 w-full rounded-full border border-line bg-surface py-2 pr-10 pl-9 text-sm text-paper outline-none"
           />

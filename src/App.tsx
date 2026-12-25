@@ -10,32 +10,31 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { AuthDialogProvider, useAuthDialog } from './context/authDialog'
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext'
 import { COUNTRY_OPTIONS } from './lib/geo'
 import { legalFromPath, tabFromPath, writeTabPath, type AppTabId, type LegalPageId } from './features/sets/expansionRoute'
 import { AppFooter } from './features/legal/AppFooter'
-import { PrivacyPage } from './features/legal/PrivacyPage'
-import { TermsPage } from './features/legal/TermsPage'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
-import { BindersGate, BindersPanel, PublicBinder } from './features/binders'
-import { MarketGate, MarketIntentProvider, MarketPanel, useMarketIntent } from './features/market'
-import { NewsGate, NewsPanel, NotificationBell } from './features/notifications'
-import { ProfilePanel, type ProfileSection } from './features/profile'
-import { readCheckoutReturn } from './features/subscription'
-import { ScannerGate, ScannerPanel } from './features/scanner'
-import { StorePage } from './features/store'
+import { BindersGate } from './features/binders'
+import { MarketGate, MarketIntentProvider, useMarketIntent } from './features/market'
+import { NewsGate, NotificationBell } from './features/notifications'
+import { profileSectionFrom, searchForProfile, type ProfileSection } from './features/profile/profileSection'
+import { ScannerGate } from './features/scanner'
 import { CardSheet, SearchPanel } from './features/search'
 import { readCardPreview, rememberCardPreview, type CardPreview } from './features/search/cardPreview'
-import { SetExplorer } from './features/sets'
-import { TradeGate, TradePanel, TradeProvider, useTrade } from './features/trade'
+import { TradeGate, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
+import { NotFoundPage } from './components/NotFoundPage'
 import { PageTitle } from './components/PageTitle'
 import { UpdateNotice } from './components/UpdateNotice'
 import { PaidPrompt } from './features/binders/PaidPrompt'
+import { lazyPanel, PanelLoading } from './lib/lazyPanel'
 import { claimPersonalData, erasePersonalData, onSignedOutElsewhere } from './lib/personalData'
 import { startPasswordRecovery } from './lib/passwordRecovery'
+import { plural } from './lib/plural'
+import { recoveryLink } from './lib/recoveryLink'
 import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
 import { toggleTheme, useTheme } from './lib/theme'
@@ -45,6 +44,19 @@ import { trustedAvatarUrl } from './lib/trustedAvatar'
 import { analyticsUrl } from './lib/webAnalytics'
 import { forgetAccountDeleted, wasAccountDeleted } from './services/account'
 import { countPendingApplications, getMyProfile, type MyProfile } from './services/profile'
+
+// Explorar y la ficha de carta abren al instante; lo demás se descarga al entrar.
+const BindersPanel = lazyPanel(() => import('./features/binders/BindersPanel'), 'BindersPanel')
+const PublicBinder = lazyPanel(() => import('./features/binders/PublicBinder'), 'PublicBinder')
+const MarketPanel = lazyPanel(() => import('./features/market/MarketPanel'), 'MarketPanel')
+const NewsPanel = lazyPanel(() => import('./features/notifications/NewsPanel'), 'NewsPanel')
+const ProfilePanel = lazyPanel(() => import('./features/profile/ProfilePanel'), 'ProfilePanel')
+const ScannerPanel = lazyPanel(() => import('./features/scanner/ScannerPanel'), 'ScannerPanel')
+const SetExplorer = lazyPanel(() => import('./features/sets/SetExplorer'), 'SetExplorer')
+const StorePage = lazyPanel(() => import('./features/store/StorePage'), 'StorePage')
+const TradePanel = lazyPanel(() => import('./features/trade/TradePanel'), 'TradePanel')
+const PrivacyPage = lazyPanel(() => import('./features/legal/PrivacyPage'), 'PrivacyPage')
+const TermsPage = lazyPanel(() => import('./features/legal/TermsPage'), 'TermsPage')
 
 type TabId = AppTabId
 
@@ -76,6 +88,12 @@ function readShareSlug(path: string): string | null {
   }
 }
 
+/** Ninguna sección, tienda, carpeta compartida ni página legal tiene esta dirección. */
+function isUnknownPath(): boolean {
+  const path = window.location.pathname
+  return !(tabFromPath(path) || storeSlugFromPath(path) || legalFromPath(path) || readShareSlug(path) || recoveryLink(window.location).onPath)
+}
+
 function cleanVisit(event: BeforeSendEvent): BeforeSendEvent | null {
   const url = analyticsUrl(event.url)
   return url ? { ...event, url } : null
@@ -101,6 +119,7 @@ function AppShell() {
   const [tab, setTab] = useState<TabId>(() => tabFromPath() ?? 'buscar')
   const [storeSlug, setStoreSlug] = useState<string | null>(() => storeSlugFromPath())
   const [legalPage, setLegalPage] = useState<LegalPageId | null>(() => legalFromPath())
+  const [notFound, setNotFound] = useState(isUnknownPath)
   const [keptTabs, setKeptTabs] = useState<ReadonlySet<TabId>>(() => new Set([tabFromPath() ?? 'buscar']))
   const tabBeforeScan = useRef<TabId>('buscar')
   const [session, setSession] = useState<Session | null>(null)
@@ -114,7 +133,7 @@ function AppShell() {
   const [cardLanguage, setCardLanguage] = useState<CardLanguage | null>(null)
   const [openToken, setOpenToken] = useState(0)
   const [ownProfile, setOwnProfile] = useState<MyProfile | null>(null)
-  const [profileSection, setProfileSection] = useState<ProfileSection>('resumen')
+  const [profileSection, setProfileSection] = useState<ProfileSection>(() => profileSectionFrom(window.location))
   /** Aumenta cada vez que se pide abrir Watchlist desde otra sección. */
   const [watchlistRequest, setWatchlistRequest] = useState(0)
   const [pendingSellers, setPendingSellers] = useState<number | null>(null)
@@ -186,7 +205,7 @@ function AppShell() {
 
   useEffect(() => {
     setOwnProfile(null)
-    setProfileSection(userId && readCheckoutReturn() ? 'suscripcion' : 'resumen')
+    setProfileSection(profileSectionFrom(window.location))
     if (!userId) return
     let active = true
     void getMyProfile(userId)
@@ -213,6 +232,10 @@ function AppShell() {
 
   useEffect(() => {
     function syncRoute() {
+      const unknown = isUnknownPath()
+      setNotFound(unknown)
+      // El escáner ocupa toda la pantalla y taparía el aviso.
+      if (unknown) setTab('buscar')
       setLegalPage(legalFromPath())
       setStoreSlug(storeSlugFromPath())
       if (history.state?.kardexia !== 'card') {
@@ -222,6 +245,7 @@ function AppShell() {
       const next = tabFromPath()
       if (!next) return
       setTab(next)
+      if (next === 'perfil') setProfileSection(profileSectionFrom(window.location))
       if (next !== 'escanear') {
         setCardId(null)
         setCardPreview(null)
@@ -230,6 +254,14 @@ function AppShell() {
     window.addEventListener('popstate', syncRoute)
     return () => window.removeEventListener('popstate', syncRoute)
   }, [])
+
+  // La sección abierta queda en la dirección, sin sumar pasos al historial: se conserva al recargar y al volver con Atrás.
+  useEffect(() => {
+    const { pathname, search, hash } = window.location
+    if (tab !== 'perfil' || tabFromPath(pathname) !== 'perfil') return
+    const next = searchForProfile(search, profileSection)
+    if (next !== search) history.replaceState(history.state, '', `${pathname}${next}${hash}`)
+  }, [tab, profileSection])
 
   async function signOut() {
     setAuthError(null)
@@ -275,17 +307,20 @@ function AppShell() {
     openCard(preview.id, null, preview)
   }
 
-  function navigateTab(next: TabId, scroll = true) {
+  /** `section` solo cuenta para Mi perfil; sin ella se abre la última que se vio. */
+  function navigateTab(next: TabId, scroll = true, section = profileSection) {
     leaveCard()
     setTab(next)
     writeTabPath(next)
+    if (next === 'perfil') {
+      history.replaceState(history.state, '', `${window.location.pathname}${searchForProfile(window.location.search, section)}`)
+    }
     window.dispatchEvent(new PopStateEvent('popstate'))
     if (scroll) window.scrollTo(0, 0)
   }
 
   function openStorePanel() {
-    setProfileSection('vendedor')
-    navigateTab('perfil')
+    navigateTab('perfil', true, 'vendedor')
   }
 
   function openScanner() {
@@ -301,8 +336,7 @@ function AppShell() {
       return
     }
     leaveCard()
-    if (kind === 'seller_review') setProfileSection('vendedor')
-    history.pushState({}, '', path)
+    history.pushState({}, '', kind === 'seller_review' && pathname === '/perfil' ? `${pathname}${searchForProfile('', 'vendedor')}` : path)
     window.dispatchEvent(new PopStateEvent('popstate'))
     window.scrollTo(0, 0)
   }
@@ -330,8 +364,9 @@ function AppShell() {
       : 'Elige una carta para Yo recibo.'
     : null
 
-  if (legalPage === 'terminos') return <TermsPage />
-  if (legalPage === 'privacidad') return <PrivacyPage />
+  if (legalPage) {
+    return <Suspense fallback={<div className="min-h-dvh bg-ink" />}>{legalPage === 'terminos' ? <TermsPage /> : <PrivacyPage />}</Suspense>
+  }
 
   return (
     <MarketIntentProvider
@@ -351,7 +386,7 @@ function AppShell() {
         </button>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Secciones">
           {visibleDesktopTabs.map((item) => {
-            const active = !storeSlug && item.id === tab
+            const active = !storeSlug && !notFound && item.id === tab
             return (
               <button
                 key={item.id}
@@ -408,8 +443,7 @@ function AppShell() {
               pending={pendingSellers ?? 0}
               onProfile={() => {
                 // Con acceso propio a la tienda, «Mi perfil» siempre lleva al perfil.
-                if (isSeller && profileSection === 'vendedor') setProfileSection('resumen')
-                navigateTab('perfil')
+                navigateTab('perfil', true, isSeller && profileSection === 'vendedor' ? 'resumen' : profileSection)
               }}
               onStore={isSeller ? openStorePanel : null}
               onSignOut={() => void signOut()}
@@ -463,9 +497,15 @@ function AppShell() {
 
       <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 sm:px-6 md:pb-10 lg:px-8">
         {shareSlug ? (
-          <PublicBinder slug={shareSlug} />
+          <Suspense fallback={<PanelLoading label="Cargando carpeta…" />}>
+            <PublicBinder slug={shareSlug} />
+          </Suspense>
         ) : storeSlug ? (
-          <StorePage slug={storeSlug} />
+          <Suspense fallback={<PanelLoading label="Cargando tienda…" />}>
+            <StorePage slug={storeSlug} />
+          </Suspense>
+        ) : notFound ? (
+          <NotFoundPage onExplore={goExplore} />
         ) : (
           <>
             {cardId && tab !== 'escanear' ? (
@@ -520,7 +560,9 @@ function AppShell() {
                 ) : null}
                 {keptTabs.has('expansiones') ? (
                   <div hidden={tab !== 'expansiones'}>
-                    <SetExplorer onOpenCard={openPreview} />
+                    <Suspense fallback={<PanelLoading label="Cargando expansiones…" />}>
+                      <SetExplorer onOpenCard={openPreview} />
+                    </Suspense>
                   </div>
                 ) : null}
                 {tab === 'carpetas' && !session ? (
@@ -531,7 +573,9 @@ function AppShell() {
                   )
                 ) : session && keptTabs.has('carpetas') ? (
                   <div hidden={tab !== 'carpetas'}>
-                    <BindersPanel onOpenCard={openPreview} watchlistRequest={watchlistRequest} />
+                    <Suspense fallback={<PanelLoading label="Cargando carpetas…" />}>
+                      <BindersPanel onOpenCard={openPreview} watchlistRequest={watchlistRequest} />
+                    </Suspense>
                   </div>
                 ) : null}
                 {tab === 'cambios' && !session ? (
@@ -542,7 +586,9 @@ function AppShell() {
                   )
                 ) : session && keptTabs.has('cambios') ? (
                   <div hidden={tab !== 'cambios'}>
-                    <TradePanel session={session} />
+                    <Suspense fallback={<PanelLoading label="Cargando cambios…" />}>
+                      <TradePanel session={session} />
+                    </Suspense>
                   </div>
                 ) : null}
                 {tab === 'mercado' && !marketEnabled ? (
@@ -555,14 +601,15 @@ function AppShell() {
                   )
                 ) : session && keptTabs.has('mercado') ? (
                   <div hidden={tab !== 'mercado'}>
-                    <MarketPanel
-                      session={session}
-                      onSeller={openStorePanel}
-                    />
+                    <Suspense fallback={<PanelLoading label="Cargando mercado…" />}>
+                      <MarketPanel session={session} onSeller={openStorePanel} />
+                    </Suspense>
                   </div>
                 ) : null}
                 {tab !== 'novedades' ? null : session ? (
-                  <NewsPanel userId={session.user.id} accountCreatedAt={session.user.created_at} onOpenPath={openNotice} />
+                  <Suspense fallback={<PanelLoading label="Cargando novedades…" />}>
+                    <NewsPanel userId={session.user.id} accountCreatedAt={session.user.created_at} onOpenPath={openNotice} />
+                  </Suspense>
                 ) : sessionReady ? (
                   <NewsGate onSignIn={openAuth} onExplore={goExplore} />
                 ) : (
@@ -602,10 +649,12 @@ function AppShell() {
         <ScannerGate onSignIn={openAuth} onClose={() => navigateTab(tabBeforeScan.current, false)} />
       ) : null}
       {!shareSlug && tab === 'escanear' && session ? (
-        <ScannerPanel
-          onClose={() => navigateTab(tabBeforeScan.current, false)}
-          onOpenCard={(id, language, preview) => openCard(id, language, preview)}
-        />
+        <Suspense fallback={<div className="fixed inset-0 z-[70] grid place-items-center bg-ink"><PanelLoading label="Abriendo escáner…" /></div>}>
+          <ScannerPanel
+            onClose={() => navigateTab(tabBeforeScan.current, false)}
+            onOpenCard={(id, language, preview) => openCard(id, language, preview)}
+          />
+        </Suspense>
       ) : null}
       {!shareSlug && tab === 'escanear' && cardId ? (
         <div className="fixed inset-0 z-[80] overflow-y-auto bg-ink pb-36">
@@ -630,7 +679,7 @@ function AppShell() {
           <ul className={`mx-auto grid max-w-md items-end ${visibleMobileTabs.length === 4 ? 'grid-cols-4' : 'grid-cols-5'}`}>
             {visibleMobileTabs.map((item) => {
               const Icon = item.icon
-              const active = !storeSlug && (item.id === tab || (item.id === 'buscar' && tab === 'expansiones'))
+              const active = !storeSlug && !notFound && (item.id === tab || (item.id === 'buscar' && tab === 'expansiones'))
               const center = item.id === 'escanear'
               return (
                 <li key={item.id}>
@@ -712,13 +761,15 @@ function ProfileTab({
   }, [visible, onPending, refreshSeller])
 
   return (
-    <ProfilePanel
-      {...props}
-      onSellerChange={() => {
-        onPending()
-        refreshSeller()
-      }}
-    />
+    <Suspense fallback={<PanelLoading label="Cargando perfil…" />}>
+      <ProfilePanel
+        {...props}
+        onSellerChange={() => {
+          onPending()
+          refreshSeller()
+        }}
+      />
+    </Suspense>
   )
 }
 
@@ -917,7 +968,7 @@ function UserMenu({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={pending > 0 ? `Cuenta, ${pending} solicitudes por revisar` : 'Cuenta'}
+        aria-label={pending > 0 ? `Cuenta, ${plural(pending, 'solicitud', 'solicitudes')} por revisar` : 'Cuenta'}
         onClick={() => setOpen((current) => !current)}
         className="grid h-10 w-10 touch-manipulation place-items-center overflow-hidden rounded-full border border-line bg-subtle"
       >

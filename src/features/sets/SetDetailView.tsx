@@ -1,4 +1,5 @@
 import { FileText } from 'lucide-react'
+import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   addToActiveBinder,
@@ -200,7 +201,7 @@ export function SetDetailView({
             {[releaseDate ? formatRelease(releaseDate, viewLang) : null, set.id.toUpperCase(), catalog === 'jp' ? 'JP' : null].filter(Boolean).join(' · ')}
           </p>
           <p className="mt-1 text-xs text-paper">
-            {masterSet ? `${ownedKeys.size} / ${entries.length} variantes` : `${owned.unique} / ${target ?? '—'}`}
+            {masterSet ? `${ownedKeys.size} / ${plural(entries.length, 'variante')}` : `${owned.unique} / ${target ?? '—'}`}
             <span className="ml-2 text-accent-text">{value}</span>
           </p>
         </div>

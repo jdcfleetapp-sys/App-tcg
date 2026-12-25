@@ -1,3 +1,4 @@
+import { plural } from '../../lib/plural'
 import { jsPDF } from 'jspdf'
 import QRCode from 'qrcode'
 import type { CardLanguage } from '../../engine/priceEngine'
@@ -85,9 +86,9 @@ export async function downloadSetChecklist(input: ChecklistPdfInput): Promise<vo
   const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' })
   const perPage = input.template === 'binder' ? 9 : 20
   const pages = Math.max(1, Math.ceil(prepared.length / perPage))
-  const unit = input.masterSet ? 'variantes' : 'cartas'
+  const total = plural(input.entries.length, input.masterSet ? 'variante' : 'carta')
   const ownedCount = input.entries.filter((entry) => input.ownedKeys.has(entry.key)).length
-  const count = synced ? `${ownedCount} / ${input.entries.length} ${unit}` : `${input.entries.length} ${unit}`
+  const count = synced ? `${ownedCount} / ${total}` : total
   const progress = input.masterSet ? `Master Set  ·  ${count}` : count
   const released = input.releaseDate ? new Date(`${input.releaseDate}T00:00:00`) : null
   const release = released && !Number.isNaN(released.getTime()) ? `Lanzamiento: ${formatDay(released)}` : ''

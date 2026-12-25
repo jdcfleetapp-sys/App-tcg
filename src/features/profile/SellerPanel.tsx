@@ -1,4 +1,5 @@
 import { formatMxn } from '../../lib/currency'
+import { plural } from '../../lib/plural'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { CopyLinkButton } from '../../components/CopyLinkButton'
 import { storePath, storeUrl } from '../../lib/storePath'
@@ -27,7 +28,7 @@ import { StoreBranding } from './StoreBranding'
 const DOT: Record<ListingState, string> = { active: 'bg-up', soon: 'bg-alert', paused: 'bg-muted', expired: 'bg-muted' }
 
 function stateLabel(state: ListingState, days: number): string {
-  const left = `${days} ${days === 1 ? 'día' : 'días'}`
+  const left = plural(days, 'día')
   if (state === 'active') return `Activa · vence en ${left}`
   if (state === 'soon') return `Por vencer · ${left}`
   return state === 'paused' ? 'Pausada' : 'Vencida'
@@ -221,13 +222,9 @@ export function SellerPanel({
 
 const NO_STATS: ListingStats = { views: 0, whatsappClicks: 0, linkClicks: 0 }
 
-function plural(value: number, one: string, many: string): string {
-  return `${value.toLocaleString('es-MX')} ${value === 1 ? one : many}`
-}
-
 function statsLabel(stats: ListingStats): string {
   return [
-    plural(stats.views, 'vista', 'vistas'),
+    plural(stats.views, 'vista'),
     plural(stats.whatsappClicks, 'clic a WhatsApp', 'clics a WhatsApp'),
     stats.linkClicks > 0 ? plural(stats.linkClicks, 'clic a enlace', 'clics a enlace') : null,
   ]

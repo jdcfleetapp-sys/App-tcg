@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { plural } from '../../lib/plural'
 import { LocationFields } from '../../components/LocationFields'
 import { MEXICO_STATES } from '../../data/mexicoStates'
 import {
@@ -191,7 +192,8 @@ function ApplicationForm({
     if (links[2] == null) return 'Revisa el link de tu página.'
     if (store && links.every((link) => !link)) return 'Agrega al menos un link de tu tienda: Facebook, Instagram o página web.'
     if (storefront && photos.length === 0) return 'Agrega al menos una foto de tu local.'
-    if (about.trim().length < ABOUT_MIN) return `Cuéntanos un poco más: faltan ${ABOUT_MIN - about.trim().length} caracteres.`
+    const missing = ABOUT_MIN - about.trim().length
+    if (missing > 0) return `Cuéntanos un poco más: ${missing === 1 ? 'falta' : 'faltan'} ${plural(missing, 'carácter', 'caracteres')}.`
     return null
   }
 

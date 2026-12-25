@@ -1,4 +1,5 @@
 import { LayoutGrid, List, Minus, MoreVertical, Plus, SlidersHorizontal } from 'lucide-react'
+import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { languageBadge } from '../../lib/cardLanguage'
@@ -243,7 +244,7 @@ function BinderOverview({
         label="Evolución del portafolio"
         note={
           view.points.length >= 2 && view.compared < view.total
-            ? `La variación compara ${view.compared} de ${view.total} cartas: las que tienen precio guardado al inicio y al final del periodo.`
+            ? `La variación compara ${view.compared} de ${plural(view.total, 'carta')}: las que tienen precio guardado al inicio y al final del periodo.`
             : undefined
         }
         emptyNote="Historial de carpeta en construcción — se actualiza diariamente"

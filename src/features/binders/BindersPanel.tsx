@@ -1,4 +1,5 @@
 import { Check, FolderOpen, Share2, Trash2 } from 'lucide-react'
+import { plural } from '../../lib/plural'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   changeCardQuantity,
@@ -182,7 +183,7 @@ export function BindersPanel({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 py-4">
             <p className="font-mono text-xs text-muted tabular-nums">
-              {store.bindersFailed ? null : `${store.binders.length}${Number.isFinite(limit) ? ` / ${limit}` : ''} carpetas`}
+              {store.bindersFailed ? null : Number.isFinite(limit) ? `${store.binders.length} / ${limit} carpetas` : plural(store.binders.length, 'carpeta')}
             </p>
             <div className="flex gap-2">
               <button

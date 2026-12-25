@@ -1,4 +1,5 @@
 import { collectorLabel } from '../../lib/collectorNumber'
+import { plural } from '../../lib/plural'
 import { rarityLabel } from '../../lib/rarity'
 import type { Session } from '@supabase/supabase-js'
 import { Bookmark } from 'lucide-react'
@@ -770,7 +771,7 @@ export function CardSheet({
                 onClick={() => requestBrowse({ cardId: detail.id, name: title })}
                 className="mt-3 text-left text-sm text-accent-text"
               >
-                {market.activeCount} {market.activeCount === 1 ? 'copia' : 'copias'} en Mercado
+                {plural(market.activeCount, 'copia')} en Mercado
               </button>
             ) : null}
           </Panel>

@@ -10,6 +10,9 @@
     "verify:db": "tsx scripts/verify-supabase.ts",
     "snapshot:prices": "tsx scripts/daily-price-snapshot.ts",
     "check:scripts": "node scripts/check-server-scripts.mjs",
+    "test": "npm run test:node && npm run test:features",
+    "test:node": "tsx --test \"src/!(features)/**/*.test.ts\" \"supabase/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+    "test:features": "vitest run",
     "test:engine": "tsx --test src/engine/priceEngine.test.ts"
   },
   "dependencies": {

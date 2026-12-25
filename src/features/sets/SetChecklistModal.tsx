@@ -1,4 +1,5 @@
 import { FileText } from 'lucide-react'
+import { plural } from '../../lib/plural'
 import { useState } from 'react'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { useFormatMoney } from '../../context/PreferencesContext'
@@ -85,7 +86,7 @@ export function SetChecklistModal({
             </h2>
             <p className="mt-1 text-xs text-muted">
               {title} · {language}
-              {masterSet ? ` · Master Set, ${entries.length} variantes` : ''}
+              {masterSet ? ` · Master Set, ${plural(entries.length, 'variante')}` : ''}
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-full border border-line px-3 py-1 text-xs text-muted">

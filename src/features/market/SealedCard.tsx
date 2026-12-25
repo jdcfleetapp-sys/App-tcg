@@ -1,4 +1,5 @@
 import { formatMxn } from '../../lib/currency'
+import { plural } from '../../lib/plural'
 import { sealedSetName, sealedTitle } from '../../lib/sealedTitle'
 import { trackListingEvent } from '../../services/listingStats'
 import type { MarketListing } from '../../services/market'
@@ -142,7 +143,7 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
             {presale ? <p className="mt-0.5 text-xs text-muted">Preventa · {presale}</p> : null}
             {packs != null ? (
               <p className="mt-0.5 text-xs text-muted tabular-nums">
-                {packs} {packs === 1 ? 'sobre' : 'sobres'}
+                {plural(packs, 'sobre')}
               </p>
             ) : null}
             <p className="mt-1.5 font-display text-xl leading-none text-paper tabular-nums">

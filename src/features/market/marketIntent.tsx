@@ -1,9 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { canPublishListings, type ListingCategory } from '../../services/market'
 import { draftFromSeed, type ListingDraft } from './listingDraft'
-import { ProductForm } from './ProductForm'
+import { lazyPanel } from '../../lib/lazyPanel'
 import type { ListingSeed, MarketCardFilter } from './types'
+
+const ProductForm = lazyPanel(() => import('./ProductForm'), 'ProductForm')
 
 type MarketIntentValue = {
   userId: string | null
@@ -91,19 +93,21 @@ export function MarketIntentProvider({
     <MarketIntentContext.Provider value={value}>
       {children}
       {draft && userId ? (
-        <ProductForm
-          userId={userId}
-          draft={draft.value}
-          onClose={closeForm}
-          onSaved={(category) => {
-            setDraft(null)
-            setRevision((current) => current + 1)
-            if (draft.browse) {
-              setPublished(category)
-              onBrowse()
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <ProductForm
+            userId={userId}
+            draft={draft.value}
+            onClose={closeForm}
+            onSaved={(category) => {
+              setDraft(null)
+              setRevision((current) => current + 1)
+              if (draft.browse) {
+                setPublished(category)
+                onBrowse()
+              }
+            }}
+          />
+        </Suspense>
       ) : null}
     </MarketIntentContext.Provider>
   )

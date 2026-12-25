@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { plural } from '../../lib/plural'
 import { PhotoLightbox } from '../../components/PhotoLightbox'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import { calculateCardPrices } from '../../engine/priceEngine'
@@ -23,7 +24,7 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
   const sealed = listing.category === 'sealed'
   const facts = [
     ...(sealed
-      ? [listing.packCount ? `${listing.packCount} ${listing.packCount === 1 ? 'sobre' : 'sobres'}` : null]
+      ? [listing.packCount ? plural(listing.packCount, 'sobre') : null]
       : [listing.variant === 'normal' ? null : variantLabel(listing.variant)]),
     `${listing.stock} ${listing.stock === 1 ? 'disponible' : 'disponibles'}`,
   ].filter(Boolean)

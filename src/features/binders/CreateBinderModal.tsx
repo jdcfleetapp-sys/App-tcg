@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { plural } from '../../lib/plural'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { createNamedBinder, refreshActiveBinderCards, removeActiveBinder } from '../../context/activeBinder'
@@ -167,8 +168,7 @@ export function CreateBinderModal({
               Nueva carpeta
             </h2>
             <p className="mt-1 text-xs text-muted tabular-nums">
-              {binderCount}
-              {Number.isFinite(limit) ? ` / ${limit}` : ''} carpetas
+              {Number.isFinite(limit) ? `${binderCount} / ${limit} carpetas` : plural(binderCount, 'carpeta')}
             </p>
           </div>
           <button

@@ -3,6 +3,7 @@ import {
   type CardCondition,
   type CardLanguage,
 } from '../../engine/priceEngine'
+import { plural } from '../../lib/plural'
 import {
   mergeMarketPrices,
   parseStoredVariants,
@@ -136,11 +137,11 @@ export function unpricedNote(count: number): string {
 }
 
 export function progressLabel(copies: number, cards: number): string {
-  return `${copiesLabel(copies)} · ${cards} ${cards === 1 ? 'carta' : 'cartas'}`
+  return `${copiesLabel(copies)} · ${plural(cards, 'carta')}`
 }
 
 export function copiesLabel(copies: number): string {
-  return `${copies} ${copies === 1 ? 'copia' : 'copias'}`
+  return plural(copies, 'copia')
 }
 
 /** Aviso de una gradeada sin valor propio; null si no hace falta. En una carpeta ajena no dice qué anotó su dueño. */

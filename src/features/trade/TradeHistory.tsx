@@ -1,4 +1,5 @@
 import { withSign } from '../../lib/currency'
+import { plural } from '../../lib/plural'
 import { useEffect, useState } from 'react'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import { getFxRates } from '../../services/fx'
@@ -38,7 +39,7 @@ function HistorySummary({ trades }: { trades: ClosedTrade[] }) {
     <section className="mb-3 flex flex-wrap items-end justify-between gap-x-8 gap-y-3 rounded-2xl border border-line bg-surface p-4">
       <div>
         <p className="text-xs text-muted">
-          Balance de {trades.length} {trades.length === 1 ? 'intercambio' : 'intercambios'}
+          Balance de {plural(trades.length, 'intercambio')}
         </p>
         <p className={`mt-1 font-display text-2xl font-bold tracking-tight tabular-nums ${OUTCOME[outcomeOf(total)].text}`}>
           {withSign(total, money)}

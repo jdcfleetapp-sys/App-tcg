@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Bloque 4 de la auditoría QA: página 404, plurales, pestañas de perfil, bundle y pruebas
+
+- **Bloque:** Navegación, Mi perfil, Explorar, textos, build, pruebas, docs.
+- **Resumen:**
+  - **Página 404 (P2-13):** una dirección desconocida muestra `Página no encontrada` con el botón `Volver a Explorar`, en Claro y Oscuro. Antes abría Explorar sin avisar. El servidor sigue respondiendo 200, así que la página pide no indexarse.
+  - **Plurales (P3-01):** `plural()` en `src/lib/plural.ts` arma los conteos: `1 carta`, `1 resultado`, `Queda 1 lectura`, `1 copia`, `1 publicación`, `1 día`.
+  - **Buscador (P3-02):** en pantallas de menos de 768 px dice `Buscar carta`. En escritorio sigue `Nombre, número o expansión`.
+  - **Pestañas de Mi perfil (P3-10):** la pestaña abierta queda en la dirección: `?tab=pro`, `tienda`, `ajustes`, `admin`, `estadisticas`, `avisos` y `cuentas-pro`. Resumen no lleva. Se conserva al recargar y al volver con Atrás. El regreso de un pago (`?suscripcion=`) sigue abriendo PRO.
+  - **Bundle (P3-13):** Escáner, Mercado, Mi perfil, Admin, Carpetas, Cambios, Expansiones, tiendas, avisos y páginas legales se descargan al abrirse. React y Supabase van en archivos aparte. `App` pasa de 972 kB a 234 kB (de 279 a 69 kB con gzip).
+  - **Pruebas (P3-13):** `npm test` corre todas: `test:node` (`node:test`) y `test:features` (Vitest). Una prueba nueva entra sola.
+- **Archivos:** `docs/CHANGELOG.md`, `package.json`, `src/App.tsx`, `src/components/NotFoundPage.tsx`, `src/features/binders/BinderBody.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/binders/CreateBinderModal.tsx`, `src/features/binders/WatchlistPanel.tsx`, `src/features/binders/binderPricing.ts`, `src/features/binders/index.ts`, `src/features/market/ListingDetailModal.tsx`, `src/features/market/SealedCard.tsx`, `src/features/market/SealedRadarPanel.tsx`, `src/features/market/StoreCard.tsx`, `src/features/market/index.ts`, `src/features/market/marketIntent.tsx`, `src/features/notifications/index.ts`, `src/features/profile/ProfilePanel.tsx`, `src/features/profile/SellerPanel.tsx`, `src/features/profile/SellerSection.tsx`, `src/features/profile/index.ts`, `src/features/profile/profileSection.test.ts`, `src/features/profile/profileSection.ts`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/index.ts`, `src/features/search/CardSheet.tsx`, `src/features/search/SearchPanel.tsx`, `src/features/sets/SetChecklistModal.tsx`, `src/features/sets/SetDetailView.tsx`, `src/features/sets/SetExplorer.tsx`, `src/features/sets/checklistPdf.ts`, `src/features/sets/index.ts`, `src/features/store/index.ts`, `src/features/subscription/index.ts`, `src/features/trade/TradeHistory.tsx`, `src/features/trade/TradeSources.tsx`, `src/features/trade/index.ts`, `src/lib/lazyPanel.tsx`, `src/lib/plural.test.ts`, `src/lib/plural.ts`, `src/lib/useMediaQuery.ts`, `vite.config.ts`, `vitest.config.ts`.
+
 ## 2026-12-25 — Bloque 3 de la auditoría QA: contraseña, límites en hora de México y Mercado
 
 - **Bloque:** Acceso, límites diarios, Mercado, Mi tienda, base de datos, docs.

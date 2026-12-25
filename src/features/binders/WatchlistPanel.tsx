@@ -1,4 +1,5 @@
 import { Bookmark, FolderPlus, X } from 'lucide-react'
+import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useState } from 'react'
 import { reloadActiveBinder, useActiveBinder } from '../../context/activeBinder'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
@@ -238,7 +239,7 @@ function WatchedCard({
             <button
               type="button"
               onClick={onMarket}
-              title={offer.count === 1 ? '1 publicación' : `${offer.count} publicaciones`}
+              title={plural(offer.count, 'publicación', 'publicaciones')}
               className="group relative z-10 flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 text-left text-xs text-accent-text"
             >
               <span className="rounded-full border border-accent-text px-2 py-0.5 font-semibold whitespace-nowrap transition-colors group-hover:bg-subtle">

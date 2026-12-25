@@ -1,4 +1,5 @@
 import { ChevronDown, LoaderCircle, Undo2 } from 'lucide-react'
+import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
@@ -708,7 +709,7 @@ export function ScannerPanel({
       setScreen('camera')
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'No pude agregar el lote.'
-      setNotice(saved.length > 0 ? `Se agregaron ${saved.length}; aquí quedan las que faltan. ${reason}` : reason)
+      setNotice(saved.length > 0 ? `${saved.length === 1 ? 'Se agregó' : 'Se agregaron'} ${plural(saved.length, 'carta')}; aquí quedan las que faltan. ${reason}` : reason)
     } finally {
       requestPriceRefresh(saved)
       setSaving(false)
@@ -837,7 +838,7 @@ export function ScannerPanel({
               {awaitingSwap
                 ? 'Carta capturada · Cambia de carta para escanear otra'
                 : remaining != null
-                  ? `Quedan ${remaining} lecturas`
+                  ? `${remaining === 1 ? 'Queda' : 'Quedan'} ${plural(remaining, 'lectura')}`
                   : page
                     ? `Llena el marco con la página · Hasta ${PRO_PAGE_CARDS} cartas`
                     : 'Centra el frente de la carta'}

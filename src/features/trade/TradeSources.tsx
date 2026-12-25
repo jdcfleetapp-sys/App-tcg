@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { plural } from '../../lib/plural'
 import { useTrade, type TradeSide } from '../../context/TradeContext'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { calculateCardPrices, type CardLanguage } from '../../engine/priceEngine'
@@ -284,7 +285,7 @@ export function TradeSources({
       {resultsOpen && hits.length > 0 ? (
         <div className="mt-2 overflow-hidden rounded-xl border border-line">
           <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-            <p className="text-xs text-muted tabular-nums">{hits.length} resultados</p>
+            <p className="text-xs text-muted tabular-nums">{plural(hits.length, 'resultado')}</p>
             <button type="button" onClick={closeResults} className="text-xs font-semibold text-paper">
               Cerrar resultados
             </button>

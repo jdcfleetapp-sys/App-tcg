@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
+import { plural } from '../../lib/plural'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
 import { useIsAdmin } from '../../lib/admin'
@@ -178,7 +179,7 @@ export function SealedRadarPanel({
     setScanNote(null)
     try {
       const result = await scanSealedDeals('all')
-      setScanNote(`Escaneé ${result.queries} búsquedas y guardé ${result.upserted} ofertas. ${result.errors[0] ?? ''}`.trim())
+      setScanNote(`Escaneé ${plural(result.queries, 'búsqueda')} y guardé ${plural(result.upserted, 'oferta')}. ${result.errors[0] ?? ''}`.trim())
       setReload((current) => current + 1)
     } catch (reason: unknown) {
       setScanNote(reason instanceof Error ? reason.message : 'No pude escanear ahora.')
@@ -569,7 +570,7 @@ function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScan
       const result = await scanSealedDeals('all')
       const extra = result.errors.length > 0 ? ` ${result.errors[0]}` : ''
       setScanNote(
-        `Escaneé ${result.queries} búsquedas y guardé ${result.upserted} ofertas.${extra}`,
+        `Escaneé ${plural(result.queries, 'búsqueda')} y guardé ${plural(result.upserted, 'oferta')}.${extra}`,
       )
       onScanned()
     } catch (reason: unknown) {

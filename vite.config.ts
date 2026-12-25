@@ -15,6 +15,19 @@ function publicAppUrl(mode: string): string {
 
 export default defineConfig(({ mode }) => ({
   define: { __BUILD_ID__: JSON.stringify(buildId) },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Las librerías cambian poco: aparte, un despliegue no obliga a descargarlas otra vez.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/ },
+            { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     {
       name: 'public-app-url',
