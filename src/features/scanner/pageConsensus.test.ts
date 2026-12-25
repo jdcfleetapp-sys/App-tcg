@@ -200,6 +200,48 @@ describe('consenso de set en una página', () => {
     expect(`${seen!.match.selected?.id} ${seen!.match.confidence}`).toBe('swsh2-6 high')
   })
 
+  it('entre sets modernos: el Cacturne de la hoja no pasa como el de Escarlata y Púrpura', async () => {
+    const [unread, invented, real] = (
+      await settled([
+        ...five.filter((card) => card.name !== 'Cacturne'),
+        // Solo nombre y PS: coincide con las dos.
+        me06('Cacturne', 130, null, { borderColor: 'silver' }),
+        // Lectura real: ese número existe, pero el ataque es de la 5/141.
+        me06('Cacturne', 130, 'Linear Attack', { number: '6', totalInSet: 198, setCode: 'SVI', borderColor: 'silver' }),
+        // Carpeta mixta: número completo y su propio ataque.
+        me06('Cacturne', 130, 'Spike Shot', { number: '6', totalInSet: 258, borderColor: 'silver' }),
+      ])
+    ).slice(4)
+    expect(`${unread!.match.selected?.id} ${unread!.match.confidence}`).toBe('me06-005 review')
+    expect(`${invented!.match.selected?.id} ${invented!.match.confidence}`).toBe('me06-005 review')
+    expect(`${real!.match.selected?.id} ${real!.match.confidence}`).toBe('sv01-006 high')
+  })
+
+  it('una carta moderna de otro set sin su denominador pide revisar y muestra al lado la de la hoja', async () => {
+    const result = await settled([...five.filter((card) => card.name !== 'Cacturne'), me06('Cacturne', 130, 'Spike Shot', { borderColor: 'silver' })])
+    const { match, before } = result.at(-1)!
+    expect(`${before.selected?.id} ${before.confidence}`).toBe('sv01-006 high')
+    expect(`${match.selected?.id} ${match.confidence}`).toBe('sv01-006 review')
+    expect([...new Set(match.candidates.map((hit) => hit.id))].slice(0, 2)).toEqual(['sv01-006', 'me06-005'])
+  })
+
+  it('Gholdengo con un número inventado que existe en Brecha Paradójica sigue siendo del 30.º', async () => {
+    const fake = { number: '252', totalInSet: 182, setCode: 'SV4', borderColor: 'silver' as const, cardMechanic: 'ex' as const, artStyle: 'illustration' as const }
+    const [stamped, bare, genuine] = (
+      await settled([
+        ...confirmed,
+        read('Gholdengo ex', { hp: 260, firstAttack: 'Celebrar', stamp: '30th', ...fake }),
+        read('Gholdengo ex', { hp: 260, firstAttack: 'Celebrar', ...fake }),
+        read('Gholdengo ex', { hp: 260, firstAttack: 'Fiebre Dorada', ...fake }),
+      ])
+    ).slice(4)
+    for (const card of [stamped, bare]) {
+      expect(`${card!.match.selected?.id} ${card!.match.confidence}`).toBe('30th-142 review')
+      expect(card!.match.candidates.map((hit) => hit.id)).toContain('sv04-252')
+    }
+    expect(`${genuine!.match.selected?.id} ${genuine!.match.confidence}`).toBe('sv04-252 high')
+  })
+
   it('hoja real de Full Arts del 30.º: Gholdengo leído como ex y las dos Mew ex van primero', async () => {
     const hit = (name: string, hp: number, firstAttack: string, number: string, totalInSet: number, stamp: ScanRead['stamp'] = '30th') =>
       read(name, { hp, firstAttack, number, totalInSet, stamp, borderColor: 'silver', cardMechanic: 'ex', artStyle: 'illustration' })

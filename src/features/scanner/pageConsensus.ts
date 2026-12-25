@@ -1,5 +1,6 @@
 import { REPRINTED_NUMBERS } from '../../data/classicReprints'
 import { getSetCards } from '../../services/sets'
+import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { getBilingualSets, type CardHit } from '../../services/tcgdex'
 import {
   anniversaryOf,
@@ -171,17 +172,29 @@ export async function settleSets(page: PageCard[]): Promise<(ScanMatch | null)[]
   const cards = trustBorders(page.map(({ read, match }) => ({ read: match.read ?? read, match })))
   // Si el catálogo falla a medias, la hoja no se reordena, pero lo dudoso igual pide revisar.
   const moved = await moveToPageSet(cards).catch(() => cards.map(() => null))
-  const modern = borderOfSet(dominantSets(cards)[0] ?? '') === 'silver'
+  const pageSets = dominantSets(cards)
   const sets = await getBilingualSets().catch(() => [])
-  return cards.map(({ read, match }, index) => {
-    const final = moved[index] ?? match
-    const hit = final.selected
-    if (!hit || final.confidence !== 'high' || !isOldFrame(hit)) return moved[index] ?? null
-    const set = sets.find((item) => item.id === hit.setId)
-    if (printedFull(read, hit, set?.officialCount ?? null, set?.cardCount ?? null)) return moved[index] ?? null
-    return !modern && read.borderColor === 'yellow' ? moved[index] ?? null : { ...final, confidence: 'review' }
-  })
+  return Promise.all(
+    cards.map(async ({ read, match }, index) => {
+      const final = moved[index] ?? match
+      const hit = final.selected
+      if (!hit || final.confidence !== 'high' || isJapaneseCardId(hit.id)) return moved[index] ?? null
+      const stranger = pageSets.length > 0 && !pageSets.includes(hit.setId) && !ownStamp(read, hit)
+      if (!stranger && !(isOldFrame(hit) && read.borderColor !== 'yellow')) return moved[index] ?? null
+      const set = sets.find((item) => item.id === hit.setId)
+      if (printedFull(read, hit, set?.officialCount ?? null, set?.cardCount ?? null)) return moved[index] ?? null
+      // La del set de la hoja queda justo al lado, para cambiarla con un toque.
+      const here = stranger ? await loadSetNameHits(read.name, pageSets).catch(() => []) : []
+      const known = here.map((item) => final.candidates.find((candidate) => candidate.id === item.id) ?? item)
+      const candidates = [hit, ...known, ...final.candidates].filter((item, at, all) => all.findIndex((other) => other.id === item.id) === at)
+      return hydrateMatch({ ...final, confidence: 'review', candidates })
+    }),
+  )
 }
+
+/** Una carta con el sello de su propio aniversario no depende de la hoja en la que está. */
+const ownStamp = (read: ScanRead, hit: CardHit) =>
+  isAnniversarySet(hit.setId) && anniversaryOf(read.stamp) === yearOfSet(hit.setId)
 
 /** Una expansión de borde amarillo (hasta 2022). Los aniversarios tienen sus propias reglas: ahí manda el sello. */
 const isOldFrame = (hit: CardHit) => !isAnniversarySet(hit.setId) && borderOfSet(hit.setId) === 'yellow'
@@ -206,7 +219,6 @@ async function moveToPageSet(cards: PageCard[]): Promise<(ScanMatch | null)[]> {
   const catalog = cards.some(({ read }) => anniversaryOf(read.stamp)) ? await loadAnniversaryCards() : null
   const setIds = dominantSets(cards, catalog)
   if (setIds.length === 0) return cards.map(() => null)
-  const modern = borderOfSet(setIds[0]!) === 'silver'
   const pageYear = isAnniversarySet(setIds[0]!) ? yearOfSet(setIds[0]!) : null
   const sets = await getBilingualSets().catch(() => [])
   const infoOf = (setId: string) => sets.find((set) => set.id === setId)
@@ -260,25 +272,36 @@ async function moveToPageSet(cards: PageCard[]): Promise<(ScanMatch | null)[]> {
         return settle(await rankForPage(possible, read), read, match)
       }
 
-      // En una hoja moderna, una carta de borde amarillo sin su número completo todavía puede ser de la hoja.
-      const silent = modern && selected != null && isOldFrame(selected) && !printedIn(read, selected)
-      if ((match.confidence === 'high' && !silent) || read.stamp) return null
-      if (selected && setIds.includes(selected.setId)) return null
-      if (belongsElsewhere(read, selected)) return null
+      if (read.stamp || (selected && setIds.includes(selected.setId))) return null
+      // Una carta de otro set confirmada con su número completo se queda; sin él, todavía puede ser de la hoja.
+      const settledElsewhere =
+        match.confidence === 'high' && selected != null && printedFull(read, selected, infoOf(selected.setId)?.officialCount ?? null, infoOf(selected.setId)?.cardCount ?? null)
       const named = await possibleHere((await loadSetNameHits(read.name, setIds).catch(() => [])).map(label), read)
       const hits = named.length > 0 || pageYear !== 30 ? named : await sameAttackIn30(read)
       if (hits.length === 0) return null
+      const ownText = await textIsHere(read, selected, hits)
+      if ((settledElsewhere || belongsElsewhere(read, selected)) && !ownText) return null
       // Sus propios rasgos señalan mejor a la que ya tiene que a cualquiera de este set.
-      if (selected && hasOwnEvidence(read)) {
+      if (selected && !ownText && hasOwnEvidence(read)) {
         const [own, ...here] = await Promise.all([judgeHits(read, [selected]), judgeHits(read, hits)]).then(([mine, theirs]) => [mine[0]!, ...theirs])
         if (own.verdict.score > here[0]!.verdict.score && own.verdict.conflicts.length === 0) return null
       }
       // Un número legible que existe en otra expansión y no en la de la página también es evidencia.
       const inPage = hits.some((hit) => sameCollectorNumber(hit.localId, read.number ?? ''))
-      if (!inPage && !read.unsure && read.number && selected && sameCollectorNumber(selected.localId, read.number)) return null
+      if (!ownText && !inPage && !read.unsure && read.number && selected && sameCollectorNumber(selected.localId, read.number)) return null
       return settle(await rankForPage(hits, read), read, match)
     }),
   )
+
+  /**
+   * El ataque leído es de una carta de esta hoja y no de la que lleva ese número. Gemini leyó `Cacturne 6/198`,
+   * que existe, con el ataque de la 5 de Dominio Delta: se inventó el número, no el texto.
+   */
+  async function textIsHere(read: ScanRead, selected: CardHit | null, hits: CardHit[]): Promise<boolean> {
+    if (!selected || !read.firstAttack) return false
+    const [own, here] = await Promise.all([judgeHits(read, [selected]), judgeHits(read, hits)])
+    return own[0]!.verdict.attack === false && here.some(({ verdict }) => verdict.attack === true)
+  }
 
   /** En una hoja del 30.º, un `ex` que ahí no existe pero cuyo ataque es de ese mismo Pokémon en el 30.º. */
   async function sameAttackIn30(read: ScanRead): Promise<CardHit[]> {

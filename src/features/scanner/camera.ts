@@ -28,12 +28,13 @@ export async function refocusTrack(track: MediaStreamTrack): Promise<void> {
   if (focus.includes('continuous')) await applyAdvanced(track, { focusMode: 'continuous' })
 }
 
-/** Una página necesita más píxeles que una carta. Si la cámara no llega, se queda con lo que tenga. */
+/** Una página necesita más píxeles que una carta. Son ideales: una cámara modesta se queda con lo que tenga. */
+export function videoSize(page: boolean): Pick<MediaTrackConstraints, 'width' | 'height'> {
+  return page ? { width: { ideal: 3840 }, height: { ideal: 2160 } } : { width: { ideal: 2560 }, height: { ideal: 1440 } }
+}
+
 export async function applyResolution(track: MediaStreamTrack, page: boolean): Promise<void> {
-  await track.applyConstraints({
-    width: { ideal: page ? 3840 : 1920 },
-    height: { ideal: page ? 2160 : 1080 },
-  })
+  await track.applyConstraints(videoSize(page))
 }
 
 export async function applyTorch(track: MediaStreamTrack, enabled: boolean): Promise<void> {

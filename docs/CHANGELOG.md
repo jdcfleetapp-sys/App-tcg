@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-24 — Escáner: escaneos en curso siempre visibles, foto real de la cámara y números inventados que existen
+
+- **Bloque:** Escáner, docs.
+- **Resumen:** Un solo contador sigue cada foto, de la cámara o de Galería, desde que se elige hasta que sus cartas están identificadas en el lote. Mientras haya una, la píldora dice `Analizando hoja…` junto al conteo, `Siguiente` gira y `Revisar lote` avisa que faltan cartas. Un análisis de más de 90 s termina con un mensaje, y los fallos de `1 carta` ya no quedan solo dentro de la bandeja. La cámara intenta la foto real (`ImageCapture.takePhoto`) en los disparos manuales; si no existe, falla o pasa de 2.5 s, usa el cuadro de video guardado al tocar el botón y no vuelve a esperar a esa cámara. El video de `1 carta` pide 2560×1440 (antes 1920×1080); el de Página ya pedía 3840×2160. En hojas reales, Gemini inventó dos números que sí existen en otro set (`Cacturne 6/198`, `Gholdengo ex 252/182`) con el ataque de la carta correcta. Ahora, si el ataque leído no es de la carta de ese número y sí de otra con ese nombre, pide revisar, y si esa otra es del set de la hoja o del sello, la propone primero. En una hoja con un set claro, una carta de cualquier otro set sin su número completo siempre pide revisar y muestra al lado la de la hoja.
+- **Archivos:** `docs/CHANGELOG.md`, `src/features/scanner/ScannerPanel.tsx`, `src/features/scanner/camera.ts`, `src/features/scanner/crop.ts`, `src/features/scanner/galleryPhoto.ts`, `src/features/scanner/matchScan.ts`, `src/features/scanner/pageConsensus.test.ts`, `src/features/scanner/pageConsensus.ts`, `src/features/scanner/scanJobs.test.ts`, `src/features/scanner/scanJobs.ts`, `src/features/scanner/stillPhoto.test.ts`, `src/features/scanner/stillPhoto.ts`.
+
 ## 2026-12-24 — Escáner: sin fallos silenciosos en borde amarillo, idioma por PS/HP y Galería auditada
 
 - **Bloque:** Escáner, Edge Functions, docs.

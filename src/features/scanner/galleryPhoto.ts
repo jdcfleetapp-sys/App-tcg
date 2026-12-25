@@ -35,7 +35,7 @@ export function droppedPhoto(files: ArrayLike<File> | null | undefined): File | 
 }
 
 /** Abre la foto ya derecha: `naturalWidth`, `naturalHeight` y el dibujo respetan la orientación EXIF. */
-export async function withPhoto<T>(file: File, use: (image: HTMLImageElement, width: number, height: number) => Promise<T>): Promise<T> {
+export async function withPhoto<T>(file: Blob, use: (image: HTMLImageElement, width: number, height: number) => Promise<T>): Promise<T> {
   const problem = fileProblem(file)
   if (problem) throw new Error(problem)
   const url = URL.createObjectURL(file)

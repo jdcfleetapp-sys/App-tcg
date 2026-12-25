@@ -19,7 +19,7 @@ import type { CardPreview } from '../search/cardPreview'
 import { PRO_PAGE_CARDS } from '../../services/subscription'
 import { SUBSCRIPTION_PATH } from '../subscription/checkoutReturn'
 import { useSubscription } from '../subscription/useSubscription'
-import { applyContinuousFocus, applyResolution, applyTorch, readCameraCaps, refocusTrack } from './camera'
+import { applyContinuousFocus, applyResolution, applyTorch, readCameraCaps, refocusTrack, videoSize } from './camera'
 import { captureFile, captureGuide, capturePage, capturePageFile, cropFromPage, guideLuma, lumaVariance, meanAbsDiff, type CardShot, type PageShot } from './crop'
 import { eachLimited } from './pageBox'
 import {
@@ -45,6 +45,7 @@ import {
 import { joinSuffix, matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanMatch, type ScanRead } from './matchScan'
 import { ScanSearch } from './ScanSearch'
 import { droppedPhoto } from './galleryPhoto'
+import { createScanJobs, NO_JOBS, type ScanJobsView } from './scanJobs'
 import { activeScanMode, savedScanMode, saveScanMode, type ScanMode } from './scanMode'
 import { dropPhoto, keepOnlyPhotos, keepPhoto, livePhoto, recallPhotos } from './scanPhotos'
 import { cleanArtStyle, cleanBorder, cleanMechanic } from './traits'
@@ -94,9 +95,10 @@ export function ScannerPanel({
   const [suggestPage, setSuggestPage] = useState(false)
   /** Se está tomando la foto o acaba de tomarse. */
   const [shutterBusy, setShutterBusy] = useState(false)
-  /** Hojas enviadas que aún no devuelven sus cartas. */
-  const [pendingPages, setPendingPages] = useState(0)
-  const pendingPagesRef = useRef(0)
+  /** Fotos de la cámara o de Galería que aún no entregan sus cartas. */
+  const [jobs, setJobs] = useState<ScanJobsView>(NO_JOBS)
+  const jobsRef = useRef<ReturnType<typeof createScanJobs> | null>(null)
+  const scanJobs = (jobsRef.current ??= createScanJobs(setJobs))
   const shutterRef = useRef<Shutter | null>(null)
   const shutter = (shutterRef.current ??= createShutter(setShutterBusy))
   const [offerPro, setOfferPro] = useState(false)
@@ -128,9 +130,8 @@ export function ScannerPanel({
   const totalMxn = batchTotal(items)
   const canNext = resolved.length > 0
   /** Con dos hojas en análisis se espera a que termine una. */
-  const pagesFull = page && pendingPages >= MAX_PENDING_PAGES
+  const pagesFull = page && jobs.pages >= MAX_PENDING_PAGES
   const shutterLocked = shutterBusy || pagesFull
-  const reading = items.some((item) => item.status === 'reading')
   const counts = batchCounts(items)
   const lastGroup = lastScanGroup(items)
   const lastGroupId = lastGroup?.id
@@ -213,8 +214,7 @@ export function ScannerPanel({
           audio: false,
           video: {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            ...videoSize(false),
           },
         })
         if (cancelled) {
@@ -329,14 +329,29 @@ export function ScannerPanel({
     setTrayOpen(false)
     setSuggestPage(false)
     if (page) {
-      await readPage(() => capturePage(video, frame))
+      await readPage(() => withTorch(() => capturePage(video, frame, trackRef.current)))
       return
     }
     if (source === 'auto') setAwaitingSwap(true)
-    await readCard(() => captureGuide(video, frame), source, 'No pude capturar la carta.')
+    // En automático la foto real tardaría más que el cambio de carta.
+    await readCard(() => (source === 'auto' ? captureGuide(video, frame) : withTorch(() => captureGuide(video, frame, trackRef.current))), source, 'No pude capturar la carta.')
+  }
+
+  /** Tomar la foto apaga la linterna en algunos teléfonos. */
+  async function withTorch<T>(capture: () => Promise<T>): Promise<T> {
+    try {
+      return await capture()
+    } finally {
+      const track = trackRef.current
+      if (torchOn && track) void applyTorch(track, true).catch(() => setTorchOn(false))
+    }
   }
 
   async function captureFromFile(file: File) {
+    if (!shutter.ready() || (page && scanJobs.view().pages >= MAX_PENDING_PAGES)) {
+      setNotice('Espera a que termine la foto anterior y vuelve a elegir esta.')
+      return
+    }
     setTrayOpen(false)
     setSuggestPage(false)
     if (page) {
@@ -349,7 +364,7 @@ export function ScannerPanel({
   /** En computadora: soltar una foto sobre el escáner o pegarla con Ctrl+V. Sigue el mismo camino que Galería. */
   const takeFileRef = useRef<(file: File | null) => void>(() => undefined)
   takeFileRef.current = (file) => {
-    if (file && !detail && !shutterLocked) void captureFromFile(file)
+    if (file && !detail) void captureFromFile(file)
   }
   useEffect(() => {
     if (screen !== 'camera') return
@@ -380,6 +395,10 @@ export function ScannerPanel({
   /** El disparador queda libre cuando la carta ya está en el lote; la lectura sigue aparte. */
   async function readCard(capture: () => Promise<CardShot>, source: 'auto' | 'manual', failed: string) {
     const id = newItemId()
+    await scanJobs.track(id, 'card', () => readCardJob(id, capture, source, failed))
+  }
+
+  async function readCardJob(id: string, capture: () => Promise<CardShot>, source: 'auto' | 'manual', failed: string) {
     let shot: CardShot | null
     try {
       shot = await shutter.shoot(CARD_COOLDOWN_MS, async () => {
@@ -408,10 +427,10 @@ export function ScannerPanel({
         setNotice(error.message)
         return
       }
-      patchItem(id, {
-        status: 'error',
-        message: scanErrorMessage(error, 'No pude leer la carta.'),
-      })
+      const message = scanErrorMessage(error, 'No pude leer la carta.')
+      patchItem(id, { status: 'error', message })
+      // La bandeja suele estar cerrada: sin esto el fallo no se ve.
+      if (itemsRef.current.some((item) => item.id === id)) setNotice(message)
     }
   }
 
@@ -456,20 +475,17 @@ export function ScannerPanel({
 
   /** Una foto con varias cartas: cada una entra al lote por separado, con su propio recorte. */
   async function readPage(capture: () => Promise<PageShot>) {
-    if (pendingPagesRef.current >= MAX_PENDING_PAGES) return
+    if (!shutter.ready() || scanJobs.view().pages >= MAX_PENDING_PAGES) return
     const pageId = newItemId()
+    await scanJobs.track(pageId, 'page', () => readPageJob(pageId, capture))
+  }
+
+  async function readPageJob(pageId: string, capture: () => Promise<PageShot>) {
     const group = { scanGroupId: pageId, fromPage: true }
-    let counted = false
-    const countPage = (change: 1 | -1) => {
-      counted = change === 1
-      pendingPagesRef.current += change
-      setPendingPages(pendingPagesRef.current)
-    }
     try {
       const shot = await shutter.shoot(PAGE_COOLDOWN_MS, async () => {
         navigator.vibrate?.(25)
         setNotice('')
-        countPage(1)
         const taken = await capture()
         setItems((current) => [...current, { ...blankItem(pageId, keepPhoto(pageId, taken.photo), langRef.current), ...group }])
         return taken
@@ -510,8 +526,6 @@ export function ScannerPanel({
       dropItem(pageId)
       if (error instanceof ScanQuotaError) setRemaining(0)
       setNotice(scanErrorMessage(error, 'No pude leer la página.'))
-    } finally {
-      if (counted) countPage(-1)
     }
   }
 
@@ -600,6 +614,7 @@ export function ScannerPanel({
   }
 
   function dropItem(id: string) {
+    scanJobs.dismiss(id)
     dropPhoto(id)
     setItems((current) => current.filter((item) => item.id !== id))
     if (detailId === id) setDetailId(null)
@@ -607,6 +622,7 @@ export function ScannerPanel({
 
   function undoLastScan() {
     if (!lastGroup) return
+    scanJobs.dismiss(lastGroup.id)
     items.filter((item) => item.scanGroupId === lastGroup.id).forEach((item) => dropPhoto(item.id))
     setItems((current) => withoutScanGroup(current, lastGroup.id))
     recentAutoIds.current.clear()
@@ -699,6 +715,14 @@ export function ScannerPanel({
           <div className="mt-3">
             <ActiveBinderBar placement="sheet" />
           </div>
+          {jobs.pending > 0 ? (
+            <p className="sticky top-2 z-10 mt-3 flex items-center gap-2 rounded-2xl border border-line bg-surface px-3 py-2.5 text-sm" role="status" data-scan-pending>
+              <LoaderCircle className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+              <span>
+                <strong className="font-semibold">{jobs.label}</strong> Las cartas nuevas aparecerán en esta lista.
+              </span>
+            </p>
+          ) : null}
           {resolved.length > 0 ? (
             <button
               type="button"
@@ -866,9 +890,9 @@ export function ScannerPanel({
       </header>
 
       <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        {items.length ? (
+        {items.length || jobs.pending ? (
           <>
-            {trayOpen ? (
+            {trayOpen && items.length ? (
               <div id="scan-tray" ref={trayRef} className="mb-3 flex gap-2 overflow-x-auto pb-1">
                 {items.map((item) => (
                   <TrayCard key={item.id} item={item} currency={currency} fx={fx} onOpen={() => setDetailId(item.id)} onRemove={() => dropItem(item.id)} />
@@ -883,10 +907,16 @@ export function ScannerPanel({
                 aria-controls="scan-tray"
                 className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-3 font-medium text-white tabular-nums"
               >
-                <span>
-                  {reading && counts.cards === 0 ? 'Analizando…' : `${counts.cards} ${counts.cards === 1 ? 'carta' : 'cartas'} · ${totalLabel}`}
-                </span>
-                {counts.alerts > 0 ? (
+                {jobs.pending > 0 ? (
+                  <span className="flex items-center gap-1.5" role="status" data-scan-pending>
+                    <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-lime" aria-hidden />
+                    {jobs.label}
+                    {counts.cards > 0 ? <span className="text-white/70">{`${counts.cards} ${counts.cards === 1 ? 'carta' : 'cartas'}`}</span> : null}
+                  </span>
+                ) : (
+                  <span>{`${counts.cards} ${counts.cards === 1 ? 'carta' : 'cartas'} · ${totalLabel}`}</span>
+                )}
+                {counts.alerts > 0 && jobs.pending === 0 ? (
                   <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-400 px-1 text-[10px] font-semibold text-black">
                     {counts.alerts}
                     <span className="sr-only"> por revisar</span>
@@ -972,7 +1002,8 @@ export function ScannerPanel({
               onClick={() => setScreen('review')}
               className={`rounded-full px-2.5 py-2 font-display text-[13px] tracking-wide whitespace-nowrap uppercase ${canNext ? 'bg-lime text-accent-fg' : 'bg-white/10 text-white/35'}`}
             >
-              Siguiente →
+              Siguiente{' '}
+              {jobs.pending > 0 ? <LoaderCircle className="inline h-4 w-4 animate-spin align-[-3px]" aria-label="Todavía hay fotos en análisis" /> : '→'}
             </button>
           </div>
         </div>
@@ -1374,9 +1405,13 @@ function scanErrorMessage(error: unknown, fallback: string): string {
   return message || fallback
 }
 
+/** Sin tope, una conexión que se corta dejaría el indicador girando para siempre. */
+const SCAN_TIMEOUT_MS = 90_000
+
 async function scanCard(cardImageBase64: string, cornerImageBase64: string): Promise<{ read: ScanRead; cardsVisible: number }> {
   const { data, error } = await supabase.functions.invoke('scan-card', {
     body: { cardImageBase64, cornerImageBase64 },
+    signal: AbortSignal.timeout(SCAN_TIMEOUT_MS),
   })
   if (error) {
     if (isQuotaError(error)) throw new ScanQuotaError(QUOTA_MESSAGE)
@@ -1390,6 +1425,7 @@ async function scanCard(cardImageBase64: string, cornerImageBase64: string): Pro
 async function scanPage(pageImageBase64: string, imageSize: string): Promise<{ cards: PageCard[]; remaining: number | null; unlimited: boolean }> {
   const { data, error } = await supabase.functions.invoke('scan-card', {
     body: { mode: 'page', cardImageBase64: pageImageBase64, imageSize },
+    signal: AbortSignal.timeout(SCAN_TIMEOUT_MS),
   })
   if (error) {
     if (isQuotaError(error)) throw new ScanQuotaError(await readInvokeError(error))
@@ -1505,6 +1541,10 @@ async function readInvokeError(error: unknown): Promise<string> {
   const light = 'No pude leer la carta. Intenta con más luz y la carta dentro del marco.'
   if (!error || typeof error !== 'object') return network
   const named = error as { name?: string; context?: unknown }
+  const cause = named.context as { name?: string } | undefined
+  if (named.name === 'TimeoutError' || named.name === 'AbortError' || cause?.name === 'TimeoutError' || cause?.name === 'AbortError') {
+    return 'El análisis tardó demasiado. Revisa tu conexión y vuelve a intentarlo.'
+  }
   if (named.name === 'FunctionsFetchError') return network
   const context = named.context
   if (!(context instanceof Response)) return network

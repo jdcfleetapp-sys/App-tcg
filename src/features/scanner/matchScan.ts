@@ -333,7 +333,7 @@ export async function decideMatch(
     // Una regular con nombre, número y total exactos solo gana si ahí no existe (Charizard ex con sello 25).
     const wanted = normalizeCardName(scan.name)
     const exists = ranked.some((hit) => yearOfSet(hit.setId) === stampYear && hitNames(hit).some((name) => normalizeCardName(name) === wanted))
-    const regular = clear && !exists && !isAnniversarySet(clear.setId) && !mayBeReprint(scan)
+    const regular = clear && !exists && !isAnniversarySet(clear.setId) && !mayBeReprint(scan) && !(await attackIsStamped(scan, clear, ranked))
     if (stamped && backed && !regular) {
       // La mejor de cada set va primero: un nombre repetido (30 Pikachus) no debe tapar las otras opciones.
       // Si el número no la confirma, sus hermanas del mismo set quedan justo al lado para comparar.
@@ -367,8 +367,10 @@ export async function decideMatch(
     const named = dedupeHits([...exact, ...byName, ...anniversary]).filter((hit) => sameName(scan.name, hit))
     const namesakes = named.filter((hit) => hasExactName(scan.name, hit))
     if (clear) {
-      const rivals = await judgeHits(scan, dedupeHits([clear, ...namesakes.filter((hit) => hit.setId === clear.setId)]))
+      let rivals = await judgeHits(scan, dedupeHits([clear, ...namesakes.filter((hit) => hit.setId === clear.setId)]))
       const own = rivals.find(({ hit }) => hit.id === clear.id)!
+      // Un número inventado puede existir: `Cacturne 6/198` es real, pero el ataque leído era de la de otro set.
+      if (own.verdict.attack === false) rivals = await judgeHits(scan, dedupeHits([clear, ...namesakes]))
       // El número manda, pero lo que se ve en la carta dice otra cosa: se propone y se pide revisar.
       if (own.verdict.conflicts.some((conflict) => conflict !== 'type') || attackElsewhere(own.verdict, rivals)) {
         const ranked = await judgeHits(scan, namesakes)
@@ -416,6 +418,13 @@ export async function decideMatch(
   const hinted = await rankByHints(pool, scan)
   const ranked = dedupeHits([...printed, ...hinted])
   return { ...finish(ranked[0] ?? null, 'review', ranked, anniversary, exact), printed }
+}
+
+/** Lo impreso es de una carta regular, pero el ataque leído es de una del aniversario del sello y no de ella. */
+async function attackIsStamped(scan: ScanRead, clear: CardHit, stamped: CardHit[]): Promise<boolean> {
+  if (!scan.firstAttack || !hasTraits(scan)) return false
+  const judged = await judgeHits(scan, [clear, ...stamped])
+  return judged.some(({ hit, verdict }) => hit.id === clear.id && verdict.attack === false) && judged.some(({ hit, verdict }) => hit.id !== clear.id && verdict.attack === true)
 }
 
 /** Cartas que se consultan una por una para comparar PS y rareza cuando no hay número. */

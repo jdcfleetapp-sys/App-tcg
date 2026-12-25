@@ -1,5 +1,6 @@
 import { centerRegion, withPhoto } from './galleryPhoto'
 import { boxRegion, type Region } from './pageBox'
+import { photoRegion, stillOrFrame, takeStill } from './stillPhoto'
 
 const CARD_RATIO = 2.5 / 3.5
 /** Lado largo de la foto en `1 carta`. */
@@ -18,6 +19,8 @@ export const PAGE_ATTEMPTS: { longSide: number; quality: number }[] = [
   { longSide: 2048, quality: 0.75 },
   { longSide: 1600, quality: 0.75 },
 ]
+/** Aire alrededor de la hoja al pasar el marco a la foto: es mejor que sobre borde a que se corte una carta. */
+const PAGE_PHOTO_MARGIN = 0.04
 /** `scan-card` acepta 3,000,000 caracteres en base64; un blob de este tamaño queda por debajo. */
 const PAGE_MAX_BYTES = 2_100_000
 
@@ -35,21 +38,45 @@ export type PageShot = {
   canvas: HTMLCanvasElement
 }
 
-export async function captureGuide(video: HTMLVideoElement, frame: HTMLElement): Promise<CardShot> {
+/** `track` pide la foto real de la cámara; sin él, o si no se puede, usa el cuadro del video. */
+export async function captureGuide(video: HTMLVideoElement, frame: HTMLElement, track: MediaStreamTrack | null = null): Promise<CardShot> {
   const region = frameRegion(video, frame)
   if (!region) throw new Error('La cámara todavía no está lista.')
-  return shotFromRegion(video, region)
+  const size = { width: video.videoWidth, height: video.videoHeight }
+  const held = drawRegion(video, region, CARD_MAX_HEIGHT)
+  return stillOrFrame(
+    takeStill(track),
+    (photo) =>
+      withPhoto(photo, async (image, width, height) => {
+        const area = photoRegion(region, size, { width, height })
+        return area ? shotFromRegion(image, area) : null
+      }),
+    () => shotFromRegion(held, wholeOf(held)),
+  )
 }
 
 export async function captureFile(file: File): Promise<CardShot> {
   return withPhoto(file, (image, width, height) => shotFromRegion(image, centerRegion(width, height)))
 }
 
-export async function capturePage(video: HTMLVideoElement, frame: HTMLElement): Promise<PageShot> {
+export async function capturePage(video: HTMLVideoElement, frame: HTMLElement, track: MediaStreamTrack | null = null): Promise<PageShot> {
   const region = frameRegion(video, frame)
   if (!region) throw new Error('La cámara todavía no está lista.')
-  return pageFromRegion(video, region)
+  const size = { width: video.videoWidth, height: video.videoHeight }
+  // El cuadro se guarda al tocar: si la foto falla, no se usa uno de segundos después.
+  const held = scaledCanvas(video, region, PAGE_ATTEMPTS[0]!.longSide)
+  return stillOrFrame(
+    takeStill(track),
+    (photo) =>
+      withPhoto(photo, async (image, width, height) => {
+        const area = photoRegion(region, size, { width, height }, PAGE_PHOTO_MARGIN)
+        return area ? pageFromRegion(image, area) : null
+      }),
+    () => pageFromRegion(held, wholeOf(held)),
+  )
 }
+
+const wholeOf = (canvas: HTMLCanvasElement): Region => ({ sx: 0, sy: 0, sw: canvas.width, sh: canvas.height })
 
 /** La foto completa: en una página no hay un marco que recortar. */
 export async function capturePageFile(file: File): Promise<PageShot> {
