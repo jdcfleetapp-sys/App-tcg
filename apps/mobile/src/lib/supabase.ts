@@ -1,3 +1,4 @@
+import './polyfills'
 import { createClient } from '@supabase/supabase-js'
 import { AppState } from 'react-native'
 import { secureSessionStorage } from './secureSessionStorage'

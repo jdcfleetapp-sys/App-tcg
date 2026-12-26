@@ -2,6 +2,38 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — OAuth de Google en la app usa el redirectTo directo
+
+- **Bloque:** App móvil, web (se retira el puente `/auth/movil`) y docs. `supabase/`, Stripe, billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.
+- **Resumen:**
+  - `signInWithOAuth` y `openAuthSessionAsync` vuelven a recibir el mismo `redirectTo`: `exp://<ip>:<puerto>/--/auth-callback` en Expo Go y `kardexia://auth-callback` en Dev Build o APK. Se quitó `https://kardexia.app/auth/movil`, que abría la web, daba 404 y dejaba que el cliente web consumiera la sesión.
+  - Se eliminaron `src/lib/mobileAuthBounce.ts` y su prueba, y `src/main.tsx` vuelve a cargar solo la app web. Metro sigue imprimiendo `[auth] Google redirectTo:`.
+- **Archivos:** `apps/mobile/src/auth/{googleAuth.ts,googleAuth.test.ts,googleRedirect.ts}`, `src/main.tsx`, `src/lib/{mobileAuthBounce.ts,mobileAuthBounce.test.ts}`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
+## 2026-12-25 — Google en Expo Go volvía al sitio y no a la app
+
+- **Bloque:** App móvil, web (solo el puente `/auth/movil`) y docs. Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.
+- **Resumen:**
+  - Metro ya imprimía `redirectTo: exp://192.168.1.81:8081/--/auth-callback`, y el login de Google sí terminaba. Supabase Auth rechaza un `redirectTo` cuyo host es una IP que no es loopback, aunque `exp://**` esté permitido, y cae en el Site URL `https://kardexia.app`. Por eso la sesión quedaba en el navegador y Expo Go no recibía el código.
+  - En Expo Go, `signInWithOAuth` usa `https://kardexia.app/auth/movil?redirect=…`. Esa página no monta la app web (no canjea el código) y reenvía la query al deep link `exp://…/--/auth-callback`. `openAuthSessionAsync` sigue esperando ese deep link. Dev Build y APK siguen con `kardexia://auth-callback`.
+- **Archivos:** `apps/mobile/src/auth/{googleAuth.ts,googleAuth.test.ts,googleRedirect.ts}`, `src/main.tsx`, `src/lib/{mobileAuthBounce.ts,mobileAuthBounce.test.ts}`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
+## 2026-12-25 — Expo Go Android reportaba `bare` y seguía el redirect `kardexia://`
+
+- **Bloque:** App móvil y docs. Web, `supabase/`, Stripe, billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.
+- **Resumen:**
+  - Metro imprimió `executionEnvironment: bare`, `linkingUri: undefined` y `redirectTo: kardexia://auth-callback` dentro de Expo Go en Android. `expo-constants` lee el servicio por defecto (`bare`, sin `linkingUri`) antes de que Expo Go registre el suyo. El retorno se detecta con `Application.applicationId === 'host.exp.exponent'` y se arma `exp://<ip>:<puerto>/--/auth-callback` desde el origen HTTP de Metro. Un Dev Build o APK (`app.kardexia.mobile`) sigue en `kardexia://auth-callback`.
+  - Paquete nuevo solo en `apps/mobile`: `expo-application` ~58.1.2, incluido en Expo Go.
+- **Archivos:** `apps/mobile/package.json`, `apps/mobile/package-lock.json`, `apps/mobile/src/auth/{googleAuth.ts,googleAuth.test.ts,googleRedirect.ts}`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
+## 2026-12-25 — Expo Go seguía mandando `kardexia://` en el redirect de Google
+
+- **Bloque:** App móvil y docs. Web, `supabase/`, Stripe, billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.
+- **Resumen:**
+  - Metro imprimió `[auth] Google redirectTo: kardexia://auth-callback` al probar en Android. Si `Linking.createURL` o el entorno no marcan Expo Go, el retorno se arma igual con `Constants.linkingUri` / `hostUri` cuando la sesión es Expo Go (`appOwnership`, `expoVersion` o esquema `exp://`). En Dev Build o APK sigue `kardexia://auth-callback`. Metro también imprime el runtime (`linkingUri`, `executionEnvironment`, `appOwnership`).
+  - PKCE de Supabase usa SHA-256: se completa `crypto.subtle.digest` con `expo-crypto` para que no caiga a `plain`.
+- **Archivos:** `apps/mobile/src/auth/{googleAuth.ts,googleAuth.test.ts,googleRedirect.ts}`, `apps/mobile/src/lib/{polyfills.ts,supabase.ts}`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
 ## 2026-12-25 — Redirect de Google en Expo Go y carga independiente del botón
 
 - **Bloque:** App móvil y docs. Web, `supabase/`, Stripe, billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.

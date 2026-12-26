@@ -80,7 +80,7 @@ npm test
 - La sesión de Supabase se guarda en `expo-secure-store` (Keychain / Keystore) en partes de 600 caracteres, porque algunas versiones de iOS rechazan valores de más de ~2048 bytes. Nunca usa `localStorage` ni AsyncStorage.
 - No hace falta `react-native-url-polyfill`: Expo ya instala `URL` global (guía de Supabase para SDK 58).
 - Iniciar sesión, crear cuenta y `¿Olvidaste tu contraseña?` usan los mismos textos y `friendlyAuthError` de la web.
-- `Continuar con Google` abre el navegador de sesión (`expo-web-browser`). En Expo Go el retorno es `Linking.createURL('auth-callback')` → `exp://<ip>:<puerto>/--/auth-callback`. En Dev Build o APK es `kardexia://auth-callback`. No se fuerza `scheme: 'kardexia'` dentro de Expo Go: Android solo reconoce `exp://` ahí. En Metro, `__DEV__` imprime `[auth] Google redirectTo:`. El cliente usa PKCE (`exchangeCodeForSession`) y, si el retorno trae tokens en el fragmento, `setSession`. La sesión queda en SecureStore.
+- `Continuar con Google` abre el navegador de sesión (`expo-web-browser`). El mismo `redirectTo` va a `signInWithOAuth` y a `openAuthSessionAsync`: en Expo Go es `exp://<ip>:<puerto>/--/auth-callback`; en Dev Build o APK es `kardexia://auth-callback`. En Android, Expo Go puede reportar `executionEnvironment: bare` y `linkingUri` vacío; ahí se reconoce por `Application.applicationId` (`host.exp.exponent`) y la URL sale del origen HTTP de Metro. En Metro, `__DEV__` imprime `[auth] Google redirectTo:` y `[auth] Google runtime:`. El cliente usa PKCE (`exchangeCodeForSession`) y, si el retorno trae tokens en el fragmento, `setSession`. La sesión queda en SecureStore.
 - En **Supabase → Authentication → URL Configuration → Redirect URLs** agrega exactamente estas dos entradas (los comodines cubren Expo Go y el esquema de la app):
 
 ```
@@ -158,7 +158,7 @@ Móvil solo agrega las pantallas (`src/app/(tabs)/index.tsx`, `carta/[id].tsx`, 
 `packages/shared`: Metro resolvería el React de la raíz y habría dos copias.
 
 Paquetes nativos nuevos, instalados con `npx expo install` y disponibles en Expo Go: `react-native-svg` (gráficas e
-ícono de carta), `expo-clipboard` (`Copiar enlace` de una carpeta pública), `expo-auth-session` y `expo-web-browser`
+ícono de carta), `expo-clipboard` (`Copiar enlace` de una carpeta pública), `expo-auth-session`, `expo-application` y `expo-web-browser`
 (`Continuar con Google`).
 
 ## Probar Explorar, la ficha y Carpetas (PowerShell)
@@ -179,7 +179,7 @@ npx expo start --clear      # escanea el QR con Expo Go
 
 `npx @expo/agent-cli status` reporta **Expo Go compatible**: cámara, Galería, `expo-image-manipulator`, fuentes,
 splash, AsyncStorage, `expo-crypto`, SecureStore, `react-native-svg`, `expo-clipboard`, `expo-auth-session` y
-`expo-web-browser` vienen en Expo Go para SDK 58.
+`expo-web-browser` y `expo-application` vienen en Expo Go para SDK 58.
 
 | | Expo Go | Dev Build (`eas build --profile development` o `npx expo run:android`) |
 | :--- | :--- | :--- |

@@ -1,9 +1,11 @@
+import * as Application from 'expo-application'
 import Constants, { ExecutionEnvironment } from 'expo-constants'
 import * as Linking from 'expo-linking'
 import * as WebBrowser from 'expo-web-browser'
+import { NativeModules } from 'react-native'
 import { supabase } from '../lib/supabase'
 import { parseOAuthCallback } from './googleCallback'
-import { googleRedirectTo, isAuthCallbackUrl, isExpoGoRuntime } from './googleRedirect'
+import { isAuthCallbackUrl, resolveGoogleRedirect } from './googleRedirect'
 
 WebBrowser.maybeCompleteAuthSession()
 
@@ -14,10 +16,30 @@ const FAILED = 'No pude entrar con Google. Inténtalo otra vez.'
 
 /** En Expo Go, `exp://<ip>:<puerto>/--/auth-callback`. En Dev Build o APK, `kardexia://auth-callback`. */
 export function currentGoogleRedirect(): string {
-  const expoGoUrl = Linking.createURL('auth-callback')
-  // `createURL` ya devuelve `exp://` en Expo Go. StoreClient + appOwnership `expo` confirma el mismo caso.
-  const expoGo = expoGoUrl.startsWith('exp://') || isExpoGoRuntime(Constants.executionEnvironment ?? ExecutionEnvironment.Standalone, Constants.appOwnership)
-  return googleRedirectTo({ expoGo, expoGoUrl })
+  const createdUrl = Linking.createURL('auth-callback')
+  return resolveGoogleRedirect({
+    createdUrl,
+    linkingUri: Constants.linkingUri ?? '',
+    hostUri: Constants.expoConfig?.hostUri,
+    bundleOrigin: metroBundleOrigin(),
+    executionEnvironment: Constants.executionEnvironment ?? ExecutionEnvironment.Standalone,
+    appOwnership: Constants.appOwnership,
+    expoVersion: Constants.expoVersion,
+    applicationId: Application.applicationId,
+  })
+}
+
+/** Origen HTTP de Metro. En Expo Go Android, `Constants.linkingUri` puede llegar vacío. */
+function metroBundleOrigin(): string | null {
+  const source = NativeModules.SourceCode as { scriptURL?: string; getConstants?: () => { scriptURL?: string } } | undefined
+  const scriptURL = source?.scriptURL ?? source?.getConstants?.()?.scriptURL
+  if (!scriptURL) return null
+  try {
+    const parsed = new URL(scriptURL.startsWith('/') ? `file://${scriptURL}` : scriptURL)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.origin : null
+  } catch {
+    return null
+  }
 }
 
 /** Completa la sesión con el código PKCE o con los tokens del fragmento. */
@@ -44,7 +66,18 @@ export async function sessionFromRedirect(url: string): Promise<void> {
 
 export async function signInWithGoogle(): Promise<GoogleSignInResult> {
   const redirectTo = currentGoogleRedirect()
-  if (__DEV__) console.log('[auth] Google redirectTo:', redirectTo)
+  if (__DEV__) {
+    console.log('[auth] Google redirectTo:', redirectTo)
+    console.log('[auth] Google runtime:', {
+      createdUrl: Linking.createURL('auth-callback'),
+      linkingUri: Constants.linkingUri,
+      executionEnvironment: Constants.executionEnvironment,
+      appOwnership: Constants.appOwnership,
+      expoVersion: Constants.expoVersion,
+      applicationId: Application.applicationId,
+      bundleOrigin: metroBundleOrigin(),
+    })
+  }
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo, skipBrowserRedirect: true },
