@@ -11,13 +11,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 type Quotes = { cache: Map<string, CachePrice>; identities: Map<string, CatalogIdentity>; variants: Map<string, CardVariantPrice[]>; fx: FxRates }
 
 const NO_QUOTES: Quotes = { cache: new Map(), identities: new Map(), variants: new Map(), fx: FALLBACK_FX }
+const quotesByIds = new Map<string, Quotes>()
 
 /** Precio de cada fila de la carpeta, igual que en la web. */
 export function useBinderQuotes(cards: BinderCardRow[]) {
-  const [quotes, setQuotes] = useState<{ key: string; value: Quotes } | null>(null)
+  const ids = useMemo(() => [...new Set(cards.map((card) => card.card_id))].sort().join('\n'), [cards])
+  const [quotes, setQuotes] = useState<{ key: string; value: Quotes } | null>(() => {
+    const cached = ids ? quotesByIds.get(ids) : undefined
+    return cached ? { key: ids, value: cached } : null
+  })
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const ids = useMemo(() => [...new Set(cards.map((card) => card.card_id))].sort().join('\n'), [cards])
   const variantKey = cards.map((card) => `${card.card_id}:${card.variant}`).join('|')
   const cardsRef = useRef(cards)
   useEffect(() => {
@@ -32,6 +36,7 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
       () => cardsRef.current,
       {
         onState: (value) => {
+          quotesByIds.set(ids, value)
           setQuotes({ key: ids, value })
           setError(null)
         },

@@ -5,6 +5,7 @@ import { loadSheetFacts, type SheetFacts } from '@kardexia/shared/catalog/setPri
 import { collectionTarget, getSetCards, listSetSeries, loadSetQuotes, quoteLanguageForSet, type CatalogSet, type SetCard, type SetQuote } from '@kardexia/shared/catalog/sets'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { matchesSearchQuery } from '@kardexia/shared/catalog/tcgdex'
+import { translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -126,9 +127,9 @@ export default function SetScreen() {
 
   const toTile = (entry: SetEntry): TileCard => ({
     id: entry.card.id,
-    name: language === 'EN' ? entry.card.nameEn || entry.card.name : entry.card.name,
+    name: translateCardName(language === 'EN' ? entry.card.nameEn || entry.card.name : entry.card.name, language),
     numberLabel: entry.card.numberLabel,
-    setName: '',
+    setName: (language === 'EN' ? set?.nameEn : set?.nameLatam) ?? '',
     imageEs: entry.card.imageEs,
     imageEn: entry.card.imageEn,
     imageMarket: entry.card.imageMarket,
@@ -215,7 +216,23 @@ export default function SetScreen() {
                 card={tile}
                 language={language}
                 money={money}
-                onPress={() => router.push({ pathname: '/carta/[id]', params: { id: item.card.id, variant: item.variantId ?? '' } })}
+                onPress={() =>
+                  router.push({
+                    pathname: '/carta/[id]',
+                    params: {
+                      id: item.card.id,
+                      variant: item.variantId ?? '',
+                      name: tile.name,
+                      numberLabel: tile.numberLabel,
+                      setName: tile.setName,
+                      price: tile.priceMxn == null ? '' : String(tile.priceMxn),
+                      imageUrl: tile.imageUrl ?? '',
+                      imageFallbackUrl: tile.imageFallbackUrl ?? '',
+                      imageEs: tile.imageEs ?? '',
+                      imageEn: tile.imageEn ?? '',
+                    },
+                  })
+                }
               />
             </View>
           )

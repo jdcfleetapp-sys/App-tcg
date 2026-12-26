@@ -100,7 +100,7 @@ export function DeltaChip({ delta, days = CHIP_DAYS }: { delta: PriceChange | un
   const tone = delta.deltaMxn > 0 ? colors.statusUp : colors.statusDown
   return (
     <View accessibilityLabel={`Cambio en ${days} días: ${formatPercent(delta.deltaPct)}`} style={[styles.delta, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSubtle }]}>
-      <Text style={[type.caption, numeric, { color: tone, fontSize: 11 }]}>{`${formatPercent(delta.deltaPct)} · ${days}d`}</Text>
+      <Text style={[type.caption, numeric, { color: tone, fontSize: 11 }]} numberOfLines={1}>{`${formatPercent(delta.deltaPct)} · ${days}d`}</Text>
     </View>
   )
 }

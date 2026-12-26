@@ -161,6 +161,53 @@ export default function BindersScreen() {
   )
 }
 
+function FolderCover({ thumbs }: { thumbs: FolderPreview['thumbs'] }) {
+  const { colors } = useTheme()
+  const shown = thumbs.filter((thumb) => thumb.imageUrl).slice(0, 4)
+  if (shown.length === 0) {
+    return (
+      <View style={[styles.preview, { backgroundColor: colors.bgSubtle }]}>
+        <Ionicons name="albums-outline" size={30} color={colors.textSecondary} />
+      </View>
+    )
+  }
+  if (shown.length === 1) {
+    return (
+      <View style={[styles.preview, { backgroundColor: colors.bgSubtle }]}>
+        <Image source={{ uri: shown[0]!.imageUrl! }} resizeMode="cover" style={styles.thumbFull} accessibilityLabel={shown[0]!.name} />
+      </View>
+    )
+  }
+  if (shown.length === 2) {
+    return (
+      <View style={[styles.preview, styles.previewRow, { backgroundColor: colors.bgSubtle }]}>
+        {shown.map((thumb) => (
+          <Image key={thumb.cardId} source={{ uri: thumb.imageUrl! }} resizeMode="cover" style={styles.thumbHalf} accessibilityLabel={thumb.name} />
+        ))}
+      </View>
+    )
+  }
+  if (shown.length === 3) {
+    return (
+      <View style={[styles.preview, { backgroundColor: colors.bgSubtle }]}>
+        <View style={styles.previewTop}>
+          {shown.slice(0, 2).map((thumb) => (
+            <Image key={thumb.cardId} source={{ uri: thumb.imageUrl! }} resizeMode="cover" style={styles.thumbHalf} accessibilityLabel={thumb.name} />
+          ))}
+        </View>
+        <Image source={{ uri: shown[2]!.imageUrl! }} resizeMode="cover" style={styles.thumbWide} accessibilityLabel={shown[2]!.name} />
+      </View>
+    )
+  }
+  return (
+    <View style={[styles.preview, styles.previewGrid, { backgroundColor: colors.bgSubtle }]}>
+      {shown.map((thumb) => (
+        <Image key={thumb.cardId} source={{ uri: thumb.imageUrl! }} resizeMode="cover" style={styles.thumb} accessibilityLabel={thumb.name} />
+      ))}
+    </View>
+  )
+}
+
 function FolderTile({ binder, preview, money }: { binder: BinderRow; preview: FolderPreview | null; money: (mxn: number | null | undefined) => string }) {
   const { colors } = useTheme()
   const unique = preview ? new Set(preview.cards.map((card) => card.card_id)).size : 0
@@ -172,19 +219,7 @@ function FolderTile({ binder, preview, money }: { binder: BinderRow; preview: Fo
       onPress={() => router.push({ pathname: '/carpetas/[id]', params: { id: binder.id } })}
       style={({ pressed }) => [styles.folder, { backgroundColor: colors.bgSurface, borderColor: pressed ? colors.accentText : colors.borderSubtle }]}
     >
-      <View style={[styles.preview, { backgroundColor: colors.bgSubtle }]}>
-        {thumbs.length > 0 ? (
-          thumbs.map((thumb) =>
-            thumb.imageUrl ? (
-              <Image key={thumb.cardId} source={{ uri: thumb.imageUrl }} resizeMode="cover" style={styles.thumb} accessibilityLabel={thumb.name} />
-            ) : (
-              <View key={thumb.cardId} style={[styles.thumb, { backgroundColor: colors.bgSurface }]} />
-            ),
-          )
-        ) : (
-          <Ionicons name="albums-outline" size={30} color={colors.textSecondary} />
-        )}
-      </View>
+      <FolderCover thumbs={thumbs} />
       <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={2}>
         {binder.name}
       </Text>
@@ -210,8 +245,14 @@ const styles = StyleSheet.create({
   header: { gap: space.sm, paddingBottom: space.sm, paddingTop: space.md },
   column: { gap: space.md },
   folder: { borderRadius: radius.card, borderWidth: 1, gap: 4, padding: space.sm },
-  preview: { alignItems: 'center', aspectRatio: 1.25, borderRadius: 8, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginBottom: space.xs, overflow: 'hidden' },
+  preview: { alignItems: 'center', aspectRatio: 1.25, borderRadius: 8, justifyContent: 'center', marginBottom: space.xs, overflow: 'hidden' },
+  previewRow: { flexDirection: 'row', height: '100%', width: '100%' },
+  previewTop: { flexDirection: 'row', height: '50%', width: '100%' },
+  previewGrid: { flexDirection: 'row', flexWrap: 'wrap', height: '100%', width: '100%' },
   thumb: { height: '50%', width: '50%' },
+  thumbFull: { height: '100%', width: '100%' },
+  thumbHalf: { height: '100%', width: '50%' },
+  thumbWide: { height: '50%', width: '100%' },
   badge: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: 4, marginTop: 4, paddingHorizontal: space.sm, paddingVertical: 2 },
   ghost: { alignItems: 'center', aspectRatio: 0.72, borderRadius: radius.card, borderStyle: 'dashed', borderWidth: 1.5, gap: space.sm, justifyContent: 'center' },
   empty: { alignItems: 'center', paddingVertical: space.xxl },

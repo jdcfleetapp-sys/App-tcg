@@ -202,7 +202,7 @@ export default function FolderScreen() {
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
 
       <View style={styles.kpis}>
-        <Kpi label={`${PRICE_LEVEL_LABEL.mercado} · ${currency}`} value={valuesReady ? money(quotes.totals.intercambio) : '…'} detail={variation ? `${formatPercent(variation.deltaPct)} · ${range}` : null} tone={variation?.deltaMxn} />
+        <Kpi label={`${PRICE_LEVEL_LABEL.mercado} · ${currency}`} value={valuesReady ? money(quotes.totals.intercambio) : '…'} detail={valuesReady && variation ? `${formatPercent(variation.deltaPct)} · ${range}` : null} tone={variation?.deltaMxn} />
         <Kpi label={PRICE_LEVEL_LABEL.trato} value={valuesReady ? money(quotes.totals.efectivo) : '…'} />
         <Kpi label="Progreso" value={ready ? plural(unique, 'carta') : '…'} detail={ready ? progressLabel(quotes.totals.quantity, unique).split(' · ')[0]! : null} />
         <Kpi
@@ -250,7 +250,20 @@ export default function FolderScreen() {
                 <Pressable
                   key={line.id}
                   accessibilityRole="button"
-                  onPress={() => router.push({ pathname: '/carta/[id]', params: { id: line.cardId, variant: line.variant } })}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/carta/[id]',
+                      params: {
+                        id: line.cardId,
+                        variant: line.variant,
+                        name: line.name,
+                        numberLabel: line.numberLabel,
+                        setName: line.setName,
+                        price: line.intercambio == null ? '' : String(line.intercambio),
+                        imageUrl: line.imageUrl ?? '',
+                      },
+                    })
+                  }
                   style={[styles.topRow, index > 0 ? { borderTopColor: colors.borderSubtle, borderTopWidth: 1 } : null]}
                 >
                   <Text style={[type.label, numeric, { color: colors.textSecondary, width: 18 }]}>{index + 1}</Text>
@@ -401,7 +414,25 @@ function LineTile({ line, money, loading, onMenu, onQuantity }: { line: PricedBi
   const notice = gradedNotice(line, true)
   return (
     <View style={[styles.tile, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={line.name} onPress={() => router.push({ pathname: '/carta/[id]', params: { id: line.cardId, variant: line.variant } })} style={styles.tilePress}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={line.name}
+        onPress={() =>
+          router.push({
+            pathname: '/carta/[id]',
+            params: {
+              id: line.cardId,
+              variant: line.variant,
+              name: line.name,
+              numberLabel: line.numberLabel,
+              setName: line.setName,
+              price: line.intercambio == null ? '' : String(line.intercambio),
+              imageUrl: line.imageUrl ?? '',
+            },
+          })
+        }
+        style={styles.tilePress}
+      >
         <CardArt card={{ imageUrl: line.imageUrl }} language={line.language} label={line.name} style={styles.tileArt} />
         <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={1}>
           {line.name}

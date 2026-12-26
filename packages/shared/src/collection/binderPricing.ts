@@ -16,6 +16,7 @@ import {
 import { FX_FALLBACK, getFxRates, type FxRates } from '../pricing/fx.ts'
 import { loadPriceCache, type BinderCardRow, type CachePrice } from './binders.ts'
 import { isJapaneseCardId } from '../catalog/cardLanguage.ts'
+import { translateCardName } from '../text/cardEffectText.ts'
 import { requestPriceRefresh } from '../pricing/refreshPrices.ts'
 import { getCardVariantPrices } from '../catalog/tcgdex.ts'
 import {
@@ -210,8 +211,8 @@ function displayName(
     if (!isRawCardLabel(en, cardId)) return en!
     if (!isRawCardLabel(es, cardId)) return es!
   } else {
-    if (!isRawCardLabel(es, cardId)) return es!
-    if (!isRawCardLabel(en, cardId)) return en!
+    if (!isRawCardLabel(es, cardId)) return translateCardName(es!, language)
+    if (!isRawCardLabel(en, cardId)) return translateCardName(en!, language)
   }
   const localId = identity?.localId || cache?.local_id || localIdFromCardId(cardId)
   return localId ? `Carta ${localId}` : 'Carta'

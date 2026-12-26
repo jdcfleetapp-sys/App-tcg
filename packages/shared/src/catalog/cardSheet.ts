@@ -1,5 +1,6 @@
 import { readableJapaneseSetName } from '../data/japaneseSetNames.ts'
 import { readableJapaneseCardName } from '../data/pokemonNamesJa.ts'
+import { translateCardName } from '../text/cardEffectText.ts'
 import { preferredVariant, resolveVariantId, type CardVariantPrice } from '../pricing/cardVariants.ts'
 import type { BinderCardRow } from '../types/binders.ts'
 import { sameSlab, type GradingCompany } from './grading.ts'
@@ -53,7 +54,7 @@ export function priceSourceLabel(detail: CardDetail, variantId: string, language
 export function sheetTitle(detail: CardDetail | null, language: CardLanguage, fallback: string | null | undefined): string {
   if (!detail) return fallback || 'Carta'
   if (language === 'JP') return readableJapaneseCardName(detail.nameJa || detail.nameEn || detail.nameEs || 'Carta', detail.nameEn)
-  if (language === 'ES-LATAM') return detail.nameEs || detail.nameEn || 'Carta'
+  if (language === 'ES-LATAM') return translateCardName(detail.nameEs || detail.nameEn || 'Carta', language)
   return detail.nameEn || detail.nameEs || 'Carta'
 }
 

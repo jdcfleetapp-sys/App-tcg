@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { formatMxn } from '@kardexia/shared/pricing/currency'
+import { translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { printedNumber } from '@kardexia/shared/scanner/matchPipeline'
 import { batchNotice, batchTotal, leaveWarning, readyToAdd, todayPrice, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
 import { selectedHit } from '@kardexia/shared/scanner/scanClient'
@@ -122,7 +123,10 @@ export default function ReviewScreen() {
               onScanMore={() => router.back()}
               onOpenFolder={(id) => {
                 discardBatch()
-                router.replace({ pathname: '/carpetas/[id]', params: { id } })
+                router.replace('/carpetas')
+                requestAnimationFrame(() => {
+                  router.push({ pathname: '/carpetas/[id]', params: { id } })
+                })
               }}
             />
           ) : view === 'empty' ? (
@@ -146,10 +150,15 @@ export default function ReviewScreen() {
         {view === 'saved' ? null : (
         <View style={styles.actions}>
           <View style={styles.action}>
-            <Button label="Escanear más" variant="ghost" onPress={() => router.back()} />
+            <Button label="Escanear más" variant="ghost" singleLine onPress={() => router.back()} />
           </View>
           <View style={styles.action}>
-            <Button label={copies > 0 ? `Guardar ${plural(copies, 'carta')}${totalText ? ` · ${totalText}` : ''}` : 'Guardar'} onPress={() => setSaveOpen(true)} disabled={copies === 0 || scan.saving} />
+            <Button
+              label={copies > 0 ? `Guardar ${copies}${totalText ? ` · ${totalText}` : ''}` : 'Guardar'}
+              singleLine
+              onPress={() => setSaveOpen(true)}
+              disabled={copies === 0 || scan.saving}
+            />
           </View>
         </View>
         )}
@@ -196,7 +205,7 @@ function SavedCard({ saved, onScanMore, onOpenFolder }: { saved: SavedBatch; onS
 function Row({ item, price, onOpen, onRemove }: { item: ScanItem; price: number | null; onOpen: () => void; onRemove: () => void }) {
   const { colors } = useTheme()
   const hit = selectedHit(item)
-  const name = hit?.name || item.read?.name || 'Carta'
+  const name = translateCardName(hit?.name || item.read?.name || 'Carta', item.language === 'EN' ? 'EN' : 'ES-LATAM')
   const number = printedNumber(item.read, hit)
   const reading = item.status === 'reading'
   const failed = item.status === 'error'
@@ -254,8 +263,14 @@ function Row({ item, price, onOpen, onRemove }: { item: ScanItem; price: number 
         </View>
         {reading ? null : <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />}
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Quitar del lote" onPress={onRemove} hitSlop={8} style={styles.remove}>
-        <Ionicons name="close" size={20} color={colors.textSecondary} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Quitar del lote"
+        onPress={onRemove}
+        hitSlop={6}
+        style={[styles.remove, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}
+      >
+        <Ionicons name="close" size={16} color={colors.textSecondary} />
       </Pressable>
     </View>
   )
@@ -275,13 +290,13 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: space.xxl },
   savedCard: { alignItems: 'center', alignSelf: 'stretch', borderRadius: radius.container, borderWidth: 1, gap: space.lg, marginTop: space.xl, padding: space.xl },
   savedIcon: { alignItems: 'center', borderRadius: radius.pill, height: 52, justifyContent: 'center', width: 52 },
-  row: { borderRadius: radius.container, borderWidth: 1, flexDirection: 'row', padding: space.md },
+  row: { alignItems: 'flex-start', borderRadius: radius.container, borderWidth: 1, flexDirection: 'row', gap: space.sm, padding: space.md },
   rowMain: { flex: 1, flexDirection: 'row', gap: space.md },
   thumb: { borderRadius: 6, height: 84, width: 60 },
   rowText: { flex: 1, gap: 4, minWidth: 0 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   priceLine: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  remove: { alignItems: 'center', height: 32, justifyContent: 'center', width: 32 },
+  remove: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', marginLeft: space.sm, width: 36 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
   snack: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.md },
   actions: { flexDirection: 'row', gap: space.sm },

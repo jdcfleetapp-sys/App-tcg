@@ -24,7 +24,7 @@ import { priceChange, type HistoryRange, type PriceHistoryPoint } from '@kardexi
 import { LATAM_CEILING, LATAM_FLOOR, type CardCondition, type CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { loadCardPriceHistory } from '@kardexia/shared/pricing/priceHistory'
 import { percentText, PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
-import { energyTypes, formatCardEffectText, stageLabel } from '@kardexia/shared/text/cardEffectText'
+import { energyTypes, formatCardEffectText, stageLabel, translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -42,9 +42,25 @@ import { useTheme } from '../../theme/useTheme'
 type Status = 'loading' | 'ready' | 'error'
 
 export default function CardScreen() {
-  const params = useLocalSearchParams<{ id: string; variant?: string }>()
+  const params = useLocalSearchParams<{
+    id: string
+    variant?: string
+    name?: string
+    numberLabel?: string
+    setName?: string
+    price?: string
+    imageUrl?: string
+    imageFallbackUrl?: string
+    imageEs?: string
+    imageEn?: string
+  }>()
   const cardId = String(params.id ?? '')
   const openedVariant = params.variant ? String(params.variant) : null
+  const previewName = params.name ? String(params.name) : null
+  const previewNumber = params.numberLabel ? String(params.numberLabel) : null
+  const previewSet = params.setName ? String(params.setName) : null
+  const previewPrice = params.price ? Number(params.price) : null
+  const previewImage = params.imageUrl || params.imageEs || params.imageEn || params.imageFallbackUrl || null
   const { colors } = useTheme()
   const prefs = usePreferences()
   const fx = useFxRates()
@@ -152,13 +168,13 @@ export default function CardScreen() {
   const quote = quoteFor(language)
   const enQuote = quoteFor('EN')
   const esQuote = quoteFor('ES-LATAM')
-  const title = sheetTitle(detail, language, null)
-  const caption = detail ? setCaption(language, detail) : null
-  const image = detail ? cardImageForLanguage(detail, language) : null
-  const numberLabel = collectorLabel(detail?.numberLabel) || collectorLabel(detail?.localId) || '—'
+  const title = detail ? sheetTitle(detail, language, previewName) : translateCardName(previewName || 'Carta', language)
+  const caption = detail ? setCaption(language, detail) : previewSet ? { primary: previewSet, secondary: null } : null
+  const image = detail ? cardImageForLanguage(detail, language) : previewImage ? { src: String(previewImage), fallback: params.imageFallbackUrl ? String(params.imageFallbackUrl) : null } : null
+  const numberLabel = collectorLabel(detail?.numberLabel) || collectorLabel(detail?.localId) || previewNumber || '—'
   const rarityName = rarityLabel(detail?.rarity, language)
   const pending = !spanishKnown || (!detail && !error)
-  const headlineMxn = detail ? (quote?.intercambio ?? null) : null
+  const headlineMxn = detail ? (quote?.intercambio ?? null) : Number.isFinite(previewPrice) ? previewPrice : null
   const nmMxn = condition === 'NM' || !detail ? null : quoteFor(language, 'NM')?.intercambio
   const historyReady = history?.key === historyKey ? history : null
   const historyView = sheetHistory(historyReady?.points ?? [], range, headlineMxn, nmMxn)
@@ -218,13 +234,13 @@ export default function CardScreen() {
           {image ? (
             <CardArt key={`${cardId}-${language}`} card={{ imageUrl: image.src, imageFallbackUrl: image.fallback }} language={language} size="high" label={title} style={styles.art} />
           ) : (
-            <View style={[styles.art, styles.artBlank, { backgroundColor: colors.bgSubtle }]}>{pending ? <ActivityIndicator color={colors.accentText} /> : null}</View>
+            <View style={[styles.art, styles.artBlank, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]} />
           )}
         </View>
 
         <View style={styles.titleBlock}>
           <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary }]}>
-            {pending ? 'Cargando…' : title}
+            {title}
           </Text>
           <Text style={[type.body, numeric, { color: colors.textSecondary }]}>
             {[numberLabel, rarityName || null, variantLabel(activeVariant)].filter(Boolean).join(' · ')}
@@ -236,7 +252,7 @@ export default function CardScreen() {
             </Pressable>
           ) : null}
           <View style={styles.headline}>
-            <Text style={[type.display, numeric, { color: colors.textPrimary, fontFamily: fonts.display }]}>{headlineMxn == null && detail ? 'Sin precio' : money(headlineMxn)}</Text>
+            <Text style={[type.display, numeric, { color: colors.textPrimary, fontFamily: fonts.display }]}>{headlineMxn == null && detail ? 'Sin precio' : headlineMxn == null ? '…' : money(headlineMxn)}</Text>
             {change ? (
               <Text style={[type.label, numeric, { color: change.deltaPct >= 0 ? colors.statusUp : colors.statusDown }]}>{`${formatPercent(change.deltaPct)} · ${range}`}</Text>
             ) : (
@@ -509,8 +525,8 @@ const styles = StyleSheet.create({
   round: { alignItems: 'center', borderRadius: radius.pill, height: 40, justifyContent: 'center', width: 40, borderWidth: 1, borderColor: 'transparent' },
   body: { gap: space.lg, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   hero: { alignItems: 'center' },
-  art: { aspectRatio: 0.716, borderRadius: radius.container, maxWidth: 320, width: '78%' },
-  artBlank: { alignItems: 'center', justifyContent: 'center' },
+  art: { aspectRatio: 5 / 7, borderRadius: radius.container, maxWidth: 320, width: '78%' },
+  artBlank: { alignItems: 'center', borderWidth: 1, justifyContent: 'center' },
   titleBlock: { gap: space.xs },
   headline: { alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
   caps: { letterSpacing: 0.6, textTransform: 'uppercase' },

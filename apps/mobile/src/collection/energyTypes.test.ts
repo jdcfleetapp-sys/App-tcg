@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { energyTypes, formatCardEffectText, stageLabel } from '../../../../packages/shared/src/text/cardEffectText.ts'
+import { energyTypes, formatCardEffectText, stageLabel, translateCardName } from '../../../../packages/shared/src/text/cardEffectText.ts'
 
 describe('tipos de energía en la ficha', () => {
   it('en ES-LATAM traduce los tipos que TCGdex deja en inglés', () => {
@@ -28,5 +28,10 @@ describe('tipos de energía en la ficha', () => {
   it('el texto del ataque nunca dice «Energías Fire»', () => {
     const text = formatCardEffectText('Descarta 2 Energías Fire de este Pokémon.', 'ES-LATAM')
     assert.doesNotMatch(text, /Fire/)
+  })
+
+  it('traduce Grass dentro del nombre mixto de una Energía', () => {
+    assert.equal(translateCardName('Energía Grass Creciente', 'ES-LATAM'), 'Energía Planta Creciente')
+    assert.equal(translateCardName('Energía Grass Creciente', 'EN'), 'Energía Grass Creciente')
   })
 })

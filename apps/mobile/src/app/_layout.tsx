@@ -47,7 +47,14 @@ function RootStack() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bgBase } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="revisar" options={{ gestureEnabled: false }} />
-        <Stack.Screen name="carta/[id]" options={{ presentation: 'modal' }} />
+        <Stack.Screen
+          name="carta/[id]"
+          options={{
+            presentation: 'fullScreenModal',
+            animation: 'slide_from_right',
+            contentStyle: { backgroundColor: colors.bgBase },
+          }}
+        />
         <Stack.Screen name="expansiones/[id]" />
         <Stack.Screen name="carpetas/[id]" />
         <Stack.Screen name="cambios" />

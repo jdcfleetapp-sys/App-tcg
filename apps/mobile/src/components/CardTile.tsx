@@ -56,6 +56,9 @@ export const CardTile = memo(function CardTile({ card, language, delta, money, o
             {besides}
           </Text>
         ) : null}
+        <View style={styles.deltaRow}>
+          <DeltaChip delta={delta} />
+        </View>
         <View style={styles.footRow}>
           <View style={styles.price}>
             <Text style={[type.body, numeric, { color: colors.textPrimary, fontSize: 15 }]} numberOfLines={1}>
@@ -64,7 +67,6 @@ export const CardTile = memo(function CardTile({ card, language, delta, money, o
             <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
               {showVariant ? variantLabel(variant) : ' '}
             </Text>
-            <DeltaChip delta={delta} />
           </View>
           <QuickCopy cardId={card.id} name={card.name} language={language} variant={variant} stack={stack} />
         </View>
@@ -133,7 +135,8 @@ const styles = StyleSheet.create({
   art: { aspectRatio: 0.716, borderRadius: 8, width: '100%' },
   text: { gap: 2 },
   foot: { gap: 4, paddingBottom: space.sm, paddingHorizontal: space.sm },
-  footRow: { alignItems: 'flex-end', flexDirection: 'row', gap: space.xs, justifyContent: 'space-between' },
+  deltaRow: { minHeight: 18, justifyContent: 'center' },
+  footRow: { alignItems: 'center', flexDirection: 'row', gap: space.xs, justifyContent: 'space-between' },
   price: { flex: 1, gap: 3, minWidth: 0 },
   quick: { alignItems: 'flex-end', gap: 4 },
 })

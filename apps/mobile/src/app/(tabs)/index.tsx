@@ -18,6 +18,7 @@ import {
 } from '@kardexia/shared/catalog/sets'
 import { getBilingualSets, matchesSearchQuery, type BilingualSet, type CardHit } from '@kardexia/shared/catalog/tcgdex'
 import { loadPriceDeltas, type CachedQuote, type PriceDelta } from '@kardexia/shared/pricing/priceHistory'
+import { translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { router } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type FlatListProps } from 'react-native'
@@ -282,7 +283,7 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
         const quote = map.get(hit.id)
         return {
           id: hit.id,
-          name: quote?.label || hit.name,
+          name: translateCardName(quote?.label || hit.name, language),
           numberLabel: hit.numberLabel,
           setName: hit.setName,
           imageUrl: hit.imageUrl,
@@ -298,7 +299,7 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
     }
     return withoutZeroPrice(featured).map((card) => ({
       id: card.id,
-      name: card.name,
+      name: translateCardName(card.name, language),
       numberLabel: featuredNumber(card, officialTotals),
       setName: card.setName,
       imageUrl: card.imageUrl,
@@ -306,7 +307,7 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
       priceMxn: card.priceMxn,
       variantId: card.variantId,
     }))
-  }, [featured, officialTotals, quotes, rows, searching])
+  }, [featured, language, officialTotals, quotes, rows, searching])
 
   const deltaIds = tiles.map((tile) => tile.id).join(',')
   useEffect(() => {
@@ -328,7 +329,21 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
   }, [])
 
   const open = useCallback((card: TileCard) => {
-    router.push({ pathname: '/carta/[id]', params: { id: card.id, variant: card.variantId ?? '' } })
+    router.push({
+      pathname: '/carta/[id]',
+      params: {
+        id: card.id,
+        variant: card.variantId ?? '',
+        name: card.name,
+        numberLabel: card.numberLabel,
+        setName: card.setName,
+        price: card.priceMxn == null ? '' : String(card.priceMxn),
+        imageUrl: card.imageUrl ?? '',
+        imageFallbackUrl: card.imageFallbackUrl ?? '',
+        imageEs: card.imageEs ?? '',
+        imageEn: card.imageEn ?? '',
+      },
+    })
   }, [])
 
   const loading = searching ? rows == null : featuredStatus === 'loading' && featured.length === 0

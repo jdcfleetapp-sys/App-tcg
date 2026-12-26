@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Pulido visual del APK: Mercado, Cambios, Watchlist, Perfil y carpetas
+
+- **Bloque:** App móvil, `packages/shared` y docs. La web, Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - En Explorar el chip `7d` va en su propia línea, en una sola línea, sin competir con `- 2 +`. Los nombres mixtos de Energía traducen `Grass` a `Planta`. La ficha abre con los datos ya conocidos, reserva el arte a `5 / 7` y usa un modal opaco.
+  - Carpetas llena la portada 2×2 con hasta 4 fotos y adapta 1–3 cartas. El detalle oculta el delta mientras el KPI está en `…` y reabre con la última carga en memoria.
+  - Al guardar un lote el contador queda congelado. `REVISAR LOTE` deja el botón principal en una línea, separa `✕` del chevron y `Ver carpeta` vuelve por la pestaña Carpetas.
+  - Mercado muestra `Amazon MX` o `✓` con el nombre de la tienda, unifica `MX$ 4,900` también en el modal, pone un placeholder de caja si no hay foto, compacta el aviso de México y pule Tiendas y el modal.
+  - Cambios, Watchlist y Perfil quedan al nivel de producto: balance en dos columnas, píldoras de idioma y condición, estado vacío de Watchlist, correo sin duplicar, cápsula de secciones y tarjeta Admin/PRO con el detalle del plan.
+- **Archivos:** `packages/shared/src/{text/cardEffectText.ts,catalog/cardSheet.ts,collection/binderPricing.ts,pricing/currency.ts}`, `apps/mobile/src/**`, `src/features/search/formatCardEffectText.test.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — El APK preview no inicializaba Supabase
 
 - **Bloque:** App móvil y docs. La web, Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

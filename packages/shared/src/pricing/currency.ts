@@ -124,6 +124,12 @@ export function formatMxn(amount: number): string {
   return formatAmount(amount, 'MXN')
 }
 
+/** Precio principal de Mercado: redondea a peso y deja el espacio y las comas (`MX$ 4,900`). */
+export function formatMarketPrice(amountMxn: number | null | undefined): string {
+  if (amountMxn == null || !Number.isFinite(amountMxn)) return 'Sin precio'
+  return formatMxn(Math.round(amountMxn))
+}
+
 /** Ganancia o variación: `+MX$ 2.95`, `-MX$ 2.95`, y sin signo si se muestra como cero. */
 export function withSign(amountMxn: number, format: (mxn: number) => string): string {
   const text = format(amountMxn)

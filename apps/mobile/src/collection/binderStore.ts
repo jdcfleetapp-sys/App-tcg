@@ -35,6 +35,8 @@ const EMPTY: BinderState = { binders: [], bindersReady: false, activeId: null, c
 let state: BinderState = EMPTY
 let token = 0
 const listeners = new Set<() => void>()
+/** Última lectura de cada carpeta: al volver a abrirla no se vacía la pantalla. */
+const cardsByBinder = new Map<string, BinderCardRow[]>()
 
 function commit(patch: Partial<BinderState>) {
   state = { ...state, ...patch }
@@ -71,19 +73,27 @@ function message(reason: unknown, fallback: string): string {
 export function clearBinders() {
   token += 1
   clearFolderPreviews()
+  cardsByBinder.clear()
   state = EMPTY
   for (const listener of listeners) listener()
 }
 
 async function loadCards(id: string) {
   const mine = ++token
-  commit({ cardsReady: false })
+  const cached = cardsByBinder.get(id)
+  if (cached) commit({ cards: cached, cardsReady: true })
+  else commit({ cardsReady: false })
   try {
     const cards = await listBinderCards(id)
     if (mine !== token) return
+    cardsByBinder.set(id, cards)
     commit({ cards, cardsReady: true, error: null })
   } catch (reason) {
     if (mine !== token) return
+    if (cached) {
+      commit({ cardsReady: true, error: message(reason, 'No pude abrir la carpeta.') })
+      return
+    }
     commit({ cards: [], cardsReady: true, error: message(reason, 'No pude abrir la carpeta.') })
   }
 }
@@ -110,7 +120,8 @@ export async function openBinder(id: string): Promise<void> {
     remember(id)
     return
   }
-  commit({ activeId: id, cards: [], cardsReady: false })
+  const cached = cardsByBinder.get(id)
+  commit({ activeId: id, cards: cached ?? [], cardsReady: cached != null })
   remember(id)
   await loadCards(id)
 }

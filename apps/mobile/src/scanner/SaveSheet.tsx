@@ -17,6 +17,7 @@ import { saveBatchTo } from './scanSession'
  * mientras está abierta: cada vez empieza sin errores y con las carpetas al día.
  */
 export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClose: () => void; onSaved: () => void }) {
+  const frozenCopies = useState(copies)[0]
   const { colors } = useTheme()
   const plan = usePlan()
   const paywall = useProPaywall()
@@ -24,6 +25,7 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
   const [binderId, setBinderId] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const limit = plan.ready && !plan.pro ? FREE_BINDER_LIMIT : Number.POSITIVE_INFINITY
   const atCap = binders != null && binders.length >= limit
@@ -70,6 +72,7 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
       return
     }
     setBusy(true)
+    setSaving(true)
     setError('')
     try {
       await saveBatchTo(binder)
@@ -80,6 +83,7 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
       setError(friendlyError(reason, 'No pude guardar el lote.'))
     } finally {
       setBusy(false)
+      setSaving(false)
     }
   }
 
@@ -95,7 +99,9 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
               <Text style={[type.label, { color: colors.accentText }]}>Cerrar</Text>
             </Pressable>
           </View>
-          <Text style={[type.body, { color: colors.textSecondary }]}>{`Listas para guardar: ${plural(copies, 'carta')}. Las que no tienen coincidencia se quedan en el lote.`}</Text>
+          <Text style={[type.body, { color: colors.textSecondary }]}>
+            {saving ? `Guardando ${plural(frozenCopies, 'carta')}...` : `Listas para guardar: ${plural(frozenCopies, 'carta')}. Las que no tienen coincidencia se quedan en el lote.`}
+          </Text>
 
           {binders == null && !error ? <ActivityIndicator color={colors.accentText} /> : null}
           {binders?.length === 0 ? <Text style={[type.body, { color: colors.textSecondary }]}>Todavía no tienes carpetas. Crea la primera aquí abajo.</Text> : null}
@@ -132,7 +138,7 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
           ) : null}
 
           {error ? <Notice tone="error">{error}</Notice> : null}
-          <Button label={`Guardar ${plural(copies, 'carta')}`} onPress={() => void save()} busy={busy} disabled={!binderId || copies === 0} />
+          <Button label={saving ? `Guardando ${plural(frozenCopies, 'carta')}...` : `Guardar ${plural(frozenCopies, 'carta')}`} onPress={() => void save()} busy={saving} disabled={!binderId || frozenCopies === 0 || busy} />
         </ScrollView>
       </SafeAreaView>
     </Modal>

@@ -87,6 +87,16 @@ export function energyTypes(types: string[], language: CardLanguage = 'ES-LATAM'
   })
 }
 
+/**
+ * Nombre visible de la carta. En ES-LATAM traduce el tipo si TCGdex lo dejó en inglés dentro del nombre:
+ * `Energía Grass Creciente` → `Energía Planta Creciente`.
+ */
+export function translateCardName(name: string, language: CardLanguage = 'ES-LATAM'): string {
+  const text = name.trim()
+  if (!text || language !== 'ES-LATAM') return name
+  return text.replace(ENGLISH_ENERGY, (type) => energyLabel(type))
+}
+
 export function formatCardEffectText(text: string, language: CardLanguage = 'ES-LATAM'): string {
   let next = text.replace(ENERGY_SPAN, (tag) => {
     const type = /energy-symbol\s+([a-z]+)/i.exec(tag)?.[1]

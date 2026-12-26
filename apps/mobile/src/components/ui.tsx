@@ -56,9 +56,16 @@ export function Notice({ children, tone }: { children: string; tone: 'error' | '
   )
 }
 
-type ButtonProps = { label: string; onPress: () => void; variant?: 'primary' | 'ghost'; busy?: boolean; disabled?: boolean }
+type ButtonProps = {
+  label: string
+  onPress: () => void
+  variant?: 'primary' | 'ghost'
+  busy?: boolean
+  disabled?: boolean
+  singleLine?: boolean
+}
 
-export function Button({ label, onPress, variant = 'primary', busy = false, disabled = false }: ButtonProps) {
+export function Button({ label, onPress, variant = 'primary', busy = false, disabled = false, singleLine = false }: ButtonProps) {
   const { colors } = useTheme()
   const primary = variant === 'primary'
   const off = disabled || busy
@@ -75,7 +82,14 @@ export function Button({ label, onPress, variant = 'primary', busy = false, disa
       ]}
     >
       {busy ? <ActivityIndicator color={primary ? colors.accentFg : colors.textPrimary} /> : null}
-      <Text style={[type.label, { color: primary ? colors.accentFg : colors.textPrimary }]}>{label}</Text>
+      <Text
+        style={[type.label, { color: primary ? colors.accentFg : colors.textPrimary, flexShrink: 1 }]}
+        numberOfLines={singleLine ? 1 : undefined}
+        adjustsFontSizeToFit={singleLine}
+        minimumFontScale={singleLine ? 0.75 : undefined}
+      >
+        {label}
+      </Text>
     </Pressable>
   )
 }
