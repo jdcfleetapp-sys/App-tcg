@@ -40,6 +40,15 @@ export function sheetQuote(
   })
 }
 
+/** «Fuente de precio» de Detalles: en ES-LATAM el precio combina TCGplayer con Cardmarket cuando hay de los dos. */
+export function priceSourceLabel(detail: CardDetail, variantId: string, language: CardLanguage): string {
+  const selected = sheetVariant(detail, variantId)
+  const tcgUsd = selected ? selected.tcgUsd : detail.tcgUsd
+  const cmEur = selected ? selected.cmEur : detail.cmEur
+  if (language === 'ES-LATAM' && cmEur != null) return tcgUsd != null ? 'TCGplayer + Cardmarket' : 'Cardmarket'
+  return 'TCGplayer'
+}
+
 /** Nombre de la carta en el idioma elegido. */
 export function sheetTitle(detail: CardDetail | null, language: CardLanguage, fallback: string | null | undefined): string {
   if (!detail) return fallback || 'Carta'

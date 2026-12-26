@@ -1,8 +1,19 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { binderSharePath, visibilityNote } from '@kardexia/shared/collection/binderShare'
-import { gradedNotice, paidPerformance, progressLabel, topBinderLines, unpricedNote, type PricedBinderLine } from '@kardexia/shared/collection/binderPricing'
+import {
+  gradedNotice,
+  paidPerformance,
+  progressLabel,
+  sortBinderLines,
+  topBinderLines,
+  unpricedNote,
+  type LineSort,
+  type PricedBinderLine,
+} from '@kardexia/shared/collection/binderPricing'
+import { featuredNumber } from '@kardexia/shared/catalog/featured'
 import { gradeBadge } from '@kardexia/shared/catalog/grading'
-import { matchesSearchQuery } from '@kardexia/shared/catalog/tcgdex'
+import { getBilingualSets, matchesSearchQuery } from '@kardexia/shared/catalog/tcgdex'
+import { variantLabel } from '@kardexia/shared/pricing/cardVariants'
 import { formatPercent, withSign } from '@kardexia/shared/pricing/currency'
 import { portfolioHistoryView, priceChange, type HistoryRange } from '@kardexia/shared/pricing/priceChange'
 import { PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
@@ -27,6 +38,12 @@ import { fonts, numeric, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
 
 type Tab = 'resumen' | 'cartas'
+const SORTS: { id: LineSort; label: string }[] = [
+  { id: 'precio', label: 'Precio' },
+  { id: 'nombre', label: 'Nombre' },
+  { id: 'numero', label: 'Número' },
+]
+const NO_TOTALS = new Map<string, number | null>()
 type MenuItem = { label: string; icon: ComponentProps<typeof Ionicons>['name']; danger?: boolean; onPress: () => void }
 
 export default function FolderScreen() {
@@ -44,6 +61,8 @@ export default function FolderScreen() {
   const [range, setRange] = useState<HistoryRange>('3M')
   const [tab, setTab] = useState<Tab>('resumen')
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<LineSort>('precio')
+  const [totals, setTotals] = useState(NO_TOTALS)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
   const [menu, setMenu] = useState<{ title: string; items: MenuItem[] } | null>(null)
@@ -57,21 +76,36 @@ export default function FolderScreen() {
     if (binderId) void openBinder(binderId)
   }, [binderId])
 
+  // Total oficial de cada expansión, para el número como viene impreso (`084/103`).
+  useEffect(() => {
+    let active = true
+    getBilingualSets()
+      .then((sets) => {
+        if (active) setTotals(new Map(sets.map((set) => [set.id, set.officialCount ?? set.cardCount])))
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
   const view = useMemo(() => portfolioHistoryView(history.series ?? [], range), [history.series, range])
   const variation = history.status === 'ready' ? priceChange(view.points) : null
   const unique = useMemo(() => new Set(quotes.lines.map((line) => line.cardId)).size, [quotes.lines])
   const performance = useMemo(() => paidPerformance(quotes.lines), [quotes.lines])
   const top = useMemo(() => topBinderLines(quotes.lines), [quotes.lines])
+  const lines = useMemo(
+    () => quotes.lines.map((line) => ({ ...line, numberLabel: featuredNumber({ id: line.cardId, localId: line.numberLabel, numberLabel: line.numberLabel }, totals) })),
+    [quotes.lines, totals],
+  )
   const shown = useMemo(() => {
-    const filtered = quotes.lines.filter((line) => !query.trim() || matchesSearchQuery(query, [line.name, line.numberLabel, line.setName]))
-    return filtered.sort((a, b) => {
-      if (a.intercambio == null && b.intercambio == null) return a.name.localeCompare(b.name, 'es')
-      if (a.intercambio == null) return 1
-      if (b.intercambio == null) return -1
-      return b.intercambio - a.intercambio
-    })
-  }, [query, quotes.lines])
+    const filtered = lines.filter((line) => !query.trim() || matchesSearchQuery(query, [line.name, line.numberLabel, line.setName]))
+    return sortBinderLines(filtered, sort)
+  }, [lines, query, sort])
   const ready = isOpen && state.cardsReady
+  // Sin precios todavía, los totales serían MX$ 0: se muestra el esqueleto hasta tenerlos.
+  const valuesReady = ready && !quotes.loading
+  const listExtra = useMemo(() => ({ money, loading: quotes.loading }), [money, quotes.loading])
   const shareUrl = binder ? `${WEB_ORIGIN}${binderSharePath(binder.share_slug)}` : ''
 
   async function run(task: () => Promise<unknown>, fallback: string) {
@@ -129,21 +163,9 @@ export default function FolderScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Pressable>
-        <Text accessibilityRole="header" style={[type.title, styles.name, { color: colors.textPrimary }]} numberOfLines={1}>
+        <Text accessibilityRole="header" style={[type.title, styles.name, { color: colors.textPrimary }]} numberOfLines={2}>
           {binder?.name ?? 'Carpeta'}
         </Text>
-        {binder?.is_public ? (
-          <>
-            <IconAction
-              icon="link"
-              label="Copiar enlace"
-              onPress={() =>
-                void Clipboard.setStringAsync(shareUrl).then(() => setNotice({ tone: 'ok', text: 'Enlace copiado.' }))
-              }
-            />
-            <IconAction icon="share-outline" label="Compartir" onPress={() => void Share.share({ message: shareUrl, url: shareUrl }).catch(() => undefined)} />
-          </>
-        ) : null}
         <IconAction
           icon="ellipsis-horizontal"
           label="Opciones de la carpeta"
@@ -160,29 +182,33 @@ export default function FolderScreen() {
       </View>
       {binder ? (
         <View style={styles.visibility}>
-          <View style={styles.visibilityToggle}>
-            <Segmented
-              options={[
-                { value: 'private', label: 'Privada' },
-                { value: 'public', label: 'Pública' },
-              ]}
-              value={binder.is_public ? 'public' : 'private'}
-              onChange={chooseVisibility}
-            />
-          </View>
+          <VisibilitySwitch value={binder.is_public ? 'public' : 'private'} busy={visibilityBusy} onChange={chooseVisibility} />
           <HelpButton icon="info" label="Qué ve quien tiene el enlace" onPress={() => setInfoOpen(true)} />
+          <View style={styles.spacer} />
+          {binder.is_public ? (
+            <>
+              <IconAction
+                icon="link"
+                label="Copiar enlace"
+                onPress={() =>
+                  void Clipboard.setStringAsync(shareUrl).then(() => setNotice({ tone: 'ok', text: 'Enlace copiado.' }))
+                }
+              />
+              <IconAction icon="share-outline" label="Compartir" onPress={() => void Share.share({ message: shareUrl, url: shareUrl }).catch(() => undefined)} />
+            </>
+          ) : null}
         </View>
       ) : null}
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
 
       <View style={styles.kpis}>
-        <Kpi label={`${PRICE_LEVEL_LABEL.mercado} · ${currency}`} value={ready ? money(quotes.totals.intercambio) : '…'} detail={variation ? `${formatPercent(variation.deltaPct)} · ${range}` : null} tone={variation?.deltaMxn} />
-        <Kpi label={PRICE_LEVEL_LABEL.trato} value={ready ? money(quotes.totals.efectivo) : '…'} />
+        <Kpi label={`${PRICE_LEVEL_LABEL.mercado} · ${currency}`} value={valuesReady ? money(quotes.totals.intercambio) : '…'} detail={variation ? `${formatPercent(variation.deltaPct)} · ${range}` : null} tone={variation?.deltaMxn} />
+        <Kpi label={PRICE_LEVEL_LABEL.trato} value={valuesReady ? money(quotes.totals.efectivo) : '…'} />
         <Kpi label="Progreso" value={ready ? plural(unique, 'carta') : '…'} detail={ready ? progressLabel(quotes.totals.quantity, unique).split(' · ')[0]! : null} />
         <Kpi
           label="Ganancia vs Costo"
-          value={!ready ? '…' : performance.gainMxn == null ? '—' : withSign(performance.gainMxn, money)}
-          detail={!ready ? null : performance.gainPct == null ? 'Registra lo que pagaste' : `${performance.gainPct > 0 ? '+' : ''}${performance.gainPct}%`}
+          value={!valuesReady ? '…' : performance.gainMxn == null ? '—' : withSign(performance.gainMxn, money)}
+          detail={!valuesReady ? null : performance.gainPct == null ? 'Registra lo que pagaste' : `${performance.gainPct > 0 ? '+' : ''}${performance.gainPct}%`}
           tone={performance.gainMxn ?? undefined}
         />
       </View>
@@ -204,7 +230,7 @@ export default function FolderScreen() {
           <PriceChart
             title="Evolución del portafolio"
             points={view.points}
-            status={history.status}
+            status={valuesReady ? history.status : 'loading'}
             range={range}
             onRange={setRange}
             currency={currency}
@@ -215,8 +241,10 @@ export default function FolderScreen() {
           />
           <View style={[styles.topCard, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
             <Text style={[type.label, styles.caps, { color: colors.textPrimary }]}>Más valiosas</Text>
-            {top.length === 0 ? (
-              <Text style={[type.body, { color: colors.textSecondary }]}>{ready ? 'Todavía no hay cartas con precio.' : 'Cargando…'}</Text>
+            {!valuesReady ? (
+              <TopSkeleton />
+            ) : top.length === 0 ? (
+              <Text style={[type.body, { color: colors.textSecondary }]}>Todavía no hay cartas con precio.</Text>
             ) : (
               top.map((line, index) => (
                 <Pressable
@@ -242,15 +270,35 @@ export default function FolderScreen() {
           </View>
         </View>
       ) : (
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Filtrar cartas"
-          placeholderTextColor={colors.textSecondary}
-          autoCorrect={false}
-          accessibilityLabel="Filtrar cartas"
-          style={[type.body, styles.filter, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle, color: colors.textPrimary }]}
-        />
+        <View style={styles.cardsTools}>
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Filtrar cartas"
+            placeholderTextColor={colors.textSecondary}
+            autoCorrect={false}
+            accessibilityLabel="Filtrar cartas"
+            style={[type.body, styles.filter, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle, color: colors.textPrimary }]}
+          />
+          <View accessibilityRole="radiogroup" accessibilityLabel="Ordenar por" style={styles.sorts}>
+            <Text style={[type.caption, { color: colors.textSecondary }]}>Ordenar</Text>
+            {SORTS.map((item) => {
+              const active = sort === item.id
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
+                  hitSlop={4}
+                  onPress={() => setSort(item.id)}
+                  style={[styles.sort, { backgroundColor: active ? colors.accentBg : colors.bgSurface, borderColor: active ? colors.accentBg : colors.borderSubtle }]}
+                >
+                  <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary, fontFamily: active ? fonts.bold : fonts.medium }]}>{item.label}</Text>
+                </Pressable>
+              )
+            })}
+          </View>
+        </View>
       )}
     </View>
   )
@@ -259,6 +307,7 @@ export default function FolderScreen() {
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
       <FlatList
         data={tab === 'cartas' && ready ? shown : []}
+        extraData={listExtra}
         key={tab}
         numColumns={2}
         keyExtractor={(line) => line.id}
@@ -357,8 +406,11 @@ function LineTile({ line, money, loading, onMenu, onQuantity }: { line: PricedBi
         <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={1}>
           {line.name}
         </Text>
+        <Text style={[type.caption, numeric, { color: colors.textSecondary }]} numberOfLines={1}>
+          {[line.numberLabel, line.setName].filter(Boolean).join(' · ')}
+        </Text>
         <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-          {[line.numberLabel, line.condition, line.language].filter(Boolean).join(' · ')}
+          {[line.variant !== 'normal' ? variantLabel(line.variant) : null, line.condition, line.language].filter(Boolean).join(' · ')}
         </Text>
         <Text style={[type.body, numeric, { color: colors.textPrimary, fontSize: 15 }]}>{loading && line.intercambio == null ? '…' : money(line.intercambio)}</Text>
         {notice ? <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={2}>{notice}</Text> : null}
@@ -372,10 +424,62 @@ function LineTile({ line, money, loading, onMenu, onQuantity }: { line: PricedBi
         ) : (
           <QuantityPill quantity={line.quantity} onChange={onQuantity} />
         )}
-        <Pressable accessibilityRole="button" accessibilityLabel={`Opciones de ${line.name}`} hitSlop={8} onPress={onMenu} style={[styles.more, { borderColor: colors.borderSubtle }]}>
-          <Ionicons name="ellipsis-horizontal" size={16} color={colors.textPrimary} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Opciones de ${line.name}`}
+          hitSlop={10}
+          onPress={onMenu}
+          style={({ pressed }) => [styles.more, { backgroundColor: pressed ? colors.bgSurface : colors.bgSubtle, borderColor: colors.borderSubtle }]}
+        >
+          <Ionicons name="ellipsis-horizontal" size={18} color={colors.textPrimary} />
         </Pressable>
       </View>
+    </View>
+  )
+}
+
+/** `Privada | Pública` compacto, para que no ocupe una fila entera. */
+function VisibilitySwitch({ value, busy, onChange }: { value: 'private' | 'public'; busy: boolean; onChange: (next: 'private' | 'public') => void }) {
+  const { colors } = useTheme()
+  const options = [
+    { id: 'private' as const, label: 'Privada', icon: 'lock-closed' as const },
+    { id: 'public' as const, label: 'Pública', icon: 'globe-outline' as const },
+  ]
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Visibilidad" style={[styles.switch, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle, opacity: busy ? 0.6 : 1 }]}>
+      {options.map((option) => {
+        const active = option.id === value
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: active, disabled: busy }}
+            disabled={busy}
+            hitSlop={4}
+            onPress={() => onChange(option.id)}
+            style={[styles.switchOption, active ? { backgroundColor: colors.accentBg } : null]}
+          >
+            <Ionicons name={option.icon} size={12} color={active ? colors.accentFg : colors.textSecondary} />
+            <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary, fontFamily: active ? fonts.bold : fonts.medium }]}>{option.label}</Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
+/** Mientras llegan los precios: filas grises en lugar de «sin cartas con precio». */
+function TopSkeleton() {
+  const { colors } = useTheme()
+  return (
+    <View accessibilityLabel="Cargando precios" style={styles.skeleton}>
+      {[0, 1, 2].map((index) => (
+        <View key={index} style={styles.topRow}>
+          <View style={[styles.topThumb, { backgroundColor: colors.bgSubtle }]} />
+          <View style={[styles.bone, { backgroundColor: colors.bgSubtle }]} />
+          <View style={[styles.boneShort, { backgroundColor: colors.bgSubtle }]} />
+        </View>
+      ))}
     </View>
   )
 }
@@ -414,11 +518,13 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   header: { gap: space.md, paddingTop: space.sm },
-  bar: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
-  name: { flex: 1, marginLeft: space.xs },
+  bar: { alignItems: 'center', flexDirection: 'row', gap: space.sm, paddingVertical: space.xs },
+  name: { flex: 1, lineHeight: 28, marginHorizontal: space.sm },
   iconAction: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
   visibility: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
-  visibilityToggle: { width: 220 },
+  spacer: { flex: 1 },
+  switch: { borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', padding: 2 },
+  switchOption: { alignItems: 'center', borderRadius: radius.pill, flexDirection: 'row', gap: 4, minHeight: 28, paddingHorizontal: space.md },
   kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   kpi: { borderRadius: radius.card, borderWidth: 1, flexBasis: '48%', flexGrow: 1, gap: 2, padding: space.md },
   caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
@@ -427,14 +533,20 @@ const styles = StyleSheet.create({
   topRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm, paddingVertical: space.sm },
   topThumb: { aspectRatio: 0.716, borderRadius: 4, width: 32 },
   topText: { flex: 1, minWidth: 0 },
+  cardsTools: { gap: space.sm },
   filter: { borderRadius: radius.pill, borderWidth: 1, minHeight: 44, paddingHorizontal: space.lg },
+  sorts: { alignItems: 'center', flexDirection: 'row', gap: space.xs },
+  sort: { borderRadius: radius.pill, borderWidth: 1, minHeight: 30, justifyContent: 'center', paddingHorizontal: space.md },
+  skeleton: { gap: space.xs },
+  bone: { borderRadius: 4, flex: 1, height: 12 },
+  boneShort: { borderRadius: 4, height: 12, width: 56 },
   column: { gap: space.md },
   tile: { borderRadius: radius.card, borderWidth: 1, flex: 1, justifyContent: 'space-between' },
   tilePress: { gap: 3, padding: space.sm },
   tileArt: { aspectRatio: 0.716, borderRadius: 8, marginBottom: space.xs, width: '100%' },
   tileFoot: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingBottom: space.sm, paddingHorizontal: space.sm },
   slab: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: 4, height: 32, paddingHorizontal: space.md },
-  more: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 32, justifyContent: 'center', width: 32 },
+  more: { alignItems: 'center', borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, height: 36, justifyContent: 'center', width: 36 },
   empty: { alignItems: 'center', paddingVertical: space.xxl },
   emptyText: { paddingVertical: space.xl, textAlign: 'center' },
   moveRow: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, minHeight: 52, paddingHorizontal: space.lg },

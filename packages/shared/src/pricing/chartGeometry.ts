@@ -20,8 +20,7 @@ export function smoothPath(coords: { x: number; y: number }[]): string {
  * queda arriba en vez de dividir entre cero. `ticks` son máximo, medio y mínimo con su altura.
  */
 export function lineChart<T>(points: T[], values: number[], width: number, height: number, pad: ChartPad) {
-  const min = Math.min(...values)
-  const max = Math.max(...values)
+  const [max, , min] = tickValues(values)
   const span = max - min || Math.max(Math.abs(max), 1)
   const yOf = (value: number) => pad.top + (1 - (value - min) / span) * (height - pad.top - pad.bottom)
   const coords: ChartPoint<T>[] = values.map((value, index) => ({
@@ -34,11 +33,28 @@ export function lineChart<T>(points: T[], values: number[], width: number, heigh
   const last = coords[coords.length - 1]
   const first = coords[0]
   const area = last && first ? `${line} L ${last.x.toFixed(1)} ${height - pad.bottom} L ${first.x.toFixed(1)} ${height - pad.bottom} Z` : ''
-  const ticks = [max, (min + max) / 2, min].map((value) => ({ value, y: yOf(value) }))
+  const ticks = tickValues(values).map((value) => ({ value, y: yOf(value) }))
   return { coords, line, area, ticks }
 }
 
 /** Índice del punto más cercano a una posición horizontal (0–1) sobre la gráfica. */
 export function nearestIndex(ratio: number, count: number): number {
   return Math.round(Math.min(1, Math.max(0, ratio)) * Math.max(count - 1, 0))
+}
+
+/** Valores del eje Y: máximo, medio y mínimo. Se conocen antes del margen, que depende de sus etiquetas. */
+export function tickValues(values: number[]): [number, number, number] {
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  return [max, (min + max) / 2, min]
+}
+
+/** Ancho aproximado de un texto de números en px: SVG no mide antes de pintar. Cifras tabulares ≈ 0.6 em. */
+export function labelWidth(text: string, fontSize: number): number {
+  return Math.ceil(text.length * fontSize * 0.6)
+}
+
+/** Margen izquierdo justo para la etiqueta más larga, más `gap` hasta la curva. */
+export function axisPadLeft(labels: string[], fontSize: number, gap = 4, minimum = 24): number {
+  return Math.max(minimum, ...labels.map((label) => labelWidth(label, fontSize) + gap))
 }

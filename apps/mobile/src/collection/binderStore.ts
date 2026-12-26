@@ -95,7 +95,7 @@ export async function refreshBinders(): Promise<void> {
     const saved = state.activeId ?? safeGetItem(ACTIVE_KEY)
     const activeId = binders.some((binder) => binder.id === saved) ? saved : (binders[0]?.id ?? null)
     const changed = activeId !== state.activeId
-    commit({ binders, bindersReady: true, activeId, error: null })
+    commit(changed ? { binders, bindersReady: true, activeId, cards: [], cardsReady: false, error: null } : { binders, bindersReady: true, activeId, error: null })
     remember(activeId)
     if (activeId && (changed || !state.cardsReady)) await loadCards(activeId)
     if (!activeId) commit({ cards: [], cardsReady: true })
@@ -110,7 +110,7 @@ export async function openBinder(id: string): Promise<void> {
     remember(id)
     return
   }
-  commit({ activeId: id, cards: [] })
+  commit({ activeId: id, cards: [], cardsReady: false })
   remember(id)
   await loadCards(id)
 }

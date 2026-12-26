@@ -36,7 +36,7 @@ describe('lecturas restantes', () => {
   it('el texto dice cuántas quedan, sin tope o el límite del plan', () => {
     assert.equal(remainingText(1, false, 10), 'Te queda 1 lectura hoy')
     assert.equal(remainingText(4, false, 10), 'Te quedan 4 lecturas hoy')
-    assert.match(remainingText(0, false, 10), /^Sin lecturas por hoy/)
+    assert.equal(remainingText(0, false, 10), 'Sin lecturas hoy · Se renuevan a las 00:00 (CDMX)')
     assert.match(remainingText(null, false, 50), /^50 lecturas al día/)
     assert.equal(remainingText(3, true, 50), 'Lecturas sin tope')
   })

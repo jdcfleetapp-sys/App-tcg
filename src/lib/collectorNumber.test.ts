@@ -20,3 +20,14 @@ test('sin total o con letras no inventa ceros', () => {
   assert.equal(printedNumber('006', null, 'sv03.5'), '006')
   assert.equal(printedNumber('TG11', 30, 'swsh9tg'), 'TG11/30')
 })
+
+test('las promos muestran su código, sin total', () => {
+  assert.equal(printedNumber('SWSH069', 307, 'swshp'), 'SWSH069')
+  assert.equal(printedNumber('SM01', 248, 'smp'), 'SM01')
+  assert.equal(printedNumber('XY01', 211, 'xyp'), 'XY01')
+  assert.equal(printedNumber('BW01', 101, 'bwp'), 'BW01')
+  assert.equal(printedNumber('001', 200, 'svp'), 'SVP001')
+  assert.equal(printedNumber('56', null, 'svp'), 'SVP056')
+  assert.equal(printedNumber('006', 165, 'sv03.5'), '006/165')
+  assert.equal(printedNumber('199', 165, 'sv03.5'), '199/165')
+})

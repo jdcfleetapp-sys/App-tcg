@@ -4,7 +4,7 @@ import type { ScanJobsView } from '../../../../packages/shared/src/scanner/scanJ
 import { plural } from '../../../../packages/shared/src/text/plural.ts'
 
 export type PendingPill = {
-  /** `Analizando hoja…`, `Analizando 2 hojas…`; vacío si no hay nada en curso. */
+  /** `Analizando hoja…`, `Analizando 2 hojas…`; con cartas en el lote, corto: `Analizando 2`. Vacío si no hay nada en curso. */
   progress: string
   /** `3 cartas · $1,250 MXN`; vacío si el lote no tiene cartas. */
   batch: string
@@ -18,5 +18,6 @@ export function pendingPill(jobs: ScanJobsView, items: ScanItem[]): PendingPill 
   const total = batchTotal(items)
   const parts = cards > 0 ? [plural(cards, 'carta')] : []
   if (cards > 0 && total > 0) parts.push(formatMxn(total))
-  return { progress: jobs.label, batch: parts.join(' · '), busy: jobs.pending > 0 }
+  const progress = cards > 0 && jobs.pending > 0 ? (jobs.pending === 1 ? 'Analizando…' : `Analizando ${jobs.pending}`) : jobs.label
+  return { progress, batch: parts.join(' · '), busy: jobs.pending > 0 }
 }

@@ -33,6 +33,28 @@ export type CopyInput = {
   grade?: string | null
 }
 
+/**
+ * Copias de la carta en la carpeta que no están en `stack`, la pila que cambia `- 1 +`: gradeadas, otra variante,
+ * otro idioma u otro estado. `graded` cuenta solo los slabs.
+ */
+export function copiesBesides(cards: BinderCardRow[], cardId: string, stack: BinderCardRow | null): { total: number; graded: number } {
+  let total = 0
+  let graded = 0
+  for (const card of cards) {
+    if (card.card_id !== cardId || card.id === stack?.id) continue
+    total += card.quantity
+    if (card.grading_company || card.grade) graded += card.quantity
+  }
+  return { total, graded }
+}
+
+/** Micro-aviso junto a `- 1 +`: `+1 gradeada`, `+2 en otras versiones`; vacío si no hay más copias. */
+export function besidesLabel({ total, graded }: { total: number; graded: number }): string {
+  if (total < 1) return ''
+  if (graded === total) return `+${total} ${total === 1 ? 'gradeada' : 'gradeadas'}`
+  return `+${total} ${total === 1 ? 'en otra versión' : 'en otras versiones'}`
+}
+
 /** Qué hacer al sumar una copia: crecer la fila igual (y promediar el costo) o crear otra. */
 export type CopyPlan =
   | { kind: 'quantity'; rowId: string; quantity: number }

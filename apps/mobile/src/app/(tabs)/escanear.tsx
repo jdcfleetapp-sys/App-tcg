@@ -103,9 +103,14 @@ function Scanner() {
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: '#000000' }]}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={[type.title, { color: '#FFFFFF' }]}>
-          Escanear
-        </Text>
+        <View style={styles.titleRow}>
+          <Text accessibilityRole="header" style={[type.title, { color: '#FFFFFF' }]}>
+            Escanear
+          </Text>
+          {permission?.granted ? (
+            <IconButton icon={torch ? 'flash' : 'flash-off'} label={torch ? 'Apagar flash' : 'Encender flash'} active={torch} onPress={() => setTorch((on) => !on)} />
+          ) : null}
+        </View>
         <Segmented
           options={[
             { value: 'card', label: '1 carta' },
@@ -145,9 +150,7 @@ function Scanner() {
                 {page ? 'Llena el marco con la página y evita los reflejos.' : 'Pon la carta dentro del marco, de frente y con luz.'}
               </Text>
             </View>
-            <View style={styles.torch}>
-              <IconButton icon={torch ? 'flash' : 'flash-off'} label={torch ? 'Apagar flash' : 'Encender flash'} active={torch} onPress={() => setTorch((on) => !on)} />
-            </View>
+
           </>
         ) : null}
       </View>
@@ -182,8 +185,10 @@ function Scanner() {
             onPress={() => router.push('/revisar')}
             style={[styles.side, styles.next, { backgroundColor: hasBatch ? colors.accentBg : 'rgba(255,255,255,0.12)' }]}
           >
-            {pill.busy ? <ActivityIndicator size="small" color={hasBatch ? colors.accentFg : '#FFFFFF'} /> : null}
-            <Text style={[styles.nextText, { color: hasBatch ? colors.accentFg : 'rgba(255,255,255,0.6)' }]}>SIGUIENTE →</Text>
+            {pill.busy ? <ActivityIndicator size="small" color={hasBatch ? colors.accentFg : '#FFFFFF'} style={styles.spinner} /> : null}
+            <Text style={[styles.nextText, { color: hasBatch ? colors.accentFg : 'rgba(255,255,255,0.6)' }]} numberOfLines={1}>
+              SIGUIENTE →
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -216,6 +221,7 @@ function PermissionPanel({ loading, canAsk, onAsk, onSettings }: { loading: bool
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm, paddingTop: space.sm },
+  titleRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 },
   quota: { color: 'rgba(255,255,255,0.72)', textAlign: 'center' },
   viewport: { flex: 1, overflow: 'hidden' },
   guideWrap: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, alignItems: 'center', gap: space.sm, justifyContent: 'center' },
@@ -230,13 +236,13 @@ const styles = StyleSheet.create({
     paddingVertical: space.xs,
     textAlign: 'center',
   },
-  torch: { position: 'absolute', right: space.lg, top: space.lg },
   permission: { flex: 1, justifyContent: 'center', padding: space.lg },
   bottom: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md, paddingTop: space.sm },
   notice: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.md },
   controls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   side: { alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 96 },
-  next: { borderRadius: radius.pill, flexDirection: 'row', gap: space.xs, paddingHorizontal: space.md },
+  next: { borderRadius: radius.pill, flexDirection: 'row', flexShrink: 0, gap: space.sm, paddingLeft: space.md, paddingRight: space.lg },
+  spinner: { flexShrink: 0, height: 20, width: 20 },
   nextText: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 0.4 },
   shutter: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 40, height: 76, justifyContent: 'center', width: 76 },
   shutterCore: { borderColor: '#000000', borderRadius: 32, borderWidth: 3, height: 64, width: 64 },

@@ -18,6 +18,8 @@ export type CatalogIdentity = {
   nameEs: string | null
   setName: string | null
   localId: string | null
+  /** Como viene impreso, con el total del set (`084/103`). Solo si se leyó del catálogo. */
+  numberLabel?: string | null
   imageUrl: string | null
 }
 
@@ -54,6 +56,7 @@ function identityFromSetCard(card: SetCard, setName: string): CatalogIdentity {
     nameEs,
     setName: setName || null,
     localId: card.localId || localIdFromCardId(card.id),
+    numberLabel: card.numberLabel || null,
     imageUrl: catalogImage(card),
   }
 }

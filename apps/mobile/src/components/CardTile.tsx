@@ -1,6 +1,7 @@
 import type { CardImageSource } from '@kardexia/shared/catalog/cardImages'
 import { variantLabel } from '@kardexia/shared/pricing/cardVariants'
-import { stackForCard } from '@kardexia/shared/collection/binderCopies'
+import { besidesLabel, copiesBesides, stackForCard } from '@kardexia/shared/collection/binderCopies'
+import type { BinderCardRow } from '@kardexia/shared/types/binders'
 import type { PriceChange } from '@kardexia/shared/pricing/priceChange'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { router } from 'expo-router'
@@ -27,15 +28,15 @@ type Props = {
   language: CardLanguage
   delta?: PriceChange
   money: (mxn: number | null | undefined) => string
-  /** Copias que ya tienes, p. ej. en el detalle de una expansión. */
-  owned?: number
   onPress: () => void
 }
 
 /** Tarjeta de la cuadrícula: el precio es el Mercado (100 %) de la variante cotizada. */
-export const CardTile = memo(function CardTile({ card, language, delta, money, owned, onPress }: Props) {
+export const CardTile = memo(function CardTile({ card, language, delta, money, onPress }: Props) {
   const { colors } = useTheme()
   const variant = card.variantId ?? 'normal'
+  const { stack, besides } = useCopyStack(card.id, variant)
+  const showVariant = card.priceMxn != null && variant !== 'normal'
   return (
     <View style={[styles.tile, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${card.name}, ${card.numberLabel}`} onPress={onPress} style={({ pressed }) => [styles.press, pressed ? { opacity: 0.85 } : null]}>
@@ -54,28 +55,37 @@ export const CardTile = memo(function CardTile({ card, language, delta, money, o
           <Text style={[type.body, numeric, { color: colors.textPrimary, fontSize: 15 }]} numberOfLines={1}>
             {card.pricePending ? '…' : money(card.priceMxn)}
           </Text>
-          {card.priceMxn != null && variant !== 'normal' ? (
-            <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-              {variantLabel(variant)}
+          <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+            {showVariant ? variantLabel(variant) : ' '}
+          </Text>
+          <DeltaChip delta={delta} />
+          {besides ? (
+            <Text style={[type.caption, { color: colors.accentText }]} numberOfLines={1}>
+              {besides}
             </Text>
           ) : null}
-          <DeltaChip delta={delta} />
-          {owned ? <Text style={[type.caption, { color: colors.accentText }]}>{`Tienes ${owned}`}</Text> : null}
         </View>
-        <QuickCopy cardId={card.id} name={card.name} language={language} variant={variant} />
+        <QuickCopy cardId={card.id} name={card.name} language={language} variant={variant} stack={stack} />
       </View>
     </View>
   )
 })
 
-/** `+` o `- 1 +` sobre la carpeta activa. Solo cuenta y cambia copias sin gradear. */
-export function QuickCopy({ cardId, name, language, variant }: { cardId: string; name: string; language: CardLanguage; variant: string }) {
+/** La pila que cambia `- 1 +` en la carpeta activa y el aviso de las demás copias de la carta. */
+function useCopyStack(cardId: string, variant: string): { stack: BinderCardRow | null; besides: string } {
   const { session } = useAuth()
   const { cards } = useBinders()
+  if (!session) return { stack: null, besides: '' }
+  const stack = stackForCard(cards, cardId, variant)
+  return { stack, besides: besidesLabel(copiesBesides(cards, cardId, stack)) }
+}
+
+/** `+` o `- 1 +` sobre la carpeta activa. Solo cuenta y cambia copias sin gradear. */
+function QuickCopy({ cardId, name, language, variant, stack }: { cardId: string; name: string; language: CardLanguage; variant: string; stack: BinderCardRow | null }) {
+  const { session } = useAuth()
   const { colors } = useTheme()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const stack = session ? stackForCard(cards, cardId, variant) : null
 
   async function run(task: () => Promise<unknown>) {
     setPending(true)
@@ -116,7 +126,7 @@ export function QuickCopy({ cardId, name, language, variant }: { cardId: string;
 }
 
 const styles = StyleSheet.create({
-  tile: { borderRadius: radius.card, borderWidth: 1, flex: 1, overflow: 'hidden' },
+  tile: { borderRadius: radius.card, borderWidth: 1, flex: 1, justifyContent: 'space-between', overflow: 'hidden' },
   press: { gap: space.sm, padding: space.sm },
   art: { aspectRatio: 0.716, borderRadius: 8, width: '100%' },
   text: { gap: 2 },

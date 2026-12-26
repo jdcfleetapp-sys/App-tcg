@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { formatMxn } from '@kardexia/shared/pricing/currency'
 import { printedNumber } from '@kardexia/shared/scanner/matchPipeline'
-import { batchNotice, leaveWarning, readyToAdd, todayPrice, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
+import { batchNotice, batchTotal, leaveWarning, readyToAdd, todayPrice, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
 import { selectedHit } from '@kardexia/shared/scanner/scanClient'
 import { plural } from '@kardexia/shared/text/plural'
 import { useFocusEffect, useRouter } from 'expo-router'
@@ -31,6 +31,8 @@ export default function ReviewScreen() {
 
   const open = scan.items.find((item) => item.id === openId) ?? null
   const copies = scan.items.filter(readyToAdd).reduce((sum, item) => sum + item.quantity, 0)
+  const total = batchTotal(scan.items)
+  const totalText = total > 0 ? formatMxn(total) : ''
   const pill = pendingPill(scan.jobs, scan.items)
   const notice = batchNotice(scan.items)
   const view = reviewView({ items: scan.items, pending: scan.jobs.pending, lastSaved: scan.lastSaved })
@@ -83,16 +85,23 @@ export default function ReviewScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Salir del lote" onPress={leave} hitSlop={10} style={styles.back}>
           <Text style={[type.title, { color: colors.textPrimary }]}>←</Text>
         </Pressable>
-        <Text accessibilityRole="header" style={[type.title, styles.caps, { color: colors.textPrimary }]}>
+        <Text accessibilityRole="header" style={[type.title, styles.caps, styles.title, { color: colors.textPrimary }]} numberOfLines={1}>
           Revisar lote
         </Text>
-        <View style={styles.back} />
+        <Text style={[type.label, numeric, styles.total, { color: colors.accentText }]} numberOfLines={1}>
+          {totalText}
+        </Text>
       </View>
+      {copies > 0 ? (
+        <Text style={[type.caption, styles.subtitle, { color: colors.textSecondary }]}>
+          {`${plural(copies, 'carta')} ${copies === 1 ? 'lista' : 'listas'} · Toca una carta para editar`}
+        </Text>
+      ) : null}
 
       {notice ? <Text style={[type.label, styles.notice, { color: colors.textSecondary }]}>{notice}</Text> : null}
       {scan.lastSaved && view === 'list' ? (
         <View style={styles.notice}>
-          <Notice tone="ok">{`.`}</Notice>
+          <Notice tone="ok">{savedMessage(scan.lastSaved)}</Notice>
         </View>
       ) : null}
       {scan.notice ? (
@@ -140,7 +149,7 @@ export default function ReviewScreen() {
             <Button label="Escanear más" variant="ghost" onPress={() => router.back()} />
           </View>
           <View style={styles.action}>
-            <Button label={copies > 0 ? `Guardar ${plural(copies, 'carta')}` : 'Guardar'} onPress={() => setSaveOpen(true)} disabled={copies === 0 || scan.saving} />
+            <Button label={copies > 0 ? `Guardar ${plural(copies, 'carta')}${totalText ? ` · ${totalText}` : ''}` : 'Guardar'} onPress={() => setSaveOpen(true)} disabled={copies === 0 || scan.saving} />
           </View>
         </View>
         )}
@@ -243,6 +252,7 @@ function Row({ item, price, onOpen, onRemove }: { item: ScanItem; price: number 
             </>
           )}
         </View>
+        {reading ? null : <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />}
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Quitar del lote" onPress={onRemove} hitSlop={8} style={styles.remove}>
         <Ionicons name="close" size={20} color={colors.textSecondary} />
@@ -256,6 +266,10 @@ const styles = StyleSheet.create({
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.sm },
   back: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
   caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
+  title: { flex: 1, textAlign: 'center' },
+  total: { minWidth: 44, textAlign: 'right' },
+  subtitle: { paddingBottom: space.sm, paddingHorizontal: space.lg, textAlign: 'center' },
+  chevron: { alignSelf: 'center', opacity: 0.6 },
   notice: { paddingBottom: space.sm, paddingHorizontal: space.lg },
   list: { flexGrow: 1, gap: space.sm, padding: space.lg },
   empty: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: space.xxl },

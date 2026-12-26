@@ -90,6 +90,21 @@ describe('pendingScans', () => {
     assert.equal(pill.batch, `3 cartas · ${formatMxn(600)}`)
   })
 
+  it('con cartas en el lote, lo que se analiza va corto para que quepa la píldora', async () => {
+    const jobs = createScanJobs(() => undefined)
+    const first = deferred()
+    const second = deferred()
+    const a = jobs.track('c1', 'card', () => first.promise)
+    const b = jobs.track('c2', 'card', () => second.promise)
+    const pill = pendingPill(jobs.view(), [item('1'), item('2', { priceMxn: 131 })])
+    assert.equal([pill.progress, pill.batch].join(' · '), `Analizando 2 · 2 cartas · ${formatMxn(231)}`)
+    first.resolve()
+    await a
+    assert.equal(pendingPill(jobs.view(), [item('1')]).progress, 'Analizando…')
+    second.resolve()
+    await b
+  })
+
   it('una carta sin coincidencia cuenta pero no suma valor', () => {
     const pill = pendingPill(NO_JOBS, [item('1', { selectedId: null, priceMxn: null })])
     assert.equal(pill.batch, '1 carta')

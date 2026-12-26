@@ -29,7 +29,7 @@ export function saveRemaining(remaining: number, now: number): void {
 /** Texto bajo los modos. `null` en `remaining` es que el servidor todavía no dijo cuántas quedan hoy. */
 export function remainingText(remaining: number | null, unlimited: boolean, dailyLimit: number): string {
   if (unlimited) return 'Lecturas sin tope'
-  if (remaining == null) return `${dailyLimit} lecturas al día · se renuevan a medianoche (hora de México)`
-  if (remaining <= 0) return 'Sin lecturas por hoy · se renuevan a medianoche (hora de México)'
+  if (remaining == null) return `${dailyLimit} lecturas al día · Se renuevan a las 00:00 (CDMX)`
+  if (remaining <= 0) return 'Sin lecturas hoy · Se renuevan a las 00:00 (CDMX)'
   return remaining === 1 ? 'Te queda 1 lectura hoy' : `Te quedan ${remaining} lecturas hoy`
 }

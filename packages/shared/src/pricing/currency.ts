@@ -99,6 +99,26 @@ function formatAmount(amount: number, currency: DisplayCurrency): string {
   return `${amount < 0 && cents > 0 ? '-' : ''}${SYMBOL[currency]} ${formatted}`
 }
 
+/**
+ * Etiquetas del eje Y de una gráfica, con montos ya en `currency`. Sin centavos (`MX$ 8,698`) salvo que los
+ * valores estén a menos de una unidad entre sí; desde seis cifras, compactas (`MX$ 125k`, `CO$ 1.2M`).
+ */
+export function formatAxisLabels(values: number[], currency: DisplayCurrency): string[] {
+  const sorted = [...values].sort((a, b) => a - b)
+  const step = sorted.slice(1).reduce((least, value, index) => Math.min(least, value - sorted[index]!), Infinity)
+  const digits = Number.isFinite(step) && step > 0 && step < 1 ? 2 : 0
+  return values.map((value) => axisLabel(value, currency, digits))
+}
+
+function axisLabel(amount: number, currency: DisplayCurrency, digits: number): string {
+  const abs = Math.abs(amount)
+  const number = (value: number, fraction: number) =>
+    new Intl.NumberFormat('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: fraction }).format(value)
+  const text =
+    abs >= 1e6 ? `${number(abs / 1e6, abs >= 1e8 ? 0 : 1)}M` : abs >= 1e5 ? `${number(Math.round(abs / 1e3), 0)}k` : number(abs, digits)
+  return `${amount < 0 && /[1-9]/.test(text) ? '-' : ''}${SYMBOL[currency]} ${text}`
+}
+
 /** Monto que ya está en pesos y no se convierte, como el precio de una publicación. */
 export function formatMxn(amount: number): string {
   return formatAmount(amount, 'MXN')

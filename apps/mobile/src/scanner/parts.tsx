@@ -147,8 +147,8 @@ export function ProgressPill({ progress, batch }: { progress: string; batch: str
   if (!progress && !batch) return null
   return (
     <View accessibilityLiveRegion="polite" style={[styles.pill, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
-      {progress ? <ActivityIndicator size="small" color={colors.accentText} /> : null}
-      <Text style={[type.label, numeric, { color: colors.textPrimary }]} numberOfLines={1}>
+      {progress ? <ActivityIndicator size="small" color={colors.accentText} style={styles.spinner} /> : null}
+      <Text style={[type.label, numeric, styles.pillText, { color: colors.textPrimary }]} numberOfLines={1}>
         {[progress, batch].filter(Boolean).join(' · ')}
       </Text>
     </View>
@@ -179,7 +179,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: space.sm,
     maxWidth: '100%',
-    paddingHorizontal: space.lg,
+    paddingHorizontal: space.md,
     paddingVertical: space.sm,
   },
+  spinner: { flexShrink: 0, height: 20, width: 20 },
+  pillText: { flexShrink: 1 },
 })

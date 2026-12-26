@@ -160,6 +160,31 @@ export function topBinderLines(lines: PricedBinderLine[], limit = 5): PricedBind
     .slice(0, limit)
 }
 
+export type LineSort = 'precio' | 'nombre' | 'numero'
+
+/** Número para ordenar: la cifra antes de `/` (`084/103` → 84); las que no tienen cifra van al final. */
+function numberOrder(label: string): number {
+  const digits = /\d+/.exec(label.split('/')[0] ?? '')
+  return digits ? Number(digits[0]) : Number.POSITIVE_INFINITY
+}
+
+/** Cartas de una carpeta: por precio (mayor primero, sin precio al final), nombre, o número dentro de cada expansión. */
+export function sortBinderLines<T extends Pick<PricedBinderLine, 'name' | 'numberLabel' | 'setName' | 'intercambio'>>(lines: T[], by: LineSort): T[] {
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name, 'es')
+  return [...lines].sort((a, b) => {
+    if (by === 'nombre') return byName(a, b)
+    if (by === 'numero') {
+      const set = a.setName.localeCompare(b.setName, 'es')
+      if (set !== 0) return set
+      return numberOrder(a.numberLabel) - numberOrder(b.numberLabel) || a.numberLabel.localeCompare(b.numberLabel) || byName(a, b)
+    }
+    if (a.intercambio == null && b.intercambio == null) return byName(a, b)
+    if (a.intercambio == null) return 1
+    if (b.intercambio == null) return -1
+    return b.intercambio - a.intercambio || byName(a, b)
+  })
+}
+
 export function sumBinderLines(lines: PricedBinderLine[]): BinderTotals {
   let intercambio = 0
   let efectivo = 0
@@ -222,7 +247,7 @@ export function lineFrom(
     cardId: card.card_id,
     name: displayName(card.card_id, language, cache, identity),
     setName: identity?.setName || cache?.set_name || '',
-    numberLabel: identity?.localId || cache?.local_id || localIdFromCardId(card.card_id),
+    numberLabel: identity?.numberLabel || identity?.localId || cache?.local_id || localIdFromCardId(card.card_id),
     imageUrl: identity?.imageUrl || cache?.image_url || null,
     language,
     condition,

@@ -48,6 +48,7 @@ import {
   cardImageForLanguage,
   gradedEmptyText,
   gradedSourceText,
+  priceSourceLabel,
   setCaption,
   sheetHistory,
   sheetQuote,
@@ -846,7 +847,7 @@ export function CardSheet({
               <Detail label="Idioma">{language}</Detail>
               <Detail label="Variante">{pending ? <Bone className="h-4 w-20" /> : variantLabel(activeVariant)}</Detail>
               <Detail label="Fuente de precio">
-                {detail ? (detail.priceSource === 'tcgcsv' ? 'TCGCSV' : 'Híbrido') : <Bone className="h-4 w-16" />}
+                {detail ? priceSourceLabel(detail, variantId, language) : <Bone className="h-4 w-16" />}
               </Detail>
             </dl>
           </section>

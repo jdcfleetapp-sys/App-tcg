@@ -3,6 +3,7 @@ import {
   cardImageForLanguage,
   gradedEmptyText,
   gradedSourceText,
+  priceSourceLabel,
   setCaption,
   sheetHistory,
   sheetQuote,
@@ -26,7 +27,7 @@ import { percentText, PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLe
 import { energyTypes, formatCardEffectText } from '@kardexia/shared/text/cardEffectText'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../../auth/AuthProvider'
 import { addCopy, changeQuantity, openBinder, useBinders } from '../../collection/binderStore'
@@ -192,9 +193,15 @@ export default function CardScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
-      <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" hitSlop={10} onPress={() => router.back()} style={[styles.round, { borderColor: colors.borderSubtle }]}>
-          <Ionicons name="chevron-down" size={20} color={colors.textPrimary} />
+      <View style={[styles.bar, { backgroundColor: colors.bgBase, borderBottomColor: colors.borderSubtle }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={Platform.OS === 'ios' ? 'Cerrar' : 'Volver'}
+          hitSlop={10}
+          onPress={() => router.back()}
+          style={({ pressed }) => [styles.round, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Ionicons name={Platform.OS === 'ios' ? 'close' : 'arrow-back'} size={22} color={colors.textPrimary} />
         </Pressable>
         <Text style={[type.label, { color: colors.textSecondary, flex: 1, textAlign: 'center' }]} numberOfLines={1}>
           {caption?.primary ?? ''}
@@ -396,7 +403,7 @@ export default function CardScreen() {
             <Detail label="Número">{numberLabel}</Detail>
             <Detail label="Rareza">{rarityName || (pending ? '…' : '—')}</Detail>
             <Detail label="Idioma">{language}</Detail>
-            <Detail label="Fuente de precio">{detail ? (detail.priceSource === 'tcgcsv' ? 'TCGCSV' : 'Híbrido') : '…'}</Detail>
+            <Detail label="Fuente de precio">{detail ? priceSourceLabel(detail, variantId, language) : '…'}</Detail>
           </View>
         </Panel>
 
@@ -472,8 +479,8 @@ function PlaySection({ play, language }: { play: CardPlay; language: CardLanguag
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  bar: { alignItems: 'center', flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  round: { alignItems: 'center', borderRadius: radius.pill, height: 36, justifyContent: 'center', width: 36, borderWidth: 1, borderColor: 'transparent' },
+  bar: { alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, zIndex: 1 },
+  round: { alignItems: 'center', borderRadius: radius.pill, height: 40, justifyContent: 'center', width: 40, borderWidth: 1, borderColor: 'transparent' },
   body: { gap: space.lg, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   hero: { alignItems: 'center' },
   art: { aspectRatio: 0.716, borderRadius: radius.container, maxWidth: 320, width: '78%' },

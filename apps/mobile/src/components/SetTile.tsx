@@ -65,14 +65,18 @@ export const SetTile = memo(function SetTile({ set, title, language, owned, targ
         {title}
       </Text>
       <View style={styles.meta}>
-        <Text style={[type.caption, numeric, { color: colors.textSecondary }]}>{target ? `${owned}/${target} cartas` : `${owned} ${owned === 1 ? 'carta' : 'cartas'}`}</Text>
-        {owned > 0 ? <Text style={[type.caption, numeric, { color: colors.textPrimary }]}>{value}</Text> : null}
+        <Text style={[type.caption, numeric, { color: colors.textSecondary }]} numberOfLines={1}>
+          {target ? `${owned}/${target} cartas` : `${owned} ${owned === 1 ? 'carta' : 'cartas'}`}
+        </Text>
+        {target ? (
+          <View style={[styles.track, { backgroundColor: colors.borderSubtle }]}>
+            <View style={[styles.bar, { backgroundColor: colors.accentBg, width: `${percent}%`, minWidth: owned > 0 ? 4 : 0 }]} />
+          </View>
+        ) : null}
+        <Text style={[type.caption, numeric, { color: colors.textPrimary }]} numberOfLines={1}>
+          {owned > 0 ? value : ' '}
+        </Text>
       </View>
-      {target ? (
-        <View style={[styles.track, { backgroundColor: colors.borderSubtle }]}>
-          <View style={[styles.bar, { backgroundColor: colors.accentBg, width: `${percent}%`, minWidth: owned > 0 ? 4 : 0 }]} />
-        </View>
-      ) : null}
     </Pressable>
   )
 })
@@ -81,7 +85,7 @@ const styles = StyleSheet.create({
   tile: { borderRadius: radius.card, borderWidth: 1, flex: 1, gap: space.sm, padding: space.sm },
   release: { textAlign: 'right' },
   logo: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, height: 96, justifyContent: 'center', overflow: 'hidden' },
-  meta: { alignItems: 'center', flexDirection: 'row', gap: space.xs, justifyContent: 'space-between', marginTop: 'auto' },
+  meta: { gap: space.xs, marginTop: 'auto' },
   track: { borderRadius: radius.pill, height: 4, overflow: 'hidden' },
   bar: { borderRadius: radius.pill, height: '100%' },
   code: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, gap: 4, height: 64, justifyContent: 'center', width: 88 },

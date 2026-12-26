@@ -1,6 +1,6 @@
-import { lineChart, nearestIndex } from '@kardexia/shared/pricing/chartGeometry'
-import { formatPercent, withSign } from '@kardexia/shared/pricing/currency'
-import { currencyToMxn, type FxRates } from '@kardexia/shared/pricing/fx'
+import { axisPadLeft, lineChart, nearestIndex, tickValues } from '@kardexia/shared/pricing/chartGeometry'
+import { formatAxisLabels, formatPercent, withSign } from '@kardexia/shared/pricing/currency'
+import type { FxRates } from '@kardexia/shared/pricing/fx'
 import { HISTORY_RANGES, priceChange, type HistoryRange, type PriceHistoryPoint } from '@kardexia/shared/pricing/priceChange'
 import { amountInCurrency, type DisplayCurrency } from '@kardexia/shared/pricing/priceEngine'
 import { useState } from 'react'
@@ -10,7 +10,9 @@ import { fonts, numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 
 const HEIGHT = 180
-const PAD = { left: 64, right: 10, top: 14, bottom: 22 }
+const AXIS_FONT = 9
+const AXIS_GAP = 4
+const EDGES = { right: 10, top: 14, bottom: 22 }
 
 type Props = {
   title: string
@@ -81,11 +83,13 @@ function Chart({ points, currency, fx, money }: { points: PriceHistoryPoint[]; c
   const [width, setWidth] = useState(320)
   const [hover, setHover] = useState<number | null>(null)
   const values = points.map((point) => amountInCurrency(point.mxn, currency, fx) ?? point.mxn)
-  const { coords, line, area, ticks } = lineChart(points, values, width, HEIGHT, PAD)
+  const labels = formatAxisLabels(tickValues(values), currency)
+  const pad = { ...EDGES, left: axisPadLeft(labels, AXIS_FONT, AXIS_GAP + 4) }
+  const { coords, line, area, ticks } = lineChart(points, values, width, HEIGHT, pad)
   const active = hover == null ? null : coords[hover]
 
   function scrub(x: number) {
-    setHover(nearestIndex((x - PAD.left) / Math.max(1, width - PAD.left - PAD.right), coords.length))
+    setHover(nearestIndex((x - pad.left) / Math.max(1, width - pad.left - pad.right), coords.length))
   }
 
   return (
@@ -107,11 +111,11 @@ function Chart({ points, currency, fx, money }: { points: PriceHistoryPoint[]; c
           </LinearGradient>
         </Defs>
         {ticks.map((tick) => (
-          <Line key={tick.y} x1={PAD.left} x2={width - PAD.right} y1={tick.y} y2={tick.y} stroke={colors.borderSubtle} strokeDasharray="3 5" />
+          <Line key={tick.y} x1={pad.left} x2={width - pad.right} y1={tick.y} y2={tick.y} stroke={colors.borderSubtle} strokeDasharray="3 5" />
         ))}
-        {ticks.map((tick) => (
-          <SvgText key={`t${tick.y}`} x={PAD.left - 6} y={tick.y + 3} fontSize={9} fill={colors.textSecondary} textAnchor="end" fontFamily={fonts.medium}>
-            {money(currencyToMxn(tick.value, currency, fx))}
+        {ticks.map((tick, index) => (
+          <SvgText key={`t${tick.y}`} x={pad.left - AXIS_GAP} y={tick.y + 3} fontSize={AXIS_FONT} fill={colors.textSecondary} textAnchor="end" fontFamily={fonts.medium}>
+            {labels[index]}
           </SvgText>
         ))}
         <Path d={area} fill="url(#chartFill)" />
@@ -124,7 +128,7 @@ function Chart({ points, currency, fx, money }: { points: PriceHistoryPoint[]; c
         </SvgText>
         {active ? (
           <>
-            <Line x1={active.x} x2={active.x} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke={colors.borderSubtle} strokeDasharray="3 3" />
+            <Line x1={active.x} x2={active.x} y1={pad.top} y2={HEIGHT - pad.bottom} stroke={colors.borderSubtle} strokeDasharray="3 3" />
             <Circle cx={active.x} cy={active.y} r={4} fill={colors.accentText} />
           </>
         ) : null}

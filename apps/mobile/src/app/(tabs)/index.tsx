@@ -24,6 +24,7 @@ import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, T
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useBinders } from '../../collection/binderStore'
 import { useBinderQuotes } from '../../collection/useBinderQuotes'
+import { ActiveFolderBar } from '../../components/ActiveFolderBar'
 import { CardTile, type TileCard } from '../../components/CardTile'
 import { useGridCell } from '../../components/kit'
 import { CurrencyPicker, LanguageCapsule } from '../../components/PreferenceControls'
@@ -331,6 +332,7 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
   }, [])
 
   const loading = searching ? rows == null : featuredStatus === 'loading' && featured.length === 0
+  const listExtra = useMemo(() => ({ deltas, money }), [deltas, money])
   const listHeader = (
     <View style={styles.listHeader}>
       {header}
@@ -349,12 +351,14 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
         ) : null}
       </View>
       {hitsError && searching ? <Notice tone="error">{hitsError}</Notice> : null}
+      <ActiveFolderBar />
     </View>
   )
 
   return (
     <FlatList
       data={loading ? NO_CARDS : tiles}
+      extraData={listExtra}
       key="cards"
       numColumns={2}
       keyExtractor={(card) => card.id}
@@ -429,6 +433,9 @@ function SetsView({ header, term, language, money }: ViewProps) {
     }
     return next
   }, [era, language, series, term])
+  // Lo guardado y lo recién cotizado pueden diferir: el valor se muestra cuando ya no va a cambiar.
+  const valuesPending = quotes.loading || quotes.refreshing
+  const listExtra = useMemo(() => ({ cards, lines: quotes.lines, valuesPending, money }), [cards, quotes.lines, valuesPending, money])
 
   const listHeader = (
     <View style={styles.listHeader}>
@@ -444,6 +451,7 @@ function SetsView({ header, term, language, money }: ViewProps) {
   return (
     <FlatList
       data={rows}
+      extraData={listExtra}
       key="sets"
       keyExtractor={(row) => row.key}
       contentContainerStyle={styles.list}
@@ -468,7 +476,7 @@ function SetsView({ header, term, language, money }: ViewProps) {
                     owned={owned.unique}
                     target={target}
                     percent={setProgress(owned.unique, target)}
-                    value={quotes.loading && owned.unique > 0 ? '…' : money(owned.valueMxn)}
+                    value={valuesPending && owned.unique > 0 ? '…' : money(owned.valueMxn)}
                     release={releaseText(set.releaseDate)}
                     onPress={() => router.push({ pathname: '/expansiones/[id]', params: { id: set.id } })}
                   />

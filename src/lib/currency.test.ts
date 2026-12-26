@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { FX_FALLBACK, formatCurrency, formatMxn, formatPercent, withSign } from './currency'
+import { FX_FALLBACK, formatAxisLabels, formatCurrency, formatMxn, formatPercent, withSign } from './currency'
 
 const mxn = (value: number) => formatCurrency(value, 'MXN', FX_FALLBACK)
 
@@ -28,4 +28,9 @@ test('los enteros siguen sin decimales', () => {
 
 test('porcentaje con un solo formato', () => {
   assert.deepEqual([1.94, -1.94, 0, -0.01].map(formatPercent), ['+1.9%', '-1.9%', '0.0%', '0.0%'])
+})
+
+test('el eje de las gráficas va sin centavos y compacto desde seis cifras', () => {
+  assert.deepEqual(formatAxisLabels([8697.6, 7520.4], 'MXN'), ['MX$ 8,698', 'MX$ 7,520'])
+  assert.deepEqual(formatAxisLabels([125_400, 1_234_567], 'MXN'), ['MX$ 125k', 'MX$ 1.2M'])
 })

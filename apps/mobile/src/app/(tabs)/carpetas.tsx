@@ -178,7 +178,7 @@ function FolderTile({ binder, preview, money }: { binder: BinderRow; preview: Fo
           <Ionicons name="albums-outline" size={30} color={colors.textSecondary} />
         )}
       </View>
-      <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={1}>
+      <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={2}>
         {binder.name}
       </Text>
       <Text style={[type.caption, { color: colors.textSecondary }]}>{PRICE_LEVEL_LABEL.mercado}</Text>

@@ -10,6 +10,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, Vi
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useBinders } from '../../collection/binderStore'
 import { useBinderQuotes } from '../../collection/useBinderQuotes'
+import { ActiveFolderBar } from '../../components/ActiveFolderBar'
 import { CardTile, type TileCard } from '../../components/CardTile'
 import { useGridCell } from '../../components/kit'
 import { SetLogo } from '../../components/SetTile'
@@ -38,7 +39,7 @@ export default function SetScreen() {
   const [set, setSet] = useState<CatalogSet | null>(null)
   const [cards, setCards] = useState<SetCard[]>([])
   const [setQuotes, setSetQuotes] = useState<SetQuote[]>([])
-  const [facts, setFacts] = useState<Map<string, SheetFacts>>(() => new Map())
+  const [facts, setFacts] = useState<{ key: string; byId: Map<string, SheetFacts> }>(() => ({ key: '', byId: new Map() }))
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [own, setOwn] = useState<OwnFilter>('todas')
@@ -73,17 +74,20 @@ export default function SetScreen() {
     latestCards.current = cards
   })
   const cardKey = useMemo(() => cards.map((card) => card.id).join(), [cards])
+  const factsKey = `${language}:${cardKey}`
+  // Hasta la primera entrega (lo guardado de la expansión) el precio sería el de la cotización suelta, que cambia al segundo.
+  const factsReady = facts.key === factsKey
   useEffect(() => {
     if (!cardKey) return
     let active = true
-    void loadSheetFacts(latestCards.current, setQuotes, language, setFacts, () => active)
+    void loadSheetFacts(latestCards.current, setQuotes, language, (byId) => setFacts({ key: factsKey, byId }), () => active)
     return () => {
       active = false
     }
-  }, [cardKey, setQuotes, language])
+  }, [cardKey, factsKey, setQuotes, language])
 
   const entries = useMemo(
-    () => buildSetEntries(language === 'EN' ? cards.filter((card) => card.nameEn) : cards, setQuotes, false, language, fx, facts),
+    () => buildSetEntries(language === 'EN' ? cards.filter((card) => card.nameEn) : cards, setQuotes, false, language, fx, facts.byId),
     [cards, facts, fx, language, setQuotes],
   )
   const ownedById = useMemo(() => {
@@ -120,18 +124,11 @@ export default function SetScreen() {
     imageFallbackUrl: entry.card.imageEn,
     priceMxn: entry.priceMxn,
     variantId: entry.variantId,
+    pricePending: !factsReady,
   })
 
   const header = (
     <View style={styles.header}>
-      <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
-        </Pressable>
-        <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary, flex: 1 }]} numberOfLines={2}>
-          {title || 'Expansión'}
-        </Text>
-      </View>
       {set ? (
         <View style={[styles.hero, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
           <View style={styles.logo}>
@@ -139,7 +136,11 @@ export default function SetScreen() {
           </View>
           <View style={styles.meta}>
             <Text style={[type.label, numeric, { color: colors.textPrimary }]}>{target ? `${owned.unique}/${target} cartas` : `${owned.unique} cartas`}</Text>
-            {owned.unique > 0 ? <Text style={[type.label, numeric, { color: colors.textPrimary }]}>{quotes.loading ? '…' : money(owned.valueMxn)}</Text> : null}
+            {owned.unique > 0 ? (
+              <Text style={[type.label, numeric, { color: colors.textPrimary }]} numberOfLines={1}>
+                {quotes.loading ? '…' : money(owned.valueMxn)}
+              </Text>
+            ) : null}
           </View>
           {target ? (
             <View style={[styles.track, { backgroundColor: colors.borderSubtle }]}>
@@ -161,14 +162,30 @@ export default function SetScreen() {
           <Chip key={item.id} label={item.label} active={own === item.id} onPress={() => setOwn(item.id)} />
         ))}
       </View>
+      <ActiveFolderBar />
       {error ? <Notice tone="error">{error}</Notice> : null}
     </View>
   )
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
+      <View style={[styles.bar, { backgroundColor: colors.bgBase, borderBottomColor: colors.borderSubtle }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+          hitSlop={10}
+          onPress={() => router.back()}
+          style={({ pressed }) => [styles.back, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
+        </Pressable>
+        <Text accessibilityRole="header" style={[type.title, styles.title, { color: colors.textPrimary }]} numberOfLines={2}>
+          {title || 'Expansión'}
+        </Text>
+      </View>
       <FlatList
         data={shown}
+        extraData={money}
         numColumns={2}
         keyExtractor={(entry) => entry.key}
         columnWrapperStyle={styles.column}
@@ -186,7 +203,6 @@ export default function SetScreen() {
                 card={tile}
                 language={language}
                 money={money}
-                owned={ownedById.get(item.card.id)}
                 onPress={() => router.push({ pathname: '/carta/[id]', params: { id: item.card.id, variant: item.variantId ?? '' } })}
               />
             </View>
@@ -209,11 +225,13 @@ export default function SetScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
-  header: { gap: space.md, paddingTop: space.sm },
-  bar: { alignItems: 'center', flexDirection: 'row', gap: space.md },
+  header: { gap: space.md, paddingTop: space.md },
+  bar: { alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
+  back: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 40, justifyContent: 'center', width: 40 },
+  title: { flex: 1, fontSize: 20, lineHeight: 26 },
   hero: { borderRadius: radius.container, borderWidth: 1, gap: space.sm, padding: space.lg },
   logo: { alignItems: 'center', height: 80, justifyContent: 'center' },
-  meta: { flexDirection: 'row', justifyContent: 'space-between' },
+  meta: { gap: 2 },
   track: { borderRadius: radius.pill, height: 6, overflow: 'hidden' },
   fill: { borderRadius: radius.pill, height: '100%' },
   search: { borderRadius: radius.pill, borderWidth: 1, minHeight: 44, paddingHorizontal: space.lg },

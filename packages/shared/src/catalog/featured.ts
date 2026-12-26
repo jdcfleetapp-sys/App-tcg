@@ -1,4 +1,4 @@
-import { printedNumber } from './collectorNumber.ts'
+import { isPromoSet, printedNumber } from './collectorNumber.ts'
 import type { CachedQuote } from '../pricing/priceHistory.ts'
 import type { CardHit } from '../types/cards.ts'
 import { setIdFromCard, type FeaturedCard } from './sets.ts'
@@ -22,6 +22,7 @@ export function withoutZeroPrice<T extends { priceMxn: number | null }>(rows: T[
 /** Las cartas que vienen de la caché de precios no traen denominador: se completa con el total oficial. */
 export function featuredNumber(card: Pick<FeaturedCard, 'id' | 'localId' | 'numberLabel'>, officialTotals: Map<string, number | null | undefined>): string {
   const setId = setIdFromCard(card.id)
+  if (isPromoSet(setId)) return printedNumber(card.localId, null, setId)
   const total = card.id.startsWith('ja:') ? null : officialTotals.get(setId)
   return total && !card.numberLabel.includes('/') ? printedNumber(card.localId, total, setId) : card.numberLabel
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { paidPerformance, sumBinderLines, topBinderLines, type PricedBinderLine } from '../../../../packages/shared/src/collection/binderPricing.ts'
+import { paidPerformance, sortBinderLines, sumBinderLines, topBinderLines, type PricedBinderLine } from '../../../../packages/shared/src/collection/binderPricing.ts'
 import { portfolioHistoryView, priceChange } from '../../../../packages/shared/src/pricing/priceChange.ts'
 
 function daysAgo(days: number): string {
@@ -99,5 +99,26 @@ describe('KPIs de la carpeta', () => {
       topBinderLines(lines).map((item) => item.id),
       ['b', 'a'],
     )
+  })
+})
+
+describe('orden de las cartas de una carpeta', () => {
+  const lines = [
+    { name: 'Pikachu', numberLabel: '025/165', setName: '151', intercambio: 40 },
+    { name: 'Bulbasaur', numberLabel: '001/165', setName: '151', intercambio: null },
+    { name: 'Mew ex', numberLabel: '205/165', setName: '151', intercambio: 900 },
+    { name: 'Charizard', numberLabel: '4/102', setName: 'Base Set', intercambio: 900 },
+  ]
+
+  it('por precio: mayor primero, empate por nombre y sin precio al final', () => {
+    assert.deepEqual(sortBinderLines(lines, 'precio').map((line) => line.name), ['Charizard', 'Mew ex', 'Pikachu', 'Bulbasaur'])
+  })
+
+  it('por nombre', () => {
+    assert.deepEqual(sortBinderLines(lines, 'nombre').map((line) => line.name), ['Bulbasaur', 'Charizard', 'Mew ex', 'Pikachu'])
+  })
+
+  it('por número dentro de cada expansión, como cifra y no como texto', () => {
+    assert.deepEqual(sortBinderLines(lines, 'numero').map((line) => line.numberLabel), ['001/165', '025/165', '205/165', '4/102'])
   })
 })
