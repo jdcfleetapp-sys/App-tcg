@@ -50,7 +50,7 @@ export function NewPasswordModal({ onRequest }: { onRequest: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-md rounded-2xl border border-line bg-ink p-6 text-paper shadow-xl"
+        className="w-full max-w-md rounded-2xl border border-line bg-raised p-6 text-paper shadow-xl"
       >
         <h2 id={titleId} className="font-display text-2xl leading-none font-bold tracking-tight">
           {title}

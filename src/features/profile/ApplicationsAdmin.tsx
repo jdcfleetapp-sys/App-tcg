@@ -49,8 +49,8 @@ export function ApplicationsAdmin({ onReviewed }: { onReviewed: () => void }) {
       {rows == null && !error ? <p className="text-sm text-muted">Cargando solicitudes…</p> : null}
       {rows ? (
         <>
-          <div className="max-w-full overflow-x-auto">
-            <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Estado de las solicitudes">
+          <div className="no-scrollbar max-w-full overflow-x-auto">
+            <div className="inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Estado de las solicitudes">
               {TABS.map(([id, label]) => (
                 <button
                   key={id}

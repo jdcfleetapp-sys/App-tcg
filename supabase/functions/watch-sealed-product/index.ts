@@ -43,7 +43,7 @@ async function handleWatchQuery(
   if (action === 'create-query') {
     const query = clip(body.query, 180)
     if (!query) return json({ error: 'Falta la búsqueda' }, 400)
-    const source = body.source === 'mercadolibre' || body.source === 'amazon' ? body.source : 'all'
+    const source = body.source === 'amazon' ? body.source : 'all'
     const language = clip(body.language, 16) || 'ES-LATAM'
     const minPrice = asMoney(body.minPricePerPackMxn) ?? 75
     const maxPrice = asMoney(body.maxPricePerPackMxn) ?? 165

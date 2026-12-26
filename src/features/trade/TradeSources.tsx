@@ -193,10 +193,11 @@ export function TradeSources({
   }
 
   return (
-    <div className="mt-4 rounded-2xl border border-lime bg-surface px-3 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-paper">Agregando a {sideLabel}</p>
-        <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="Lado">
+    <div className="mt-4 rounded-2xl border border-line bg-surface p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap">
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted">Agregar a</span>
+        <div className="flex rounded-full border border-line bg-raised p-0.5" role="group" aria-label="Lado">
           {(
             [
               ['give', 'Yo doy'],
@@ -216,7 +217,7 @@ export function TradeSources({
           ))}
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Idioma de la carta">
+      <div className="flex gap-1" role="group" aria-label="Idioma de la carta">
         {(
           [
             ['ES-LATAM', 'ES-LATAM'],
@@ -242,7 +243,7 @@ export function TradeSources({
         ))}
       </div>
       <form
-        className="mt-2 flex gap-2"
+        className="flex w-full gap-2 lg:order-first lg:w-auto lg:flex-1"
         onSubmit={(event) => {
           event.preventDefault()
           void search()
@@ -278,9 +279,14 @@ export function TradeSources({
           {searching ? '…' : 'Buscar'}
         </button>
       </form>
-      <button type="button" onClick={() => void openBinder()} className="mt-2 text-sm font-semibold text-accent-text">
-        Agregar desde Mi Carpeta
-      </button>
+        <button
+          type="button"
+          onClick={() => void openBinder()}
+          className="min-h-9 text-sm font-semibold whitespace-nowrap text-accent-text hover:underline"
+        >
+          Agregar desde Mi Carpeta
+        </button>
+      </div>
       {error ? <p className="mt-2 font-mono text-xs text-alert">{error}</p> : null}
       {resultsOpen && hits.length > 0 ? (
         <div className="mt-2 overflow-hidden rounded-xl border border-line">

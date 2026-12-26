@@ -33,10 +33,11 @@ Ambos temas son ciudadanos de primera clase. El **Modo Oscuro** es ideal para re
 
 | Token CSS | Modo Oscuro (Default App) | Modo Claro (Editorial / Landing) | Uso principal |
 | :--- | :--- | :--- | :--- |
-| `--bg-base` | `#0B0E0C` | `#FFFFFF` | Fondo principal de página |
-| `--bg-subtle` | `#101410` | `#F5F7F5` | Fondo secundario, secciones alternadas y marcos de capturas |
+| `--bg-base` | `#0B0E0C` | `#F6F7F9` | Fondo principal de página |
+| `--bg-subtle` | `#101410` | `#F3F4F7` | Controles y bloques dentro de una tarjeta, secciones alternadas y marcos de capturas |
 | `--bg-surface` | `#141916` | `#FFFFFF` | Tarjetas de cartas, expansiones, modales y dropdowns |
-| `--border-subtle` | `#232B26` | `#E3E8E4` | Bordes de tarjetas y divisores finos |
+| `--bg-raised` | `#0B0E0C` | `#FFFFFF` | Barra superior, barra inferior, pestañas en píldora y campos de texto |
+| `--border-subtle` | `#232B26` | `#E6E8EC` | Bordes de tarjetas y divisores finos |
 | `--text-primary` | `#F4F7F5` | `#111613` | Títulos, nombres de cartas y precios |
 | `--text-secondary` | `#8E9B93` | `#55615A` | Rarezas, números de set, fechas y subtítulos |
 | `--accent-bg` | `#A3E635` | `#A3E635` | Botones primarios (pill), badges activos y CTA del escáner |
@@ -47,6 +48,8 @@ Ambos temas son ciudadanos de primera clase. El **Modo Oscuro** es ideal para re
 | `--chart-1` | `#7BA428` | `#4D7C0F` | Primera serie de una gráfica (lima ajustado para rellenos) |
 | `--chart-2` | `#3987E5` | `#2A78D6` | Segunda serie |
 | `--chart-3` | `#D95926` | `#EB6834` | Tercera serie |
+
+> **Superficies en Modo Claro:** la página es gris muy suave (`--bg-base`) y cada sección principal va en una tarjeta blanca (`--bg-surface`) con borde de `1px` (`--border-subtle`) y `rounded-2xl`. En Modo Oscuro `--bg-raised` es igual a `--bg-base`. La app móvil usa los mismos valores en `apps/mobile/src/theme/tokens.ts`.
 
 > **Regla de contraste en Modo Claro:** Nunca usar `#A3E635` como color de texto sobre blanco. Para texto o íconos sueltos sobre blanco usar siempre `#4D7C0F` o `#111613`. Reservar `#A3E635` para rellenos de botón/pill con texto `#111613`.
 

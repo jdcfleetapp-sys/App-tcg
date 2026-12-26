@@ -9,6 +9,14 @@ export type PriceChange = {
   deltaPct: number
 }
 
+/** Días que compara el chip de las tarjetas. */
+export const CHIP_DAYS = 7
+
+/** Menos de 1 % o de MX$ 1 suele ser el tipo de cambio del día, no la carta. */
+export function isNotableChange(change: PriceChange): boolean {
+  return Math.abs(change.deltaPct) >= 1 && Math.abs(change.deltaMxn) >= 1
+}
+
 export const HISTORY_RANGES = [
   { id: '1M', days: 31 },
   { id: '3M', days: 92 },

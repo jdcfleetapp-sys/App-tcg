@@ -1,6 +1,7 @@
 import { levelOfPercent } from '../../lib/priceLevels'
 import { withSign } from '../../lib/currency'
 import type { Session } from '@supabase/supabase-js'
+import { ArrowLeftRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
 import { reloadActiveBinder } from '../../context/activeBinder'
@@ -54,7 +55,6 @@ export function TradePanel({ session }: { session: Session }) {
   const [draftOpen, setDraftOpen] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [draftBusy, setDraftBusy] = useState(false)
-  const [mobileSide, setMobileSide] = useState<TradeSide>('give')
   const [guideOpen, setGuideOpen] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
@@ -103,7 +103,6 @@ export function TradePanel({ session }: { session: Session }) {
 
   function pointSearchAt(side: TradeSide) {
     setAddSide(side)
-    setMobileSide(side)
     trade.beginPick(side)
     window.requestAnimationFrame(() => {
       searchRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -151,7 +150,7 @@ export function TradePanel({ session }: { session: Session }) {
 
   return (
     <section aria-label="Intercambio" className="py-3">
-      <div className="flex max-w-full flex-wrap gap-1 rounded-full border border-line p-0.5" role="tablist" aria-label="Intercambio">
+      <div className="flex max-w-full flex-wrap gap-1 rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Intercambio">
         {(
           [
             ['calculadora', 'Calculadora'],
@@ -203,6 +202,74 @@ export function TradePanel({ session }: { session: Session }) {
         />
       ) : (
         <>
+          <TradeSources
+            side={addSide}
+            onSide={setAddSide}
+            searchRef={searchRef}
+          />
+
+          <div className="mt-3 flex items-center justify-end gap-2">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-2 text-[12px] text-muted">
+                Guía
+                <ConditionGuideButton label="Guía de cambios" onClick={() => setGuideOpen(true)} />
+              </span>
+              <button
+                type="button"
+                disabled={!canClear}
+                onClick={clearCalculator}
+                className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle disabled:opacity-40"
+              >
+                Limpiar
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 grid items-start gap-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-3">
+            <TradeColumn
+              title="Yo doy"
+              active={addSide === 'give'}
+              lines={trade.give}
+              percent={trade.givePercent}
+              cashMxn={trade.giveCashMxn}
+              total={giveValue}
+              currency={currency}
+              fx={fx}
+              onCash={(value) => trade.setCash('give', value)}
+              onAdd={() => pointSearchAt('give')}
+              onPercent={(value) => trade.setPercent('give', value)}
+              onQuantity={(key, quantity) => trade.setQuantity('give', key, quantity)}
+              onCondition={(key, condition) => trade.setCondition('give', key, condition)}
+              onVariant={(key, variantId, mxn) => trade.setVariant('give', key, variantId, mxn)}
+              onMove={(key) => trade.move('give', key)}
+              onRemove={(key) => trade.remove('give', key)}
+            />
+            <span
+              aria-hidden="true"
+              className="grid h-9 w-9 place-items-center justify-self-center rounded-full border border-line bg-surface text-accent-text md:mt-16"
+            >
+              <ArrowLeftRight size={16} className="rotate-90 md:rotate-0" />
+            </span>
+            <TradeColumn
+              title="Yo recibo"
+              active={addSide === 'receive'}
+              lines={trade.receive}
+              percent={trade.receivePercent}
+              cashMxn={trade.receiveCashMxn}
+              total={receiveValue}
+              currency={currency}
+              fx={fx}
+              onCash={(value) => trade.setCash('receive', value)}
+              onAdd={() => pointSearchAt('receive')}
+              onPercent={(value) => trade.setPercent('receive', value)}
+              onQuantity={(key, quantity) => trade.setQuantity('receive', key, quantity)}
+              onCondition={(key, condition) => trade.setCondition('receive', key, condition)}
+              onVariant={(key, variantId, mxn) => trade.setVariant('receive', key, variantId, mxn)}
+              onMove={(key) => trade.move('receive', key)}
+              onRemove={(key) => trade.remove('receive', key)}
+            />
+          </div>
+
           <div className="mt-4 rounded-2xl border border-line bg-surface px-3 py-4 sm:px-4" aria-live="polite">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-display text-sm font-semibold tracking-tight text-paper">Balance del intercambio</p>
@@ -261,92 +328,6 @@ export function TradePanel({ session }: { session: Session }) {
                 Igualar con efectivo
               </button>
             )}
-          </div>
-
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <p className="font-sans text-[10px] tracking-[0.14em] text-muted uppercase">Condiciones</p>
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-2 text-[12px] text-muted">
-                Guía
-                <ConditionGuideButton label="Guía de cambios" onClick={() => setGuideOpen(true)} />
-              </span>
-              <button
-                type="button"
-                disabled={!canClear}
-                onClick={clearCalculator}
-                className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle disabled:opacity-40"
-              >
-                Limpiar
-              </button>
-            </div>
-          </div>
-
-          <TradeSources
-            side={addSide}
-            onSide={setAddSide}
-            searchRef={searchRef}
-          />
-
-          <div className="mt-4 flex border border-line md:hidden" role="tablist" aria-label="Lado del intercambio">
-            {(
-              [
-                ['give', 'Yo doy'],
-                ['receive', 'Yo recibo'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={mobileSide === id}
-                onClick={() => setMobileSide(id)}
-                className="flex-1 py-2 text-sm font-semibold"
-                style={pillStyle(mobileSide === id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <TradeColumn
-              title="Yo doy"
-              active={addSide === 'give'}
-              hiddenOnMobile={mobileSide !== 'give'}
-              lines={trade.give}
-              percent={trade.givePercent}
-              cashMxn={trade.giveCashMxn}
-              total={giveValue}
-              currency={currency}
-              fx={fx}
-              onCash={(value) => trade.setCash('give', value)}
-              onAdd={() => pointSearchAt('give')}
-              onPercent={(value) => trade.setPercent('give', value)}
-              onQuantity={(key, quantity) => trade.setQuantity('give', key, quantity)}
-              onCondition={(key, condition) => trade.setCondition('give', key, condition)}
-              onVariant={(key, variantId, mxn) => trade.setVariant('give', key, variantId, mxn)}
-              onMove={(key) => trade.move('give', key)}
-              onRemove={(key) => trade.remove('give', key)}
-            />
-            <TradeColumn
-              title="Yo recibo"
-              active={addSide === 'receive'}
-              hiddenOnMobile={mobileSide !== 'receive'}
-              lines={trade.receive}
-              percent={trade.receivePercent}
-              cashMxn={trade.receiveCashMxn}
-              total={receiveValue}
-              currency={currency}
-              fx={fx}
-              onCash={(value) => trade.setCash('receive', value)}
-              onAdd={() => pointSearchAt('receive')}
-              onPercent={(value) => trade.setPercent('receive', value)}
-              onQuantity={(key, quantity) => trade.setQuantity('receive', key, quantity)}
-              onCondition={(key, condition) => trade.setCondition('receive', key, condition)}
-              onVariant={(key, variantId, mxn) => trade.setVariant('receive', key, variantId, mxn)}
-              onMove={(key) => trade.move('receive', key)}
-              onRemove={(key) => trade.remove('receive', key)}
-            />
           </div>
 
           {draftOpen ? (
@@ -507,7 +488,6 @@ function SideCashField({
 function TradeColumn({
   title,
   active,
-  hiddenOnMobile,
   lines,
   percent,
   cashMxn,
@@ -525,7 +505,6 @@ function TradeColumn({
 }: {
   title: string
   active: boolean
-  hiddenOnMobile: boolean
   lines: TradeLine[]
   percent: number
   cashMxn: number
@@ -544,7 +523,7 @@ function TradeColumn({
   const money = useFormatMoney()
   return (
     <div
-      className={`rounded-2xl border bg-surface ${active ? 'border-lime' : 'border-line'} ${hiddenOnMobile ? 'hidden md:block' : ''}`}
+      className={`rounded-2xl border bg-surface ${active ? 'border-lime' : 'border-line'}`}
     >
       <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-3">
         <h2 className="text-base font-semibold text-paper">{title}</h2>
@@ -727,7 +706,7 @@ function PercentPicker({ value, onChange }: { value: number; onChange: (value: n
             const numeric = Number(next.replace(',', '.'))
             if (Number.isFinite(numeric) && numeric > 0 && numeric <= 200) onChange(numeric)
           }}
-          className="w-16 border border-line bg-ink px-2 py-1 font-sans text-[12px] text-paper outline-none"
+          className="w-16 border border-line bg-raised px-2 py-1 font-sans text-[12px] text-paper outline-none"
         />
       ) : level ? (
         <span className="ml-1 text-[11px] whitespace-nowrap text-muted">{level}</span>
@@ -831,7 +810,7 @@ function CloseTradeDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="close-trade-title"
-        className="relative z-10 max-h-[88dvh] w-full max-w-md overflow-y-auto border border-line bg-ink px-4 py-4 sm:mx-4"
+        className="relative z-10 max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-surface px-4 py-4 sm:mx-4"
         onSubmit={(event) => {
           event.preventDefault()
           void confirm()
@@ -849,7 +828,7 @@ function CloseTradeDialog({
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={80}
-            className="mt-1 w-full border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
+            className="mt-1 w-full border border-line bg-raised px-2 py-2 text-base text-paper outline-none"
           />
         </label>
         <p className="mt-3 font-sans text-[11px] text-muted">
@@ -862,7 +841,7 @@ function CloseTradeDialog({
             onChange={(event) => setNotes(event.target.value)}
             maxLength={500}
             rows={3}
-            className="mt-1 w-full border border-line bg-ink px-2 py-2 text-base text-paper outline-none"
+            className="mt-1 w-full border border-line bg-raised px-2 py-2 text-base text-paper outline-none"
           />
         </label>
         <label className="mt-3 flex items-start gap-2 text-sm">
@@ -875,7 +854,7 @@ function CloseTradeDialog({
             <select
               value={binderId}
               onChange={(event) => setBinderId(event.target.value)}
-              className="mt-1 w-full border border-line bg-ink px-2 py-2 text-base text-paper"
+              className="mt-1 w-full border border-line bg-raised px-2 py-2 text-base text-paper"
             >
               {binders.length === 0 ? <option value="">Sin carpetas</option> : null}
               {binders.map((binder) => (

@@ -30,7 +30,7 @@ export function BinderVisibility({ binder, onShare }: { binder: BinderRow; onSha
   return (
     <div className="pb-1">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-full border border-line p-0.5" role="group" aria-label="Quién puede ver la carpeta">
+        <div className="inline-flex rounded-full border border-line bg-raised p-0.5" role="group" aria-label="Quién puede ver la carpeta">
           <button
             type="button"
             aria-pressed={!binder.is_public}

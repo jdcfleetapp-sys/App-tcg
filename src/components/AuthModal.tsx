@@ -133,7 +133,7 @@ export function AuthModal({ initialMode = 'signin', onClose }: { initialMode?: A
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-md rounded-2xl border border-line bg-ink p-6 text-paper shadow-xl"
+        className="w-full max-w-md rounded-2xl border border-line bg-raised p-6 text-paper shadow-xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -158,7 +158,7 @@ export function AuthModal({ initialMode = 'signin', onClose }: { initialMode?: A
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+              className="mt-1 w-full rounded-lg border border-line bg-raised px-3 py-2 text-base text-paper outline-none"
             />
           </label>
           {mode === 'recover' ? null : (
@@ -172,7 +172,7 @@ export function AuthModal({ initialMode = 'signin', onClose }: { initialMode?: A
                 minLength={MIN_PASSWORD}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+                className="mt-1 w-full rounded-lg border border-line bg-raised px-3 py-2 text-base text-paper outline-none"
               />
             </label>
           )}

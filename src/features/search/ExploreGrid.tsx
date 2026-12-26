@@ -331,7 +331,7 @@ function QuickCopy({
             }
             void run(() => addDefaultCopy(cardId, language, variantId, name))
           }}
-          className="relative grid h-8 w-8 touch-manipulation place-items-center rounded-full bg-lime text-accent-fg shadow-sm ring-1 ring-black/10 transition ring-inset before:absolute before:-inset-2 hover:scale-105 active:scale-95 disabled:opacity-60 motion-reduce:transform-none"
+          className="relative grid h-8 w-8 touch-manipulation place-items-center rounded-full bg-lime text-accent-fg shadow-sm ring-2 ring-white transition before:absolute before:-inset-2 hover:scale-105 active:scale-95 dark:ring-raised/80 disabled:opacity-60 motion-reduce:transform-none"
         >
           <Plus size={16} strokeWidth={2.25} aria-hidden="true" />
         </button>

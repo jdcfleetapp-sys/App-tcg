@@ -156,7 +156,7 @@ export function TradeDrafts({
                     onChange={(event) => setRenameValue(event.target.value)}
                     maxLength={80}
                     aria-label={`Nuevo nombre de ${draft.name}`}
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-ink px-2 text-sm text-paper outline-none"
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-raised px-2 text-sm text-paper outline-none"
                   />
                   <button type="submit" className="text-xs text-accent-text">
                     Guardar

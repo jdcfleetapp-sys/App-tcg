@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
 import { listStores, type StoreSummary } from '../../services/stores'
-import { FilterGroup } from './FilterGroup'
+import { FilterBar } from './FilterBar'
 import { FilterToggle } from './FilterToggle'
 import { activeFilterCount } from './listingFilters'
 import { StoreCard } from './StoreCard'
@@ -54,16 +54,15 @@ export function StoresPanel({ revision }: { revision: number }) {
     <>
       <p className="text-sm text-muted">Tiendas de vendedores verificados. Entra a su página para ver su catálogo, reseñas y contacto.</p>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          value={filter.query}
-          onChange={(event) => setFilter({ ...active, query: event.target.value })}
+      <div className="mt-3">
+        <FilterBar
+          query={filter.query}
+          onQuery={(query) => setFilter({ ...active, query })}
           placeholder="Buscar tienda, ciudad o estado..."
-          aria-label="Buscar tienda, ciudad o estado"
-          className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80 sm:flex-none"
-        />
-        <FilterGroup count={activeFilterCount([active.state, active.delivery], [active.active])}>
+          label="Buscar tienda, ciudad o estado"
+          count={activeFilterCount([active.state, active.delivery], [active.active])}
+          primary={<FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />}
+        >
           <FilterSelect label="Estado" value={active.state} options={states} onChange={(state) => setFilter({ ...active, state })} />
           <FilterSelect
             label="Tipo de entrega"
@@ -71,7 +70,6 @@ export function StoresPanel({ revision }: { revision: number }) {
             options={DELIVERY_OPTIONS}
             onChange={(delivery) => setFilter({ ...active, delivery })}
           />
-          <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
           <FilterToggle
             label="Con publicaciones activas"
             checked={active.active}
@@ -86,7 +84,7 @@ export function StoresPanel({ revision }: { revision: number }) {
               Limpiar filtros
             </button>
           ) : null}
-        </FilterGroup>
+        </FilterBar>
       </div>
 
       {error ? <p className="mt-3 text-sm text-alert">{error}</p> : null}

@@ -208,8 +208,8 @@ function Catalog({ slug }: { slug: string }) {
   return (
     <section aria-label="Catálogo">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="max-w-full overflow-x-auto">
-          <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Categoría">
+        <div className="no-scrollbar max-w-full overflow-x-auto">
+          <div className="inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Categoría">
             {TABS.map(([id, label]) => (
               <button
                 key={id}

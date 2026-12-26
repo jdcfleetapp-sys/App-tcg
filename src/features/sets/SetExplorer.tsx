@@ -159,7 +159,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Buscar expansión..."
           aria-label="Buscar expansión"
-          className="w-full rounded-lg border border-line bg-ink px-3 py-2 text-sm text-paper outline-none placeholder:text-muted sm:max-w-xs"
+          className="w-full rounded-lg border border-line bg-raised px-3 py-2 text-sm text-paper outline-none placeholder:text-muted sm:max-w-xs"
         />
       </header>
       {catalog === 'western' ? (
@@ -218,9 +218,9 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
                         <span>{target ? `${owned.unique}/${plural(target, 'carta')}` : plural(owned.unique, 'carta')}</span>
                         {owned.unique > 0 ? <span className="font-medium text-paper">{value}</span> : null}
                       </span>
-                      {owned.unique > 0 ? (
-                        <span className="mt-0.5 block h-1 w-full overflow-hidden rounded-full bg-line">
-                          <span className="block h-full rounded-full bg-lime transition-all" style={{ width: `${percent}%` }} />
+                      {target ? (
+                        <span aria-hidden="true" className="mt-0.5 block h-1 w-full overflow-hidden rounded-full bg-line">
+                          <span className="block h-full rounded-full bg-lime transition-all" style={{ width: `${percent}%`, minWidth: owned.unique > 0 ? 4 : 0 }} />
                         </span>
                       ) : null}
                     </span>

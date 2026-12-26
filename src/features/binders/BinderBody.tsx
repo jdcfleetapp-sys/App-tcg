@@ -172,7 +172,7 @@ export function BinderPortfolio({
       </div>
       {totals.unpriced > 0 && !refreshing ? <p className="mt-2 text-xs text-muted">{unpricedNote(totals.unpriced)}</p> : null}
       {refreshing ? <p className="mt-2 text-sm text-muted">Actualizando precios...</p> : null}
-      <div className="mt-4 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Vista de la carpeta">
+      <div className="mt-4 inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Vista de la carpeta">
         {(['resumen', 'cartas'] as const).map((item) => (
           <button
             key={item}
@@ -412,14 +412,14 @@ function BinderCardsTab({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Buscar en la carpeta"
             aria-label="Buscar en la carpeta"
-            className="min-h-10 w-full min-w-0 rounded-xl border border-line bg-ink px-3 py-2 text-base text-paper outline-none md:flex-1"
+            className="min-h-10 w-full min-w-0 rounded-xl border border-line bg-raised px-3 py-2 text-base text-paper outline-none md:flex-1"
           />
           <div className="flex items-center gap-2">
           <select
             aria-label="Ordenar cartas"
             value={sort}
             onChange={(event) => setSort(event.target.value as SortKey)}
-            className="hidden min-h-10 rounded-xl border border-line bg-ink px-2 py-2 text-sm text-paper md:block"
+            className="hidden min-h-10 rounded-xl border border-line bg-raised px-2 py-2 text-sm text-paper md:block"
           >
             <option value="price-desc">Mayor precio</option>
             <option value="price-asc">Menor precio</option>
@@ -434,7 +434,7 @@ function BinderCardsTab({
             <SlidersHorizontal size={14} aria-hidden="true" />
             Filtros
           </button>
-          <div className="inline-flex shrink-0 rounded-full border border-line p-0.5" role="group" aria-label="Vista de cartas">
+          <div className="inline-flex shrink-0 rounded-full border border-line bg-raised p-0.5" role="group" aria-label="Vista de cartas">
             <button
               type="button"
               aria-pressed={view === 'grid'}
@@ -462,7 +462,7 @@ function BinderCardsTab({
               aria-label="Ordenar cartas"
               value={sort}
               onChange={(event) => setSort(event.target.value as SortKey)}
-              className="min-h-10 rounded-xl border border-line bg-ink px-2 py-2 text-sm text-paper md:hidden"
+              className="min-h-10 rounded-xl border border-line bg-raised px-2 py-2 text-sm text-paper md:hidden"
             >
               <option value="price-desc">Mayor precio</option>
               <option value="price-asc">Menor precio</option>
@@ -512,7 +512,7 @@ function BinderCardsTab({
                 onChange={(event) => setMinPrice(event.target.value)}
                 placeholder={`Min ${currency}`}
                 aria-label={`Precio mínimo ${currency}`}
-                className="min-h-10 rounded-xl border border-line bg-ink px-3 py-2 text-base text-paper outline-none tabular-nums"
+                className="min-h-10 rounded-xl border border-line bg-raised px-3 py-2 text-base text-paper outline-none tabular-nums"
               />
               <input
                 inputMode="decimal"
@@ -520,7 +520,7 @@ function BinderCardsTab({
                 onChange={(event) => setMaxPrice(event.target.value)}
                 placeholder={`Max ${currency}`}
                 aria-label={`Precio máximo ${currency}`}
-                className="min-h-10 rounded-xl border border-line bg-ink px-3 py-2 text-base text-paper outline-none tabular-nums"
+                className="min-h-10 rounded-xl border border-line bg-raised px-3 py-2 text-base text-paper outline-none tabular-nums"
               />
             </div>
           </div>
@@ -818,7 +818,7 @@ export function BinderCardList({
 }
 
 const OVERLAY_PILL =
-  'inline-flex h-8 items-center rounded-full bg-surface/95 px-0.5 text-paper shadow-sm ring-1 ring-black/10 backdrop-blur-sm dark:bg-surface/85 dark:ring-white/15'
+  'inline-flex h-8 items-center rounded-full bg-surface/95 px-0.5 text-paper shadow-sm ring-2 ring-white backdrop-blur-sm dark:bg-surface/85 dark:ring-white/20'
 /** Se ve de 28 px; el área táctil invisible llega al borde de la carta. */
 const OVERLAY_BUTTON =
   'relative grid h-7 w-7 touch-manipulation place-items-center rounded-full transition before:absolute before:inset-x-0 before:-inset-y-2 hover:bg-paper/10 active:scale-95 disabled:opacity-50 motion-reduce:transform-none'

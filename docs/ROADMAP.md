@@ -70,7 +70,7 @@ Orden de trabajo vigente. Las fases de abajo quedan como historial y detalle; si
 - [x] **Páginas legales y cumplimiento (requerido para web y tiendas móviles):** Términos y Condiciones (`/terminos`), Política de Privacidad (`/privacidad`), Disclaimer de propiedad intelectual de Pokémon TCG en footer y aceptación en onboarding/perfil.
 - [ ] **Landing Page pública (`/`):** hero con vista móvil, resumen de funciones, Showcase LATAM y CTA directo a la app.
 - [x] **Radar de Producto Cerrado (Sealed):** ETBs, Booster Boxes y Tins vía `TCGCSV` + rentabilidad de sobres. Mercado → Producto Cerrado, `inferSealedMeta` y alertas de Telegram para drops `hot`.
-- [x] **Radar por búsquedas completas:** `sealed_watch_queries`, escaneo de Mercado Libre MX con filtros anti-estafa / anti-revendedor, badges Full / Tienda Oficial / MercadoLíder y alta admin de búsquedas.
+- [x] **Radar por búsquedas completas:** `sealed_watch_queries`, búsquedas para el radar de Amazon MX (Mercado Libre se retiró el 25 de diciembre de 2026) y alta admin de búsquedas.
 - [x] **Radar local Amazon MX y caducidad:** script Playwright en Windows, caducidad `hot`/`normal`, purga a 14 días y vista pública solo con stock vigente.
 - [x] **Selector multi-moneda LATAM (`MXN`, `USD`, `ARS`, `CLP`, `COP`, `PEN`).**
 - [x] **Soporte para Cartas Gradeadas (Slabs):** registro de certificadora (`PSA`, `BGS`, `CGC`, `TAG`, `ACE`) y grado.

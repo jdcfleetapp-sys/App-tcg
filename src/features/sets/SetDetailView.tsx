@@ -445,13 +445,13 @@ function CopyStepper({
           disabled={pending}
           aria-label="Sumar una copia"
           onClick={() => void change(1)}
-          className="grid h-7 w-7 place-items-center rounded-full border border-line bg-ink font-display text-lg leading-none text-paper"
+          className="grid h-7 w-7 place-items-center rounded-full border border-line bg-raised font-display text-lg leading-none text-paper"
         >
           +
         </button>
       ) : (
         <QuantityStepper
-          className="inline-flex items-center rounded-full border border-line bg-ink"
+          className="inline-flex items-center rounded-full border border-line bg-raised"
           quantity={quantity}
           pending={pending}
           onChange={(next) => void change(next)}

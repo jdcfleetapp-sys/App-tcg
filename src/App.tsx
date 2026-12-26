@@ -38,6 +38,7 @@ import { recoveryLink } from './lib/recoveryLink'
 import { storeSlugFromPath } from './lib/storePath'
 import { supabase } from './lib/supabase'
 import { toggleTheme, useTheme } from './lib/theme'
+import { useDismiss } from './lib/useDismiss'
 import { accountName } from './lib/accountName'
 import { friendlyAuthError } from './lib/authErrors'
 import { trustedAvatarUrl } from './lib/trustedAvatar'
@@ -377,7 +378,7 @@ function AppShell() {
     >
     <div className="min-h-dvh overflow-x-clip bg-ink text-paper">
       <header
-        className={`sticky top-0 z-50 border-b border-line bg-ink ${tab === 'escanear' ? 'hidden' : ''}`}
+        className={`sticky top-0 z-50 border-b border-line bg-raised ${tab === 'escanear' ? 'hidden' : ''}`}
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
         <div className="mx-auto flex w-full max-w-[1440px] flex-nowrap items-center gap-1.5 px-2 py-2 sm:gap-3 sm:px-6 lg:px-8">
@@ -412,14 +413,17 @@ function AppShell() {
           ) : null}
         </nav>
         <div className="ml-auto flex shrink-0 items-center justify-end gap-1 sm:gap-2">
-          <PillToggle
-            label="Idioma"
+          <PillToggle label={CARD_LANGUAGE_LABEL} value={cardLang} options={CARD_LANGUAGES} onChange={setCardLang} className="hidden lg:flex" />
+          <HeaderSelect
+            label={CARD_LANGUAGE_LABEL}
+            heading
             value={cardLang}
-            options={['ES-LATAM', 'EN']}
-            compactLabels={{ 'ES-LATAM': 'ES', EN: 'EN' }}
+            options={CARD_LANGUAGES}
+            short={cardLang === 'ES-LATAM' ? 'ES' : 'EN'}
             onChange={setCardLang}
+            className="lg:hidden"
           />
-          <CurrencySelect value={currency} onChange={setCurrency} />
+          <HeaderSelect label="Moneda" value={currency} options={CURRENCIES} onChange={setCurrency} />
           <ThemeToggle className={session ? 'hidden lg:grid' : 'grid'} />
           {shareSlug ? (
             <a href="/" className="hidden min-h-10 items-center border border-line px-2 py-1 font-display text-sm tracking-wide uppercase sm:inline-flex">
@@ -449,19 +453,6 @@ function AppShell() {
               onSignOut={() => void signOut()}
             />
           ) : (
-            <>
-              <select
-                aria-label="País"
-                value={COUNTRY_OPTIONS.some((item) => item.code === country) ? country : 'MX'}
-                onChange={(event) => setCountry(event.target.value)}
-                className="hidden h-10 rounded-lg border border-line bg-subtle px-2 text-xs text-paper sm:block md:hidden xl:block"
-              >
-                {COUNTRY_OPTIONS.map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.code}
-                  </option>
-                ))}
-              </select>
               <button
                 type="button"
                 onClick={openAuth}
@@ -470,7 +461,6 @@ function AppShell() {
                 <span className="sm:hidden">Entrar</span>
                 <span className="hidden sm:inline">Iniciar sesión</span>
               </button>
-            </>
           )}
         </div>
         </div>
@@ -523,7 +513,7 @@ function AppShell() {
               <div key={personalEpoch} hidden={Boolean(cardId)}>
                 {tab === 'buscar' || tab === 'expansiones' ? (
                   <div className="mt-3 flex md:hidden">
-                    <div className="inline-flex rounded-full border border-line bg-subtle p-0.5" role="tablist" aria-label="Explorar o expansiones">
+                    <div className="inline-flex rounded-full border border-line bg-surface p-0.5 dark:bg-subtle" role="tablist" aria-label="Explorar o expansiones">
                       <button
                         type="button"
                         role="tab"
@@ -673,7 +663,7 @@ function AppShell() {
       {shareSlug ? null : (
         <nav
           aria-label="Secciones"
-          className={`fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink md:hidden ${tab === 'escanear' ? 'hidden' : ''}`}
+          className={`fixed inset-x-0 bottom-0 z-30 border-t border-line bg-raised md:hidden ${tab === 'escanear' ? 'hidden' : ''}`}
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
           <ul className={`mx-auto grid max-w-md items-end ${visibleMobileTabs.length === 4 ? 'grid-cols-4' : 'grid-cols-5'}`}>
@@ -775,73 +765,71 @@ function ProfileTab({
 
 const CURRENCIES = ['MXN', 'USD', 'ARS', 'CLP', 'COP', 'PEN'] as const satisfies readonly DisplayCurrency[]
 
-function CurrencySelect({
+const CARD_LANGUAGES = ['ES-LATAM', 'EN'] as const satisfies readonly CardLanguage[]
+const CARD_LANGUAGE_LABEL = 'Idioma de la carta'
+
+/** Lista compacta de la barra superior. `heading` escribe la etiqueta sobre las opciones. */
+function HeaderSelect<T extends string>({
+  label,
+  heading = false,
   value,
+  options,
+  short = value,
   onChange,
+  className = '',
 }: {
-  value: DisplayCurrency
-  onChange: (value: DisplayCurrency) => void
+  label: string
+  heading?: boolean
+  value: T
+  options: readonly T[]
+  short?: string
+  onChange: (value: T) => void
+  className?: string
 }) {
   const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    function onPointer(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+  const root = useDismiss<HTMLDivElement>(open, () => setOpen(false))
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={root} className={`relative ${className}`}>
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Moneda ${value}`}
+        aria-label={`${label}: ${value}`}
+        title={label}
         onClick={() => setOpen((current) => !current)}
         className="flex min-h-10 shrink-0 touch-manipulation items-center gap-1 rounded-lg border border-line bg-subtle px-2 py-1 font-display text-[12px] tracking-wide text-paper uppercase hover:bg-subtle-hover sm:px-2.5"
       >
-        {value}
+        {short}
         <span aria-hidden="true">▾</span>
       </button>
       {open ? (
-        <ul
-          role="listbox"
-          aria-label="Moneda"
-          className="absolute right-0 z-50 mt-1 min-w-[6.5rem] rounded-lg border border-line bg-subtle py-1 shadow-lg"
-        >
-          {CURRENCIES.map((option) => {
-            const active = option === value
-            return (
-              <li key={option}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  onClick={() => {
-                    onChange(option)
-                    setOpen(false)
-                  }}
-                  className={`block w-full px-3 py-1.5 text-left font-display text-[12px] tracking-wide uppercase ${
-                    active ? 'text-accent-text' : 'text-paper hover:text-accent-text'
-                  }`}
-                >
-                  {option}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+        <div className="absolute right-0 z-50 mt-1 min-w-[6.5rem] rounded-lg border border-line bg-surface py-1 shadow-lg">
+          {heading ? <p className="px-3 pt-1.5 pb-1 text-xs whitespace-nowrap text-muted">{label}</p> : null}
+          <ul role="listbox" aria-label={label}>
+            {options.map((option) => {
+              const active = option === value
+              return (
+                <li key={option}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() => {
+                      onChange(option)
+                      setOpen(false)
+                    }}
+                    className={`flex min-h-10 w-full items-center px-3 text-left font-display text-[12px] tracking-wide uppercase lg:min-h-8 ${
+                      active ? 'font-bold text-accent-text' : 'text-paper hover:text-accent-text'
+                    }`}
+                  >
+                    {option}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       ) : null}
     </div>
   )
@@ -865,34 +853,39 @@ function PillToggle<T extends string>({
   label,
   value,
   options,
-  compactLabels,
   onChange,
+  className,
 }: {
   label: string
   value: T
   options: readonly T[]
-  compactLabels?: Partial<Record<T, string>>
   onChange: (value: T) => void
+  className: string
 }) {
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 overflow-hidden rounded-lg border border-line">
-      {options.map((option) => {
-        const active = option === value
-        return (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange(option)}
-            className={`min-h-10 touch-manipulation px-1.5 py-1 font-display text-[12px] tracking-wide uppercase sm:px-2.5 ${
-              active ? 'bg-lime font-bold text-accent-fg' : 'bg-subtle font-medium text-paper hover:bg-subtle-hover'
-            }`}
-          >
-            <span className="sm:hidden">{compactLabels?.[option] ?? option}</span>
-            <span className="hidden sm:inline">{option}</span>
-          </button>
-        )
-      })}
+    <div role="group" aria-label={label} title={label} className={`shrink-0 items-center gap-2 ${className}`}>
+      {/* En dos renglones hasta 1280 px, donde ya cabe en uno. */}
+      <span aria-hidden="true" className="w-13 text-right text-[11px] leading-tight text-muted xl:w-auto xl:whitespace-nowrap">
+        {label}
+      </span>
+      <span className="flex overflow-hidden rounded-lg border border-line">
+        {options.map((option) => {
+          const active = option === value
+          return (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(option)}
+              className={`min-h-10 touch-manipulation px-2.5 py-1 font-display text-[12px] tracking-wide uppercase ${
+                active ? 'bg-lime font-bold text-accent-fg' : 'bg-subtle font-medium text-paper hover:bg-subtle-hover'
+              }`}
+            >
+              {option}
+            </button>
+          )
+        })}
+      </span>
     </div>
   )
 }
@@ -944,23 +937,7 @@ function UserMenu({
 }) {
   const [open, setOpen] = useState(false)
   const light = useTheme() === 'light'
-  const rootRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    function onPointer(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+  const rootRef = useDismiss<HTMLDivElement>(open, () => setOpen(false))
 
   return (
     <div ref={rootRef} className="relative">

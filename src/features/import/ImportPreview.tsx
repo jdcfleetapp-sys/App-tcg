@@ -200,7 +200,7 @@ export function ImportPreview({
       ) : null}
       {items.length > 0 ? (
         <>
-          <div className="flex gap-1 overflow-x-auto rounded-full border border-line p-0.5" role="tablist" aria-label="Resultado">
+          <div className="flex gap-1 overflow-x-auto rounded-full border border-line bg-raised p-0.5 no-scrollbar" role="tablist" aria-label="Resultado">
             {GROUPS.map(([id, label]) => (
               <button
                 key={id}

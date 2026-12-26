@@ -174,8 +174,8 @@ function PublishForm({ onPublished }: { onPublished: () => Promise<void> }) {
   return (
     <form onSubmit={onSubmit} className="space-y-4 rounded-2xl border border-line bg-surface p-4">
       <h2 className="font-display text-lg font-semibold tracking-tight text-paper">Avisos y notas de versión</h2>
-      <div className="max-w-full overflow-x-auto">
-        <div className="inline-flex rounded-full border border-line p-0.5" role="group" aria-label="Tipo">
+      <div className="no-scrollbar max-w-full overflow-x-auto">
+        <div className="inline-flex rounded-full border border-line bg-raised p-0.5" role="group" aria-label="Tipo">
           {ANNOUNCEMENT_KINDS.map((item) => (
             <button
               key={item}

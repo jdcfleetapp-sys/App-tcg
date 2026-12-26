@@ -5,7 +5,7 @@ import { readAllRows } from '../lib/readAllRows'
 import { supabase } from '../lib/supabase'
 import { getFxRates } from './fx'
 import { isSheetPrice } from './tcgdex'
-import type { PortfolioSeries, PriceChange, PriceHistoryPoint } from '../lib/priceChange'
+import { CHIP_DAYS, isNotableChange, type PortfolioSeries, type PriceChange, type PriceHistoryPoint } from '../lib/priceChange'
 
 const deltaMemory = new Map<string, Map<string, PriceDelta>>()
 const quoteMemory = new Map<string, Map<string, CachedQuote>>()
@@ -73,7 +73,10 @@ export function orderTopGainers<T extends { id: string }>(
   deltas: Map<string, PriceDelta>,
 ): T[] | null {
   const ranked = cards
-    .filter((card) => (deltas.get(card.id)?.deltaMxn ?? 0) > 0)
+    .filter((card) => {
+      const delta = deltas.get(card.id)
+      return delta != null && delta.deltaMxn > 0 && isNotableChange(delta)
+    })
     .sort((left, right) => (deltas.get(right.id)?.deltaMxn ?? 0) - (deltas.get(left.id)?.deltaMxn ?? 0))
   if (ranked.length < TOP_GAINER_MIN) return null
   const seen = new Set(ranked.map((card) => card.id))
@@ -199,6 +202,10 @@ export type CachedQuote = {
   current?: boolean
 }
 
+/** Días de más que se aceptan si el día exacto no tiene registro. */
+const CHIP_SLACK_DAYS = 3
+
+/** Cambio de cada carta en `CHIP_DAYS` días. Sin un precio de esa fecha, la carta no aparece. */
 export async function loadPriceDeltas(cardIds: string[], language: CardLanguage): Promise<Map<string, PriceDelta>> {
   const key = cacheKey(cardIds, language)
   const cached = deltaMemory.get(key)
@@ -208,9 +215,8 @@ export async function loadPriceDeltas(cardIds: string[], language: CardLanguage)
     if (hit) return new Map(hit)
     const deltas = new Map<string, PriceDelta>()
     const grouped = new Map<string, { day: string; mxn: number }[]>()
-    const since = new Date()
-    since.setUTCDate(since.getUTCDate() - 21)
-    const sinceDay = since.toISOString().slice(0, 10)
+    const sinceDay = daysAgo(CHIP_DAYS + CHIP_SLACK_DAYS)
+    const targetDay = daysAgo(CHIP_DAYS)
     let failed = false
     for (const slice of chunks(cardIds, 30)) {
       let rows: Record<string, unknown>[]
@@ -245,8 +251,8 @@ export async function loadPriceDeltas(cardIds: string[], language: CardLanguage)
     }
     for (const [cardId, series] of grouped) {
       const latest = series[0]
-      const previous = series[1]
-      if (!latest || !previous || previous.mxn === 0) continue
+      const previous = series.find((point) => point.day <= targetDay)
+      if (!latest || !previous || latest === previous || previous.mxn === 0) continue
       const deltaMxn = latest.mxn - previous.mxn
       if (deltaMxn === 0) continue
       deltas.set(cardId, { deltaMxn, deltaPct: (deltaMxn / previous.mxn) * 100 })

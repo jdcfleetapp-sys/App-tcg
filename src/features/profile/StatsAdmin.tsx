@@ -43,7 +43,7 @@ export function StatsAdmin() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-full border border-line p-0.5" role="group" aria-label="Periodo">
+        <div className="inline-flex rounded-full border border-line bg-raised p-0.5" role="group" aria-label="Periodo">
           {ADMIN_PERIODS.map((item) => (
             <button
               key={item}
@@ -158,7 +158,7 @@ export function StatsAdmin() {
         </h2>
         {stats?.ranking.length === 0 ? <p className="mt-2 text-sm text-muted">Todavía no hay tiendas verificadas.</p> : null}
         {stats && stats.ranking.length > 0 ? (
-          <div className="mt-2 max-w-full overflow-x-auto">
+          <div className="no-scrollbar mt-2 max-w-full overflow-x-auto">
             <table className="w-full min-w-[34rem] text-sm">
               <thead>
                 <tr className="border-b border-line text-right text-xs text-muted">

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { SelectField } from '../../components/SelectField'
 import { usePreferences } from '../../context/PreferencesContext'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { COUNTRY_OPTIONS } from '../../lib/geo'
@@ -89,18 +90,12 @@ export function ProfileSettings({
           <label htmlFor="profile-country" className="block text-sm font-semibold text-paper">
             País
           </label>
-          <select
+          <SelectField
             id="profile-country"
             value={COUNTRY_OPTIONS.some((item) => item.code === country) ? country : 'MX'}
-            onChange={(event) => setCountry(event.target.value)}
-            className={`h-11 ${CONTROL}`}
-          >
-            {COUNTRY_OPTIONS.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+            options={COUNTRY_OPTIONS.map((item) => [item.code, item.label])}
+            onChange={setCountry}
+          />
           <p className="mt-2 text-xs text-muted">Mercado está disponible solo en México por ahora.</p>
         </div>
       </div>

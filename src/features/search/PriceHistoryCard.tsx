@@ -38,7 +38,7 @@ export function PriceHistoryCard({
     <section aria-label={label} className="w-full rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
-        <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="Rango del historial">
+        <div className="flex rounded-full border border-line bg-raised p-0.5" role="group" aria-label="Rango del historial">
           {HISTORY_RANGES.map((item) => (
             <button
               key={item.id}

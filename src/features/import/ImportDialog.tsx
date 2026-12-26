@@ -143,7 +143,7 @@ export default function ImportDialog({ onClose, onOpenBinder }: { onClose: () =>
 
         {step.id === 'input' ? (
           <>
-            <div className="mt-4 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Origen">
+            <div className="mt-4 inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Origen">
               {(
                 [
                   ['csv', 'Archivo CSV'],

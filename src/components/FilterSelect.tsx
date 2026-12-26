@@ -19,7 +19,7 @@ export function FilterSelect<T extends string>({
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value as T)}
-        className="h-10 max-w-full min-w-0 cursor-pointer appearance-none truncate rounded-full border border-line bg-surface py-0 pr-9 pl-4 text-sm leading-5 text-paper transition-colors hover:border-muted"
+        className="h-10 w-full max-w-full min-w-0 cursor-pointer appearance-none truncate rounded-full border border-line bg-surface py-0 pr-9 pl-4 text-sm leading-5 text-paper transition-colors hover:border-muted"
       >
         {options.map(([id, caption]) => (
           <option key={id} value={id}>

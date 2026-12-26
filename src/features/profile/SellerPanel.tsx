@@ -106,13 +106,14 @@ export function SellerPanel({
     <div className="space-y-3">
       <section aria-labelledby="seller-stats-title" className="rounded-2xl border border-line bg-surface p-4">
         <h2 id="seller-stats-title" className="text-sm font-semibold text-paper">
-          Últimos {STATS_DAYS} días
+          Resumen de tu tienda
         </h2>
-        <p className="mt-0.5 text-xs text-muted">Personas que vieron tus publicaciones o te contactaron desde Kardexia</p>
-        <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
+        <p className="mt-0.5 text-xs text-muted">Vistas y clics de los últimos {STATS_DAYS} días</p>
+        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           <Kpi label="Vistas" value={stats?.totals.views ?? null} />
           <Kpi label="Clics a WhatsApp" value={stats?.totals.whatsappClicks ?? null} />
           <Kpi label="Clics a enlace" value={stats?.totals.linkClicks ?? null} />
+          <Kpi label="Activas" value={count('active', 'soon')} hint={`de ${limit}`} />
         </dl>
         {statsFailed ? (
           <p role="status" className="mt-2 text-xs text-muted">
@@ -121,11 +122,11 @@ export function SellerPanel({
         ) : null}
       </section>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-2xl border border-line bg-surface p-4">
-        <dl className="flex flex-wrap gap-x-8 gap-y-3">
-          <Kpi label="Activas" value={count('active', 'soon')} hint={`de ${limit}`} />
-          <Kpi label="Por vencer (≤3 días)" value={count('soon')} />
-          <Kpi label="Pausadas / Vencidas" value={count('paused', 'expired')} />
-        </dl>
+        <p className="text-sm text-muted tabular-nums">
+          Por vencer (≤3 días): <span className="font-semibold text-paper">{count('soon') ?? '—'}</span>
+          <span aria-hidden="true"> · </span>
+          Pausadas o vencidas: <span className="font-semibold text-paper">{count('paused', 'expired') ?? '—'}</span>
+        </p>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -234,8 +235,8 @@ function statsLabel(stats: ListingStats): string {
 
 function Kpi({ label, value, hint }: { label: string; value: number | null; hint?: string }) {
   return (
-    <div className="flex flex-col-reverse">
-      <dt className="text-xs text-muted">{label}</dt>
+    <div className="flex min-w-0 flex-col-reverse justify-end gap-0.5 rounded-xl border border-line bg-subtle px-3 py-2.5">
+      <dt className="truncate text-xs text-muted">{label}</dt>
       <dd className="font-display text-2xl leading-tight font-bold tracking-tight text-paper tabular-nums">
         {value?.toLocaleString('es-MX') ?? '—'}
         {hint ? <span className="ml-1 text-xs font-normal text-muted">{hint}</span> : null}

@@ -1,6 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { appCors, discardingBody, httpsUrl, isAdmin, isServiceCall, readJsonLimited } from '../_shared/guard.ts'
-import { inferSealedMeta } from '../_shared/sealedMeta.ts'
+import { appCors, discardingBody, isAdmin, isServiceCall, readJsonLimited } from '../_shared/guard.ts'
 
 const MAX_BODY_BYTES = 1024
 
@@ -8,23 +7,6 @@ const TCGCSV_HEADERS = {
   accept: 'application/json',
   'user-agent': 'app-tcg/0.1',
 }
-
-const TITLE_BLACKLIST = [
-  'vacia',
-  'sin sobres',
-  'solo caja',
-  'proxy',
-  'replica',
-  'doradas',
-  'custom',
-  'lote',
-  'usado',
-  'abierta',
-  'codigo',
-  'acrilico',
-  'protector',
-  'funda',
-]
 
 type SealedRow = {
   id: string
@@ -36,40 +18,8 @@ type SealedRow = {
   tcgcsv_group_id: number | null
 }
 
-type WatchQuery = {
-  id: string
-  query: string
-  source: string
-  language: string
-  min_price_per_pack_mxn: number | string
-  max_price_per_pack_mxn: number | string
-  require_trusted_fulfillment: boolean
-  priority: string
-}
-
-type MlItem = {
-  id?: string
-  title?: string
-  price?: number
-  permalink?: string
-  thumbnail?: string
-  official_store_id?: number | null
-  shipping?: { logistic_type?: string | null }
-  seller?: {
-    seller_reputation?: {
-      level_id?: string | null
-      power_seller_status?: string | null
-    }
-  }
-}
-
 type TcgcsvProduct = { productId?: number; name?: string }
 type TcgcsvPrice = { productId?: number; marketPrice?: number | null; midPrice?: number | null }
-
-type ExistingSealed = {
-  id: string
-  last_alerted_price_mxn: number | string | null
-}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -91,13 +41,6 @@ function fold(value: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
-}
-
-function foldTitle(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
 }
 
 function restHeaders(serviceKey: string, extra: Record<string, string> = {}): Record<string, string> {
@@ -143,186 +86,6 @@ function matchPrice(productName: string, products: TcgcsvProduct[], prices: Tcgc
   const quote = prices.find((item) => item.productId === match.productId)
   const usd = quote?.marketPrice ?? quote?.midPrice ?? null
   return typeof usd === 'number' && usd > 0 ? usd : null
-}
-
-function blockedTitle(title: string): boolean {
-  const folded = foldTitle(title)
-  return TITLE_BLACKLIST.some((term) => folded.includes(term))
-}
-
-function hiResImage(thumbnail: string | undefined): string | null {
-  const raw = thumbnail?.trim() ?? ''
-  if (!raw) return null
-  return raw.replace(/^http:\/\//i, 'https://').replace(/-I\.(jpe?g|webp|png)/i, '-O.$1')
-}
-
-function fulfillmentOf(item: MlItem): {
-  isOfficial: boolean
-  isFull: boolean
-  isGreenSeller: boolean
-  fulfillmentType: 'official_store' | 'full' | 'third_party'
-  sellerBadge: string | null
-} {
-  const isOfficial = item.official_store_id != null
-  const isFull = item.shipping?.logistic_type === 'fulfillment'
-  const level = item.seller?.seller_reputation?.level_id ?? ''
-  const power = item.seller?.seller_reputation?.power_seller_status ?? ''
-  const isGreenSeller =
-    ['5_green', '4_light_green'].includes(level) || ['platinum', 'gold', 'silver'].includes(power)
-  const fulfillmentType = isOfficial ? 'official_store' : isFull ? 'full' : 'third_party'
-  const sellerBadge = isOfficial ? 'Tienda Oficial' : isFull ? 'Full' : isGreenSeller ? 'MercadoLíder' : null
-  return { isOfficial, isFull, isGreenSeller, fulfillmentType, sellerBadge }
-}
-
-async function searchMercadoLibre(query: string): Promise<{ items: MlItem[]; error: string | null }> {
-  const token = Deno.env.get('MELI_ACCESS_TOKEN')?.trim()
-  const headers: Record<string, string> = {
-    accept: 'application/json',
-    'user-agent': 'app-tcg/0.1',
-  }
-  if (token) headers.Authorization = `Bearer ${token}`
-
-  const response = await fetch(
-    `https://api.mercadolibre.com/sites/MLM/search?q=${encodeURIComponent(query)}&condition=new&limit=30`,
-    { headers },
-  )
-  if (!response.ok) {
-    console.error('mercadolibre', response.status, (await response.text().catch(() => '')).slice(0, 180))
-    return { items: [], error: `Mercado Libre respondió ${response.status}` }
-  }
-  const body = (await response.json()) as { results?: MlItem[] }
-  return { items: body.results ?? [], error: null }
-}
-
-async function upsertMlProduct(
-  url: string,
-  serviceKey: string,
-  watch: WatchQuery,
-  item: MlItem,
-  packsCount: number,
-  fulfillmentType: string,
-  sellerBadge: string | null,
-): Promise<{ id: string; isNew: boolean; lastAlerted: number | null } | null> {
-  const externalId = item.id?.trim() ?? ''
-  const title = item.title?.trim() ?? ''
-  const price = typeof item.price === 'number' && item.price > 0 ? item.price : null
-  if (!externalId || !title || price == null) return null
-
-  const existingRes = await fetch(
-    `${url}/rest/v1/sealed_products?external_id=eq.${encodeURIComponent(externalId)}&select=id,last_alerted_price_mxn`,
-    { headers: restHeaders(serviceKey) },
-  )
-  const existingRows = existingRes.ok ? ((await existingRes.json()) as ExistingSealed[]) : []
-  const existing = existingRows[0] ?? null
-
-  const inferred = inferSealedMeta(title, watch.language)
-  const payload = {
-    external_id: externalId,
-    product_name: title.slice(0, 180),
-    set_name: watch.query.trim().slice(0, 120),
-    product_type: inferred.productType || 'Collection',
-    language: watch.language,
-    packs_count: packsCount,
-    best_price_mxn: price,
-    store_name: 'Mercado Libre MX',
-    affiliate_url: httpsUrl(item.permalink),
-    image_url: hiResImage(item.thumbnail),
-    seller_badge: sellerBadge,
-    fulfillment_type: fulfillmentType,
-    country_code: 'MX',
-    priority: watch.priority === 'hot' ? 'hot' : 'normal',
-    in_stock: true,
-    updated_at: new Date().toISOString(),
-  }
-
-  const upsert = await fetch(`${url}/rest/v1/sealed_products?on_conflict=external_id`, {
-    method: 'POST',
-    headers: restHeaders(serviceKey, {
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates,return=representation',
-    }),
-    body: JSON.stringify(payload),
-  })
-  if (!upsert.ok) {
-    console.error('upsert', upsert.status, (await upsert.text().catch(() => '')).slice(0, 180))
-    return null
-  }
-  const rows = (await upsert.json()) as { id?: string }[]
-  const id = rows[0]?.id ?? existing?.id
-  if (!id) return null
-  return {
-    id,
-    isNew: existing == null,
-    lastAlerted: asMoney(existing?.last_alerted_price_mxn ?? null),
-  }
-}
-
-async function scanWatchQueries(
-  url: string,
-  serviceKey: string,
-  priority: 'hot' | 'normal' | 'all',
-): Promise<{ scanned: number; upserted: number; skipped: number; errors: string[] }> {
-  const priorityFilter = priority === 'all' ? '' : `&priority=eq.${priority}`
-  const list = await fetch(
-    `${url}/rest/v1/sealed_watch_queries?is_active=eq.true&source=in.(all,mercadolibre)${priorityFilter}&select=id,query,source,language,min_price_per_pack_mxn,max_price_per_pack_mxn,require_trusted_fulfillment,priority`,
-    { headers: restHeaders(serviceKey) },
-  )
-  if (!list.ok) {
-    return { scanned: 0, upserted: 0, skipped: 0, errors: ['No pude leer las búsquedas'] }
-  }
-  const watches = (await list.json()) as WatchQuery[]
-  let upserted = 0
-  let skipped = 0
-  const errors: string[] = []
-
-  for (const watch of watches) {
-    const minPack = asMoney(watch.min_price_per_pack_mxn) ?? 75
-    const maxPack = asMoney(watch.max_price_per_pack_mxn) ?? 165
-    const search = await searchMercadoLibre(watch.query)
-    if (search.error) {
-      errors.push(`${watch.query}: ${search.error}`)
-      continue
-    }
-
-    for (const item of search.items) {
-      const title = item.title?.trim() ?? ''
-      if (!title || blockedTitle(title)) {
-        skipped += 1
-        continue
-      }
-
-      const trust = fulfillmentOf(item)
-      const trustedOk = watch.require_trusted_fulfillment
-        ? trust.isOfficial || trust.isFull
-        : trust.isOfficial || trust.isFull || trust.isGreenSeller
-      if (!trustedOk) {
-        skipped += 1
-        continue
-      }
-
-      const inferred = inferSealedMeta(title, watch.language)
-      const packsCount = inferred.packsCount
-      const price = typeof item.price === 'number' ? item.price : null
-      if (packsCount == null || packsCount <= 0 || price == null || price <= 0) {
-        skipped += 1
-        continue
-      }
-      const pricePerPack = price / packsCount
-      if (pricePerPack < minPack || pricePerPack > maxPack) {
-        skipped += 1
-        continue
-      }
-
-      const saved = await upsertMlProduct(url, serviceKey, watch, item, packsCount, trust.fulfillmentType, trust.sellerBadge)
-      if (!saved) {
-        skipped += 1
-        continue
-      }
-      upserted += 1
-    }
-  }
-
-  return { scanned: watches.length, upserted, skipped, errors }
 }
 
 // La llaman el botón de administrador de la app y las tareas del servidor: CORS solo para la app.
@@ -395,16 +158,16 @@ async function scan(req: Request): Promise<Response> {
     }
   }
 
-  const found = await scanWatchQueries(url, serviceKey, priority)
+  // Las búsquedas guardadas las lee solo el radar local de Amazon MX.
   return json({
     priority,
     checked: rows.length,
     updated,
     // Telegram solo avisa de Amazon MX, y eso lo decide el radar local.
     alerted: 0,
-    queries: found.scanned,
-    upserted: found.upserted,
-    skipped: found.skipped,
-    errors: found.errors,
+    queries: 0,
+    upserted: 0,
+    skipped: 0,
+    errors: [],
   })
 }

@@ -41,8 +41,8 @@ vi.mock('../../services/sets', async (original) => ({
 }))
 
 import { listBinderCards } from '../../services/binders'
-import { loadMonthDeltas, loadPortfolioSeries, loadPriceDeltas } from '../../services/priceHistory'
-import { portfolioHistoryView, priceChange } from '../../lib/priceChange'
+import { loadMonthDeltas, loadPortfolioSeries, loadPriceDeltas, orderTopGainers } from '../../services/priceHistory'
+import { isNotableChange, portfolioHistoryView, priceChange } from '../../lib/priceChange'
 import { refreshMissingBinderPrices, withStoredEuro, type BinderQuoteState } from './binderPricing'
 
 const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
@@ -77,8 +77,27 @@ describe('lecturas de más de 1,000 filas', () => {
   })
 
   it('las subidas también leen todas las páginas', async () => {
-    db.rows = [point('sube', 0, 30, 30), ...filler(1200), point('sube', 1, 20, 20)]
+    db.rows = [point('sube', 0, 30, 30), ...filler(1200), point('sube', 7, 20, 20)]
     expect((await loadPriceDeltas(['sube'], 'EN')).get('sube')).toEqual({ deltaMxn: 10, deltaPct: 50 })
+  })
+})
+
+describe('chip de 7 días', () => {
+  it('compara contra hace 7 días, no contra ayer, y calla si falta ese precio', async () => {
+    // Del más nuevo al más viejo, como los pide la consulta.
+    db.rows = [point('a', 0, 110, 90), point('a', 1, 109, 89), point('a', 8, 100, 80), point('nueva', 0, 50, 40), point('nueva', 2, 40, 30)]
+    const deltas = await loadPriceDeltas(['a', 'nueva'], 'EN')
+    expect(deltas.get('a')).toEqual({ deltaMxn: 10, deltaPct: 10 })
+    expect(deltas.has('nueva')).toBe(false)
+  })
+
+  it('oculta lo que mueve el tipo de cambio y no lo cuenta como subida', () => {
+    expect(isNotableChange({ deltaMxn: -5, deltaPct: -0.1 })).toBe(false)
+    expect(isNotableChange({ deltaMxn: -0.9, deltaPct: -30 })).toBe(false)
+    expect(isNotableChange({ deltaMxn: -1, deltaPct: -1 })).toBe(true)
+    const cards = Array.from({ length: 9 }, (_, index) => ({ id: String(index) }))
+    const deltas = new Map(cards.map((card, index) => [card.id, { deltaMxn: 10 - index, deltaPct: index === 0 ? 0.2 : 5 }]))
+    expect(orderTopGainers(cards, deltas)?.map((card) => card.id)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '0'])
   })
 })
 

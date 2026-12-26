@@ -4,6 +4,7 @@ export const palette = {
     bgBase: '#0B0E0C',
     bgSubtle: '#101410',
     bgSurface: '#141916',
+    bgRaised: '#0B0E0C',
     borderSubtle: '#232B26',
     textPrimary: '#F4F7F5',
     textSecondary: '#8E9B93',
@@ -17,10 +18,12 @@ export const palette = {
     chart3: '#D95926',
   },
   light: {
-    bgBase: '#FFFFFF',
-    bgSubtle: '#F5F7F5',
+    // Página gris muy suave y tarjetas blancas encima.
+    bgBase: '#F6F7F9',
+    bgSubtle: '#F3F4F7',
     bgSurface: '#FFFFFF',
-    borderSubtle: '#E3E8E4',
+    bgRaised: '#FFFFFF',
+    borderSubtle: '#E6E8EC',
     textPrimary: '#111613',
     textSecondary: '#55615A',
     accentBg: '#A3E635',

@@ -12,6 +12,7 @@ import { useMarketIntent } from '../market'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { PriceDeltaPill } from '../search/PriceDeltaPill'
+import { isNotableChange } from '../../lib/priceChange'
 import { AddToBinderDialog } from './AddToBinderDialog'
 import { useBinderQuotes, type PricedBinderLine } from './useBinderQuotes'
 import { watchedCardRow } from './watchlistCards'
@@ -226,13 +227,10 @@ function WatchedCard({
         <p className="mt-2 font-display text-xl leading-none font-semibold text-paper tabular-nums">
           {line.intercambio != null ? money(line.intercambio) : pricing ? 'Buscando precio…' : 'Sin precio'}
         </p>
-        {delta && delta.deltaMxn !== 0 ? (
-          <div className="flex flex-wrap items-center gap-x-2">
-            <PriceDeltaPill delta={delta} money={money} />
-            <span className="mt-2 text-xs text-muted">30 días</span>
-          </div>
+        {delta && isNotableChange(delta) ? (
+          <PriceDeltaPill delta={delta} money={money} days={30} />
         ) : deltasReady ? (
-          <p className="mt-2 text-xs text-muted">{delta ? 'Sin cambio en 30 días' : 'Aún sin historial de 30 días'}</p>
+          <p className="mt-2 text-xs text-muted">{delta ? 'Sin cambio relevante en 30 días' : 'Aún sin historial de 30 días'}</p>
         ) : null}
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
           {offer ? (

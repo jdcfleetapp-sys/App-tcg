@@ -17,10 +17,10 @@ import {
   watchSealedProduct,
   type SealedPriority,
   type SealedProduct,
-  type SealedSource,
   type SealedWatchQuery,
 } from '../../services/sealed'
-import { FilterGroup } from './FilterGroup'
+import { AdminMenu } from './AdminMenu'
+import { FilterBar } from './FilterBar'
 import { FilterToggle } from './FilterToggle'
 import { ListingDetailModal } from './ListingDetailModal'
 import { activeFilterCount, activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER, type PlaceFilter } from './listingFilters'
@@ -88,18 +88,6 @@ function matchesQuery(product: SealedOffer, query: string): boolean {
   ])
 }
 
-function isTrustedOffer(product: SealedProduct): boolean {
-  if (
-    product.fulfillmentType === 'full' ||
-    product.fulfillmentType === 'official_store' ||
-    product.fulfillmentType === 'amazon_mx'
-  ) {
-    return true
-  }
-  const badge = (product.sellerBadge ?? '').trim()
-  return badge === 'Amazon MX' || badge === 'Full' || badge === 'Tienda Oficial'
-}
-
 /** Compara dejando los valores vacíos al final, sin importar la dirección. */
 function compareValues(left: number | null, right: number | null, direction: 1 | -1 = 1): number {
   if (left == null || right == null) return Number(left == null) - Number(right == null)
@@ -141,7 +129,6 @@ export function SealedRadarPanel({
   const [error, setError] = useState<string | null>(null)
   const [watchOpen, setWatchOpen] = useState(false)
   const [queriesOpen, setQueriesOpen] = useState(false)
-  const [trustedOnly, setTrustedOnly] = useState(false)
   const [showSoldOut, setShowSoldOut] = useState(false)
   const [sort, setSort] = useState<SortId>('per-pack')
   const [reload, setReload] = useState(0)
@@ -179,7 +166,7 @@ export function SealedRadarPanel({
     setScanNote(null)
     try {
       const result = await scanSealedDeals('all')
-      setScanNote(`Escaneé ${plural(result.queries, 'búsqueda')} y guardé ${plural(result.upserted, 'oferta')}. ${result.errors[0] ?? ''}`.trim())
+      setScanNote(`Revisé ${plural(result.checked, 'producto')} y actualicé ${plural(result.updated, 'precio')}.`)
       setReload((current) => current + 1)
     } catch (reason: unknown) {
       setScanNote(reason instanceof Error ? reason.message : 'No pude escanear ahora.')
@@ -205,67 +192,46 @@ export function SealedRadarPanel({
         if (!matchesType(row.productType, typeFilter)) return false
         if (langFilter !== 'all' && row.language !== langFilter) return false
         if (!matchesPlace(row, place)) return false
-        if (trustedOnly && !isTrustedOffer(row)) return false
         return true
       })
       .slice()
       .sort((left, right) => compareProducts(left, right, sort))
-  }, [available, activeStore, query, typeFilter, langFilter, place, trustedOnly, sort])
+  }, [available, activeStore, query, typeFilter, langFilter, place, sort])
 
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted">Ofertas de Amazon MX y de vendedores verificados. El costo por sobre usa el precio actual.</p>
         {admin ? (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setQueriesOpen(true)}
-              className="min-h-10 rounded-full border border-line px-4 py-1.5 text-sm text-paper"
-            >
-              Búsquedas automáticas
-            </button>
-            <button
-              type="button"
-              onClick={() => setWatchOpen(true)}
-              className="min-h-10 rounded-full bg-lime px-4 py-1.5 text-sm font-semibold text-accent-fg"
-            >
-              + Vigilar producto
-            </button>
-          </div>
+          <AdminMenu
+            items={[
+              { label: 'Búsquedas automáticas', onSelect: () => setQueriesOpen(true) },
+              { label: '+ Vigilar producto', onSelect: () => setWatchOpen(true) },
+              { label: scanning ? 'Escaneando…' : 'Escanear ahora', disabled: scanning, onSelect: () => void onScan() },
+            ]}
+          />
         ) : null}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
+      <div className="mt-3">
+        <FilterBar
+          query={query}
+          onQuery={setQuery}
           placeholder="Buscar producto, expansión o tienda..."
-          aria-label="Buscar producto, expansión o tienda"
-          className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80 sm:flex-none"
-        />
-        <FilterGroup count={activeFilterCount([activeStore, typeFilter, langFilter, place.state, place.city, place.delivery], [trustedOnly, admin && showSoldOut])}>
-          <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
+          label="Buscar producto, expansión o tienda"
+          count={activeFilterCount([typeFilter, langFilter, place.state, place.city, place.delivery], [admin && showSoldOut])}
+          primary={
+            <>
+              <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
+              <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
+            </>
+          }
+        >
           <FilterSelect label="Tipo" value={typeFilter} options={TYPE_FILTERS} onChange={setTypeFilter} />
           <FilterSelect label="Idioma" value={langFilter} options={LANG_FILTERS} onChange={setLangFilter} />
           <PlaceFilters places={places} value={place} onChange={setPlaceFilter} />
-          <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
-          <FilterToggle label="Solo Full / Oficiales" checked={trustedOnly} onChange={setTrustedOnly} />
-          {admin ? (
-            <>
-              <FilterToggle label="Ver agotados" checked={showSoldOut} onChange={setShowSoldOut} />
-              <button
-                type="button"
-                disabled={scanning}
-                onClick={() => void onScan()}
-                className="h-10 rounded-full border border-line px-4 text-sm text-paper transition-colors hover:border-accent-text hover:text-accent-text disabled:opacity-50"
-              >
-                {scanning ? 'Escaneando…' : 'Escanear ahora'}
-              </button>
-            </>
-          ) : null}
-        </FilterGroup>
+          {admin ? <FilterToggle label="Ver agotados" checked={showSoldOut} onChange={setShowSoldOut} /> : null}
+        </FilterBar>
       </div>
       {scanNote ? (
         <p role="status" className="mt-2 text-xs text-muted">
@@ -299,12 +265,7 @@ export function SealedRadarPanel({
         />
       ) : null}
       {queriesOpen ? (
-        <WatchQueriesModal
-          onClose={() => setQueriesOpen(false)}
-          onScanned={() => {
-            setReload((current) => current + 1)
-          }}
-        />
+        <WatchQueriesModal onClose={() => setQueriesOpen(false)} />
       ) : null}
     </div>
   )
@@ -498,25 +459,17 @@ function WatchProductModal({ onClose, onSaved }: { onClose: () => void; onSaved:
   )
 }
 
-const SOURCE_LABEL: Record<SealedSource, string> = {
-  all: 'Todas',
-  mercadolibre: 'ML',
-  amazon: 'Amazon',
-}
-
-function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScanned: () => void }) {
+/** Lo que busca el radar de Amazon MX. */
+function WatchQueriesModal({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<SealedWatchQuery[] | null>(null)
   const [query, setQuery] = useState('')
-  const [source, setSource] = useState<SealedSource>('all')
   const [language, setLanguage] = useState('ES-LATAM')
   const [minPrice, setMinPrice] = useState('75')
   const [maxPrice, setMaxPrice] = useState('165')
   const [trusted, setTrusted] = useState(false)
   const [priority, setPriority] = useState<SealedPriority>('hot')
   const [busy, setBusy] = useState(false)
-  const [scanBusy, setScanBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [scanNote, setScanNote] = useState<string | null>(null)
 
   async function refresh() {
     const next = await listSealedWatchQueries()
@@ -546,7 +499,7 @@ function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScan
     try {
       await createSealedWatchQuery({
         query: query.trim(),
-        source,
+        source: 'amazon',
         language,
         minPricePerPackMxn: Number(minPrice),
         maxPricePerPackMxn: Number(maxPrice),
@@ -562,24 +515,6 @@ function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScan
     }
   }
 
-  async function onScan() {
-    setScanBusy(true)
-    setError(null)
-    setScanNote(null)
-    try {
-      const result = await scanSealedDeals('all')
-      const extra = result.errors.length > 0 ? ` ${result.errors[0]}` : ''
-      setScanNote(
-        `Escaneé ${plural(result.queries, 'búsqueda')} y guardé ${plural(result.upserted, 'oferta')}.${extra}`,
-      )
-      onScanned()
-    } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude escanear ahora.')
-    } finally {
-      setScanBusy(false)
-    }
-  }
-
   return (
     <div className="fixed inset-0 z-40 grid place-items-end bg-black/50 p-3 sm:place-items-center" role="dialog" aria-modal="true" aria-label="Búsquedas automáticas">
       <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-4">
@@ -590,16 +525,6 @@ function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScan
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void onScan()}
-          disabled={scanBusy}
-          className="mt-3 min-h-10 w-full rounded-full bg-lime px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-60"
-        >
-          {scanBusy ? 'Escaneando…' : 'Escanear ahora'}
-        </button>
-        {scanNote ? <p className="mt-2 text-xs text-muted">{scanNote}</p> : null}
-
         {rows == null ? <p className="mt-3 font-mono text-xs text-muted">Cargando búsquedas…</p> : null}
         {rows && rows.length === 0 ? <p className="mt-3 text-sm text-muted">Todavía no hay búsquedas.</p> : null}
         <ul className="mt-3 grid gap-2">
@@ -609,8 +534,8 @@ function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScan
                 <div className="min-w-0">
                   <p className="truncate text-sm text-paper">{row.query}</p>
                   <p className="mt-0.5 font-mono text-[11px] text-muted">
-                    {SOURCE_LABEL[row.source]} · {row.language} · {row.priority === 'hot' ? 'Hot' : 'Normal'}
-                    {row.requireTrustedFulfillment ? ' · Solo Full / Oficiales' : ''}
+                    {row.source === 'mercadolibre' ? 'Sin fuente activa' : 'Amazon MX'} · {row.language} · {row.priority === 'hot' ? 'Hot' : 'Normal'}
+                    {row.requireTrustedFulfillment ? ' · Solo vendido por Amazon MX' : ''}
                     {row.isActive ? '' : ' · Pausada'}
                   </p>
                   <p className="mt-0.5 text-xs text-muted tabular-nums">
@@ -663,18 +588,6 @@ function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScan
           </label>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="block text-xs text-muted">
-              Fuente
-              <select
-                value={source}
-                onChange={(event) => setSource(event.target.value as SealedSource)}
-                className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
-              >
-                <option value="all">Todas</option>
-                <option value="mercadolibre">ML</option>
-                <option value="amazon">Amazon</option>
-              </select>
-            </label>
-            <label className="block text-xs text-muted">
               Idioma
               <select
                 value={language}
@@ -720,7 +633,7 @@ function WatchQueriesModal({ onClose, onScanned }: { onClose: () => void; onScan
           </div>
           <label className="mt-3 flex items-center gap-2 text-sm text-paper">
             <input type="checkbox" checked={trusted} onChange={(event) => setTrusted(event.target.checked)} />
-            Solo Full / Oficiales / Amazon MX
+            Solo vendido por Amazon MX
           </label>
           {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
           <button

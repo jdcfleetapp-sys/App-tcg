@@ -17,6 +17,7 @@
   --color-subtle: #101410;
   --color-subtle-hover: #1a211c;
   --color-surface: #141916;
+  --color-raised: #0b0e0c;
   --color-up: #22c55e;
   --color-down: #ef4444;
   --color-chart-1: #7ba428;
@@ -38,6 +39,56 @@ select,
 option {
   background-color: var(--color-surface);
   color: var(--color-paper);
+}
+
+/* Lista de opciones con los colores de la app. Los navegadores sin `base-select` conservan la suya. */
+@supports (appearance: base-select) {
+  .select-clean,
+  .select-clean::picker(select) {
+    appearance: base-select;
+  }
+
+  .select-clean {
+    display: flex;
+    align-items: center;
+  }
+
+  .select-clean::picker-icon {
+    display: none;
+  }
+
+  .select-clean::picker(select) {
+    margin-top: 4px;
+    padding: 6px;
+    border: 1px solid var(--color-line);
+    border-radius: 12px;
+    background: var(--color-surface);
+    color: var(--color-paper);
+    box-shadow: 0 10px 24px rgb(0 0 0 / 0.12);
+  }
+
+  .select-clean option {
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: transparent;
+  }
+
+  .select-clean option:hover,
+  .select-clean option:focus-visible {
+    outline: none;
+    background: var(--color-subtle);
+  }
+
+  .select-clean option:checked {
+    color: var(--color-accent-text);
+    font-weight: 600;
+  }
+
+  .select-clean option::checkmark {
+    order: 1;
+    margin-left: auto;
+  }
 }
 
 html,
@@ -83,15 +134,16 @@ input[type='search']::-webkit-search-cancel-button {
 
 html[data-theme='light'] {
   color-scheme: light;
-  --color-ink: #ffffff;
+  --color-ink: #f6f7f9;
   --color-paper: #111613;
   --color-muted: #55615a;
   --color-accent-fg: #111613;
   --color-accent-text: #4d7c0f;
-  --color-line: #e3e8e4;
-  --color-subtle: #f5f7f5;
-  --color-subtle-hover: #eaefea;
+  --color-line: #e6e8ec;
+  --color-subtle: #f3f4f7;
+  --color-subtle-hover: #e9ebf0;
   --color-surface: #ffffff;
+  --color-raised: #ffffff;
   --color-up: #15803d;
   --color-down: #dc2626;
   --color-chart-1: #4d7c0f;

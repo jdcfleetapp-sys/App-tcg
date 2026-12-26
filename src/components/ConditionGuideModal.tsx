@@ -59,7 +59,7 @@ export function ConditionGuideModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="condition-guide-title"
-        className="relative z-10 max-h-[85dvh] w-full max-w-md overflow-y-auto border border-line bg-ink px-4 py-4 shadow-lg sm:mx-4"
+        className="relative z-10 max-h-[85dvh] w-full max-w-md overflow-y-auto border border-line bg-raised px-4 py-4 shadow-lg sm:mx-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -77,7 +77,7 @@ export function ConditionGuideModal({
           </button>
         </div>
         {usage ? (
-          <div className="mt-4 inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Secciones de la guía">
+          <div className="mt-4 inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Secciones de la guía">
             {(
               [
                 ['usage', 'Cómo funciona'],

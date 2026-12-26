@@ -165,7 +165,7 @@ export function ProfilePanel({
 
   return (
     <section aria-label="Perfil" className="py-4">
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <div className="shrink-0 text-center">
           <label className={`block ${avatarBusy ? 'opacity-50' : 'cursor-pointer'}`}>
             <span className="mx-auto grid h-16 w-16 place-items-center overflow-hidden rounded-full border border-line bg-subtle font-display text-2xl text-accent-text sm:h-20 sm:w-20">
@@ -196,8 +196,8 @@ export function ProfilePanel({
         </div>
       </div>
 
-      <div className="mt-5 max-w-full overflow-x-auto">
-        <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Secciones del perfil">
+      <div className="no-scrollbar mt-5 max-w-full overflow-x-auto">
+        <div className="inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Secciones del perfil">
           {sections.map(([id, label]) => {
             const active = isAdminSection(id) ? inAdmin : section === id
             return (
@@ -221,7 +221,7 @@ export function ProfilePanel({
       </div>
 
       {inAdmin ? (
-        <div className="mt-3 max-w-full overflow-x-auto border-b border-line">
+        <div className="no-scrollbar mt-3 max-w-full overflow-x-auto border-b border-line">
           <div className="flex gap-5" role="tablist" aria-label="Secciones de administración">
             {ADMIN_SECTIONS.map(([id, label]) => (
               <button

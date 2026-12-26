@@ -573,7 +573,7 @@ function Segmented<T extends string>({
   return (
     <div role="group" aria-label={name ?? (typeof label === 'string' ? label : undefined)}>
       <p className="text-xs text-muted">{label}</p>
-      <div className="mt-1 inline-flex max-w-full rounded-full border border-line p-0.5">
+      <div className="mt-1 inline-flex max-w-full rounded-full border border-line bg-raised p-0.5">
         {options.map(([id, caption]) => (
           <button
             key={id}

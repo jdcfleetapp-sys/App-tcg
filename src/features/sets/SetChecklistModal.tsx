@@ -194,7 +194,7 @@ function Choice({
       disabled={disabled}
       aria-pressed={active}
       onClick={onClick}
-      className={`rounded-xl border px-3 py-2 text-left ${active ? 'border-lime bg-subtle' : 'border-line bg-ink'} ${disabled ? 'opacity-50' : ''}`}
+      className={`rounded-xl border px-3 py-2 text-left ${active ? 'border-lime bg-subtle' : 'border-line bg-raised'} ${disabled ? 'opacity-50' : ''}`}
     >
       <span className="block text-sm font-semibold text-paper">{title}</span>
       <span className="mt-0.5 block text-[11px] text-muted">{detail}</span>

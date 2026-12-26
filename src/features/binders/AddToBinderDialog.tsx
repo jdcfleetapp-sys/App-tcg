@@ -200,7 +200,7 @@ export function AddToBinderDialog({
                 id="binder-pick"
                 value={binderId}
                 onChange={(event) => setBinderId(event.target.value)}
-                className="mt-2 w-full border border-line bg-ink px-3 py-2 text-base text-paper"
+                className="mt-2 w-full border border-line bg-raised px-3 py-2 text-base text-paper"
               >
                 {binders.map((binder) => (
                   <option key={binder.id} value={binder.id}>
@@ -224,7 +224,7 @@ export function AddToBinderDialog({
                   onChange={(event) => setNewName(event.target.value)}
                   maxLength={80}
                   placeholder="Nombre"
-                  className="mt-2 w-full border border-line bg-ink px-3 py-2 text-base text-paper outline-none"
+                  className="mt-2 w-full border border-line bg-raised px-3 py-2 text-base text-paper outline-none"
                 />
               </>
             )}
@@ -237,7 +237,7 @@ export function AddToBinderDialog({
                   type="button"
                   aria-pressed={language === item}
                   onClick={() => setLanguage(item)}
-                  className={`py-2 font-display tracking-wide uppercase ${language === item ? 'bg-lime text-ink' : 'bg-ink text-muted'}`}
+                  className={`py-2 font-display tracking-wide uppercase ${language === item ? 'bg-lime text-ink' : 'bg-raised text-muted'}`}
                 >
                   {item}
                 </button>
@@ -252,7 +252,7 @@ export function AddToBinderDialog({
                   type="button"
                   aria-pressed={condition === item}
                   onClick={() => setCondition(item)}
-                  className={`py-2 font-mono text-[12px] ${condition === item ? 'bg-lime text-ink' : 'bg-ink text-muted'}`}
+                  className={`py-2 font-mono text-[12px] ${condition === item ? 'bg-lime text-ink' : 'bg-raised text-muted'}`}
                 >
                   {item}
                 </button>
@@ -299,7 +299,7 @@ export function AddToBinderDialog({
                     aria-label="Grado"
                     value={grade}
                     onChange={(event) => setGrade(event.target.value)}
-                    className="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper"
+                    className="mt-2 w-full border border-line bg-raised px-3 py-2 font-sans text-base text-paper"
                   >
                     {gradesFor(gradingCompany).map((item) => (
                       <option key={item} value={item}>
@@ -314,7 +314,7 @@ export function AddToBinderDialog({
                     value={certNumber}
                     onChange={(event) => setCertNumber(event.target.value)}
                     aria-label="Número de certificado"
-                    className="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper outline-none"
+                    className="mt-2 w-full border border-line bg-raised px-3 py-2 font-sans text-base text-paper outline-none"
                   />
                 </label>
               </div>
@@ -333,7 +333,7 @@ export function AddToBinderDialog({
                   step={1}
                   value={quantity}
                   onChange={(event) => setQuantity(event.target.value)}
-                  className="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper outline-none"
+                  className="mt-2 w-full border border-line bg-raised px-3 py-2 font-sans text-base text-paper outline-none"
                 />
               </label>
               <PaidField
@@ -341,7 +341,7 @@ export function AddToBinderDialog({
                 onChange={setPaid}
                 todayMxn={today}
                 perCopy={Number(quantity) > 1}
-                inputClassName="mt-2 w-full border border-line bg-ink px-3 py-2 font-sans text-base text-paper outline-none"
+                inputClassName="mt-2 w-full border border-line bg-raised px-3 py-2 font-sans text-base text-paper outline-none"
               />
             </div>
 

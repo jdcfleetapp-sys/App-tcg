@@ -1,4 +1,4 @@
-import { Check, FolderOpen, Share2, Trash2 } from 'lucide-react'
+import { Check, FolderOpen, FolderPlus, Share2, Trash2 } from 'lucide-react'
 import { plural } from '../../lib/plural'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
@@ -128,7 +128,7 @@ export function BindersPanel({
     <section aria-label="Carpetas">
       {opened ? null : (
         <div className="pt-4">
-          <div className="inline-flex rounded-full border border-line p-0.5" role="tablist" aria-label="Carpetas o Watchlist">
+          <div className="inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Carpetas o Watchlist">
             {(
               [
                 ['binders', 'Mis carpetas'],
@@ -254,6 +254,18 @@ export function BindersPanel({
                 />
               </li>
             ))}
+            {store.bindersReady && !store.bindersFailed && store.binders.length > 0 && !atCap ? (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setCreating(true)}
+                  className="flex h-full min-h-32 w-full touch-manipulation flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line text-sm font-semibold text-muted transition-colors hover:border-accent-text hover:text-accent-text"
+                >
+                  <FolderPlus size={24} aria-hidden="true" />
+                  + Nueva carpeta
+                </button>
+              </li>
+            ) : null}
           </ul>
         </>
       )}

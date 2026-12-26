@@ -5,7 +5,7 @@ import { usePreferences } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { CONDITIONS } from '../../lib/conditions'
 import { listMarketListings, MARKET_AVAILABILITY, type MarketListing } from '../../services/market'
-import { FilterGroup } from './FilterGroup'
+import { FilterBar } from './FilterBar'
 import { ListingCard } from './ListingCard'
 import { listingMatches } from './listingContact'
 import { activeFilterCount, activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER } from './listingFilters'
@@ -83,7 +83,7 @@ export function MarketPanel({ session, onSeller }: { session: Session | null; on
   return (
     <section aria-label="Mercado" className="py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="inline-flex max-w-full overflow-x-auto rounded-full border border-line p-0.5" role="tablist" aria-label="Sección del mercado">
+        <div className="inline-flex max-w-full overflow-x-auto rounded-full border border-line bg-raised p-0.5 no-scrollbar" role="tablist" aria-label="Sección del mercado">
           {SECTIONS.map(([id, label]) => (
             <button
               key={id}
@@ -179,21 +179,19 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
         </button>
       </p>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
+      <div className="mt-3">
+        <FilterBar
+          query={query}
+          onQuery={setQuery}
           placeholder="Buscar carta, expansión o tienda..."
-          aria-label="Buscar carta, expansión o tienda"
-          className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-sm text-paper placeholder:text-muted sm:w-80 sm:flex-none"
-        />
-        <FilterGroup count={activeFilterCount([activeStore, condition, language, place.state, place.city, place.delivery])}>
-          <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
+          label="Buscar carta, expansión o tienda"
+          count={activeFilterCount([condition, language, place.state, place.city, place.delivery])}
+          primary={<FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />}
+        >
           <FilterSelect label="Condición" value={condition} options={CONDITION_OPTIONS} onChange={setCondition} />
           <FilterSelect label="Idioma" value={language} options={LANGUAGE_OPTIONS} onChange={setLanguage} />
           <PlaceFilters places={rows ?? []} value={place} onChange={setPlaceFilter} />
-        </FilterGroup>
+        </FilterBar>
       </div>
 
       {filter ? (
