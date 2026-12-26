@@ -10,12 +10,9 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { PaidField } from '../binders/PaidField'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
-import { supabase } from '../../lib/supabase'
-import { preferredVariant, variantLabel, type CardVariantPrice } from '../../services/cardVariants'
 import { requestPriceRefresh } from '../../services/refreshPrices'
-import { quoteVariant } from '../../services/variantPrices'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
-import { getCardDetail, type CardHit } from '../../services/tcgdex'
+import type { CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { PRO_PAGE_CARDS } from '../../services/subscription'
@@ -44,15 +41,23 @@ import {
   todayPrice,
   withoutScanGroup,
   type ScanItem,
-  type VariantChoice,
 } from './scanBatch'
-import { joinSuffix, matchScan, normalizeScanLanguage, printedNumber, readStamp, scanLanguageFor, type ScanMatch, type ScanRead } from './matchScan'
+import { matchScan, printedNumber, scanLanguageFor, type ScanMatch, type ScanRead } from './matchScan'
+import {
+  blankItem,
+  loadQuote,
+  newItemId,
+  ScanQuotaError,
+  scanCard,
+  scanErrorMessage,
+  scanPage,
+  selectedHit,
+} from './scanClient'
 import { ScanSearch } from './ScanSearch'
 import { droppedPhoto } from './galleryPhoto'
 import { createScanJobs, NO_JOBS, type ScanJobsView } from './scanJobs'
 import { activeScanMode, savedScanMode, saveScanMode, type ScanMode } from './scanMode'
 import { dropPhoto, keepOnlyPhotos, keepPhoto, livePhoto, recallPhotos } from './scanPhotos'
-import { cleanArtStyle, cleanBorder, cleanMechanic } from './traits'
 import { CARD_COOLDOWN_MS, createShutter, MAX_PENDING_PAGES, PAGE_COOLDOWN_MS, type Shutter } from './shutter'
 import { settleSets, type PageCard as SettledCard } from './pageConsensus'
 
@@ -69,9 +74,6 @@ const QUOTA_MESSAGE = 'Se agotaron las lecturas de hoy. El escaneo automático s
 const PAGE_LOOKUPS = 3
 
 type Screen = 'camera' | 'review'
-type PageCard = { read: ScanRead; box: unknown }
-
-type Quote = { rarity: string; priceMxn: number | null; variants: VariantChoice[]; variant: string }
 
 export function ScannerPanel({
   onClose,
@@ -424,7 +426,7 @@ export function ScannerPanel({
     }
     if (!shot) return
     try {
-      const { read, cardsVisible } = await scanCard(shot.cardBase64, shot.cornerBase64)
+      const { read, cardsVisible } = await scanCard(shot.cardBase64, shot.cornerBase64, QUOTA_MESSAGE)
       if (cardsVisible >= 2) setSuggestPage(true)
       console.info('[scan-card]', { stamp: read.stamp, name: read.name, number: read.number, totalInSet: read.totalInSet, language: read.language })
       showRemaining(read)
@@ -1364,33 +1366,6 @@ function ReviewRow({
   )
 }
 
-function newItemId(): string {
-  return typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `scan-${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
-function selectedHit(item: ScanItem): CardHit | null {
-  return item.candidates.find((hit) => hit.id === item.selectedId) ?? null
-}
-
-function blankItem(id: string, previewUrl: string, language: CardLanguage): ScanItem {
-  return {
-    id,
-    status: 'reading',
-    previewUrl,
-    message: '',
-    read: null,
-    candidates: [],
-    selectedId: null,
-    confidence: 'review',
-    priceMxn: null,
-    variants: [{ id: 'normal', label: 'Normal', priceMxn: null }],
-    language,
-    condition: 'NM',
-    variant: 'normal',
-    quantity: 1,
-  }
-}
-
 function LanguageBadge({ language, tone = 'sheet' }: { language: CardLanguage; tone?: 'tray' | 'sheet' }) {
   return (
     <span
@@ -1403,186 +1378,4 @@ function LanguageBadge({ language, tone = 'sheet' }: { language: CardLanguage; t
       {language}
     </span>
   )
-}
-
-async function loadQuote(cardId: string, language: CardLanguage, fx: FxRates): Promise<Quote> {
-  const detail = await getCardDetail(cardId)
-  const chosen = preferredVariant(detail.variants)
-  const price = (variant: CardVariantPrice | null) =>
-    quoteVariant(variant, { rarity: detail.rarity, condition: 'NM', language, fx }).intercambio
-  const source = detail.variants.length ? detail.variants : [{ id: 'normal', tcgUsd: detail.tcgUsd, cmEur: detail.cmEur }]
-  return {
-    rarity: detail.rarity,
-    priceMxn: price(chosen ?? source[0]),
-    variant: chosen?.id ?? 'normal',
-    variants: source.map((item) => ({ id: item.id, label: variantLabel(item.id), priceMxn: price(item), tcgUsd: item.tcgUsd, cmEur: item.cmEur })),
-  }
-}
-
-class ScanQuotaError extends Error {}
-
-function scanErrorMessage(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message : ''
-  if (/memory|allocation|out of memory|quotaexceeded/i.test(message)) {
-    return 'El teléfono se quedó sin memoria al leer la foto. Intenta de nuevo.'
-  }
-  return message || fallback
-}
-
-/** Sin tope, una conexión que se corta dejaría el indicador girando para siempre. */
-const SCAN_TIMEOUT_MS = 90_000
-
-async function scanCard(cardImageBase64: string, cornerImageBase64: string): Promise<{ read: ScanRead; cardsVisible: number }> {
-  const { data, error } = await supabase.functions.invoke('scan-card', {
-    body: { cardImageBase64, cornerImageBase64 },
-    signal: AbortSignal.timeout(SCAN_TIMEOUT_MS),
-  })
-  if (error) {
-    if (isQuotaError(error)) throw new ScanQuotaError(QUOTA_MESSAGE)
-    throw new Error(await readInvokeError(error))
-  }
-  const body = data as ScanBody
-  if (body?.error) throw new Error(body.error)
-  return { read: toScanRead(body), cardsVisible: positiveInt(body?.cardsVisible) ?? 1 }
-}
-
-async function scanPage(pageImageBase64: string, imageSize: string): Promise<{ cards: PageCard[]; remaining: number | null; unlimited: boolean }> {
-  const { data, error } = await supabase.functions.invoke('scan-card', {
-    body: { mode: 'page', cardImageBase64: pageImageBase64, imageSize },
-    signal: AbortSignal.timeout(SCAN_TIMEOUT_MS),
-  })
-  if (error) {
-    if (isQuotaError(error)) throw new ScanQuotaError(await readInvokeError(error))
-    throw new Error(await readInvokeError(error))
-  }
-  const body = data as { cards?: unknown; remaining?: number | null; unlimited?: boolean } | null
-  const cards = Array.isArray(body?.cards) ? (body.cards as (ScanBody & { box?: unknown })[]) : []
-  if (!cards.length) throw new Error('No encontré cartas en esa foto. Llena el marco con la página y evita los reflejos.')
-  const unlimited = body?.unlimited === true
-  return {
-    cards: cards.map((card) => ({ read: toScanRead(card), box: card.box })),
-    unlimited,
-    remaining: !unlimited && typeof body?.remaining === 'number' ? body.remaining : null,
-  }
-}
-
-type ScanBody = {
-  error?: string
-  game?: string
-  name?: string
-  number?: string | null
-  totalInSet?: number | null
-  setCode?: string | null
-  hp?: number | null
-  firstAttack?: string | null
-  visualRarity?: string | null
-  energyType?: string | null
-  borderColor?: string | null
-  cardMechanic?: string | null
-  artStyle?: string | null
-  cardsVisible?: number | null
-  stamp?: string | null
-  stampDigits?: string | null
-  stampConfidence?: string | null
-  confidence?: string | null
-  languageConfidence?: string | null
-  specialStamp?: string | null
-  language?: string | null
-  nameJa?: string | null
-  remaining?: number | null
-  unlimited?: boolean
-}
-
-function toScanRead(body: ScanBody): ScanRead {
-  const stamp = readStamp(body?.stampDigits, body?.stamp ?? body?.specialStamp, body?.stampConfidence)
-  const stampUnsure = stamp == null && readStamp(null, body?.stamp ?? body?.specialStamp, null) != null
-  const game = String(body?.game ?? '').toLowerCase().includes('pokemon') ? 'pokemon' : 'other'
-  return {
-    game,
-    ...joinSuffix(typeof body?.name === 'string' ? body.name.trim() : '', cleanNumber(body?.number)),
-    totalInSet: positiveInt(body?.totalInSet),
-    setCode: cleanSetCode(body?.setCode),
-    hp: positiveInt(body?.hp),
-    firstAttack: cleanLabel(body?.firstAttack),
-    visualRarity: cleanLabel(body?.visualRarity),
-    energyType: cleanLabel(body?.energyType),
-    borderColor: cleanBorder(body?.borderColor),
-    cardMechanic: cleanMechanic(body?.cardMechanic),
-    artStyle: cleanArtStyle(body?.artStyle),
-    stamp,
-    stampUnsure,
-    unsure: isLow(body?.confidence),
-    language: normalizeScanLanguage(body?.language),
-    languageUnsure: isLow(body?.languageConfidence),
-    nameJa: typeof body?.nameJa === 'string' && body.nameJa.trim() ? body.nameJa.trim() : null,
-    unlimited: body?.unlimited === true,
-    remaining: body?.unlimited === true || typeof body?.remaining !== 'number' ? null : body.remaining,
-  }
-}
-
-function isLow(value: unknown): boolean {
-  return typeof value === 'string' && value.trim().toLowerCase() === 'low'
-}
-
-function cleanNumber(value: unknown): string | null {
-  if (value == null) return null
-  const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value : ''
-  const head = raw.trim().replace(/^#/, '').split('/')[0]?.trim() ?? ''
-  if (!head || /^(null|none|n\/a)$/i.test(head)) return null
-  if (/^\d+$/.test(head)) return String(Number(head))
-  return head
-}
-
-function cleanSetCode(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  const code = value.trim()
-  if (!/^[A-Za-z0-9]{2,10}$/.test(code)) return null
-  return code
-}
-
-function cleanLabel(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  const text = value.trim()
-  if (!text || /^(null|none|n\/a)$/i.test(text)) return null
-  return text
-}
-
-function positiveInt(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.round(value)
-  return null
-}
-
-function isQuotaError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const context = (error as { context?: unknown }).context
-  return context instanceof Response && context.status === 429
-}
-
-async function readInvokeError(error: unknown): Promise<string> {
-  const network = 'No hay conexión para analizar la imagen.'
-  const server = 'Error del servidor al analizar la imagen.'
-  const quota = 'Límite diario de escaneos alcanzado'
-  const light = 'No pude leer la carta. Intenta con más luz y la carta dentro del marco.'
-  if (!error || typeof error !== 'object') return network
-  const named = error as { name?: string; context?: unknown }
-  const cause = named.context as { name?: string } | undefined
-  if (named.name === 'TimeoutError' || named.name === 'AbortError' || cause?.name === 'TimeoutError' || cause?.name === 'AbortError') {
-    return 'El análisis tardó demasiado. Revisa tu conexión y vuelve a intentarlo.'
-  }
-  if (named.name === 'FunctionsFetchError') return network
-  const context = named.context
-  if (!(context instanceof Response)) return network
-  let bodyError = ''
-  try {
-    const body = (await context.clone().json()) as { error?: unknown }
-    if (typeof body.error === 'string') bodyError = body.error.trim()
-  } catch {
-    bodyError = ''
-  }
-  const genericLight = bodyError.includes('más luz') || bodyError.includes('mas luz')
-  if (context.status === 429) return genericLight ? quota : bodyError || quota
-  if (context.status >= 500) return genericLight ? server : bodyError || server
-  if (bodyError) return bodyError
-  if (context.status >= 400) return server
-  return light
 }

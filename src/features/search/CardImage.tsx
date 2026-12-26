@@ -3,13 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { confirmBroken, isBroken } from '../../lib/brokenImages'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { collectorLabel } from '../../lib/collectorNumber'
-import {
-  availableArt,
-  cardAssetUrl,
-  resolveCardImageCandidates,
-  tcgplayerOriginalImage,
-  upgradeTcgplayerImage,
-} from '../../lib/cardImages'
+import { expandImageCandidates, imageCandidates, resolveCardImageCandidates } from '../../lib/cardImages'
 
 export function CardImage({
   src,
@@ -114,30 +108,4 @@ export function CardImage({
 
 const CARD_OUTLINE = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 28" fill="none" stroke="#8a938c" stroke-width="1.6"><rect x="1" y="1" width="18" height="26" rx="2.5"/><circle cx="10" cy="14" r="4"/><path d="M1 14h5m8 0h5"/></svg>')}")`
 
-export function expandImageCandidates(urls: string[], size: 'grid' | 'high'): string[] {
-  const next: string[] = []
-  for (const url of urls) {
-    // En grande se pide primero la versión alta; si no existe, la baja que ya usan las miniaturas.
-    if (size === 'high') addImage(next, cardAssetUrl(url, 'high'))
-    const upgraded = upgradeTcgplayerImage(url, size)
-    addImage(next, upgraded)
-    const original = tcgplayerOriginalImage(upgraded)
-    if (original) addImage(next, original)
-    if (url !== upgraded) addImage(next, url)
-  }
-  return next
-}
-
-function imageCandidates(src: string | null, fallbackSrc: string | null): string[] {
-  const urls: string[] = []
-  for (const url of [src, fallbackSrc]) addImage(urls, url)
-  return urls
-}
-
-function addImage(urls: string[], source: string | null) {
-  const url = source ? availableArt(source) : null
-  if (!url || urls.includes(url)) return
-  urls.push(url)
-  const english = url.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es)\//, '://assets.tcgdex.net/en/')
-  if (english !== url && !urls.includes(english)) urls.push(english)
-}
+export { expandImageCandidates }

@@ -8,17 +8,29 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit",
-    "check:bundle": "expo export --platform android --output-dir dist-check"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "lint": "expo lint",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "check:bundle": "expo export --platform android --output-dir dist-check",
+    "lint": "expo lint"
   },
   "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.3",
+    "@expo-google-fonts/space-grotesk": "^0.4.1",
     "@expo/vector-icons": "^15.0.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
     "@supabase/supabase-js": "^2.121.0",
     "expo": "~58.1.5",
+    "expo-camera": "~58.0.15",
     "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-font": "~58.0.12",
+    "expo-image-manipulator": "~58.0.16",
+    "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.18",
     "expo-router": "~58.1.2",
     "expo-secure-store": "~58.0.4",
+    "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
     "react": "19.3.0",
@@ -28,7 +40,10 @@
     "react-native-screens": "~4.31.0"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
     "typescript": "~6.0.3"
   }
 }

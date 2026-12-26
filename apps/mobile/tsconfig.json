@@ -6,11 +6,14 @@
     "noUnusedParameters": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
+    "types": [],
     "paths": {
       "@/*": ["./src/*"],
       "@kardexia/shared": ["../../packages/shared/src/index.ts"],
-      "@kardexia/shared/*": ["../../packages/shared/src/*"]
+      "@kardexia/shared/*": ["../../packages/shared/src/*"],
+      "@supabase/supabase-js": ["./node_modules/@supabase/supabase-js"]
     }
   },
-  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts", "../../packages/shared/src"]
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts", "../../packages/shared/src"],
+  "exclude": ["node_modules", "babel.config.js", "metro.config.js", "android", "ios", "dist-check", "**/*.test.ts"]
 }

@@ -43,13 +43,30 @@ export const radius = { container: 16, card: 12, pill: 999 } as const
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const
 
-export const type = {
-  display: { fontSize: 28, fontWeight: '800', letterSpacing: -0.7, lineHeight: 32 },
-  title: { fontSize: 20, fontWeight: '700', letterSpacing: -0.4, lineHeight: 24 },
-  body: { fontSize: 15, fontWeight: '400', lineHeight: 22 },
-  label: { fontSize: 13, fontWeight: '600', lineHeight: 18 },
-  caption: { fontSize: 12, fontWeight: '500', lineHeight: 16 },
+/**
+ * Las familias que carga `_layout.tsx`. Cada peso es su propio archivo: en Android, `fontWeight` sobre una
+ * fuente propia cae a la del sistema, así que los estilos no lo usan.
+ */
+export const fonts = {
+  display: 'SpaceGrotesk_700Bold',
+  title: 'SpaceGrotesk_600SemiBold',
+  body: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
 } as const
 
-/** Precios, porcentajes y progreso de sets: siempre con cifras del mismo ancho. */
+/** Space Grotesk en display y títulos; Inter en el texto. Igual en Claro y Oscuro. */
+export const type = {
+  display: { fontFamily: fonts.display, fontSize: 28, letterSpacing: -0.7, lineHeight: 32 },
+  title: { fontFamily: fonts.title, fontSize: 20, letterSpacing: -0.4, lineHeight: 24 },
+  body: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22 },
+  label: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18 },
+  caption: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
+} as const
+
+/** Precios, porcentajes, conteos y progreso de sets: siempre con cifras del mismo ancho (Inter las trae). */
 export const tabularNums = { fontVariant: ['tabular-nums'] } as const
+
+/** Un precio o un conteo: Inter con cifras tabulares. */
+export const numeric = { fontFamily: fonts.semibold, ...tabularNums } as const

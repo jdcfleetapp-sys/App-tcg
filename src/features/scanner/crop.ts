@@ -1,3 +1,4 @@
+import { cornerRegion } from '@kardexia/shared/scanner/photoGeometry'
 import { centerRegion, withPhoto } from './galleryPhoto'
 import { boxRegion, type Region } from './pageBox'
 import { photoRegion, stillOrFrame, takeStill } from './stillPhoto'
@@ -7,9 +8,6 @@ const CARD_RATIO = 2.5 / 3.5
 const CARD_MAX_HEIGHT = 1280
 /** Recorte de una página, solo para verlo en pantalla. */
 const CROP_MAX_HEIGHT = 960
-const CORNER_LONG_SIDE = 512
-const CORNER_SPAN = 0.5
-const CORNER_INSET = 0.04
 const JPEG_QUALITY = 0.85
 /** En una página cada número mide unos pocos píxeles: va con más resolución que una carta sola. */
 export const PAGE_ATTEMPTS: { longSide: number; quality: number }[] = [
@@ -207,19 +205,13 @@ function drawRegion(source: CanvasImageSource, region: Region, maxHeight: number
 }
 
 function cornerCanvas(card: HTMLCanvasElement): HTMLCanvasElement {
-  const sw = card.width * CORNER_SPAN
-  const sh = card.height * CORNER_SPAN
-  const sx = clamp(card.width * CORNER_INSET, 0, card.width - 1)
-  const sy = clamp(card.height - sh - card.height * CORNER_INSET, 0, card.height - 1)
-  const cropW = clamp(sw, 1, card.width - sx)
-  const cropH = clamp(sh, 1, card.height - sy)
-  const scale = CORNER_LONG_SIDE / Math.max(cropW, cropH)
+  const corner = cornerRegion(card.width, card.height)
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(cropW * scale))
-  canvas.height = Math.max(1, Math.round(cropH * scale))
+  canvas.width = corner.width
+  canvas.height = corner.height
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('No pude recortar la esquina.')
-  ctx.drawImage(card, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height)
+  ctx.drawImage(card, corner.sx, corner.sy, corner.sw, corner.sh, 0, 0, canvas.width, canvas.height)
   return canvas
 }
 

@@ -1,7 +1,8 @@
 import type { Session } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
-import { sameSlab, type GradingCompany } from '../lib/grading'
+import { findSameCopy } from '@kardexia/shared/collection/sameCopy'
+import type { GradingCompany } from '../lib/grading'
 import { patchBinderCard } from '../features/binders/binderEdits'
 import { cleanNote, forgetLocalNote, joinNotes, readLocalNotes } from '../features/binders/binderNotes'
 import { mergePaid } from '../features/binders/paidPrice'
@@ -427,31 +428,7 @@ async function whenReady(): Promise<void> {
   })
 }
 
-/** Fila que ya guarda esta misma copia: a esa se le suma la cantidad en lugar de crear otra. */
-export function findSameCopy(
-  cards: BinderCardRow[],
-  binderId: string,
-  copy: {
-    cardId: string
-    language: CardLanguage
-    condition: CardCondition
-    variant: string
-    gradingCompany: GradingCompany | null
-    grade: string | null
-  },
-): BinderCardRow | null {
-  return (
-    cards.find(
-      (card) =>
-        card.binder_id === binderId &&
-        card.card_id === copy.cardId &&
-        card.language === copy.language &&
-        card.condition === copy.condition &&
-        card.variant === copy.variant &&
-        sameSlab(card, copy),
-    ) ?? null
-  )
-}
+export { findSameCopy }
 
 export async function addToActiveBinder(input: {
   /** Id para la fila nueva: reintentar con el mismo no crea otra. */

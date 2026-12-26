@@ -28,7 +28,37 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "plugins": ["expo-router", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#101410"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Kardexia usa la cámara para fotografiar tus cartas y páginas de carpeta y reconocerlas.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Kardexia abre tus fotos solo cuando eliges una carta o una página desde Galería.",
+          "cameraPermission": "Kardexia usa la cámara para fotografiar tus cartas y páginas de carpeta y reconocerlas.",
+          "microphonePermission": false
+        }
+      ]
+    ],
     "experiments": {
       "typedRoutes": true
     }

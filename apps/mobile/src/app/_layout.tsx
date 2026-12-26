@@ -1,9 +1,23 @@
+// Primero: configura el código compartido antes de que otro módulo lo use.
+import { hydrateStorage } from '../lib/platform'
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular'
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium'
+import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold'
+import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold'
+import { SpaceGrotesk_600SemiBold } from '@expo-google-fonts/space-grotesk/600SemiBold'
+import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold'
+import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { AuthProvider, useAuth } from '../auth/AuthProvider'
+import { startScanSession } from '../scanner/scanSession'
 import { useTheme } from '../theme/useTheme'
+
+// Sin esto se ve un cuadro con la fuente del sistema antes de Space Grotesk e Inter.
+void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
 function RootStack() {
   const { scheme, colors } = useTheme()
@@ -18,6 +32,7 @@ function RootStack() {
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bgBase } }}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="revisar" options={{ gestureEnabled: false }} />
         {/* Con sesión abierta, la pantalla de acceso regresa a las pestañas. */}
         <Stack.Protected guard={!session} redirectTo="(tabs)">
           <Stack.Screen name="acceso" options={{ presentation: 'modal' }} />
@@ -28,6 +43,30 @@ function RootStack() {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    SpaceGrotesk_600SemiBold,
+    SpaceGrotesk_700Bold,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  })
+  const [storageReady, setStorageReady] = useState(false)
+  // Si una fuente no carga, la app abre con la del sistema en vez de quedarse en la portada.
+  const ready = (fontsLoaded || fontError != null) && storageReady
+
+  useEffect(() => {
+    void hydrateStorage().then(() => {
+      startScanSession()
+      setStorageReady(true)
+    })
+  }, [])
+
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync().catch(() => undefined)
+  }, [ready])
+
+  if (!ready) return null
   return (
     <AuthProvider>
       <RootStack />

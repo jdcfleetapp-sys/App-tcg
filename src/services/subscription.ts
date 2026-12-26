@@ -1,9 +1,10 @@
+import { isProRow } from '@kardexia/shared/account/proAccess'
 import { supabase } from '../lib/supabase'
+
+export { FREE_DAILY_SCANS, PRO_DAILY_SCANS } from '@kardexia/shared/account/proAccess'
 
 export const PRO_PRICE_MXN = 79
 export const PRO_LISTING_LIMIT = 100
-export const PRO_DAILY_SCANS = 50
-export const FREE_DAILY_SCANS = 10
 /** Cartas por foto al escanear una página de carpeta, solo con PRO. El mismo número que `scan-card`. */
 export const PRO_PAGE_CARDS = 12
 export const PRO_DAILY_GRADED = 100
@@ -59,9 +60,8 @@ export async function getMyPlan(userId: string): Promise<Plan> {
     supabase.from('pro_grants').select('expires_at').eq('user_id', userId).maybeSingle(),
   ])
   if (access.error || paid.error || given.error) throw new Error('No pude cargar tu suscripción.')
-  const current = (Array.isArray(access.data) ? access.data[0] : null) as { is_pro?: unknown } | null | undefined
   return {
-    isPro: current?.is_pro === true,
+    isPro: isProRow(access.data),
     subscriptions: (paid.data ?? []).filter((row) => PROVIDERS.includes(row.provider)).map(toSubscription),
     grantUntil: typeof given.data?.expires_at === 'string' ? given.data.expires_at : null,
   }

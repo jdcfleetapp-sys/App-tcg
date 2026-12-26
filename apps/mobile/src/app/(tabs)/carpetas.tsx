@@ -1,35 +1,37 @@
-import { friendlyAuthError, plural, type BinderRow } from '@kardexia/shared'
-import { useEffect, useState } from 'react'
+import { listMyBinders, type BinderRow } from '@kardexia/shared/collection/binders'
+import { plural } from '@kardexia/shared/text/plural'
+import { useFocusEffect } from 'expo-router'
+import { useCallback, useState } from 'react'
 import { useAuth } from '../../auth/AuthProvider'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { Body, Card, Notice, Screen, Title } from '../../components/ui'
-import { supabase } from '../../lib/supabase'
-
-type Binders = Pick<BinderRow, 'id' | 'name'>[]
+import { friendlyError } from '../../scanner/scanErrors'
 
 export default function BindersScreen() {
   const { session } = useAuth()
   const userId = session?.user.id ?? null
-  const [binders, setBinders] = useState<Binders | null>(null)
+  const [binders, setBinders] = useState<BinderRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!userId) return
-    let active = true
-    supabase
-      .from('binders')
-      .select('id,name')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .then(({ data, error: readError }) => {
-        if (!active) return
-        if (readError) setError(friendlyAuthError(readError))
-        else setBinders((data ?? []) as Binders)
-      })
-    return () => {
-      active = false
-    }
-  }, [userId])
+  // Al volver del escáner puede haber una carpeta nueva.
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return
+      let active = true
+      listMyBinders()
+        .then((rows) => {
+          if (!active) return
+          setError(null)
+          setBinders(rows)
+        })
+        .catch((reason: unknown) => {
+          if (active) setError(friendlyError(reason, 'No pude cargar tus carpetas.'))
+        })
+      return () => {
+        active = false
+      }
+    }, [userId]),
+  )
 
   return (
     <Screen>

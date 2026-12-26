@@ -1,9 +1,8 @@
-import type { Region } from './pageBox'
+import { sizeProblem } from '@kardexia/shared/scanner/photoGeometry'
 
-const CARD_RATIO = 2.5 / 3.5
+export { centerRegion, sizeProblem } from '@kardexia/shared/scanner/photoGeometry'
+
 const MAX_FILE_BYTES = 30 * 1024 * 1024
-/** Por debajo no se lee ni el nombre de una carta. */
-const MIN_SIDE = 200
 const UNREADABLE = 'No pude abrir esa foto. Usa una imagen JPG, PNG o WebP.'
 
 /** Por qué no se puede usar el archivo, o null. Android a veces no dice el tipo: entonces decide si abre. */
@@ -12,20 +11,6 @@ export function fileProblem(file: Pick<File, 'type' | 'size'>): string | null {
   if (file.type === 'image/svg+xml' || file.size === 0) return UNREADABLE
   if (file.size > MAX_FILE_BYTES) return 'La foto pesa más de 30 MB. Usa una más ligera o una captura de pantalla.'
   return null
-}
-
-export function sizeProblem(width: number, height: number): string | null {
-  return Math.min(width, height) < MIN_SIDE ? 'La foto es muy pequeña para leer las cartas. Usa la original.' : null
-}
-
-/** El rectángulo más grande con forma de carta, al centro de la foto. */
-export function centerRegion(width: number, height: number): Region {
-  if (width / height > CARD_RATIO) {
-    const sw = height * CARD_RATIO
-    return { sx: (width - sw) / 2, sy: 0, sw, sh: height }
-  }
-  const sh = width / CARD_RATIO
-  return { sx: 0, sy: (height - sh) / 2, sw: width, sh }
 }
 
 /** La primera foto de lo que se pega o se suelta; si no hay ninguna, el primer archivo, para poder decir qué falló. */

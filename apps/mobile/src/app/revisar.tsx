@@ -1,0 +1,237 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { formatMxn } from '@kardexia/shared/pricing/currency'
+import { printedNumber } from '@kardexia/shared/scanner/matchPipeline'
+import { batchNotice, leaveWarning, readyToAdd, todayPrice, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
+import { selectedHit } from '@kardexia/shared/scanner/scanClient'
+import { plural } from '@kardexia/shared/text/plural'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, BackHandler, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { Button, Notice } from '../components/ui'
+import { CardPicture, Chip, ProgressPill, ReviewBadge } from '../scanner/parts'
+import { pendingPill } from '../scanner/pendingScans'
+import { SaveSheet } from '../scanner/SaveSheet'
+import { ScanDetail } from '../scanner/ScanDetail'
+import { discardBatch, removeItem, restoreItem, useScanSession, type Removed } from '../scanner/scanSession'
+import { numeric, radius, space, type } from '../theme/tokens'
+import { useTheme } from '../theme/useTheme'
+
+const UNDO_MS = 5000
+
+export default function ReviewScreen() {
+  const router = useRouter()
+  const { colors } = useTheme()
+  const scan = useScanSession()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [saveOpen, setSaveOpen] = useState(false)
+  const [removed, setRemoved] = useState<Removed | null>(null)
+  const [saved, setSaved] = useState('')
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  const open = scan.items.find((item) => item.id === openId) ?? null
+  const copies = scan.items.filter(readyToAdd).reduce((sum, item) => sum + item.quantity, 0)
+  const pill = pendingPill(scan.jobs, scan.items)
+  const notice = batchNotice(scan.items)
+  const empty = scan.items.length === 0 && scan.jobs.pending === 0
+
+  const leave = useCallback(() => {
+    const exit = () => {
+      discardBatch()
+      router.back()
+    }
+    const warning = leaveWarning(scan.items, scan.jobs.pending)
+    if (!warning) {
+      exit()
+      return
+    }
+    Alert.alert('¿Salir del lote?', warning, [
+      { text: 'Seguir revisando', style: 'cancel' },
+      { text: 'Salir y descartar', style: 'destructive', onPress: exit },
+    ])
+  }, [router, scan.items, scan.jobs.pending])
+
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        leave()
+        return true
+      })
+      return () => subscription.remove()
+    }, [leave]),
+  )
+
+  useEffect(() => () => clearTimeout(undoTimer.current), [])
+
+  function remove(id: string) {
+    const entry = removeItem(id)
+    if (!entry) return
+    setSaved('')
+    setRemoved(entry)
+    clearTimeout(undoTimer.current)
+    undoTimer.current = setTimeout(() => setRemoved(null), UNDO_MS)
+  }
+
+  function undo() {
+    if (removed) restoreItem(removed)
+    clearTimeout(undoTimer.current)
+    setRemoved(null)
+  }
+
+  return (
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Salir del lote" onPress={leave} hitSlop={10} style={styles.back}>
+          <Text style={[type.title, { color: colors.textPrimary }]}>←</Text>
+        </Pressable>
+        <Text accessibilityRole="header" style={[type.title, styles.caps, { color: colors.textPrimary }]}>
+          Revisar lote
+        </Text>
+        <View style={styles.back} />
+      </View>
+
+      {notice ? <Text style={[type.label, styles.notice, { color: colors.textSecondary }]}>{notice}</Text> : null}
+      {saved ? (
+        <View style={styles.notice}>
+          <Notice tone="ok">{saved}</Notice>
+        </View>
+      ) : null}
+      {scan.notice ? <Text style={[type.label, styles.notice, { color: colors.statusDown }]}>{scan.notice}</Text> : null}
+
+      <FlatList
+        data={scan.items}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.list}
+        renderItem={({ item }) => <Row item={item} price={todayPrice(item, scan.fx) ?? item.priceMxn} onOpen={() => setOpenId(item.id)} onRemove={() => remove(item.id)} />}
+        ListEmptyComponent={
+          empty ? (
+            <View style={styles.empty}>
+              <Text style={[type.body, { color: colors.textSecondary, textAlign: 'center' }]}>{saved ? 'El lote quedó vacío.' : 'No hay cartas en el lote.'}</Text>
+            </View>
+          ) : undefined
+        }
+      />
+
+      <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
+        {removed ? (
+          <View style={[styles.snack, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+            <Text style={[type.label, { color: colors.textPrimary, flex: 1 }]}>Quité la carta del lote.</Text>
+            <Pressable accessibilityRole="button" onPress={undo} hitSlop={8}>
+              <Text style={[type.label, { color: colors.accentText }]}>Deshacer</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        <ProgressPill progress={pill.progress} batch="" />
+        <View style={styles.actions}>
+          <View style={styles.action}>
+            <Button label="Escanear más" variant="ghost" onPress={() => router.back()} />
+          </View>
+          <View style={styles.action}>
+            <Button label={copies > 0 ? `Guardar ${plural(copies, 'carta')}` : 'Guardar'} onPress={() => setSaveOpen(true)} disabled={copies === 0 || scan.saving} />
+          </View>
+        </View>
+      </View>
+
+      <ScanDetail item={open} fx={scan.fx} onClose={() => setOpenId(null)} />
+      {saveOpen ? (
+        <SaveSheet
+          copies={copies}
+          onClose={() => setSaveOpen(false)}
+          onSaved={(count, binder) => {
+            setSaveOpen(false)
+            setRemoved(null)
+            setSaved(`Guardé ${plural(count, 'carta')} en ${binder}.`)
+          }}
+        />
+      ) : null}
+    </SafeAreaView>
+  )
+}
+
+function Row({ item, price, onOpen, onRemove }: { item: ScanItem; price: number | null; onOpen: () => void; onRemove: () => void }) {
+  const { colors } = useTheme()
+  const hit = selectedHit(item)
+  const name = hit?.name || item.read?.name || 'Carta'
+  const number = printedNumber(item.read, hit)
+  const reading = item.status === 'reading'
+  const failed = item.status === 'error'
+  const review = !reading && (item.confidence === 'review' || !readyToAdd(item))
+  const variant = item.variants.find((option) => option.id === item.variant)
+  return (
+    <View style={[styles.row, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={reading ? 'Analizando foto' : `${name}${number ? `, ${number}` : ''}. Abrir detalle`}
+        disabled={reading}
+        onPress={onOpen}
+        style={styles.rowMain}
+      >
+        {reading || !hit ? (
+          <View>
+            {item.previewUrl ? <Image source={{ uri: item.previewUrl }} resizeMode="cover" style={[styles.thumb, { backgroundColor: colors.bgSubtle }]} /> : <View style={[styles.thumb, { backgroundColor: colors.bgSubtle }]} />}
+            {reading ? <ActivityIndicator style={StyleSheet.absoluteFill} color="#FFFFFF" /> : null}
+          </View>
+        ) : (
+          <CardPicture hit={hit} language={item.language} photoUri={item.previewUrl} label={name} style={styles.thumb} />
+        )}
+        <View style={styles.rowText}>
+          {reading ? (
+            <Text style={[type.label, { color: colors.textSecondary }]}>Analizando…</Text>
+          ) : (
+            <>
+              <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={2}>
+                {number ? `${name} · ${number}` : name}
+              </Text>
+              {hit?.setName ? (
+                <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+                  {hit.setName}
+                </Text>
+              ) : null}
+              {failed || (!hit && item.message) ? (
+                <Text style={[type.caption, { color: colors.statusDown }]} numberOfLines={3}>
+                  {item.message || 'Sin coincidencia'}
+                </Text>
+              ) : null}
+              {hit ? (
+                <View style={styles.chips}>
+                  <Chip label={item.language} />
+                  {variant ? <Chip label={variant.label} /> : null}
+                  <Chip label={item.condition} />
+                  {item.quantity > 1 ? <Chip label={`×${item.quantity}`} /> : null}
+                </View>
+              ) : null}
+              <View style={styles.priceLine}>
+                {hit ? <Text style={[type.label, numeric, { color: colors.accentText }]}>{price == null ? 'Sin precio' : `Mercado ${formatMxn(price)}`}</Text> : null}
+                {review ? <ReviewBadge /> : null}
+              </View>
+            </>
+          )}
+        </View>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Quitar del lote" onPress={onRemove} hitSlop={8} style={styles.remove}>
+        <Ionicons name="close" size={20} color={colors.textSecondary} />
+      </Pressable>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.sm },
+  back: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
+  caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
+  notice: { paddingBottom: space.sm, paddingHorizontal: space.lg },
+  list: { flexGrow: 1, gap: space.sm, padding: space.lg },
+  empty: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: space.xxl },
+  row: { borderRadius: radius.container, borderWidth: 1, flexDirection: 'row', padding: space.md },
+  rowMain: { flex: 1, flexDirection: 'row', gap: space.md },
+  thumb: { borderRadius: 6, height: 84, width: 60 },
+  rowText: { flex: 1, gap: 4, minWidth: 0 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  priceLine: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  remove: { alignItems: 'center', height: 32, justifyContent: 'center', width: 32 },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
+  snack: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.md },
+  actions: { flexDirection: 'row', gap: space.sm },
+  action: { flex: 1 },
+})

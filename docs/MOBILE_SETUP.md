@@ -62,7 +62,9 @@ npx expo start --clear    # si cambiaste .env, metro.config.js o packages/shared
 ```powershell
 # Móvil
 cd D:\app-tcg\apps\mobile
-npm run typecheck         # tsc --noEmit, incluye packages/shared
+npm run typecheck         # tsc --noEmit (incluye packages/shared) y las pruebas con tsconfig.test.json
+npm test                  # node --test: recortes, cola de fotos, día de México, almacenamiento, errores
+npm run lint              # expo lint
 npm run check:bundle      # expo export --platform android en dist-check/ (ignorado por git)
 npx expo install --check  # versiones compatibles con SDK 58
 
@@ -88,4 +90,64 @@ Tokens de `docs/DESIGN.md` en `apps/mobile/src/theme/tokens.ts`, Claro y Oscuro 
 y la v5 (Tailwind v4, como la web) sigue en RC. Con los tokens en un solo archivo, pasar a NativeWind v5 o Uniwind
 después solo cambia cómo se aplican.
 
-Pendiente: fuentes Space Grotesk e Inter con `expo-font`. Hoy usa la del sistema, con `tabular-nums` en precios.
+Fuentes: Space Grotesk (display y títulos) e Inter (texto) con `expo-font` y `@expo-google-fonts/*`. Se importa
+cada peso por separado (`@expo-google-fonts/inter/400Regular`) para no meter todos los TTF en el bundle. Los estilos no
+usan `fontWeight`: en Android, un peso sobre una fuente propia cae a la del sistema. Precios y conteos con `numeric`
+(Inter con `tabular-nums`). El splash se queda hasta que cargan las fuentes y el almacenamiento.
+
+## Escáner
+
+Todo lo que decide qué carta es y cuánto vale está en `packages/shared` y es el mismo código que usa la web:
+`scanner/matchPipeline.ts` (`matchScan`), `scanner/pageConsensus.ts`, `scanner/scanClient.ts` (llamadas a `scan-card`),
+`catalog/catalogSearch.ts` (`findPrintedCards`, `exactNameFirst`), `pricing/*` y `scanner/scanBatch.ts`
+(`itemQuote`: Mercado 100 % y Trato / Efectivo 85 %). Móvil solo pone la cámara, el recorte de la foto y las pantallas.
+
+**Adaptador de plataforma** (`packages/shared/src/platform/platform.ts`): el código compartido no conoce
+`localStorage` ni el cliente de Supabase. Cada app llama a `configurePlatform` al arrancar:
+
+- Web (`src/lib/platform.ts`): el cliente de `src/lib/supabase.ts`, `localStorage` / `sessionStorage` y los logos japoneses de `import.meta.glob`.
+- Móvil (`apps/mobile/src/lib/platform.ts`): el cliente con SecureStore, una memoria síncrona que escribe en AsyncStorage (prefijo `kx:`) y se lee antes de ocultar el splash, y una memoria de sesión que se pierde al cerrar la app. Logos con `https://kardexia.app/logos/…`.
+
+**Fotos** (`apps/mobile/src/scanner/imagePrep.ts` y `imagePlan.ts`): se decodifican a 2560 px como mucho y con la
+orientación EXIF aplicada (`expo-image-manipulator`). `1 carta`: la carta del centro a 1280 px de alto, JPEG 0.85,
+más la esquina del número a 512 px. `Página`: 2048 px con 0.88; si pasa de lo que acepta `scan-card`, 1800 px con
+0.85 y luego 0.82. Cada carta de la página se recorta por su bbox para `TU FOTO`; sin bbox se ve la foto completa.
+
+**Lecturas que quedan hoy:** no hay endpoint para leerlas sin escanear. La app guarda el `remaining` que devuelve
+`scan-card` junto con el día de México (UTC-6, como `mexico_day()` del servidor: cambia a las 06:00 UTC). Antes de la
+primera lectura del día muestra el tope del plan (10 gratis, 50 PRO).
+
+**Límites conocidos de esta fase:**
+
+- La búsqueda manual no muestra precio en la lista (`searchQuotes` depende del historial de precios, que sigue en la web). El precio aparece al elegir la carta.
+- Los logos de sets japoneses dan `null` en móvil (en la web salen de `import.meta.glob`).
+- Las fotos del lote viven en la caché de la app: el lote no sobrevive a cerrar la app.
+
+## Expo Go o Dev Build
+
+`npx @expo/agent-cli status` reporta **Expo Go compatible**: cámara, Galería, `expo-image-manipulator`, fuentes,
+splash, AsyncStorage, `expo-crypto` y SecureStore vienen en Expo Go para SDK 58.
+
+| | Expo Go | Dev Build (`eas build --profile development` o `npx expo run:android`) |
+| :--- | :--- | :--- |
+| Escanear, Galería, `REVISAR LOTE`, guardar | Sí | Sí |
+| Textos de permisos en español de `app.json` | No: Expo Go muestra los suyos | Sí |
+| Splash e ícono propios | No | Sí |
+
+Para probar el flujo completo basta Expo Go. Para revisar permisos, splash e ícono hace falta un Dev Build.
+
+## Probar el escáner en el teléfono (PowerShell)
+
+```powershell
+cd D:\app-tcg\apps\mobile
+npm install                 # solo la primera vez o si cambió package.json
+npx expo start --clear      # escanea el QR con Expo Go (Android) o la cámara (iPhone)
+```
+
+1. Entra a **Perfil** e inicia sesión con una cuenta de prueba.
+2. **Escanear** → permite la cámara → `1 carta` → dispara. Puedes disparar otra mientras la píldora dice `Analizando carta…`.
+3. `Galería` → elige una foto de una carta o, con PRO, una página en modo `Página`.
+4. `SIGUIENTE →` → `REVISAR LOTE`: toca una fila para el detalle, cambia a una alternativa o usa `BUSCAR MANUALMENTE` (`charizard`, `4/102`).
+5. `Guardar N cartas` → elige o crea una carpeta. Revisa en **Carpetas** (o en la web) que se guardaron.
+
+Si el teléfono no ve la PC, usa `npx expo start --tunnel`. Si negaste la cámara, la pantalla muestra `Abrir ajustes`.

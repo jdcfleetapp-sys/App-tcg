@@ -1,0 +1,142 @@
+import { createBinder, FREE_BINDER_LIMIT, listMyBinders, type BinderRow } from '@kardexia/shared/collection/binders'
+import { plural } from '@kardexia/shared/text/plural'
+import { useEffect, useState } from 'react'
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { usePlan } from '../account/usePlan'
+import { Button, Field, Notice } from '../components/ui'
+import { radius, space, type } from '../theme/tokens'
+import { useTheme } from '../theme/useTheme'
+import { friendlyError } from './scanErrors'
+import { saveBatchTo } from './scanSession'
+
+/**
+ * Elegir carpeta, o crear una dentro del límite del plan, y guardar ahí las cartas listas. Se monta solo
+ * mientras está abierta: cada vez empieza sin errores y con las carpetas al día.
+ */
+export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClose: () => void; onSaved: (copies: number, binder: string) => void }) {
+  const { colors } = useTheme()
+  const plan = usePlan()
+  const [binders, setBinders] = useState<BinderRow[] | null>(null)
+  const [binderId, setBinderId] = useState('')
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const limit = plan.ready && !plan.pro ? FREE_BINDER_LIMIT : Number.POSITIVE_INFINITY
+  const atCap = binders != null && binders.length >= limit
+
+  useEffect(() => {
+    let active = true
+    listMyBinders()
+      .then((rows) => {
+        if (!active) return
+        setBinders(rows)
+        setBinderId((current) => (rows.some((row) => row.id === current) ? current : (rows[0]?.id ?? '')))
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(friendlyError(reason, 'No pude cargar tus carpetas.'))
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function create() {
+    if (atCap) {
+      setError(`Puedes tener hasta ${FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.`)
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const created = await createBinder(name)
+      setBinders((rows) => [created, ...(rows ?? [])])
+      setBinderId(created.id)
+      setName('')
+    } catch (reason) {
+      setError(friendlyError(reason, 'No pude crear la carpeta.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save() {
+    const binder = binders?.find((row) => row.id === binderId)
+    if (!binder) {
+      setError('Elige o crea una carpeta.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const saved = await saveBatchTo(binder.id)
+      onSaved(saved, binder.name)
+    } catch (reason) {
+      setError(friendlyError(reason, 'No pude guardar el lote.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => (busy ? undefined : onClose())}>
+      <SafeAreaView style={[styles.sheet, { backgroundColor: colors.bgBase }]}>
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <View style={styles.header}>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary }]}>
+              Guardar en carpeta
+            </Text>
+            <Pressable accessibilityRole="button" onPress={onClose} disabled={busy} hitSlop={8}>
+              <Text style={[type.label, { color: colors.accentText }]}>Cerrar</Text>
+            </Pressable>
+          </View>
+          <Text style={[type.body, { color: colors.textSecondary }]}>{`Listas para guardar: ${plural(copies, 'carta')}. Las que no tienen coincidencia se quedan en el lote.`}</Text>
+
+          {binders == null && !error ? <ActivityIndicator color={colors.accentText} /> : null}
+          {binders?.length === 0 ? <Text style={[type.body, { color: colors.textSecondary }]}>Todavía no tienes carpetas. Crea la primera aquí abajo.</Text> : null}
+          <View accessibilityRole="radiogroup" style={styles.list}>
+            {binders?.map((binder) => {
+              const active = binder.id === binderId
+              return (
+                <Pressable
+                  key={binder.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
+                  onPress={() => setBinderId(binder.id)}
+                  style={[styles.binder, { borderColor: active ? colors.accentBg : colors.borderSubtle, backgroundColor: colors.bgSurface }]}
+                >
+                  <View style={[styles.dot, { borderColor: active ? colors.accentBg : colors.textSecondary, backgroundColor: active ? colors.accentBg : 'transparent' }]} />
+                  <Text style={[type.label, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
+                    {binder.name}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+
+          {binders && atCap ? (
+            <Text style={[type.label, { color: colors.textSecondary }]}>{`Llegaste al máximo de ${FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.`}</Text>
+          ) : binders ? (
+            <View style={styles.create}>
+              <Field label="Nueva carpeta" value={name} onChangeText={setName} placeholder="Ej. Pokémon 151" maxLength={80} returnKeyType="done" onSubmitEditing={() => void create()} />
+              <Button label="Crear carpeta" variant="ghost" onPress={() => void create()} disabled={!name.trim() || busy} />
+            </View>
+          ) : null}
+
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          <Button label={`Guardar ${plural(copies, 'carta')}`} onPress={() => void save()} busy={busy} disabled={!binderId || copies === 0} />
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  )
+}
+
+const styles = StyleSheet.create({
+  sheet: { flex: 1, paddingHorizontal: space.lg, paddingTop: space.md },
+  body: { gap: space.lg, paddingBottom: space.xxl },
+  header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  list: { gap: space.sm },
+  binder: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, minHeight: 52, paddingHorizontal: space.md },
+  dot: { borderRadius: 8, borderWidth: 2, height: 16, width: 16 },
+  create: { gap: space.sm },
+})

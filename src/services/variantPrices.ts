@@ -1,27 +1,10 @@
 import { useEffect, useState } from 'react'
-import { calculateCardPrices, type CardCondition, type CardLanguage, type PriceQuote } from '../engine/priceEngine'
 import type { CardVariantPrice } from './cardVariants'
-import type { FxRates } from './fx'
 import { getCardDetail } from './tcgdex'
 
-export type CardVariants = { variants: CardVariantPrice[]; rarity: string }
+export { quoteVariant } from '@kardexia/shared/pricing/quoteVariant'
 
-/** Precio de una variante concreta. Sin datos propios devuelve todo en null. */
-export function quoteVariant(
-  variant: CardVariantPrice | null,
-  input: { rarity: string; condition: CardCondition; language: CardLanguage; fx: Pick<FxRates, 'usdToMxn' | 'eurToMxn'> },
-): PriceQuote {
-  return calculateCardPrices({
-    tcgUsd: variant?.tcgUsd ?? null,
-    marketUsd: variant?.tcgUsd ?? null,
-    cmEur: variant?.cmEur ?? null,
-    usdToMxn: input.fx.usdToMxn,
-    eurToMxn: input.fx.eurToMxn,
-    rarity: input.rarity,
-    condition: input.condition,
-    language: input.language,
-  })
-}
+export type CardVariants = { variants: CardVariantPrice[]; rarity: string }
 
 /** Variantes reales de una carta. `null` mientras carga o si la fuente no respondió. */
 export function useCardVariants(cardId: string | null): CardVariants | null {
