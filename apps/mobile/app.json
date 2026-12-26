@@ -29,12 +29,26 @@
           "action": "VIEW",
           "autoVerify": false,
           "data": [
-            { "scheme": "kardexia", "host": "auth-callback" },
-            { "scheme": "kardexia", "host": "restablecer-contrasena" },
-            { "scheme": "kardexia" }
+            {
+              "scheme": "kardexia",
+              "host": "auth-callback"
+            },
+            {
+              "scheme": "kardexia",
+              "host": "restablecer-contrasena"
+            },
+            {
+              "scheme": "kardexia"
+            }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
+      ],
+      "permissions": [
+        "android.permission.CAMERA"
       ]
     },
     "web": {
@@ -74,6 +88,16 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "b7869efe-28f5-4185-88a9-73cd9392ed8e"
+      }
     }
   }
 }
