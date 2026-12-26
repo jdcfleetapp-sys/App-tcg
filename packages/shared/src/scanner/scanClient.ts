@@ -75,7 +75,7 @@ export async function scanCard(
   cardImageBase64: string,
   cornerImageBase64: string,
   quotaMessage?: string,
-): Promise<{ read: ScanRead; cardsVisible: number }> {
+): Promise<{ read: ScanRead; cardsVisible: number; box: unknown }> {
   const { data, error } = await supabase.functions.invoke('scan-card', {
     body: { cardImageBase64, cornerImageBase64 },
     signal: AbortSignal.timeout(SCAN_TIMEOUT_MS),
@@ -86,7 +86,8 @@ export async function scanCard(
   }
   const body = data as ScanBody
   if (body?.error) throw new Error(body.error)
-  return { read: toScanRead(body), cardsVisible: positiveInt(body?.cardsVisible) ?? 1 }
+  // `box` (o `bbox`) es la carta dentro de la imagen enviada, `[ymin, xmin, ymax, xmax]` de 0 a 1000, si vino.
+  return { read: toScanRead(body), cardsVisible: positiveInt(body?.cardsVisible) ?? 1, box: body?.box ?? body?.bbox ?? null }
 }
 
 export async function scanPage(pageImageBase64: string, imageSize: string): Promise<{ cards: PageCard[]; remaining: number | null; unlimited: boolean }> {
@@ -124,6 +125,8 @@ export type ScanBody = {
   cardMechanic?: string | null
   artStyle?: string | null
   cardsVisible?: number | null
+  box?: unknown
+  bbox?: unknown
   stamp?: string | null
   stampDigits?: string | null
   stampConfidence?: string | null

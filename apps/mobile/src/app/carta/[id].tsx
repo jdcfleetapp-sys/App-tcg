@@ -1,0 +1,495 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
+import {
+  cardImageForLanguage,
+  gradedEmptyText,
+  gradedSourceText,
+  setCaption,
+  sheetHistory,
+  sheetQuote,
+  sheetStack,
+  sheetTitle,
+  sheetVariant,
+} from '@kardexia/shared/catalog/cardSheet'
+import { collectorLabel } from '@kardexia/shared/catalog/collectorNumber'
+import { CONDITIONS } from '@kardexia/shared/catalog/conditions'
+import { GRADING_COMPANIES, gradesFor, type GradingCompany } from '@kardexia/shared/catalog/grading'
+import { rarityLabel } from '@kardexia/shared/catalog/rarity'
+import { hasSpanishCard, setIdFromCard } from '@kardexia/shared/catalog/sets'
+import { getCardDetail, hasCardPlay, loadCardPlay, type CardDetail, type CardPlay } from '@kardexia/shared/catalog/tcgdex'
+import { preferredVariant, resolveVariantId, variantLabel } from '@kardexia/shared/pricing/cardVariants'
+import { formatPercent } from '@kardexia/shared/pricing/currency'
+import { loadGradedPrice, type GradedPriceResult } from '@kardexia/shared/pricing/gradedPrices'
+import { priceChange, type HistoryRange, type PriceHistoryPoint } from '@kardexia/shared/pricing/priceChange'
+import { LATAM_CEILING, LATAM_FLOOR, type CardCondition, type CardLanguage } from '@kardexia/shared/pricing/priceEngine'
+import { loadCardPriceHistory } from '@kardexia/shared/pricing/priceHistory'
+import { percentText, PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
+import { energyTypes, formatCardEffectText } from '@kardexia/shared/text/cardEffectText'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { useAuth } from '../../auth/AuthProvider'
+import { addCopy, changeQuantity, openBinder, useBinders } from '../../collection/binderStore'
+import { CardArt, Choices, HelpButton, Panel, QuantityPill } from '../../components/kit'
+import { PriceChart } from '../../components/PriceChart'
+import { PriceGuideSheet } from '../../components/PriceGuideSheet'
+import { Notice } from '../../components/ui'
+import { useFxRates, useMoney, usePreferences } from '../../prefs/preferences'
+import { fonts, numeric, radius, space, type } from '../../theme/tokens'
+import { useTheme } from '../../theme/useTheme'
+
+type Status = 'loading' | 'ready' | 'error'
+
+export default function CardScreen() {
+  const params = useLocalSearchParams<{ id: string; variant?: string }>()
+  const cardId = String(params.id ?? '')
+  const openedVariant = params.variant ? String(params.variant) : null
+  const { colors } = useTheme()
+  const prefs = usePreferences()
+  const fx = useFxRates()
+  const money = useMoney()
+  const { session } = useAuth()
+  const binder = useBinders()
+  const [detail, setDetail] = useState<CardDetail | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [chosenLanguage, setLanguage] = useState<CardLanguage | null>(null)
+  const [spanishAvailable, setSpanishAvailable] = useState(true)
+  const [condition, setCondition] = useState<CardCondition>('NM')
+  const [variantId, setVariantId] = useState('normal')
+  const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(null)
+  const [grade, setGrade] = useState<string | null>(null)
+  const [graded, setGraded] = useState<{ key: string; result: GradedPriceResult } | null>(null)
+  const [history, setHistory] = useState<{ key: string; points: PriceHistoryPoint[]; status: Status } | null>(null)
+  const [range, setRange] = useState<HistoryRange>('3M')
+  const [play, setPlay] = useState<{ key: string; play: CardPlay | null } | null>(null)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const openedRef = useRef(openedVariant)
+  const language: CardLanguage = spanishAvailable ? (chosenLanguage ?? prefs.cardLang) : 'EN'
+
+  useEffect(() => {
+    let active = true
+    hasSpanishCard(cardId)
+      .then((ok) => {
+        if (active) setSpanishAvailable(ok)
+      })
+      .catch(() => undefined)
+    getCardDetail(cardId)
+      .then((next) => {
+        if (!active) return
+        setDetail(next)
+        const opened = openedRef.current
+        const wanted = opened ? resolveVariantId(opened, next.variants) : null
+        setVariantId(next.variants.find((item) => item.id === wanted)?.id ?? preferredVariant(next.variants)?.id ?? 'normal')
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(reason instanceof Error ? reason.message : 'No pude abrir la carta.')
+      })
+    return () => {
+      active = false
+    }
+  }, [cardId])
+
+  const playKey = `${cardId}:${language}`
+  useEffect(() => {
+    let active = true
+    loadCardPlay(cardId, language)
+      .then((next) => {
+        if (active) setPlay({ key: playKey, play: next })
+      })
+      .catch(() => {
+        if (active) setPlay({ key: playKey, play: null })
+      })
+    return () => {
+      active = false
+    }
+  }, [cardId, language, playKey])
+
+  const historyKey = `${cardId}:${variantId}:${language}`
+  const baseVariant = preferredVariant(detail?.variants ?? [])?.id ?? 'normal'
+  const ready = detail != null || error != null
+  useEffect(() => {
+    if (!ready) return
+    let active = true
+    loadCardPriceHistory(cardId, variantId, language, baseVariant === variantId)
+      .then((points) => {
+        if (active) setHistory({ key: historyKey, points, status: 'ready' })
+      })
+      .catch(() => {
+        if (active) setHistory({ key: historyKey, points: [], status: 'error' })
+      })
+    return () => {
+      active = false
+    }
+  }, [baseVariant, cardId, historyKey, language, ready, variantId])
+
+  const gradedKey = `${detail?.id ?? ''}:${gradingCompany ?? ''}:${grade ?? ''}`
+  const signedIn = session != null
+  useEffect(() => {
+    if (!gradingCompany || !grade || !detail || !signedIn) return
+    let active = true
+    loadGradedPrice({ cardId: detail.id, company: gradingCompany, grade })
+      .then((result) => {
+        if (active) setGraded({ key: gradedKey, result })
+      })
+      .catch(() => {
+        if (active) setGraded({ key: gradedKey, result: { available: false, medianUsd: null, sampleCount: 0 } })
+      })
+    return () => {
+      active = false
+    }
+  }, [detail, grade, gradedKey, gradingCompany, signedIn])
+
+  const selected = sheetVariant(detail, variantId)
+  const activeVariant = selected?.id ?? variantId
+  const quoteFor = (quoteLanguage: CardLanguage, quoteCondition = condition) => sheetQuote(detail, variantId, { fx, condition: quoteCondition, language: quoteLanguage })
+  const quote = quoteFor(language)
+  const enQuote = quoteFor('EN')
+  const esQuote = quoteFor('ES-LATAM')
+  const title = sheetTitle(detail, language, null)
+  const caption = detail ? setCaption(language, detail) : null
+  const image = detail ? cardImageForLanguage(detail, language) : null
+  const numberLabel = collectorLabel(detail?.numberLabel) || collectorLabel(detail?.localId) || '—'
+  const rarityName = rarityLabel(detail?.rarity, language)
+  const pending = !detail && !error
+  const headlineMxn = detail ? (quote?.intercambio ?? null) : null
+  const nmMxn = condition === 'NM' || !detail ? null : quoteFor(language, 'NM')?.intercambio
+  const historyReady = history?.key === historyKey ? history : null
+  const historyView = sheetHistory(historyReady?.points ?? [], range, headlineMxn, nmMxn)
+  const historyStatus: Status = historyReady?.status ?? 'loading'
+  const change = historyStatus === 'ready' ? priceChange(historyView) : null
+  const stack = sheetStack(binder.cards, { cardId, language, condition, variant: activeVariant, variants: detail?.variants ?? [], gradingCompany, grade })
+  const gradedResult = graded?.key === gradedKey ? graded.result : null
+  const shownPlay = play?.key === playKey ? play.play : null
+
+  async function setQuantity(next: number) {
+    if (!session) {
+      router.push('/acceso')
+      return
+    }
+    setSaving(true)
+    setNotice(null)
+    try {
+      if (stack) {
+        await changeQuantity(stack.id, next)
+        return
+      }
+      if (next < 1) return
+      const saved = await addCopy({ cardId, language, condition, variant: activeVariant, quantity: next, gradingCompany, grade })
+      setNotice({ tone: 'ok', text: `Sumada a ${saved.name}.` })
+    } catch (reason) {
+      setNotice({ tone: 'error', text: reason instanceof Error && reason.message ? reason.message : 'No pude actualizar la carpeta.' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function goToSet() {
+    if (!detail) return
+    router.push({ pathname: '/expansiones/[id]', params: { id: setIdFromCard(detail.id) } })
+  }
+
+  return (
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
+      <View style={styles.bar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" hitSlop={10} onPress={() => router.back()} style={[styles.round, { borderColor: colors.borderSubtle }]}>
+          <Ionicons name="chevron-down" size={20} color={colors.textPrimary} />
+        </Pressable>
+        <Text style={[type.label, { color: colors.textSecondary, flex: 1, textAlign: 'center' }]} numberOfLines={1}>
+          {caption?.primary ?? ''}
+        </Text>
+        <View style={styles.round} />
+      </View>
+      <ScrollView contentContainerStyle={styles.body}>
+        {error ? <Notice tone="error">{error}</Notice> : null}
+        <View style={styles.hero}>
+          {image ? (
+            <CardArt key={`${cardId}-${language}`} card={{ imageUrl: image.src, imageFallbackUrl: image.fallback }} language={language} size="high" label={title} style={styles.art} />
+          ) : (
+            <View style={[styles.art, styles.artBlank, { backgroundColor: colors.bgSubtle }]}>{pending ? <ActivityIndicator color={colors.accentText} /> : null}</View>
+          )}
+        </View>
+
+        <View style={styles.titleBlock}>
+          <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary }]}>
+            {pending ? 'Cargando…' : title}
+          </Text>
+          <Text style={[type.body, numeric, { color: colors.textSecondary }]}>
+            {[numberLabel, rarityName || null, variantLabel(activeVariant)].filter(Boolean).join(' · ')}
+          </Text>
+          {caption ? (
+            <Pressable accessibilityRole="link" onPress={goToSet} hitSlop={6}>
+              <Text style={[type.label, { color: colors.accentText }]}>{caption.primary}</Text>
+              {caption.secondary ? <Text style={[type.caption, { color: colors.textSecondary }]}>{caption.secondary}</Text> : null}
+            </Pressable>
+          ) : null}
+          <View style={styles.headline}>
+            <Text style={[type.display, numeric, { color: colors.textPrimary, fontFamily: fonts.display }]}>{headlineMxn == null && detail ? 'Sin precio' : money(headlineMxn)}</Text>
+            {change ? (
+              <Text style={[type.label, numeric, { color: change.deltaPct >= 0 ? colors.statusUp : colors.statusDown }]}>{`${formatPercent(change.deltaPct)} · ${range}`}</Text>
+            ) : (
+              <Text style={[type.caption, { color: colors.textSecondary }]}>{prefs.currency}</Text>
+            )}
+          </View>
+        </View>
+
+        <Field label="Precio por idioma">
+          {spanishAvailable ? (
+            <View style={styles.compare} accessibilityRole="radiogroup">
+              {(
+                [
+                  ['EN', enQuote?.intercambio ?? null],
+                  ['ES-LATAM', esQuote?.intercambio ?? null],
+                ] as const
+              ).map(([item, price]) => {
+                const active = item === language
+                return (
+                  <Pressable
+                    key={item}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    onPress={() => setLanguage(item)}
+                    style={[styles.compareBox, { borderColor: active ? colors.accentBg : colors.borderSubtle, backgroundColor: active ? 'rgba(163,230,53,0.14)' : colors.bgSubtle }]}
+                  >
+                    <Text style={[type.caption, styles.caps, { color: colors.textSecondary }]}>{item}</Text>
+                    <Text style={[type.title, numeric, { color: colors.textPrimary }]}>{pending ? '…' : money(price)}</Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          ) : (
+            <View style={[styles.compareBox, { borderColor: colors.accentBg, backgroundColor: 'rgba(163,230,53,0.14)' }]}>
+              <Text style={[type.caption, styles.caps, { color: colors.textSecondary }]}>EN</Text>
+              <Text style={[type.title, numeric, { color: colors.textPrimary }]}>{pending ? '…' : money(enQuote?.intercambio ?? null)}</Text>
+            </View>
+          )}
+          <Text style={[type.caption, { color: colors.textSecondary }]}>
+            {spanishAvailable
+              ? `ES-LATAM queda entre el ${percentText(LATAM_FLOOR)} y el ${percentText(LATAM_CEILING)} del precio EN.`
+              : 'Esta carta no tiene edición en español: se cotiza en inglés.'}
+          </Text>
+        </Field>
+
+        {detail && detail.variants.length > 1 ? (
+          <Choices label="Variante" options={detail.variants.map((item) => ({ value: item.id, label: variantLabel(item.id) }))} value={activeVariant} onChange={setVariantId} />
+        ) : null}
+        <Choices label="Condición" options={CONDITIONS.map((item) => ({ value: item, label: item }))} value={condition} onChange={setCondition} />
+
+        <Panel title="Referencia de precios" action={<HelpButton label="Cómo se calculan estos precios" onPress={() => setGuideOpen(true)} />}>
+          {pending ? (
+            <ActivityIndicator color={colors.accentText} />
+          ) : (
+            <View>
+              {(
+                [
+                  [PRICE_LEVEL_LABEL.mercado, quote?.intercambio],
+                  [PRICE_LEVEL_LABEL.trato, quote?.efectivo],
+                  [PRICE_LEVEL_LABEL.tienda, quote?.tienda],
+                ] as const
+              ).map(([label, value], index) => (
+                <View key={label} style={[styles.priceLine, index > 0 ? { borderTopColor: colors.borderSubtle, borderTopWidth: 1 } : null]}>
+                  <Text style={[type.body, { color: colors.textSecondary }]}>{label}</Text>
+                  <Text style={[type.body, numeric, { color: colors.textPrimary }]}>{money(value)}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+          {quote?.intercambio == null && !pending ? (
+            <Text style={[type.caption, { color: colors.textSecondary }]}>
+              {(detail?.variants.length ?? 0) > 1 ? 'Esta variante no tiene precio de referencia.' : 'No hay precio de referencia para esta carta.'}
+            </Text>
+          ) : null}
+        </Panel>
+
+        <PriceChart
+          title="Historial de precio"
+          points={historyView}
+          status={historyStatus}
+          range={range}
+          onRange={setRange}
+          currency={prefs.currency}
+          fx={fx}
+          money={money}
+          emptyNote="Todavía no hay suficiente historial para esta carta."
+        />
+
+        <Panel title="Gradeadas">
+          <Choices
+            options={[{ value: 'raw', label: 'Raw' }, ...GRADING_COMPANIES.map((company) => ({ value: company, label: company }))]}
+            value={gradingCompany ?? 'raw'}
+            onChange={(value) => {
+              if (value === 'raw') {
+                setGradingCompany(null)
+                setGrade(null)
+                return
+              }
+              const company = value as GradingCompany
+              setGrade((current) => (gradingCompany === company && current ? current : (gradesFor(company)[0] ?? '10')))
+              setGradingCompany(company)
+            }}
+          />
+          {gradingCompany ? <Choices label="Grado" options={gradesFor(gradingCompany).map((item) => ({ value: item, label: item }))} value={grade} onChange={setGrade} /> : null}
+          {gradingCompany && grade ? (
+            !signedIn ? (
+              <Pressable accessibilityRole="button" onPress={() => router.push('/acceso')}>
+                <Text style={[type.label, { color: colors.accentText }]}>Inicia sesión para ver ventas de este grado</Text>
+              </Pressable>
+            ) : !gradedResult ? (
+              <Text style={[type.caption, { color: colors.textSecondary }]}>Buscando referencia de ventas…</Text>
+            ) : gradedResult.medianUsd != null && gradedResult.medianUsd > 0 ? (
+              <View style={styles.gradedValue}>
+                <Text style={[type.title, numeric, { color: colors.textPrimary }]}>{money(gradedResult.medianUsd * fx.usdToMxn)}</Text>
+                <Text style={[type.caption, numeric, { color: colors.textSecondary }]}>{gradedSourceText(gradedResult.sampleCount, language)}</Text>
+              </View>
+            ) : (
+              <Text style={[type.caption, { color: colors.textSecondary }]}>{gradedEmptyText(gradedResult)}</Text>
+            )
+          ) : null}
+        </Panel>
+
+        <Panel title="Mi colección">
+          {session ? (
+            <>
+              {binder.binders.length > 0 ? (
+                <Choices
+                  label="Carpeta"
+                  options={binder.binders.map((item) => ({ value: item.id, label: item.name }))}
+                  value={binder.activeId}
+                  onChange={(id) => {
+                    void openBinder(id).catch((reason: unknown) => {
+                      setNotice({ tone: 'error', text: reason instanceof Error ? reason.message : 'No pude cambiar la carpeta.' })
+                    })
+                  }}
+                />
+              ) : (
+                <Text style={[type.caption, { color: colors.textSecondary }]}>Se guardará en una carpeta nueva: Principal.</Text>
+              )}
+              <View style={styles.collectionRow}>
+                {stack ? (
+                  <QuantityPill quantity={stack.quantity} pending={saving || !binder.cardsReady} onChange={(next) => void setQuantity(next)} />
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={saving || pending}
+                    onPress={() => void setQuantity(1)}
+                    style={({ pressed }) => [styles.addButton, { backgroundColor: colors.accentBg, opacity: saving || pending ? 0.6 : pressed ? 0.85 : 1 }]}
+                  >
+                    {saving ? <ActivityIndicator color={colors.accentFg} /> : <Text style={[type.label, { color: colors.accentFg }]}>+ Agregar a carpeta</Text>}
+                  </Pressable>
+                )}
+                <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]}>
+                  {[language, condition, variantLabel(activeVariant), gradingCompany && grade ? `${gradingCompany} ${grade}` : null].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            </>
+          ) : (
+            <Pressable accessibilityRole="button" onPress={() => router.push('/acceso')}>
+              <Text style={[type.label, { color: colors.accentText }]}>Iniciar sesión para guardar</Text>
+            </Pressable>
+          )}
+          {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+        </Panel>
+
+        <Panel title="Detalles">
+          <View style={styles.details}>
+            <Detail label="Número">{numberLabel}</Detail>
+            <Detail label="Rareza">{rarityName || (pending ? '…' : '—')}</Detail>
+            <Detail label="Idioma">{language}</Detail>
+            <Detail label="Fuente de precio">{detail ? (detail.priceSource === 'tcgcsv' ? 'TCGCSV' : 'Híbrido') : '…'}</Detail>
+          </View>
+        </Panel>
+
+        {shownPlay && hasCardPlay(shownPlay) ? <PlaySection play={shownPlay} language={language} /> : null}
+      </ScrollView>
+      <PriceGuideSheet visible={guideOpen} onClose={() => setGuideOpen(false)} />
+    </SafeAreaView>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  const { colors } = useTheme()
+  return (
+    <View style={styles.field}>
+      <Text style={[type.caption, styles.caps, { color: colors.textSecondary }]}>{label}</Text>
+      {children}
+    </View>
+  )
+}
+
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  const { colors } = useTheme()
+  return (
+    <View style={styles.detail}>
+      <Text style={[type.caption, styles.caps, { color: colors.textSecondary, fontSize: 10 }]}>{label}</Text>
+      <Text style={[type.body, { color: colors.textPrimary }]}>{children}</Text>
+    </View>
+  )
+}
+
+/** Datos de juego: los tipos de energía en español, nunca «Energías Fire». */
+function PlaySection({ play, language }: { play: CardPlay; language: CardLanguage }) {
+  const { colors } = useTheme()
+  const facts = [
+    play.hp ? { label: 'PS', value: String(play.hp) } : null,
+    play.types.length ? { label: 'Tipo', value: energyTypes(play.types, language).join(', ') } : null,
+    play.stage ? { label: 'Etapa', value: play.stage } : null,
+    play.category ? { label: 'Categoría', value: play.category } : null,
+    play.evolveFrom ? { label: 'Evoluciona de', value: play.evolveFrom } : null,
+  ].filter((item): item is { label: string; value: string } => item != null)
+  const moves = (title: string, list: CardPlay['attacks']) =>
+    list.length > 0 ? (
+      <View style={styles.moves}>
+        <Text style={[type.caption, styles.caps, { color: colors.textSecondary, fontSize: 10 }]}>{title}</Text>
+        {list.map((move) => (
+          <View key={`${title}-${move.name}`} style={styles.move}>
+            <Text style={[type.label, { color: colors.textPrimary }]}>
+              {move.name}
+              {move.damage ? <Text style={[numeric, { color: colors.accentText }]}>{`  ${move.damage}`}</Text> : null}
+            </Text>
+            {move.effect ? <Text style={[type.body, { color: colors.textSecondary }]}>{formatCardEffectText(move.effect, language)}</Text> : null}
+          </View>
+        ))}
+      </View>
+    ) : null
+  return (
+    <Panel title="Datos de juego">
+      {facts.length > 0 ? (
+        <View style={styles.details}>
+          {facts.map((item) => (
+            <Detail key={item.label} label={item.label}>
+              {item.value}
+            </Detail>
+          ))}
+        </View>
+      ) : null}
+      {play.description ? <Text style={[type.body, { color: colors.textPrimary }]}>{formatCardEffectText(play.description, language)}</Text> : null}
+      {moves('Habilidades', play.abilities)}
+      {moves('Ataques', play.attacks)}
+    </Panel>
+  )
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  bar: { alignItems: 'center', flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
+  round: { alignItems: 'center', borderRadius: radius.pill, height: 36, justifyContent: 'center', width: 36, borderWidth: 1, borderColor: 'transparent' },
+  body: { gap: space.lg, paddingBottom: space.xxl, paddingHorizontal: space.lg },
+  hero: { alignItems: 'center' },
+  art: { aspectRatio: 0.716, borderRadius: radius.container, maxWidth: 320, width: '78%' },
+  artBlank: { alignItems: 'center', justifyContent: 'center' },
+  titleBlock: { gap: space.xs },
+  headline: { alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
+  caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
+  field: { gap: space.sm },
+  compare: { flexDirection: 'row', gap: space.sm },
+  compareBox: { borderRadius: radius.card, borderWidth: 1, flex: 1, gap: 4, padding: space.md },
+  priceLine: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.sm },
+  gradedValue: { gap: 2 },
+  collectionRow: { alignItems: 'center', flexDirection: 'row', gap: space.md },
+  addButton: { alignItems: 'center', borderRadius: radius.pill, justifyContent: 'center', minHeight: 40, paddingHorizontal: space.lg },
+  details: { flexDirection: 'row', flexWrap: 'wrap', rowGap: space.md },
+  detail: { gap: 2, width: '50%' },
+  moves: { gap: space.sm },
+  move: { gap: 2 },
+})

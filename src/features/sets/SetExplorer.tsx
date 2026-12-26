@@ -4,13 +4,11 @@ import { useActiveBinder } from '../../context/activeBinder'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { useBinderQuotes } from '../binders/useBinderQuotes'
-import { isJapaneseCardId } from '../../lib/cardLanguage'
 import {
   ERA_FILTERS,
   collectionTarget,
   listJapaneseSetSeries,
   listSetSeries,
-  setIdFromCard,
   subscribeSetCatalog,
   type SetSerie,
 } from '../../services/sets'
@@ -20,6 +18,7 @@ import { SetDetailView } from './SetDetailView'
 import { SetLogo } from './SetLogo'
 import { PageTitle } from '../../components/PageTitle'
 import { matchesSearchQuery } from '../../services/tcgdex'
+import { setOwnership, setProgress } from '@kardexia/shared/catalog/setOwnership'
 
 export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview) => void }) {
   const { cardLang } = usePreferences()
@@ -190,9 +189,9 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
           </h2>
           <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             {serie.sets.map((set) => {
-              const owned = ownership(binder.cards, quotes.lines, set.id, viewLang, catalog)
+              const owned = setOwnership(binder.cards, quotes.lines, set.id, viewLang, catalog)
               const target = collectionTarget(set)
-              const percent = target ? Math.min(100, Math.round((owned.unique / target) * 100)) : 0
+              const percent = setProgress(owned.unique, target)
               const title = catalog === 'jp' ? set.nameLatam : cardLang === 'EN' ? set.nameEn : set.nameLatam
               const value = quotes.loading && owned.unique > 0 ? '…' : money(owned.valueMxn)
               return (
@@ -243,30 +242,6 @@ function SetSkeleton() {
       ))}
     </ul>
   )
-}
-
-function ownership(
-  cards: { card_id: string; language: CardLanguage | null }[],
-  lines: { cardId: string; language: CardLanguage; intercambio: number | null; quantity: number }[],
-  setId: string,
-  language: CardLanguage,
-  catalog: ExpansionCatalog,
-) {
-  const ids = new Set<string>()
-  for (const card of cards) {
-    if (setIdFromCard(card.card_id) !== setId) continue
-    if (catalog === 'jp' ? !isJapaneseCardId(card.card_id) : isJapaneseCardId(card.card_id)) continue
-    if (card.language !== language) continue
-    ids.add(card.card_id)
-  }
-  let valueMxn = 0
-  for (const line of lines) {
-    if (setIdFromCard(line.cardId) !== setId) continue
-    if (catalog === 'jp' ? !isJapaneseCardId(line.cardId) : isJapaneseCardId(line.cardId)) continue
-    if (line.language !== language) continue
-    valueMxn += (line.intercambio ?? 0) * line.quantity
-  }
-  return { unique: ids.size, valueMxn }
 }
 
 function formatRelease(value: string, language: CardLanguage): string {

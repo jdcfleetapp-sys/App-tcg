@@ -220,7 +220,16 @@ const styles = StyleSheet.create({
   viewport: { flex: 1, overflow: 'hidden' },
   guideWrap: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, alignItems: 'center', gap: space.sm, justifyContent: 'center' },
   guide: { borderColor: 'rgba(255,255,255,0.9)', borderRadius: radius.card, borderWidth: 2, maxHeight: '86%' },
-  guideText: { color: '#FFFFFF', textAlign: 'center', textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 4 },
+  // Cápsula oscura: el texto se lee sobre cualquier fondo de la cámara, claro u oscuro.
+  guideText: {
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderRadius: radius.pill,
+    color: '#FFFFFF',
+    overflow: 'hidden',
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    textAlign: 'center',
+  },
   torch: { position: 'absolute', right: space.lg, top: space.lg },
   permission: { flex: 1, justifyContent: 'center', padding: space.lg },
   bottom: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md, paddingTop: space.sm },

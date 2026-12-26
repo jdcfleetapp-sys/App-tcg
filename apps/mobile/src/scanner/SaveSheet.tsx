@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../account/usePlan'
+import { refreshBinders, reloadBinder } from '../collection/binderStore'
 import { Button, Field, Notice } from '../components/ui'
 import { radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
@@ -14,7 +15,7 @@ import { saveBatchTo } from './scanSession'
  * Elegir carpeta, o crear una dentro del límite del plan, y guardar ahí las cartas listas. Se monta solo
  * mientras está abierta: cada vez empieza sin errores y con las carpetas al día.
  */
-export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClose: () => void; onSaved: (copies: number, binder: string) => void }) {
+export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClose: () => void; onSaved: () => void }) {
   const { colors } = useTheme()
   const plan = usePlan()
   const [binders, setBinders] = useState<BinderRow[] | null>(null)
@@ -69,8 +70,10 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
     setBusy(true)
     setError('')
     try {
-      const saved = await saveBatchTo(binder.id)
-      onSaved(saved, binder.name)
+      await saveBatchTo(binder)
+      // La carpeta pudo crearse aquí y la activa puede ser esta: Explorar y Carpetas deben ver las cartas nuevas.
+      void refreshBinders().then(() => reloadBinder(binder.id))
+      onSaved()
     } catch (reason) {
       setError(friendlyError(reason, 'No pude guardar el lote.'))
     } finally {

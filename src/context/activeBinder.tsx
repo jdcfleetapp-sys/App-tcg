@@ -2,10 +2,10 @@ import type { Session } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { findSameCopy } from '@kardexia/shared/collection/sameCopy'
+import { draftFields, planCopyAdd, type BinderCardDraft } from '@kardexia/shared/collection/binderCopies'
 import type { GradingCompany } from '../lib/grading'
 import { patchBinderCard } from '../features/binders/binderEdits'
-import { cleanNote, forgetLocalNote, joinNotes, readLocalNotes } from '../features/binders/binderNotes'
-import { mergePaid } from '../features/binders/paidPrice'
+import { forgetLocalNote, joinNotes, readLocalNotes } from '../features/binders/binderNotes'
 import {
   addBinderCard,
   createBinder,
@@ -242,22 +242,7 @@ export function useActiveBinder() {
   return { ...current, active }
 }
 
-/**
- * Copias sin gradear que cuenta y cambia el control rápido. Una gradeada vale distinto y es única: solo se toca
- * desde la carpeta. Se prefiere la variante base si se conoce; `normal` es el valor de los registros viejos.
- */
-export function stackForCard(cards: BinderCardRow[], cardId: string, baseVariant?: string | null): BinderCardRow | null {
-  const raw = cards.filter((card) => card.card_id === cardId && !card.grading_company && !card.grade)
-  if (baseVariant) {
-    const rows = raw.filter((card) => card.variant === baseVariant || card.variant === 'normal')
-    return rows.find((card) => card.condition === 'NM') ?? rows[0] ?? null
-  }
-  return (
-    raw.find((card) => card.variant === 'normal' && card.language === 'ES-LATAM' && card.condition === 'NM') ??
-    raw[0] ??
-    null
-  )
-}
+export { stackForCard } from '@kardexia/shared/collection/binderCopies'
 
 export async function signInWithGoogle() {
   rememberReturnPath()
@@ -448,27 +433,23 @@ export async function addToActiveBinder(input: {
 }) {
   await whenReady()
   const binder = await ensureActiveBinder()
-  const variant = input.variant.trim() || 'normal'
-  const gradingCompany = input.gradingCompany ?? null
-  const grade = gradingCompany ? input.grade?.trim() || null : null
   // Sin las cartas a la vista no se sabe si ya tiene esta copia, y se guardaría en otra fila.
   if (snapshot.cardsFailed) {
     await loadCards(binder.id)
     if (snapshot.cardsFailed) throw new Error(snapshot.error ?? 'No pude abrir la carpeta.')
   }
   if (input.rowId && snapshot.cards.some((card) => card.id === input.rowId)) return binder
-  const existing = findSameCopy(snapshot.cards, binder.id, { ...input, variant, gradingCompany, grade })
-  if (existing) {
-    const added = input.quantity ?? 1
-    const quantity = existing.quantity + added
-    if (input.pricePaidMxn == null) {
-      await changeCardQuantity(existing.id, quantity)
-      return binder
-    }
-    const price_paid_mxn = mergePaid({ quantity: existing.quantity, paid: existing.price_paid_mxn }, { quantity: added, paid: input.pricePaidMxn })
-    await editRow(existing.id, (row) => ({ ...row, quantity, price_paid_mxn }), () => patchBinderCard(existing.id, { quantity, price_paid_mxn }))
+  const plan = planCopyAdd(snapshot.cards, binder.id, input)
+  if (plan.kind === 'quantity') {
+    await changeCardQuantity(plan.rowId, plan.quantity)
     return binder
   }
+  if (plan.kind === 'merge') {
+    const { quantity, pricePaidMxn: price_paid_mxn } = plan
+    await editRow(plan.rowId, (row) => ({ ...row, quantity, price_paid_mxn }), () => patchBinderCard(plan.rowId, { quantity, price_paid_mxn }))
+    return binder
+  }
+  const { variant, gradingCompany, grade } = plan
   const saved = await trackWrite(addBinderCard({
     id: input.rowId,
     binderId: binder.id,
@@ -500,36 +481,14 @@ export async function addDefaultCopy(cardId: string, language: CardLanguage = 'E
   })
 }
 
-export type BinderCardDraft = {
-  language: CardLanguage
-  condition: CardCondition
-  variant: string
-  quantity: number
-  pricePaidMxn: number | null
-  gradingCompany: GradingCompany | null
-  grade: string | null
-  certNumber: string | null
-  gradedValueMxn: number | null
-  notes: string
-}
+export type { BinderCardDraft }
 
 export async function saveBinderCard(rowId: string, patch: BinderCardDraft) {
   if (patch.quantity < 1) {
     await changeCardQuantity(rowId, 0)
     return
   }
-  const fields = {
-    language: patch.language,
-    condition: patch.condition,
-    variant: patch.variant.trim() || 'normal',
-    quantity: patch.quantity,
-    price_paid_mxn: patch.pricePaidMxn,
-    grading_company: patch.gradingCompany,
-    grade: patch.gradingCompany ? patch.grade : null,
-    cert_number: patch.certNumber,
-    graded_value_mxn: patch.gradedValueMxn,
-    notes: cleanNote(patch.notes),
-  }
+  const fields = draftFields(patch)
   await editRow(rowId, (row) => ({ ...row, ...fields }), () => patchBinderCard(rowId, fields))
   forgetLocalNote(rowId)
 }

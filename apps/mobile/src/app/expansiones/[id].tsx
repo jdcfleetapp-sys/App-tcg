@@ -1,0 +1,225 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { buildSetEntries, type SetEntry } from '@kardexia/shared/catalog/setEntries'
+import { setOwnership, setProgress } from '@kardexia/shared/catalog/setOwnership'
+import { loadSheetFacts, type SheetFacts } from '@kardexia/shared/catalog/setPrices'
+import { collectionTarget, getSetCards, listSetSeries, loadSetQuotes, type CatalogSet, type SetCard, type SetQuote } from '@kardexia/shared/catalog/sets'
+import { matchesSearchQuery } from '@kardexia/shared/catalog/tcgdex'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { useBinders } from '../../collection/binderStore'
+import { useBinderQuotes } from '../../collection/useBinderQuotes'
+import { CardTile, type TileCard } from '../../components/CardTile'
+import { useGridCell } from '../../components/kit'
+import { SetLogo } from '../../components/SetTile'
+import { Notice } from '../../components/ui'
+import { useFxRates, useMoney, usePreferences } from '../../prefs/preferences'
+import { Chip } from '../../scanner/parts'
+import { numeric, radius, space, type } from '../../theme/tokens'
+import { useTheme } from '../../theme/useTheme'
+
+type OwnFilter = 'todas' | 'tengo' | 'faltan'
+const OWN_FILTERS: { id: OwnFilter; label: string }[] = [
+  { id: 'todas', label: 'Todas' },
+  { id: 'tengo', label: 'Tengo' },
+  { id: 'faltan', label: 'Me faltan' },
+]
+
+export default function SetScreen() {
+  const params = useLocalSearchParams<{ id: string }>()
+  const setId = String(params.id ?? '')
+  const { colors } = useTheme()
+  const { cardLang: language } = usePreferences()
+  const fx = useFxRates()
+  const money = useMoney()
+  const binder = useBinders()
+  const quotes = useBinderQuotes(binder.cards)
+  const [set, setSet] = useState<CatalogSet | null>(null)
+  const [cards, setCards] = useState<SetCard[]>([])
+  const [setQuotes, setSetQuotes] = useState<SetQuote[]>([])
+  const [facts, setFacts] = useState<Map<string, SheetFacts>>(() => new Map())
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [error, setError] = useState<string | null>(null)
+  const [own, setOwn] = useState<OwnFilter>('todas')
+  const [query, setQuery] = useState('')
+  const cell = useGridCell()
+
+  useEffect(() => {
+    let active = true
+    listSetSeries()
+      .then(async (series) => {
+        const found = series.flatMap((serie) => serie.sets).find((item) => item.id === setId) ?? null
+        if (!found) throw new Error('No encontré esa expansión.')
+        if (active) setSet(found)
+        const [checklist, prices] = await Promise.all([getSetCards(found.id, { nameEn: found.nameEn, searchTerms: found.searchTerms }), loadSetQuotes(found.id, found.nameEn, 'western')])
+        if (!active) return
+        setCards(checklist.cards)
+        setSetQuotes(prices)
+        setStatus('ready')
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setStatus('error')
+        setError(reason instanceof Error ? reason.message : 'No pude abrir las cartas de la expansión.')
+      })
+    return () => {
+      active = false
+    }
+  }, [setId])
+
+  const latestCards = useRef(cards)
+  useEffect(() => {
+    latestCards.current = cards
+  })
+  const cardKey = useMemo(() => cards.map((card) => card.id).join(), [cards])
+  useEffect(() => {
+    if (!cardKey) return
+    let active = true
+    void loadSheetFacts(latestCards.current, setQuotes, language, setFacts, () => active)
+    return () => {
+      active = false
+    }
+  }, [cardKey, setQuotes, language])
+
+  const entries = useMemo(
+    () => buildSetEntries(language === 'EN' ? cards.filter((card) => card.nameEn) : cards, setQuotes, false, language, fx, facts),
+    [cards, facts, fx, language, setQuotes],
+  )
+  const ownedById = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const row of binder.cards) {
+      if (row.language !== language) continue
+      counts.set(row.card_id, (counts.get(row.card_id) ?? 0) + row.quantity)
+    }
+    return counts
+  }, [binder.cards, language])
+  const owned = set ? setOwnership(binder.cards, quotes.lines, set.id, language, 'western') : { unique: 0, valueMxn: 0 }
+  const target = set ? collectionTarget(set) : null
+  const percent = setProgress(owned.unique, target)
+  const title = set ? (language === 'EN' ? set.nameEn : set.nameLatam) : ''
+
+  const shown = entries.filter(({ card }) => {
+    const has = (ownedById.get(card.id) ?? 0) > 0
+    if (own === 'tengo' && !has) return false
+    if (own === 'faltan' && has) return false
+    if (!query.trim()) return true
+    const name = language === 'EN' ? card.nameEn : card.name
+    return matchesSearchQuery(query, [name, card.nameEn, card.localId, card.numberLabel])
+  })
+
+  const toTile = (entry: SetEntry): TileCard => ({
+    id: entry.card.id,
+    name: language === 'EN' ? entry.card.nameEn || entry.card.name : entry.card.name,
+    numberLabel: entry.card.numberLabel,
+    setName: '',
+    imageEs: entry.card.imageEs,
+    imageEn: entry.card.imageEn,
+    imageMarket: entry.card.imageMarket,
+    imageUrl: language === 'EN' ? entry.card.imageEn : entry.card.imageEs,
+    imageFallbackUrl: entry.card.imageEn,
+    priceMxn: entry.priceMxn,
+    variantId: entry.variantId,
+  })
+
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.bar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
+        </Pressable>
+        <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary, flex: 1 }]} numberOfLines={2}>
+          {title || 'Expansión'}
+        </Text>
+      </View>
+      {set ? (
+        <View style={[styles.hero, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+          <View style={styles.logo}>
+            <SetLogo set={set} language={language} height={72} />
+          </View>
+          <View style={styles.meta}>
+            <Text style={[type.label, numeric, { color: colors.textPrimary }]}>{target ? `${owned.unique}/${target} cartas` : `${owned.unique} cartas`}</Text>
+            {owned.unique > 0 ? <Text style={[type.label, numeric, { color: colors.textPrimary }]}>{quotes.loading ? '…' : money(owned.valueMxn)}</Text> : null}
+          </View>
+          {target ? (
+            <View style={[styles.track, { backgroundColor: colors.borderSubtle }]}>
+              <View style={[styles.fill, { backgroundColor: colors.accentBg, width: `${percent}%`, minWidth: owned.unique > 0 ? 4 : 0 }]} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      <TextInput
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Buscar en la expansión"
+        placeholderTextColor={colors.textSecondary}
+        autoCorrect={false}
+        style={[type.body, styles.search, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle, color: colors.textPrimary }]}
+      />
+      <View style={styles.filters}>
+        {OWN_FILTERS.map((item) => (
+          <Chip key={item.id} label={item.label} active={own === item.id} onPress={() => setOwn(item.id)} />
+        ))}
+      </View>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+    </View>
+  )
+
+  return (
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
+      <FlatList
+        data={shown}
+        numColumns={2}
+        keyExtractor={(entry) => entry.key}
+        columnWrapperStyle={styles.column}
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListHeaderComponent={header}
+        initialNumToRender={8}
+        windowSize={7}
+        renderItem={({ item }) => {
+          const tile = toTile(item)
+          return (
+            <View style={cell}>
+              <CardTile
+                card={tile}
+                language={language}
+                money={money}
+                owned={ownedById.get(item.card.id)}
+                onPress={() => router.push({ pathname: '/carta/[id]', params: { id: item.card.id, variant: item.variantId ?? '' } })}
+              />
+            </View>
+          )
+        }}
+        ListEmptyComponent={
+          status === 'loading' ? (
+            <View style={styles.empty}>
+              <ActivityIndicator color={colors.accentText} />
+            </View>
+          ) : status === 'ready' ? (
+            <Text style={[type.body, styles.emptyText, { color: colors.textSecondary }]}>Ninguna carta coincide.</Text>
+          ) : undefined
+        }
+      />
+    </SafeAreaView>
+  )
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
+  header: { gap: space.md, paddingTop: space.sm },
+  bar: { alignItems: 'center', flexDirection: 'row', gap: space.md },
+  hero: { borderRadius: radius.container, borderWidth: 1, gap: space.sm, padding: space.lg },
+  logo: { alignItems: 'center', height: 80, justifyContent: 'center' },
+  meta: { flexDirection: 'row', justifyContent: 'space-between' },
+  track: { borderRadius: radius.pill, height: 6, overflow: 'hidden' },
+  fill: { borderRadius: radius.pill, height: '100%' },
+  search: { borderRadius: radius.pill, borderWidth: 1, minHeight: 44, paddingHorizontal: space.lg },
+  filters: { flexDirection: 'row', gap: space.sm },
+  column: { gap: space.md },
+  cell: { flex: 1 },
+  empty: { alignItems: 'center', paddingVertical: space.xxl },
+  emptyText: { paddingVertical: space.xl, textAlign: 'center' },
+})

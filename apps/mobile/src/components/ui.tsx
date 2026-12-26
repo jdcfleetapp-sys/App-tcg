@@ -37,8 +37,18 @@ export function Body({ children, muted = false }: { children: ReactNode; muted?:
   return <Text style={[type.body, { color: muted ? colors.textSecondary : colors.textPrimary }]}>{children}</Text>
 }
 
-export function Notice({ children, tone }: { children: string; tone: 'error' | 'ok' }) {
+/** `info` es el aviso neutro de `DESIGN.md`: bloque `bg-subtle` con texto secundario. El rojo es solo para errores. */
+export function Notice({ children, tone }: { children: string; tone: 'error' | 'ok' | 'info' }) {
   const { colors } = useTheme()
+  if (tone === 'info') {
+    return (
+      <View style={[styles.info, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}>
+        <Text accessibilityLiveRegion="polite" style={[type.label, { color: colors.textSecondary }]}>
+          {children}
+        </Text>
+      </View>
+    )
+  }
   return (
     <Text accessibilityLiveRegion="polite" style={[type.label, { color: tone === 'error' ? colors.statusDown : colors.accentText }]}>
       {children}
@@ -100,6 +110,7 @@ const styles = StyleSheet.create({
   body: { flex: 1, gap: space.lg, padding: space.lg },
   titleBlock: { gap: space.xs, marginBottom: space.sm },
   card: { borderRadius: radius.card, borderWidth: 1, gap: space.sm, padding: space.lg },
+  info: { borderRadius: radius.card, borderWidth: 1, paddingHorizontal: space.md, paddingVertical: space.sm },
   button: {
     alignItems: 'center',
     borderRadius: radius.pill,

@@ -14,6 +14,7 @@ import { Button } from '../components/ui'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 import { CardPicture, Chip, ReviewBadge } from './parts'
+import { photoNote } from './postSave'
 import { ScanSearch } from './ScanSearch'
 import { changeItem, chooseCandidate } from './scanSession'
 
@@ -56,6 +57,7 @@ function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; 
   const quote = itemQuote(item, fx)
   const market = quote?.intercambio ?? item.priceMxn
   const muted = { color: colors.textSecondary }
+  const note = photoNote(item)
   return (
     <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
@@ -70,13 +72,19 @@ function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; 
       <View style={styles.pair}>
         <View style={styles.figure}>
           {item.previewUrl ? (
-            <Image source={{ uri: item.previewUrl }} accessibilityLabel="Tu foto" resizeMode="cover" style={[styles.art, { backgroundColor: colors.bgSubtle }]} />
+            <Image
+              source={{ uri: item.previewUrl }}
+              accessibilityLabel="Tu foto"
+              resizeMode={note ? 'contain' : 'cover'}
+              style={[styles.art, { backgroundColor: colors.bgSubtle }]}
+            />
           ) : (
             <View style={[styles.art, styles.blank, { borderColor: colors.borderSubtle }]}>
               <Text style={[type.caption, muted]}>Sin foto</Text>
             </View>
           )}
           <Text style={[type.caption, styles.caption, muted]}>TU FOTO</Text>
+          {note && item.previewUrl ? <Text style={[type.caption, styles.note, muted]}>{note}</Text> : null}
         </View>
         <View style={styles.figure}>
           <CardPicture hit={hit} language={item.language} size="high" label={name} style={styles.art} />
@@ -193,7 +201,7 @@ function Candidate({ hit, language, active, onPress }: { hit: CardHit; language:
       <Text style={[type.caption, { color: colors.textPrimary }]} numberOfLines={1}>
         {hit.name}
       </Text>
-      <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+      <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={2}>
         {hit.setName}
       </Text>
       <Text style={[type.caption, numeric, { color: colors.textSecondary }]} numberOfLines={1}>
@@ -213,6 +221,7 @@ const styles = StyleSheet.create({
   art: { aspectRatio: 2.5 / 3.5, borderRadius: radius.card, width: '100%' },
   blank: { alignItems: 'center', borderStyle: 'dashed', borderWidth: 1, justifyContent: 'center' },
   caption: { letterSpacing: 0.8, textAlign: 'center' },
+  note: { fontSize: 11, lineHeight: 14, textAlign: 'center' },
   block: { gap: space.sm },
   prices: { borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.md },
   level: { flex: 1, gap: 2 },

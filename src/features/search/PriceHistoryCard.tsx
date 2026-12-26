@@ -3,6 +3,7 @@ import { amountInCurrency, type DisplayCurrency } from '../../engine/priceEngine
 import { currencyToMxn, type FxRates } from '../../services/fx'
 import { formatPercent, withSign } from '../../lib/currency'
 import { HISTORY_RANGES, priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
+import { lineChart, nearestIndex } from '@kardexia/shared/pricing/chartGeometry'
 
 export function PriceHistoryCard({
   points,
@@ -102,19 +103,6 @@ function HistoryDelta({
   )
 }
 
-function smoothPath(coords: { x: number; y: number }[]): string {
-  if (coords.length === 0) return ''
-  if (coords.length === 1) return `M ${coords[0]!.x.toFixed(1)} ${coords[0]!.y.toFixed(1)}`
-  let path = `M ${coords[0]!.x.toFixed(1)} ${coords[0]!.y.toFixed(1)}`
-  for (let index = 0; index < coords.length - 1; index += 1) {
-    const current = coords[index]!
-    const next = coords[index + 1]!
-    const midX = (current.x + next.x) / 2
-    path += ` C ${midX.toFixed(1)} ${current.y.toFixed(1)}, ${midX.toFixed(1)} ${next.y.toFixed(1)}, ${next.x.toFixed(1)} ${next.y.toFixed(1)}`
-  }
-  return path
-}
-
 const CHART_HEIGHT = 188
 
 function PriceChart({
@@ -151,24 +139,12 @@ function PriceChart({
   }, [fill])
   const pad = { left: 78, right: 12, top: 16, bottom: 24 }
   const values = points.map((point) => amountInCurrency(point.mxn, currency, fx) ?? point.mxn)
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-  const span = max - min || Math.max(Math.abs(max), 1)
-  const coords = values.map((value, index) => {
-    const x = pad.left + (index / Math.max(points.length - 1, 1)) * (width - pad.left - pad.right)
-    const y = pad.top + (1 - (value - min) / span) * (height - pad.top - pad.bottom)
-    return { x, y, value, point: points[index]! }
-  })
-  const line = smoothPath(coords)
-  const area = `${line} L ${coords[coords.length - 1]!.x.toFixed(1)} ${height - pad.bottom} L ${coords[0]!.x.toFixed(1)} ${height - pad.bottom} Z`
+  const { coords, line, area, ticks } = lineChart(points, values, width, height, pad)
   const active = hover == null ? null : coords[hover]
-  const ticks = [max, (min + max) / 2, min]
   const gradientId = `portfolio-fill-${points[0]?.recordedAt ?? 'chart'}`
 
   function move(clientX: number, bounds: DOMRect) {
-    const ratio = Math.min(1, Math.max(0, (clientX - bounds.left) / bounds.width))
-    const index = Math.round(ratio * (coords.length - 1))
-    setHover(index)
+    setHover(nearestIndex((clientX - bounds.left) / bounds.width, coords.length))
   }
 
   return (
@@ -189,8 +165,7 @@ function PriceChart({
             <stop offset="100%" stopColor="#A3E635" stopOpacity="0" />
           </linearGradient>
         </defs>
-        {ticks.map((tick) => {
-          const y = pad.top + (1 - (tick - min) / span) * (height - pad.top - pad.bottom)
+        {ticks.map(({ value: tick, y }) => {
           const mxn = currencyToMxn(tick, currency, fx)
           return (
             <g key={tick}>

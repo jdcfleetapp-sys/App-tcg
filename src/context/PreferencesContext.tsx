@@ -9,9 +9,8 @@ import {
   countryFromTimeZone,
 } from '../lib/geo'
 import { safeGetItem, safeSetItem } from '../lib/storage'
-import { getFxRates, isDisplayCurrency, peekFxRates, type FxRates } from '../services/fx'
-
-const STORAGE_KEY = 'app-tcg.preferences'
+import { getFxRates, peekFxRates, type FxRates } from '../services/fx'
+import { parsePreferences, PREFERENCES_KEY as STORAGE_KEY, serializePreferences } from '@kardexia/shared/account/preferences'
 
 type Preferences = {
   cardLang: WesternLanguage
@@ -33,25 +32,17 @@ const PreferencesContext = createContext<PreferencesValue | null>(null)
 function readSavedPreferences(): { prefs: Preferences; hadCurrency: boolean } {
   const storedCountry = readStoredCountry()
   const country = storedCountry?.code ?? countryFromTimeZone()
-  try {
-    const raw = safeGetItem(STORAGE_KEY)
-    if (!raw) {
-      return {
-        prefs: { ...DEFAULTS, country, currency: currencyForCountry(country) },
-        hadCurrency: false,
-      }
-    }
-    const parsed = JSON.parse(raw) as Partial<Preferences>
+  const raw = safeGetItem(STORAGE_KEY)
+  if (!raw) {
     return {
-      prefs: {
-        cardLang: parsed.cardLang === 'EN' ? 'EN' : 'ES-LATAM',
-        currency: isDisplayCurrency(parsed.currency) ? parsed.currency : 'MXN',
-        country,
-      },
-      hadCurrency: isDisplayCurrency(parsed.currency),
+      prefs: { ...DEFAULTS, country, currency: currencyForCountry(country) },
+      hadCurrency: false,
     }
-  } catch {
-    return { prefs: { ...DEFAULTS, country }, hadCurrency: false }
+  }
+  const saved = parsePreferences(raw)
+  return {
+    prefs: { cardLang: saved.cardLang, currency: saved.currency ?? 'MXN', country },
+    hadCurrency: saved.currency != null,
   }
 }
 
@@ -61,7 +52,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [hadCurrency] = useState(initial.hadCurrency)
 
   useEffect(() => {
-    safeSetItem(STORAGE_KEY, JSON.stringify({ cardLang: prefs.cardLang, currency: prefs.currency }))
+    safeSetItem(STORAGE_KEY, serializePreferences(prefs))
   }, [prefs.cardLang, prefs.currency])
 
   useEffect(() => {

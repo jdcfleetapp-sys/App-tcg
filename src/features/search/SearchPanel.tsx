@@ -8,7 +8,6 @@ import type { CardLanguage, DisplayCurrency } from '../../engine/priceEngine'
 import {
   loadFeaturedCards,
   readPreviousExploreBatch,
-  setIdFromCard,
   writeExploreBatch,
   type FeaturedCard,
 } from '../../services/sets'
@@ -19,12 +18,13 @@ import { CardImage } from './CardImage'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
 import { lastFeatured, readFeatured, readHits, writeFeatured, writeHits } from './exploreCache'
 import type { CardPreview } from './cardPreview'
-import { collectorLabel, printedNumber } from '../../lib/collectorNumber'
+import { collectorLabel } from '../../lib/collectorNumber'
 import { rarityLabel } from '../../lib/rarity'
 import { safeGetItem, safeSetItem } from '../../lib/storage'
 import { useMediaQuery } from '../../lib/useMediaQuery'
 import { findPrintedCards, type ExploreLanguage } from './catalogSearch'
 import { loadSearchQuotes } from './searchQuotes'
+import { featuredHit, featuredNumber, featuredSetId, repriceFeatured, uniqueFeatured } from '@kardexia/shared/catalog/featured'
 
 const RECENT_KEY = 'app-tcg.recentSearches.v1'
 const SUGGEST_LIMIT = 10
@@ -35,16 +35,6 @@ type SortKey = 'destacadas' | 'precio-desc' | 'precio-asc' | 'subidas' | 'nombre
 
 function freshExploreSeed(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-}
-
-function uniqueFeatured(rows: FeaturedCard[]): FeaturedCard[] {
-  const seen = new Set<string>()
-  return rows.filter((card) => {
-    if (seen.has(card.id)) return false
-    if (!card.imageUrl?.startsWith('https://') && !card.imageFallbackUrl?.startsWith('https://')) return false
-    seen.add(card.id)
-    return true
-  })
 }
 
 function readExploreSeed(language: CardLanguage): string {
@@ -230,33 +220,10 @@ export function SearchPanel({
     const pending = featured.filter((card) => wanted.has(card.id) && !asked.has(card.id) && !quoted.includes(card.id))
     if (pending.length === 0) return
     for (const card of pending) asked.add(card.id)
-    const hits: CardHit[] = pending.map((card) => ({
-      id: card.id,
-      name: card.name,
-      nameEn: card.nameEn || card.name,
-      nameEs: card.name,
-      localId: card.localId,
-      numberLabel: card.numberLabel,
-      setId: setIdFromCard(card.id),
-      setName: card.setName,
-      setNameEs: card.setName,
-      // `loadSearchQuotes` busca el nombre en inglés: aquí puede venir en español.
-      setNameEn: null,
-      imageUrl: card.imageUrl,
-      imageFallbackUrl: card.imageFallbackUrl,
-      imageEs: card.imageUrl,
-      imageEn: card.imageFallbackUrl,
-    }))
-    const repriced = (cards: FeaturedCard[], next: Map<string, CachedQuote>) =>
-      cards.map((card) => {
-        const quote = next.get(card.id)
-        if (quote?.priceMxn == null) return card
-        const variantId = quote.variantId ?? card.variantId
-        return quote.priceMxn === card.priceMxn && variantId === card.variantId ? card : { ...card, priceMxn: quote.priceMxn, variantId }
-      })
+    const hits = pending.map(featuredHit)
     // Bajar en la lista no cancela lo pedido; otro lote o idioma sí.
     void loadSearchQuotes(hits, quoteLang, (next) => {
-      if (lot.current.key === lotKey) setFeatured((current) => repriced(current, next))
+      if (lot.current.key === lotKey) setFeatured((current) => repriceFeatured(current, next))
     }, { sheetPrices: true })
       .then((next) => {
         const entry = readFeatured(quoteLang, exploreSeed)
@@ -264,7 +231,7 @@ export function SearchPanel({
         writeFeatured({
           ...entry,
           quoted: [...new Set([...entry.quoted, ...hits.map((hit) => hit.id)])],
-          cards: repriced(entry.cards, next),
+          cards: repriceFeatured(entry.cards, next),
         })
       })
       .catch(() => {
@@ -421,21 +388,13 @@ export function SearchPanel({
     Number(exploreLang !== 'western')
   const officialTotals = useMemo(() => new Map(sets.map((set) => [set.id, set.officialCount ?? set.cardCount])), [sets])
   const exploreCards = useMemo(() => {
-    // Las cartas que vienen de la caché de precios no traen denominador.
-    const featuredNumber = (card: FeaturedCard) => {
-      const setId = setIdFromCard(card.id)
-      const total = card.id.startsWith('ja:') ? null : officialTotals.get(setId)
-      return total && !card.numberLabel.includes('/') ? printedNumber(card.localId, total, setId) : card.numberLabel
-    }
     const source: (ExploreCard & { rank: number })[] = !showingResults
       ? featured.map((card, index) => ({
           id: card.id,
           name: card.name,
           localId: card.localId,
-          numberLabel: featuredNumber(card),
-          setId: card.id.startsWith('ja:')
-            ? card.id.slice(3, Math.max(3, card.id.lastIndexOf('-'))) || undefined
-            : card.id.slice(0, Math.max(0, card.id.lastIndexOf('-'))) || undefined,
+          numberLabel: featuredNumber(card, officialTotals),
+          setId: featuredSetId(card.id),
           setName: card.setName,
           imageUrl: card.imageUrl,
           imageFallbackUrl: card.imageFallbackUrl,

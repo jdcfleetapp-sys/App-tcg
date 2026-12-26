@@ -27,6 +27,7 @@ import { NOTE_MAX, readLocalNotes } from './binderNotes'
 import { CardMenu, MoveCardDialog, RemoveCardDialog, type FolderOption } from './CardActions'
 import { PaidField, useTodayPrice } from './PaidField'
 import { parsePaid } from './paidPrice'
+import { readCardDraft } from '@kardexia/shared/collection/binderCopies'
 import { gradedNotice, progressLabel, topBinderLines, unpricedNote } from './binderPricing'
 import { previewFromLine, TopCards } from './TopCards'
 
@@ -866,44 +867,25 @@ function CardEditor({
         className="relative z-10 max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-4"
         onSubmit={(event) => {
           event.preventDefault()
-          const count = Number(quantity)
-          if (!Number.isInteger(count) || count < 1) {
-            setError('La cantidad tiene que ser un entero mayor que cero.')
-            return
-          }
-          const pricePaidMxn = parsePaid(paid)
-          if (pricePaidMxn === 'invalid') {
-            setError('Escribe un monto válido en Cuánto pagaste.')
-            return
-          }
-          if (gradingCompany && !grade.trim()) {
-            setError('Elige el grado del slab.')
-            return
-          }
-          const gradedTrim = gradedValue.trim().replace(',', '.')
-          let gradedValueMxn: number | null = null
-          if (gradingCompany && gradedTrim) {
-            const numeric = Number(gradedTrim)
-            if (!Number.isFinite(numeric) || numeric < 0) {
-              setError('El valor estimado no es válido.')
-              return
-            }
-            gradedValueMxn = numeric
-          }
-          setBusy(true)
-          setError(null)
-          void onSave({
+          const read = readCardDraft({
             language,
             condition,
             variant: resolveVariantId(variant, known?.variants ?? []),
-            quantity: count,
-            pricePaidMxn,
+            quantity,
+            paid,
             gradingCompany,
-            grade: gradingCompany ? grade.trim() : null,
-            certNumber: gradingCompany ? certNumber.trim() || null : null,
-            gradedValueMxn,
+            grade,
+            certNumber,
+            gradedValue,
             notes,
           })
+          if ('error' in read) {
+            setError(read.error)
+            return
+          }
+          setBusy(true)
+          setError(null)
+          void onSave(read.draft)
             .catch((reason: unknown) => {
               setError(reason instanceof Error ? reason.message : 'No pude guardar la carta.')
             })

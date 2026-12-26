@@ -29,6 +29,8 @@ export type ScanItem = {
   /** Las cartas de un mismo disparo, para deshacerlo completo. Solo vive en este dispositivo. */
   scanGroupId?: string
   fromPage?: boolean
+  /** `previewUrl` ya es solo la carta (recortada con su recuadro). `false`: es la foto completa. */
+  photoCropped?: boolean
   /** La persona eligió la carta: una lectura que termine después no la cambia. */
   chosen?: boolean
 }

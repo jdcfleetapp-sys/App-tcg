@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ asked: [] as string[], cached: {} as Record<string, unknown> }))
-vi.mock('../../services/priceHistory', () => ({ loadCachedQuotes: async () => new Map([['sm3-20', state.cached]]) }))
-vi.mock('../../services/fx', async (original) => ({ ...(await original<object>()), getFxRates: async () => ({ usdToMxn: 20, eurToMxn: 22 }) }))
-vi.mock('../../services/tcgdex', async (original) => ({
+vi.mock('@kardexia/shared/pricing/priceHistory', () => ({ loadCachedQuotes: async () => new Map([['sm3-20', state.cached]]) }))
+vi.mock('@kardexia/shared/pricing/fx', async (original) => ({ ...(await original<object>()), getFxRates: async () => ({ usdToMxn: 20, eurToMxn: 22 }) }))
+vi.mock('@kardexia/shared/catalog/tcgdex', async (original) => ({
   ...(await original<object>()),
   getEuropeanPrices: async () => ({ variants: [{ id: 'holofoil', tcgUsd: null, cmEur: 10 }], rarity: 'Ultra Rare' }),
 }))
-vi.mock('../../services/sets', async (original) => ({
+vi.mock('@kardexia/shared/catalog/sets', async (original) => ({
   ...(await original<object>()),
   // Como TCGCSV: solo reconoce el nombre en inglés.
   loadSetQuotes: async (_setId: string, name: string) => {

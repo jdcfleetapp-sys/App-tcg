@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, BackHandler, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Button, Notice } from '../components/ui'
+import { reviewView, savedMessage, type SavedBatch } from '../scanner/postSave'
 import { CardPicture, Chip, ProgressPill, ReviewBadge } from '../scanner/parts'
 import { pendingPill } from '../scanner/pendingScans'
 import { SaveSheet } from '../scanner/SaveSheet'
@@ -26,14 +27,13 @@ export default function ReviewScreen() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [saveOpen, setSaveOpen] = useState(false)
   const [removed, setRemoved] = useState<Removed | null>(null)
-  const [saved, setSaved] = useState('')
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const open = scan.items.find((item) => item.id === openId) ?? null
   const copies = scan.items.filter(readyToAdd).reduce((sum, item) => sum + item.quantity, 0)
   const pill = pendingPill(scan.jobs, scan.items)
   const notice = batchNotice(scan.items)
-  const empty = scan.items.length === 0 && scan.jobs.pending === 0
+  const view = reviewView({ items: scan.items, pending: scan.jobs.pending, lastSaved: scan.lastSaved })
 
   const leave = useCallback(() => {
     const exit = () => {
@@ -66,7 +66,6 @@ export default function ReviewScreen() {
   function remove(id: string) {
     const entry = removeItem(id)
     if (!entry) return
-    setSaved('')
     setRemoved(entry)
     clearTimeout(undoTimer.current)
     undoTimer.current = setTimeout(() => setRemoved(null), UNDO_MS)
@@ -91,12 +90,16 @@ export default function ReviewScreen() {
       </View>
 
       {notice ? <Text style={[type.label, styles.notice, { color: colors.textSecondary }]}>{notice}</Text> : null}
-      {saved ? (
+      {scan.lastSaved && view === 'list' ? (
         <View style={styles.notice}>
-          <Notice tone="ok">{saved}</Notice>
+          <Notice tone="ok">{`.`}</Notice>
         </View>
       ) : null}
-      {scan.notice ? <Text style={[type.label, styles.notice, { color: colors.statusDown }]}>{scan.notice}</Text> : null}
+      {scan.notice ? (
+        <View style={styles.notice}>
+          <Notice tone="info">{scan.notice}</Notice>
+        </View>
+      ) : null}
 
       <FlatList
         data={scan.items}
@@ -104,9 +107,18 @@ export default function ReviewScreen() {
         contentContainerStyle={styles.list}
         renderItem={({ item }) => <Row item={item} price={todayPrice(item, scan.fx) ?? item.priceMxn} onOpen={() => setOpenId(item.id)} onRemove={() => remove(item.id)} />}
         ListEmptyComponent={
-          empty ? (
+          view === 'saved' && scan.lastSaved ? (
+            <SavedCard
+              saved={scan.lastSaved}
+              onScanMore={() => router.back()}
+              onOpenFolder={(id) => {
+                discardBatch()
+                router.replace({ pathname: '/carpetas/[id]', params: { id } })
+              }}
+            />
+          ) : view === 'empty' ? (
             <View style={styles.empty}>
-              <Text style={[type.body, { color: colors.textSecondary, textAlign: 'center' }]}>{saved ? 'El lote quedó vacío.' : 'No hay cartas en el lote.'}</Text>
+              <Text style={[type.body, { color: colors.textSecondary, textAlign: 'center' }]}>No hay cartas en el lote.</Text>
             </View>
           ) : undefined
         }
@@ -122,6 +134,7 @@ export default function ReviewScreen() {
           </View>
         ) : null}
         <ProgressPill progress={pill.progress} batch="" />
+        {view === 'saved' ? null : (
         <View style={styles.actions}>
           <View style={styles.action}>
             <Button label="Escanear más" variant="ghost" onPress={() => router.back()} />
@@ -130,6 +143,7 @@ export default function ReviewScreen() {
             <Button label={copies > 0 ? `Guardar ${plural(copies, 'carta')}` : 'Guardar'} onPress={() => setSaveOpen(true)} disabled={copies === 0 || scan.saving} />
           </View>
         </View>
+        )}
       </View>
 
       <ScanDetail item={open} fx={scan.fx} onClose={() => setOpenId(null)} />
@@ -137,14 +151,36 @@ export default function ReviewScreen() {
         <SaveSheet
           copies={copies}
           onClose={() => setSaveOpen(false)}
-          onSaved={(count, binder) => {
+          onSaved={() => {
             setSaveOpen(false)
             setRemoved(null)
-            setSaved(`Guardé ${plural(count, 'carta')} en ${binder}.`)
           }}
         />
       ) : null}
     </SafeAreaView>
+  )
+}
+
+/** Confirmación al vaciar el lote: lo guardado, y seguir escaneando o abrir la carpeta. */
+function SavedCard({ saved, onScanMore, onOpenFolder }: { saved: SavedBatch; onScanMore: () => void; onOpenFolder: (id: string) => void }) {
+  const { colors } = useTheme()
+  return (
+    <View style={[styles.savedCard, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+      <View style={[styles.savedIcon, { backgroundColor: colors.accentBg }]}>
+        <Ionicons name="checkmark" size={26} color={colors.accentFg} />
+      </View>
+      <Text accessibilityLiveRegion="polite" style={[type.title, { color: colors.textPrimary, textAlign: 'center' }]}>
+        {savedMessage(saved)}
+      </Text>
+      <View style={[styles.actions, styles.stretch]}>
+        <View style={styles.action}>
+          <Button label="Escanear más" variant="ghost" onPress={onScanMore} />
+        </View>
+        <View style={styles.action}>
+          <Button label="Ver carpeta" onPress={() => onOpenFolder(saved.binderId)} />
+        </View>
+      </View>
+    </View>
   )
 }
 
@@ -223,6 +259,8 @@ const styles = StyleSheet.create({
   notice: { paddingBottom: space.sm, paddingHorizontal: space.lg },
   list: { flexGrow: 1, gap: space.sm, padding: space.lg },
   empty: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: space.xxl },
+  savedCard: { alignItems: 'center', alignSelf: 'stretch', borderRadius: radius.container, borderWidth: 1, gap: space.lg, marginTop: space.xl, padding: space.xl },
+  savedIcon: { alignItems: 'center', borderRadius: radius.pill, height: 52, justifyContent: 'center', width: 52 },
   row: { borderRadius: radius.container, borderWidth: 1, flexDirection: 'row', padding: space.md },
   rowMain: { flex: 1, flexDirection: 'row', gap: space.md },
   thumb: { borderRadius: 6, height: 84, width: 60 },
@@ -234,4 +272,5 @@ const styles = StyleSheet.create({
   snack: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.md },
   actions: { flexDirection: 'row', gap: space.sm },
   action: { flex: 1 },
+  stretch: { alignSelf: 'stretch' },
 })

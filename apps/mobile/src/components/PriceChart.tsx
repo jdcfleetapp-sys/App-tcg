@@ -1,0 +1,170 @@
+import { lineChart, nearestIndex } from '@kardexia/shared/pricing/chartGeometry'
+import { formatPercent, withSign } from '@kardexia/shared/pricing/currency'
+import { currencyToMxn, type FxRates } from '@kardexia/shared/pricing/fx'
+import { HISTORY_RANGES, priceChange, type HistoryRange, type PriceHistoryPoint } from '@kardexia/shared/pricing/priceChange'
+import { amountInCurrency, type DisplayCurrency } from '@kardexia/shared/pricing/priceEngine'
+import { useState } from 'react'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg'
+import { fonts, numeric, radius, space, type } from '../theme/tokens'
+import { useTheme } from '../theme/useTheme'
+
+const HEIGHT = 180
+const PAD = { left: 64, right: 10, top: 14, bottom: 22 }
+
+type Props = {
+  title: string
+  points: PriceHistoryPoint[]
+  status: 'loading' | 'ready' | 'error'
+  range: HistoryRange
+  onRange: (range: HistoryRange) => void
+  currency: DisplayCurrency
+  fx: FxRates
+  money: (mxn: number | null | undefined) => string
+  emptyNote: string
+  note?: string
+}
+
+/** Historial con los rangos 1M 3M 6M 1A. La variación sale de los mismos puntos que se dibujan. */
+export function PriceChart({ title, points, status, range, onRange, currency, fx, money, emptyNote, note }: Props) {
+  const { colors } = useTheme()
+  const change = status === 'ready' ? priceChange(points) : null
+  return (
+    <View style={[styles.card, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+      <View style={styles.head}>
+        <View style={styles.headText}>
+          <Text style={[type.label, styles.caps, { color: colors.textPrimary }]}>{title}</Text>
+          {change ? (
+            <Text style={[type.label, numeric, { color: change.deltaMxn > 0 ? colors.statusUp : change.deltaMxn < 0 ? colors.statusDown : colors.textSecondary }]}>
+              {`${withSign(change.deltaMxn, (mxn) => money(mxn))} · ${formatPercent(change.deltaPct)}`}
+            </Text>
+          ) : null}
+        </View>
+        <View accessibilityRole="radiogroup" style={[styles.ranges, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSubtle }]}>
+          {HISTORY_RANGES.map((item) => {
+            const active = item.id === range
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: active }}
+                onPress={() => onRange(item.id)}
+                hitSlop={4}
+                style={[styles.range, active ? { backgroundColor: colors.accentBg } : null]}
+              >
+                <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary, fontFamily: active ? fonts.bold : fonts.medium }]}>{item.id}</Text>
+              </Pressable>
+            )
+          })}
+        </View>
+      </View>
+      {status === 'loading' ? (
+        <View style={[styles.empty, { backgroundColor: colors.bgSubtle }]}>
+          <ActivityIndicator color={colors.accentText} />
+        </View>
+      ) : status === 'error' ? (
+        <Text style={[type.body, { color: colors.textSecondary }]}>No pude leer el historial.</Text>
+      ) : points.length < 2 ? (
+        <View style={[styles.empty, styles.dashed, { borderColor: colors.borderSubtle }]}>
+          <Text style={[type.label, { color: colors.textSecondary, textAlign: 'center' }]}>{emptyNote}</Text>
+        </View>
+      ) : (
+        <Chart points={points} currency={currency} fx={fx} money={money} />
+      )}
+      {status === 'ready' && note ? <Text style={[type.caption, { color: colors.textSecondary }]}>{note}</Text> : null}
+    </View>
+  )
+}
+
+function Chart({ points, currency, fx, money }: { points: PriceHistoryPoint[]; currency: DisplayCurrency; fx: FxRates; money: (mxn: number | null | undefined) => string }) {
+  const { colors } = useTheme()
+  const [width, setWidth] = useState(320)
+  const [hover, setHover] = useState<number | null>(null)
+  const values = points.map((point) => amountInCurrency(point.mxn, currency, fx) ?? point.mxn)
+  const { coords, line, area, ticks } = lineChart(points, values, width, HEIGHT, PAD)
+  const active = hover == null ? null : coords[hover]
+
+  function scrub(x: number) {
+    setHover(nearestIndex((x - PAD.left) / Math.max(1, width - PAD.left - PAD.right), coords.length))
+  }
+
+  return (
+    <View
+      onLayout={(event: LayoutChangeEvent) => setWidth(Math.max(240, Math.round(event.nativeEvent.layout.width)))}
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      onResponderGrant={(event) => scrub(event.nativeEvent.locationX)}
+      onResponderMove={(event) => scrub(event.nativeEvent.locationX)}
+      onResponderRelease={() => setHover(null)}
+      onResponderTerminate={() => setHover(null)}
+      accessibilityLabel="Gráfica de precio"
+    >
+      <Svg width={width} height={HEIGHT}>
+        <Defs>
+          <LinearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1">
+            <Stop offset="0" stopColor={colors.accentText} stopOpacity={0.3} />
+            <Stop offset="1" stopColor={colors.accentText} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        {ticks.map((tick) => (
+          <Line key={tick.y} x1={PAD.left} x2={width - PAD.right} y1={tick.y} y2={tick.y} stroke={colors.borderSubtle} strokeDasharray="3 5" />
+        ))}
+        {ticks.map((tick) => (
+          <SvgText key={`t${tick.y}`} x={PAD.left - 6} y={tick.y + 3} fontSize={9} fill={colors.textSecondary} textAnchor="end" fontFamily={fonts.medium}>
+            {money(currencyToMxn(tick.value, currency, fx))}
+          </SvgText>
+        ))}
+        <Path d={area} fill="url(#chartFill)" />
+        <Path d={line} fill="none" stroke={colors.accentText} strokeWidth={2.2} strokeLinejoin="round" strokeLinecap="round" />
+        <SvgText x={coords[0]!.x} y={HEIGHT - 6} fontSize={10} fill={colors.textSecondary} fontFamily={fonts.medium}>
+          {shortDate(points[0]!.recordedAt)}
+        </SvgText>
+        <SvgText x={coords[coords.length - 1]!.x} y={HEIGHT - 6} fontSize={10} fill={colors.textSecondary} textAnchor="end" fontFamily={fonts.medium}>
+          {shortDate(points[points.length - 1]!.recordedAt)}
+        </SvgText>
+        {active ? (
+          <>
+            <Line x1={active.x} x2={active.x} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke={colors.borderSubtle} strokeDasharray="3 3" />
+            <Circle cx={active.x} cy={active.y} r={4} fill={colors.accentText} />
+          </>
+        ) : null}
+      </Svg>
+      {active ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.tip,
+            { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle, left: Math.min(width - 120, Math.max(0, active.x - 60)) },
+          ]}
+        >
+          <Text style={[type.caption, { color: colors.textSecondary }]}>{fullDate(active.point.recordedAt)}</Text>
+          <Text style={[type.label, numeric, { color: colors.textPrimary }]}>{money(active.point.mxn)}</Text>
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+function shortDate(value: string): string {
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(date)
+}
+
+function fullDate(value: string): string {
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: radius.container, borderWidth: 1, gap: space.md, padding: space.lg },
+  head: { alignItems: 'flex-start', flexDirection: 'row', gap: space.sm, justifyContent: 'space-between' },
+  headText: { flex: 1, gap: 2, minWidth: 0 },
+  caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
+  ranges: { borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', padding: 2 },
+  range: { alignItems: 'center', borderRadius: radius.pill, justifyContent: 'center', minHeight: 30, minWidth: 34, paddingHorizontal: space.sm },
+  empty: { alignItems: 'center', borderRadius: radius.card, height: HEIGHT, justifyContent: 'center', padding: space.lg },
+  dashed: { borderStyle: 'dashed', borderWidth: 1 },
+  tip: { borderRadius: 8, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 4, position: 'absolute', top: 0, width: 120 },
+})

@@ -13,6 +13,8 @@ import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { useEffect, useState } from 'react'
 import { AuthProvider, useAuth } from '../auth/AuthProvider'
+import { clearBinders, refreshBinders } from '../collection/binderStore'
+import { loadPreferences } from '../prefs/preferences'
 import { startScanSession } from '../scanner/scanSession'
 import { useTheme } from '../theme/useTheme'
 
@@ -22,6 +24,12 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 function RootStack() {
   const { scheme, colors } = useTheme()
   const { session } = useAuth()
+  const userId = session?.user.id ?? null
+
+  useEffect(() => {
+    if (userId) void refreshBinders()
+    else clearBinders()
+  }, [userId])
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.bgBase).catch(() => undefined)
@@ -33,6 +41,9 @@ function RootStack() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bgBase } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="revisar" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="carta/[id]" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="expansiones/[id]" />
+        <Stack.Screen name="carpetas/[id]" />
         {/* Con sesión abierta, la pantalla de acceso regresa a las pestañas. */}
         <Stack.Protected guard={!session} redirectTo="(tabs)">
           <Stack.Screen name="acceso" options={{ presentation: 'modal' }} />
@@ -57,6 +68,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     void hydrateStorage().then(() => {
+      loadPreferences()
       startScanSession()
       setStorageReady(true)
     })

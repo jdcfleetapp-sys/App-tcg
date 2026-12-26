@@ -4,6 +4,7 @@ import {
   CARD_MAX_CHARS,
   CARD_QUALITY,
   cardPlan,
+  CROP_LONG_SIDE,
   DECODE_LONG_SIDE,
   fitLongSide,
   PAGE_ATTEMPTS,
@@ -12,7 +13,8 @@ import {
   sizeLabel,
 } from './imagePlan'
 
-export type CardShot = { cardBase64: string; cornerBase64: string; photoUri: string }
+/** `photoUri` es la foto completa, reducida para verla; `card` es lo que se manda a leer. */
+export type CardShot = { cardBase64: string; cornerBase64: string; photoUri: string; card: ImageRef }
 export type PageShot = { pageBase64: string; size: string; photoUri: string; image: ImageRef }
 
 /**
@@ -31,12 +33,26 @@ export async function prepareCard(uri: string): Promise<CardShot> {
   const plan = cardPlan(photo)
   const card = await ImageManipulator.manipulate(photo).crop(plan.crop).resize(plan.card).renderAsync()
   const corner = await ImageManipulator.manipulate(card).crop(plan.corner.crop).resize(plan.corner.size).renderAsync()
-  const [cardFile, cornerFile] = await Promise.all([
+  const full = await ImageManipulator.manipulate(photo).resize(fitLongSide(photo, CROP_LONG_SIDE)).renderAsync()
+  const [cardFile, cornerFile, fullFile] = await Promise.all([
     card.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY, base64: true }),
     corner.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY, base64: true }),
+    full.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY }),
   ])
   if (!cardFile.base64 || (cardFile.base64.length > CARD_MAX_CHARS)) throw new Error('La foto pesa demasiado. Inténtalo otra vez.')
-  return { cardBase64: cardFile.base64, cornerBase64: cornerFile.base64 ?? '', photoUri: cardFile.uri }
+  return { cardBase64: cardFile.base64, cornerBase64: cornerFile.base64 ?? '', photoUri: fullFile.uri, card }
+}
+
+/** `1 carta`: la carta según el recuadro de `scan-card` sobre la imagen enviada. Null si no vino o no sirve. */
+export async function cropShotCard(shot: CardShot, box: unknown): Promise<string | null> {
+  const plan = pageCardCrop(box, shot.card)
+  if (!plan) return null
+  try {
+    const card = await ImageManipulator.manipulate(shot.card).crop(plan.crop).resize(plan.size).renderAsync()
+    return (await card.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY })).uri
+  } catch {
+    return null
+  }
 }
 
 export async function preparePage(uri: string): Promise<PageShot> {
@@ -53,13 +69,13 @@ export async function preparePage(uri: string): Promise<PageShot> {
 }
 
 /** La carta dentro de la página según su `box`. Sin `box` útil queda la foto completa. */
-export async function cropPageCard(page: PageShot, box: unknown): Promise<string> {
+export async function cropPageCard(page: PageShot, box: unknown): Promise<{ uri: string; cropped: boolean }> {
   const plan = pageCardCrop(box, page.image)
-  if (!plan) return page.photoUri
+  if (!plan) return { uri: page.photoUri, cropped: false }
   try {
     const card = await ImageManipulator.manipulate(page.image).crop(plan.crop).resize(plan.size).renderAsync()
-    return (await card.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY })).uri
+    return { uri: (await card.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY })).uri, cropped: true }
   } catch {
-    return page.photoUri
+    return { uri: page.photoUri, cropped: false }
   }
 }

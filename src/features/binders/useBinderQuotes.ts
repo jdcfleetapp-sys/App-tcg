@@ -1,23 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getFxRates, type FxRates } from '../../services/fx'
 import type { CardVariantPrice } from '../../services/cardVariants'
-import { requestPriceRefresh } from '../../services/refreshPrices'
 import { type BinderCardRow, type CachePrice } from '../../services/binders'
 import { loadPortfolioSeries } from '../../services/priceHistory'
 import type { PortfolioSeries } from '../../lib/priceChange'
+import { loadBinderQuotes, portfolioKey } from '@kardexia/shared/collection/binderQuotes'
 import type { CatalogIdentity } from './binderCatalog'
-import {
-  FALLBACK_FX,
-  isStalePrice,
-  loadBinderQuoteState,
-  needsPrice,
-  priceBinderCards,
-  refreshMissingBinderPrices,
-  sumBinderLines,
-  type BinderQuoteState,
-  type BinderTotals,
-  type PricedBinderLine,
-} from './binderPricing'
+import { FALLBACK_FX, priceBinderCards, sumBinderLines, type BinderTotals, type PricedBinderLine } from './binderPricing'
 
 export type { BinderTotals, PricedBinderLine }
 
@@ -64,28 +53,26 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
     setError(null)
 
     void (async () => {
+      let first = true
       try {
-        const state = await loadBinderQuoteState(cardIds)
-        if (!active) return
-        setCache(state.cache)
-        setIdentities(state.identities)
-        setVariants(state.variants)
-        setFx(state.fx)
-        loadedRef.current = new Set(cardIds)
-        setLoading(false)
-        requestPriceRefresh(cardIds.filter((id) => isStalePrice(state.cache.get(id))))
-
-        const missing = cardsRef.current.some((card) =>
-          needsPrice(card, state.cache.get(card.card_id), state.variants.get(card.card_id) ?? []),
+        await loadBinderQuotes(
+          cardIds,
+          () => cardsRef.current,
+          {
+            onState: (state) => {
+              setCache(state.cache)
+              setVariants(state.variants)
+              if (!first) return
+              first = false
+              setIdentities(state.identities)
+              setFx(state.fx)
+              loadedRef.current = new Set(cardIds)
+              setLoading(false)
+            },
+            onRefreshing: setRefreshing,
+          },
+          () => active,
         )
-        if (!missing) return
-
-        setRefreshing(true)
-        await refreshMissingBinderPrices(cardsRef.current, state, (next: BinderQuoteState) => {
-          if (!active) return
-          setCache(next.cache)
-          setVariants(next.variants)
-        })
       } catch (reason: unknown) {
         if (!active) return
         setLoading(false)
@@ -111,7 +98,7 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
 export function useBinderHistory(lines: PricedBinderLine[]) {
   const [series, setSeries] = useState<PortfolioSeries[] | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const key = lines.map((line) => `${line.cardId}:${line.variant}:${line.language}:${line.quantity}`).join('|')
+  const key = portfolioKey(lines)
 
   useEffect(() => {
     let active = true

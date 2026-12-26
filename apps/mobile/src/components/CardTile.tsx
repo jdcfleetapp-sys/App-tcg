@@ -1,0 +1,126 @@
+import type { CardImageSource } from '@kardexia/shared/catalog/cardImages'
+import { variantLabel } from '@kardexia/shared/pricing/cardVariants'
+import { stackForCard } from '@kardexia/shared/collection/binderCopies'
+import type { PriceChange } from '@kardexia/shared/pricing/priceChange'
+import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
+import { router } from 'expo-router'
+import { memo, useState } from 'react'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { useAuth } from '../auth/AuthProvider'
+import { addCopy, changeQuantity, useBinders } from '../collection/binderStore'
+import { numeric, radius, space, type } from '../theme/tokens'
+import { useTheme } from '../theme/useTheme'
+import { AddButton, CardArt, DeltaChip, QuantityPill } from './kit'
+
+export type TileCard = CardImageSource & {
+  id: string
+  name: string
+  numberLabel: string
+  setName: string
+  priceMxn: number | null
+  variantId?: string | null
+  pricePending?: boolean
+}
+
+type Props = {
+  card: TileCard
+  language: CardLanguage
+  delta?: PriceChange
+  money: (mxn: number | null | undefined) => string
+  /** Copias que ya tienes, p. ej. en el detalle de una expansión. */
+  owned?: number
+  onPress: () => void
+}
+
+/** Tarjeta de la cuadrícula: el precio es el Mercado (100 %) de la variante cotizada. */
+export const CardTile = memo(function CardTile({ card, language, delta, money, owned, onPress }: Props) {
+  const { colors } = useTheme()
+  const variant = card.variantId ?? 'normal'
+  return (
+    <View style={[styles.tile, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${card.name}, ${card.numberLabel}`} onPress={onPress} style={({ pressed }) => [styles.press, pressed ? { opacity: 0.85 } : null]}>
+        <CardArt card={card} language={language} label={card.name} style={styles.art} />
+        <View style={styles.text}>
+          <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={1}>
+            {card.name}
+          </Text>
+          <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+            {[card.numberLabel, card.setName].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+      </Pressable>
+      <View style={styles.foot}>
+        <View style={styles.price}>
+          <Text style={[type.body, numeric, { color: colors.textPrimary, fontSize: 15 }]} numberOfLines={1}>
+            {card.pricePending ? '…' : money(card.priceMxn)}
+          </Text>
+          {card.priceMxn != null && variant !== 'normal' ? (
+            <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+              {variantLabel(variant)}
+            </Text>
+          ) : null}
+          <DeltaChip delta={delta} />
+          {owned ? <Text style={[type.caption, { color: colors.accentText }]}>{`Tienes ${owned}`}</Text> : null}
+        </View>
+        <QuickCopy cardId={card.id} name={card.name} language={language} variant={variant} />
+      </View>
+    </View>
+  )
+})
+
+/** `+` o `- 1 +` sobre la carpeta activa. Solo cuenta y cambia copias sin gradear. */
+export function QuickCopy({ cardId, name, language, variant }: { cardId: string; name: string; language: CardLanguage; variant: string }) {
+  const { session } = useAuth()
+  const { cards } = useBinders()
+  const { colors } = useTheme()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const stack = session ? stackForCard(cards, cardId, variant) : null
+
+  async function run(task: () => Promise<unknown>) {
+    setPending(true)
+    setError(null)
+    try {
+      await task()
+    } catch (reason) {
+      setError(reason instanceof Error && reason.message ? reason.message : 'No pude actualizar la carpeta.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <View style={styles.quick}>
+      {stack ? (
+        <QuantityPill quantity={stack.quantity} pending={pending} onChange={(next) => void run(() => changeQuantity(stack.id, next))} />
+      ) : (
+        <AddButton
+          pending={pending}
+          label={session ? `Agregar ${name} a la carpeta activa` : 'Iniciar sesión'}
+          onPress={() => {
+            if (!session) {
+              router.push('/acceso')
+              return
+            }
+            void run(() => addCopy({ cardId, language, condition: 'NM', variant }))
+          }}
+        />
+      )}
+      {error ? (
+        <Text style={[type.caption, { color: colors.statusDown, maxWidth: 120, textAlign: 'right' }]} numberOfLines={2}>
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  tile: { borderRadius: radius.card, borderWidth: 1, flex: 1, overflow: 'hidden' },
+  press: { gap: space.sm, padding: space.sm },
+  art: { aspectRatio: 0.716, borderRadius: 8, width: '100%' },
+  text: { gap: 2 },
+  foot: { alignItems: 'flex-end', flexDirection: 'row', gap: space.xs, justifyContent: 'space-between', paddingBottom: space.sm, paddingHorizontal: space.sm },
+  price: { flex: 1, gap: 3, minWidth: 0 },
+  quick: { alignItems: 'flex-end', gap: 4 },
+})

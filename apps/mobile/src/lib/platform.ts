@@ -5,7 +5,7 @@ import { createMemoryStore } from './memoryStore'
 import { supabase } from './supabase'
 
 const PREFIX = 'kx:'
-const WEB_ORIGIN = 'https://kardexia.app'
+export const WEB_ORIGIN = 'https://kardexia.app'
 
 const persistent = createMemoryStore((key, value) => {
   const stored = PREFIX + key

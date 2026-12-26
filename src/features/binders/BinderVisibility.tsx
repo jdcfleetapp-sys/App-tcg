@@ -5,9 +5,9 @@ import { changeBinderVisibility } from '../../context/activeBinder'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { useDismiss } from '../../lib/useDismiss'
 import { binderShareUrl, type BinderRow } from '../../services/binders'
+import { PUBLIC_BINDER_NOTE, visibilityNote } from '@kardexia/shared/collection/binderShare'
 
-export const PUBLIC_BINDER_NOTE =
-  'Quien tenga el enlace ve las cartas y su valor de mercado, nunca lo que pagaste ni el número de certificado.'
+export { PUBLIC_BINDER_NOTE }
 
 /** Privada o pública, dentro de la carpeta. Hacerla pública pasa antes por `ShareBinderDialog`. */
 export function BinderVisibility({ binder, onShare }: { binder: BinderRow; onShare: () => void }) {
@@ -73,7 +73,7 @@ export function BinderVisibility({ binder, onShare }: { binder: BinderRow; onSha
             noteOpen ? 'block' : 'hidden group-hover:block'
           }`}
         >
-          {binder.is_public ? PUBLIC_BINDER_NOTE : `Solo tú ves esta carpeta. Si la haces pública: ${PUBLIC_BINDER_NOTE.charAt(0).toLowerCase()}${PUBLIC_BINDER_NOTE.slice(1)}`}
+          {visibilityNote(binder.is_public)}
         </span>
       </span>
       {binder.is_public ? (

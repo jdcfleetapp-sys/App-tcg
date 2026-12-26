@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const source = vi.hoisted(() => ({ cache: new Map<string, unknown>(), asked: [] as string[] }))
-vi.mock('../../services/binders', async (original) => ({ ...(await original<object>()), loadPriceCache: async () => source.cache }))
-vi.mock('../../services/tcgdex', async (original) => ({
+vi.mock('@kardexia/shared/collection/binders', async (original) => ({ ...(await original<object>()), loadPriceCache: async () => source.cache }))
+vi.mock('@kardexia/shared/catalog/tcgdex', async (original) => ({
   ...(await original<object>()),
   getEuropeanPrices: async (id: string) => {
     source.asked.push(id)

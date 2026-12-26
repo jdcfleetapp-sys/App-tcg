@@ -15,7 +15,8 @@ import { createScanJobs, NO_JOBS, type ScanJobsView } from '@kardexia/shared/sca
 import { activeScanMode, savedScanMode, saveScanMode, type ScanMode } from '@kardexia/shared/scanner/scanMode'
 import { CARD_COOLDOWN_MS, createShutter, MAX_PENDING_PAGES, PAGE_COOLDOWN_MS } from '@kardexia/shared/scanner/shutter'
 import { plural } from '@kardexia/shared/text/plural'
-import { cropPageCard, type CardShot, type PageShot } from './imagePrep'
+import { cropPageCard, cropShotCard, type CardShot, type PageShot } from './imagePrep'
+import { SHOT_TAKEN, type SavedBatch } from './postSave'
 import { friendlyError } from './scanErrors'
 import { readRemaining, saveRemaining } from './scanQuota'
 
@@ -38,6 +39,8 @@ export type ScanSessionState = {
   /** El modo guardado en este teléfono. El que se usa sale de `activeScanMode` con el plan. */
   mode: ScanMode
   saving: boolean
+  /** Lo último que se guardó; se borra con la siguiente foto. */
+  lastSaved: SavedBatch | null
 }
 
 let state: ScanSessionState = {
@@ -50,6 +53,7 @@ let state: ScanSessionState = {
   fx: peekFxRates(),
   mode: 'card',
   saving: false,
+  lastSaved: null,
 }
 const listeners = new Set<() => void>()
 
@@ -149,7 +153,8 @@ async function readCardJob(id: string, capture: () => Promise<CardShot>) {
   try {
     shot = await shutter.shoot(CARD_COOLDOWN_MS, async () => {
       const taken = await capture()
-      setItems((items) => [...items, { ...blankItem(id, taken.photoUri, DEFAULT_LANGUAGE), scanGroupId: id }])
+      commit(SHOT_TAKEN)
+      setItems((items) => [...items, { ...blankItem(id, taken.photoUri, DEFAULT_LANGUAGE), scanGroupId: id, photoCropped: false }])
       return taken
     })
   } catch (error) {
@@ -158,9 +163,11 @@ async function readCardJob(id: string, capture: () => Promise<CardShot>) {
   }
   if (!shot) return
   try {
-    const { read, cardsVisible } = await scanCard(shot.cardBase64, shot.cornerBase64)
+    const { read, cardsVisible, box } = await scanCard(shot.cardBase64, shot.cornerBase64)
     if (cardsVisible >= 2) commit({ notice: 'Se ven varias cartas en la foto. Para leerlas todas usa Página.' })
     showRemaining(read)
+    const cropped = await cropShotCard(shot, box)
+    if (cropped) patchItem(id, { previewUrl: cropped, photoCropped: true })
     await resolveRead(id, read)
   } catch (error) {
     if (error instanceof ScanQuotaError) {
@@ -222,8 +229,8 @@ async function readPageJob(pageId: string, capture: () => Promise<PageShot>) {
   const group = { scanGroupId: pageId, fromPage: true }
   try {
     const shot = await shutter.shoot(PAGE_COOLDOWN_MS, async () => {
-      commit({ notice: '' })
       const taken = await capture()
+      commit(SHOT_TAKEN)
       setItems((items) => [...items, { ...blankItem(pageId, taken.photoUri, DEFAULT_LANGUAGE), ...group }])
       return taken
     })
@@ -237,7 +244,7 @@ async function readPageJob(pageId: string, capture: () => Promise<PageShot>) {
       result.cards.map(async (card, index) => {
         const read = reads[index]!
         const photo = await cropPageCard(shot, card.box)
-        return { read, item: { ...blankItem(newItemId(), photo, DEFAULT_LANGUAGE), ...group, read } }
+        return { read, item: { ...blankItem(newItemId(), photo.uri, DEFAULT_LANGUAGE), ...group, read, photoCropped: photo.cropped } }
       }),
     )
     if (!has(pageId)) return
@@ -324,14 +331,15 @@ export function restoreItem({ item, index }: Removed) {
 export function discardBatch() {
   for (const item of state.items) jobs.dismiss(item.id)
   for (const id of state.items.map((item) => item.scanGroupId).filter((id): id is string => Boolean(id))) jobs.dismiss(id)
-  commit({ items: [], notice: '' })
+  commit({ items: [], notice: '', lastSaved: null })
 }
 
 /**
  * Guarda las cartas listas en esa carpeta, una por una, y las saca del lote al guardarse. Si una falla se
  * detiene ahí: al reintentar solo quedan las que faltan. Devuelve cuántas copias se guardaron.
  */
-export async function saveBatchTo(binderId: string): Promise<number> {
+export async function saveBatchTo(binder: { id: string; name: string }): Promise<number> {
+  const binderId = binder.id
   const batch = state.items.filter(readyToAdd)
   if (!batch.length || state.saving) return 0
   const wrong = batch.find((item) => paidOf(item, state.fx) === 'invalid')
@@ -359,7 +367,9 @@ export async function saveBatchTo(binderId: string): Promise<number> {
         dropItem(item.id)
       },
     )
-    return saved.reduce((sum, item) => sum + item.quantity, 0)
+    const copies = saved.reduce((sum, item) => sum + item.quantity, 0)
+    if (copies > 0) commit({ lastSaved: { copies, binderId, binderName: binder.name } })
+    return copies
   } catch (error) {
     const reason = friendlyError(error, 'No pude guardar el lote.')
     const copies = saved.reduce((sum, item) => sum + item.quantity, 0)

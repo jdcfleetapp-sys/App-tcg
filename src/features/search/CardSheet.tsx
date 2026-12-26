@@ -17,9 +17,8 @@ import {
 } from '../../context/activeBinder'
 import { usePreferences } from '../../context/PreferencesContext'
 import { DISPLAY_CURRENCIES } from '../../services/fx'
-import { GRADING_COMPANIES, gradesFor, sameSlab, type GradingCompany } from '../../lib/grading'
+import { GRADING_COMPANIES, gradesFor, type GradingCompany } from '../../lib/grading'
 import {
-  calculateCardPrices,
   formatDisplayAmount,
   type CardCondition,
   type CardLanguage,
@@ -32,9 +31,8 @@ import { getCardMarketSummary, type MarketSummary } from '../../services/market'
 import { loadGradedPrice, type GradedPriceResult } from '../../services/gradedPrices'
 import { loadCardPriceHistory } from '../../services/priceHistory'
 import { formatPercent } from '../../lib/currency'
-import { cardHistoryView, priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
+import { priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
-import { readableJapaneseCardName } from '../../data/pokemonNamesJa'
 import { readableJapaneseSetName } from '../../data/japaneseSetNames'
 import { hasSpanishCard, setIdFromCard } from '../../services/sets'
 import { expansionSetPath } from '../sets/expansionRoute'
@@ -45,53 +43,22 @@ import { AddToBinderDialog } from '../binders'
 import { useMarketIntent } from '../market'
 import { useTrade } from '../trade'
 import { cardAssetUrl } from './cardAssets'
-import { formatCardEffectText } from './formatCardEffectText'
+import { energyTypes, formatCardEffectText } from './formatCardEffectText'
+import {
+  cardImageForLanguage,
+  gradedEmptyText,
+  gradedSourceText,
+  setCaption,
+  sheetHistory,
+  sheetQuote,
+  sheetStack,
+  sheetTitle,
+  sheetVariant,
+} from '@kardexia/shared/catalog/cardSheet'
 import type { CardPreview } from './cardPreview'
 import { PriceHistoryCard } from './PriceHistoryCard'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
-
-function cardImageForLanguage(
-  detail: { imageUrl: string | null; imageFallbackUrl: string | null },
-  language: CardLanguage,
-): { src: string; fallback: string | null } {
-  const primary = detail.imageUrl
-  const alternate = detail.imageFallbackUrl
-  const spanish = primary?.includes('/es/') ? primary : alternate?.includes('/es/') ? alternate : null
-  const english =
-    (primary?.includes('/en/') ? primary : null) ??
-    (alternate?.includes('/en/') ? alternate : null) ??
-    (spanish ? spanish.replace(/\/es\//, '/en/') : primary)
-  if (language === 'JP') {
-    const japanese =
-      (primary?.includes('/ja/') ? primary : null) ??
-      (alternate?.includes('/ja/') ? alternate : null) ??
-      primary
-    return { src: japanese ?? '', fallback: alternate && alternate !== japanese ? alternate : null }
-  }
-  if (language === 'EN') return { src: english ?? primary ?? '', fallback: null }
-  return {
-    src: spanish ?? english ?? primary ?? '',
-    fallback: spanish && english && spanish !== english ? english : null,
-  }
-}
-
-function fold(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-}
-
-function setCaption(language: CardLanguage, detail: CardDetail): { primary: string; secondary: string | null } {
-  const es = detail.setNameEs?.trim() || ''
-  const en = detail.setNameEn?.trim() || ''
-  if (language === 'JP') {
-    const setId = setIdFromCard(detail.id)
-    return { primary: readableJapaneseSetName(setId, detail.setNameEn || detail.setName || en || es), secondary: null }
-  }
-  const primary = language === 'ES-LATAM' ? es || en || detail.setName : en || es || detail.setName
-  const other = language === 'ES-LATAM' ? en : es
-  const secondary = other && fold(other) !== fold(primary) ? other : null
-  return { primary, secondary }
-}
 
 function openExpansions() {
   if (window.location.pathname !== '/expansiones') {
@@ -327,35 +294,14 @@ export function CardSheet({
     }
   }, [detail, gradingCompany, grade, signedIn])
 
-  const selected =
-    detail?.variants.find((item) => item.id === variantId) ?? preferredVariant(detail?.variants ?? [])
+  const selected = sheetVariant(detail, variantId)
   const activeVariant = selected?.id ?? variantId
-  // Con variantes conocidas nunca se usa el precio suelto de la carta: es el de la base.
-  const selectedUsd = selected ? selected.tcgUsd : (detail?.tcgUsd ?? null)
-  const selectedCm = selected ? selected.cmEur : (detail?.cmEur ?? null)
-  const marketUsd = detail?.priceSource === 'tcgcsv' ? selectedUsd : null
   const money = (mxn: number | null | undefined) => formatDisplayAmount(mxn, prefs.currency, fx)
   function quoteFor(quoteLanguage: CardLanguage, quoteCondition = condition): PriceQuote | null {
-    if (!detail) return null
-    return calculateCardPrices({
-      tcgUsd: selectedUsd,
-      marketUsd,
-      cmEur: selectedCm,
-      usdToMxn: fx.usdToMxn,
-      eurToMxn: fx.eurToMxn,
-      rarity: detail.rarity,
-      condition: quoteCondition,
-      language: quoteLanguage,
-    })
+    return sheetQuote(detail, variantId, { fx, condition: quoteCondition, language: quoteLanguage })
   }
   const quote = quoteFor(language)
-  const title = detail
-    ? language === 'JP'
-      ? readableJapaneseCardName(detail.nameJa || detail.nameEn || detail.nameEs || 'Carta', detail.nameEn)
-      : language === 'ES-LATAM'
-        ? detail.nameEs || detail.nameEn || 'Carta'
-        : detail.nameEn || detail.nameEs || 'Carta'
-    : preview?.name || 'Carta'
+  const title = sheetTitle(detail, language, preview?.name)
   const japaneseSubtitle =
     language === 'JP'
       ? (detail?.nameJa || (preview?.name && /[\u3040-\u30ff\u3400-\u9fff]/.test(preview.name) ? preview.name : null))
@@ -383,23 +329,18 @@ export function CardSheet({
     : (preview?.priceMxn ?? null)
   // El historial es de cartas NM: con otra condición se lleva a la misma escala antes de compararlo con el precio de hoy.
   const nmMxn = condition === 'NM' || !detail ? null : quoteFor(language, 'NM')?.intercambio
-  const conditionShare = nmMxn && headlineMxn != null ? headlineMxn / nmMxn : 1
-  const historyView = cardHistoryView(
-    (historyPoints ?? []).map((point) => ({ ...point, mxn: point.mxn * conditionShare })),
-    range,
-    headlineMxn,
-  )
+  const historyView = sheetHistory(historyPoints ?? [], range, headlineMxn, nmMxn)
   const change = historyStatus === 'ready' ? priceChange(historyView) : null
   const setId = setIdFromCard(detail?.id || preview?.id || cardId)
-  const stack =
-    binder.cards.find(
-      (card) =>
-        card.card_id === cardId &&
-        card.language === language &&
-        card.condition === condition &&
-        resolveVariantId(card.variant, detail?.variants ?? []) === activeVariant &&
-        sameSlab(card, { gradingCompany, grade }),
-    ) ?? null
+  const stack = sheetStack(binder.cards, {
+    cardId,
+    language,
+    condition,
+    variant: activeVariant,
+    variants: detail?.variants ?? [],
+    gradingCompany,
+    grade,
+  })
 
   async function toggleWatch() {
     if (!session?.user.id) {
@@ -838,16 +779,12 @@ export function CardSheet({
                     {money(gradedQuote.medianUsd * fx.usdToMxn)}
                   </p>
                   <p className="mt-1 text-xs text-muted tabular-nums">
-                    {language === 'ES-LATAM'
-                      ? `Ref. ventas eBay (EN · ${gradedQuote.sampleCount} ${gradedQuote.sampleCount === 1 ? 'venta' : 'ventas'})`
-                      : `Ref. ventas eBay (${gradedQuote.sampleCount} ${gradedQuote.sampleCount === 1 ? 'venta' : 'ventas'})`}
+                    {gradedSourceText(gradedQuote.sampleCount, language)}
                   </p>
                 </div>
               ) : (
                 <p className="mt-3 text-xs text-muted">
-                  {gradedQuote?.reason === 'daily_limit'
-                    ? 'Llegaste al límite de consultas de hoy. Mañana puedes buscar más grados.'
-                    : 'Sin referencia automática para este grado. Puedes registrarla en tu carpeta.'}
+                  {gradedEmptyText(gradedQuote)}
                 </p>
               )
             ) : null}
@@ -1022,7 +959,7 @@ function Bone({ className }: { className?: string }) {
 function CardPlaySection({ play, language }: { play: CardPlay; language: CardLanguage }) {
   const facts = [
     play.hp ? { label: 'PS', value: String(play.hp) } : null,
-    play.types.length ? { label: 'Tipo', value: play.types.join(', ') } : null,
+    play.types.length ? { label: 'Tipo', value: energyTypes(play.types, language).join(', ') } : null,
     play.stage ? { label: 'Etapa', value: play.stage } : null,
     play.category ? { label: 'Categoría', value: play.category } : null,
     play.evolveFrom ? { label: 'Evoluciona de', value: play.evolveFrom } : null,

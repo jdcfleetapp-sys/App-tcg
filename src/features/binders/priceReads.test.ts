@@ -30,8 +30,8 @@ vi.mock('../../lib/supabase', () => {
   }
   return { supabase: { from: query } }
 })
-vi.mock('../../services/refreshPrices', () => ({ requestPriceRefresh: vi.fn() }))
-vi.mock('../../services/sets', async (original) => ({
+vi.mock('@kardexia/shared/pricing/refreshPrices', () => ({ requestPriceRefresh: vi.fn() }))
+vi.mock('@kardexia/shared/catalog/sets', async (original) => ({
   ...(await original<typeof import('../../services/sets')>()),
   listSetSeries: async () => [],
   loadSetQuotes: async () => [],

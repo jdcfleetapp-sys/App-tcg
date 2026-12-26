@@ -63,7 +63,7 @@ npx expo start --clear    # si cambiaste .env, metro.config.js o packages/shared
 # Móvil
 cd D:\app-tcg\apps\mobile
 npm run typecheck         # tsc --noEmit (incluye packages/shared) y las pruebas con tsconfig.test.json
-npm test                  # node --test: recortes, cola de fotos, día de México, almacenamiento, errores
+npm test                  # node --test: recortes, cola de fotos, día de México, almacenamiento, errores, lote guardado, + rápido, portafolio, energías
 npm run lint              # expo lint
 npm run check:bundle      # expo export --platform android en dist-check/ (ignorado por git)
 npx expo install --check  # versiones compatibles con SDK 58
@@ -117,16 +117,58 @@ más la esquina del número a 512 px. `Página`: 2048 px con 0.88; si pasa de lo
 `scan-card` junto con el día de México (UTC-6, como `mexico_day()` del servidor: cambia a las 06:00 UTC). Antes de la
 primera lectura del día muestra el tope del plan (10 gratis, 50 PRO).
 
-**Límites conocidos de esta fase:**
+**Después de guardar:** `REVISAR LOTE` muestra «N cartas guardadas en {carpeta}» con `Escanear más` y `Ver carpeta`.
+El aviso de varias cartas en la foto es informativo (gris, no rojo) y se borra con el siguiente disparo. `BUSCAR
+MANUALMENTE` muestra el precio Mercado de cada resultado con `loadSearchQuotes`, igual que Explorar.
 
-- La búsqueda manual no muestra precio en la lista (`searchQuotes` depende del historial de precios, que sigue en la web). El precio aparece al elegir la carta.
-- Los logos de sets japoneses dan `null` en móvil (en la web salen de `import.meta.glob`).
+**Límites conocidos:**
+
+- `scan-card` no devuelve recuadro en `1 carta`: `TU FOTO` muestra la foto completa con una nota. Si algún día lo manda (`box` o `bbox`), la app ya lo recorta.
+- Los logos de sets japoneses dan `null` en móvil (en la web salen de `import.meta.glob`). Expansiones en móvil solo muestra el catálogo occidental.
 - Las fotos del lote viven en la caché de la app: el lote no sobrevive a cerrar la app.
+
+## Explorar, ficha de carta y Carpetas
+
+Igual que el escáner, los cálculos viven en `packages/shared` y la web los usa desde ahí:
+
+| Qué | Módulo compartido |
+| :--- | :--- |
+| Destacadas sin repetidas, sin MX$ 0, número con total oficial y recotización al aparecer | `catalog/featured.ts`, `catalog/exploreCache.ts`, `catalog/searchQuotes.ts` |
+| Expansiones: `X/Y cartas` y valor de lo que tienes; precios del detalle iguales a la ficha | `catalog/setOwnership.ts`, `catalog/setEntries.ts`, `catalog/setPrices.ts` |
+| Ficha: variante, precio por idioma y condición, título, set, historial a escala NM, gradeadas | `catalog/cardSheet.ts`, `pricing/gradedPrices.ts`, `pricing/priceHistory.ts` |
+| Gráficas (curva, área, marcas del eje, punto más cercano) | `pricing/chartGeometry.ts` |
+| Hoja `?` de precios (misma que `PriceGuideModal`) | `pricing/priceGuide.ts` |
+| Tipos de energía en español (`Fire` → `Fuego`) | `text/cardEffectText.ts` (`energyTypes`) |
+| `+` rápido y `- 1 +` (solo copias sin gradear), sumar a la misma copia, «Editar carta» | `collection/binderCopies.ts` |
+| Precios de la carpeta, vistas previas, portafolio y enlace público | `collection/binderQuotes.ts`, `collection/folderPreviews.ts`, `collection/binderShare.ts`, `pricing/priceChange.ts` |
+| Idioma de la carta y moneda (misma clave que la web) | `account/preferences.ts` |
+
+Móvil solo agrega las pantallas (`src/app/(tabs)/index.tsx`, `carta/[id].tsx`, `expansiones/[id].tsx`,
+`(tabs)/carpetas.tsx`, `carpetas/[id].tsx`), los stores con `useSyncExternalStore` (`prefs/preferences.ts`,
+`collection/binderStore.ts`) y los hooks delgados de `collection/useBinderQuotes.ts`. Nada de React en
+`packages/shared`: Metro resolvería el React de la raíz y habría dos copias.
+
+Paquetes nativos nuevos, instalados con `npx expo install` y disponibles en Expo Go: `react-native-svg` (gráficas e
+ícono de carta) y `expo-clipboard` (`Copiar enlace` de una carpeta pública).
+
+## Probar Explorar, la ficha y Carpetas (PowerShell)
+
+```powershell
+cd D:\app-tcg\apps\mobile
+npm install                 # trae react-native-svg y expo-clipboard
+npx expo start --clear      # escanea el QR con Expo Go
+```
+
+1. **Explorar:** cambia `ES-LATAM | EN` y la moneda. Busca `4/102`, `80/128`, `151 205`, `flabebe` y un set (`Obsidian Flames`). `Mezclar` pide otro lote de Destacadas.
+2. Toca una carta: la ficha abre como modal. Cambia variante, EN / ES-LATAM, condición y rango `1M 3M 6M 1A`; `?` explica los precios. En `Gradeadas` elige PSA 10 (con sesión).
+3. `+ Agregar a carpeta` o el `+` de la cuadrícula: pasa a `- 1 +`. Una copia gradeada nunca la cambia el `+` rápido.
+4. **Explorar → Expansiones:** la barra verde avanza con tus cartas; el detalle muestra los mismos precios que la ficha.
+5. **Carpetas:** `+ Nueva carpeta` (Free hasta 5). En una carpeta: `Privada | Pública`, `ⓘ`, copiar o compartir el enlace, `⋯` para editar o eliminar. `Resumen` con la gráfica y `Más valiosas`; `Cartas` con filtro, `- 1 +` y `⋯` para editar, mover o quitar.
 
 ## Expo Go o Dev Build
 
 `npx @expo/agent-cli status` reporta **Expo Go compatible**: cámara, Galería, `expo-image-manipulator`, fuentes,
-splash, AsyncStorage, `expo-crypto` y SecureStore vienen en Expo Go para SDK 58.
+splash, AsyncStorage, `expo-crypto`, SecureStore, `react-native-svg` y `expo-clipboard` vienen en Expo Go para SDK 58.
 
 | | Expo Go | Dev Build (`eas build --profile development` o `npx expo run:android`) |
 | :--- | :--- | :--- |

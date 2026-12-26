@@ -1,11 +1,14 @@
 import { exactNameFirst, findPrintedCards } from '@kardexia/shared/catalog/catalogSearch'
 import { collectorLabel } from '@kardexia/shared/catalog/collectorNumber'
+import { loadSearchQuotes } from '@kardexia/shared/catalog/searchQuotes'
 import { getBilingualSets, type CardHit } from '@kardexia/shared/catalog/tcgdex'
+import type { CachedQuote } from '@kardexia/shared/pricing/priceHistory'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { hydrateMatch } from '@kardexia/shared/scanner/matchPipeline'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Button } from '../components/ui'
+import { useMoney } from '../prefs/preferences'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 import { CardPicture, Chip } from './parts'
@@ -42,6 +45,9 @@ export function ScanSearch({
   const visible = (found ?? []).slice(0, shown)
   const visibleKey = `${key}|${shown}`
   const hits = hydrated?.key === visibleKey ? hydrated.hits : visible
+  const money = useMoney()
+  const [quotes, setQuotes] = useState<{ key: string; map: Map<string, CachedQuote>; done: boolean } | null>(null)
+  const priced = quotes?.key === visibleKey ? quotes : null
 
   useEffect(() => {
     if (!key) return
@@ -76,6 +82,25 @@ export function ScanSearch({
       active = false
     }
   }, [found, shown, visibleKey])
+
+  // El mismo precio que Explorar y la ficha para las cartas visibles.
+  useEffect(() => {
+    const candidates = (found ?? []).slice(0, shown)
+    if (candidates.length === 0) return
+    let active = true
+    loadSearchQuotes(candidates, searchLanguage, (map) => {
+      if (active) setQuotes({ key: visibleKey, map, done: false })
+    })
+      .then((map) => {
+        if (active) setQuotes({ key: visibleKey, map, done: true })
+      })
+      .catch(() => {
+        if (active) setQuotes((current) => (current?.key === visibleKey ? { ...current, done: true } : current))
+      })
+    return () => {
+      active = false
+    }
+  }, [found, shown, visibleKey, searchLanguage])
 
   return (
     <View style={styles.wrap}>
@@ -136,6 +161,9 @@ export function ScanSearch({
               </Text>
               <Text style={[type.caption, numeric, { color: colors.textSecondary }]}>{collectorLabel(hit.numberLabel) || hit.numberLabel}</Text>
             </View>
+            <Text style={[type.label, numeric, { color: colors.textPrimary }]}>
+              {priced?.map.get(hit.id)?.priceMxn != null ? money(priced.map.get(hit.id)!.priceMxn) : priced?.done ? '—' : '…'}
+            </Text>
           </Pressable>
         )}
         ListFooterComponent={

@@ -13,7 +13,6 @@ import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import type { BinderCardRow } from '../../services/binders'
 import { variantLabel } from '../../services/cardVariants'
 import { safeGetItem, safeSetItem } from '../../lib/storage'
-import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { rarityLabel } from '../../lib/rarity'
 import {
   cardImageFromTcgcsv,
@@ -23,7 +22,6 @@ import {
   getSetCards,
   loadSetCardImages,
   loadSetQuotes,
-  setIdFromCard,
   type CatalogSet,
   type SetCard,
   type SetQuote,
@@ -39,6 +37,7 @@ import { SetChecklistModal } from './SetChecklistModal'
 import { SetLogo } from './SetLogo'
 import { buildSetEntries, rowsOfVariant } from './setEntries'
 import { loadSheetFacts, type SheetFacts } from './setPrices'
+import { setNumberLine, setOwnership } from '@kardexia/shared/catalog/setOwnership'
 
 const MASTER_KEY = 'app-tcg.masterSet'
 const PAGE_SIZE = 120
@@ -80,7 +79,7 @@ export function SetDetailView({
   const title = catalog === 'jp' ? set.nameLatam : cardLang === 'EN' ? set.nameEn : set.nameLatam
   const target = collectionTarget(set)
   const owned = useMemo(
-    () => ownedValue(binder.cards, quotes.lines, set.id, viewLang, catalog),
+    () => setOwnership(binder.cards, quotes.lines, set.id, viewLang, catalog),
     [binder.cards, catalog, quotes.lines, set.id, viewLang],
   )
   const value = quotes.loading && owned.unique > 0 ? '…' : money(owned.valueMxn)
@@ -356,7 +355,7 @@ export function SetDetailView({
                 >
                   <p className="truncate text-sm font-semibold text-paper">{displayName}</p>
                   <p className="mt-0.5 truncate text-[11px] text-muted">
-                    {numberLine(card, target)}
+                    {setNumberLine(card, target)}
                     {rarity ? ` · ${rarity}` : ''}
                   </p>
                   {masterSet && variantId ? (
@@ -460,40 +459,6 @@ function CopyStepper({
       {error ? <p className="mt-1 max-w-24 font-mono text-[10px] text-alert">{error}</p> : null}
     </div>
   )
-}
-
-function numberLine(card: SetCard, total: number | null): string {
-  const number = /^\d+$/.test(card.localId) ? card.localId.padStart(3, '0') : card.localId
-  return total ? `${number}/${total}` : number
-}
-
-function ownedSet(cards: BinderCardRow[], setId: string, language: CardLanguage, catalog: ExpansionCatalog): Set<string> {
-  const ids = new Set<string>()
-  for (const card of cards) {
-    if (setIdFromCard(card.card_id) !== setId) continue
-    if (catalog === 'jp' ? !isJapaneseCardId(card.card_id) : isJapaneseCardId(card.card_id)) continue
-    if (card.language !== language) continue
-    ids.add(card.card_id)
-  }
-  return ids
-}
-
-function ownedValue(
-  cards: BinderCardRow[],
-  lines: { cardId: string; language: CardLanguage; intercambio: number | null; quantity: number }[],
-  setId: string,
-  language: CardLanguage,
-  catalog: ExpansionCatalog,
-) {
-  const unique = ownedSet(cards, setId, language, catalog).size
-  let valueMxn = 0
-  for (const line of lines) {
-    if (setIdFromCard(line.cardId) !== setId) continue
-    if (catalog === 'jp' ? !isJapaneseCardId(line.cardId) : isJapaneseCardId(line.cardId)) continue
-    if (line.language !== language) continue
-    valueMxn += (line.intercambio ?? 0) * line.quantity
-  }
-  return { unique, valueMxn }
 }
 
 function formatRelease(value: string, language: CardLanguage): string {
