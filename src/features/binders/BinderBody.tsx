@@ -1,6 +1,6 @@
-import { LayoutGrid, List, Minus, MoreVertical, Plus, SlidersHorizontal } from 'lucide-react'
+import { LayoutGrid, List, Minus, MoreHorizontal, MoreVertical, Plus, SlidersHorizontal } from 'lucide-react'
 import { plural } from '../../lib/plural'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { languageBadge } from '../../lib/cardLanguage'
 import type { BinderCardDraft } from '../../context/activeBinder'
@@ -37,14 +37,33 @@ type ConditionFilter = 'all' | CardCondition
 type SortKey = 'price-desc' | 'price-asc' | 'name'
 type CardsView = 'grid' | 'lista'
 
-function MetricCard({ label, value, tone, compact = false }: { label: string; value: string; tone?: number; compact?: boolean }) {
-  const color = tone == null ? '' : tone > 0 ? 'text-up' : tone < 0 ? 'text-down' : ''
+function MetricCard({
+  label,
+  value,
+  tone,
+  detail,
+  className = '',
+}: {
+  label: string
+  value: string
+  tone?: number
+  detail?: ReactNode
+  className?: string
+}) {
   return (
-    <div className="rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4">
-      <p className="text-[11px] text-muted">{label}</p>
-      <p className={`mt-2 font-display font-bold tracking-tight tabular-nums ${compact ? 'text-base leading-tight sm:text-xl' : 'text-xl leading-none sm:text-2xl'} ${color}`}>{value}</p>
+    <div className={`rounded-2xl border border-line bg-surface px-3 py-2.5 sm:px-4 sm:py-3 ${className}`}>
+      <p className="truncate text-[11px] text-muted">{label}</p>
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+        <span className={`font-display text-xl leading-7 font-bold tracking-tight tabular-nums sm:text-2xl ${toneClass(tone)}`}>{value}</span>
+        {detail}
+      </p>
     </div>
   )
+}
+
+function toneClass(tone: number | undefined): string {
+  if (!tone) return ''
+  return tone > 0 ? 'text-up' : 'text-down'
 }
 
 function GradeBadge({
@@ -104,8 +123,6 @@ export function BinderPortfolio({
   refreshing,
   fx,
   onOpenCard,
-  onRename,
-  onDelete,
   onQuantity,
   onSave,
   folders = [],
@@ -118,8 +135,6 @@ export function BinderPortfolio({
   refreshing?: boolean
   fx?: import('../../services/fx').FxRates
   onOpenCard?: (preview: CardPreview) => void
-  onRename?: (name: string) => Promise<void>
-  onDelete?: () => Promise<void>
   onQuantity?: (id: string, quantity: number) => Promise<void>
   onSave?: (id: string, patch: BinderCardDraft) => Promise<void>
   folders?: FolderOption[]
@@ -127,7 +142,6 @@ export function BinderPortfolio({
   onRemove?: (id: string) => Promise<void>
 }) {
   const [tab, setTab] = useState<'resumen' | 'cartas'>('resumen')
-  const [editing, setEditing] = useState(false)
   const money = useFormatMoney()
   const { currency } = usePreferences()
   const history = useBinderHistory(lines)
@@ -138,60 +152,56 @@ export function BinderPortfolio({
 
   return (
     <div>
-      {editable ? (
-        <div className="flex flex-wrap items-center justify-end gap-2 py-3">
-          <button
-            type="button"
-            onClick={() => setEditing((current) => !current)}
-            className="min-h-9 rounded-full border border-line px-3 py-1.5 text-sm"
-          >
-            Editar / Eliminar
-          </button>
-        </div>
-      ) : null}
-      {editing && onRename && onDelete ? <BinderActions onRename={onRename} onDelete={onDelete} /> : null}
-      <div className="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-3">
-        <div className="rounded-2xl border border-line bg-surface px-3 py-3 sm:px-4">
-          <p className="text-[11px] text-muted">{PRICE_LEVEL_LABEL.mercado} · {currency}</p>
-          <p className="mt-2 font-display text-xl leading-none font-bold tracking-tight tabular-nums sm:text-2xl">
-            {money(totals.intercambio)}
-          </p>
-          {variation ? (
-            <p className={`mt-2 text-xs tabular-nums ${variation.deltaMxn > 0 ? 'text-up' : variation.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
-              {withSign(variation.deltaMxn, money)} ({formatPercent(variation.deltaPct)}) · {range}
-            </p>
-          ) : (
-            <p className="mt-2 text-xs text-muted">Sin variación todavía</p>
-          )}
-        </div>
+      {/* Con tres métricas, la primera ocupa el renglón en móvil: ninguna queda sola. */}
+      <div className={`grid grid-cols-2 gap-2.5 ${totals.balance == null ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+        <MetricCard
+          label={`${PRICE_LEVEL_LABEL.mercado} · ${currency}`}
+          value={money(totals.intercambio)}
+          className={totals.balance == null ? 'col-span-2 lg:col-span-1' : ''}
+          detail={
+            variation ? (
+              <span className={`text-xs tabular-nums ${toneClass(variation.deltaMxn) || 'text-muted'}`}>
+                {formatPercent(variation.deltaPct)} · {range}
+              </span>
+            ) : null
+          }
+        />
         <MetricCard label={PRICE_LEVEL_LABEL.trato} value={money(totals.efectivo)} />
-        <MetricCard label="Copias y cartas" value={progressLabel(totals.quantity, unique)} compact />
+        <MetricCard
+          label="Copias y cartas"
+          value={totals.quantity.toLocaleString('es-MX')}
+          detail={<span className="text-xs text-muted tabular-nums">{progressLabel(totals.quantity, unique).replace(/^\S+ /, '')}</span>}
+        />
         {totals.balance != null ? (
           <MetricCard label="Ganancia / Pérdida" value={withSign(totals.balance, money)} tone={totals.balance} />
         ) : null}
       </div>
-      {totals.unpriced > 0 && !refreshing ? <p className="mt-2 text-xs text-muted">{unpricedNote(totals.unpriced)}</p> : null}
-      {refreshing ? <p className="mt-2 text-sm text-muted">Actualizando precios...</p> : null}
-      <div className="mt-4 inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Vista de la carpeta">
-        {(['resumen', 'cartas'] as const).map((item) => (
-          <button
-            key={item}
-            type="button"
-            role="tab"
-            aria-selected={tab === item}
-            onClick={() => setTab(item)}
-            className={`min-h-9 rounded-full px-4 py-1.5 text-sm capitalize ${
-              tab === item ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
-            }`}
-          >
-            {item}
-          </button>
-        ))}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="inline-flex rounded-full border border-line bg-raised p-0.5" role="tablist" aria-label="Vista de la carpeta">
+          {(['resumen', 'cartas'] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              role="tab"
+              aria-selected={tab === item}
+              onClick={() => setTab(item)}
+              className={`min-h-10 touch-manipulation rounded-full px-4 py-1.5 text-sm capitalize ${
+                tab === item ? 'bg-lime font-semibold text-accent-fg' : 'text-muted'
+              }`}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+        {refreshing ? (
+          <p className="text-xs text-muted">Actualizando precios...</p>
+        ) : totals.unpriced > 0 ? (
+          <p className="text-xs text-muted">{unpricedNote(totals.unpriced)}</p>
+        ) : null}
       </div>
       {tab === 'resumen' ? (
         <BinderOverview
           lines={lines}
-          totals={totals}
           fx={fx}
           view={view}
           status={history.status}
@@ -208,7 +218,6 @@ export function BinderPortfolio({
 
 function BinderOverview({
   lines,
-  totals,
   fx,
   view,
   status,
@@ -217,7 +226,6 @@ function BinderOverview({
   onOpenCard,
 }: {
   lines: PricedBinderLine[]
-  totals: BinderTotals
   fx?: import('../../services/fx').FxRates
   view: PortfolioView
   status: 'loading' | 'ready' | 'error'
@@ -232,15 +240,17 @@ function BinderOverview({
   const top = useMemo(() => topBinderLines(lines), [lines])
 
   return (
-    <div className="mt-4 grid gap-4">
+    <div className="mt-3 grid gap-3 lg:grid-cols-12 lg:gap-4">
       <PriceHistoryCard
+        summary
+        className="lg:col-span-8"
         points={view.points}
         status={status}
         range={range}
         onRange={onRange}
         currency={currency}
         fx={rates}
-        currentMxn={totals.intercambio}
+        currentMxn={null}
         format={money}
         title="Evolución del portafolio"
         label="Evolución del portafolio"
@@ -251,78 +261,7 @@ function BinderOverview({
         }
         emptyNote="Historial de carpeta en construcción — se actualiza diariamente"
       />
-      <TopCards lines={top} onOpenCard={onOpenCard} />
-    </div>
-  )
-}
-
-function BinderActions({
-  onRename,
-  onDelete,
-}: {
-  onRename: (name: string) => Promise<void>
-  onDelete: () => Promise<void>
-}) {
-  const [rename, setRename] = useState('')
-  const [confirming, setConfirming] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  async function run(task: () => Promise<void>) {
-    setBusy(true)
-    setError(null)
-    try {
-      await task()
-    } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude actualizar la carpeta.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="grid gap-3 border-b border-line py-3">
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void run(async () => {
-            await onRename(rename)
-            setRename('')
-          })
-        }}
-      >
-        <input
-          value={rename}
-          onChange={(event) => setRename(event.target.value)}
-          maxLength={80}
-          placeholder="Nuevo nombre"
-          aria-label="Renombrar carpeta"
-          className="w-full rounded-xl border border-line bg-subtle px-3 py-2 text-base text-paper outline-none"
-        />
-        <button
-          type="submit"
-          disabled={busy || !rename.trim()}
-          className="shrink-0 rounded-full border border-line px-3 text-sm"
-        >
-          Renombrar
-        </button>
-      </form>
-      {confirming ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void run(onDelete)}
-          className="rounded-full border border-alert py-2 text-sm text-alert"
-        >
-          Confirmar eliminación
-        </button>
-      ) : (
-        <button type="button" onClick={() => setConfirming(true)} className="rounded-full border border-line py-2 text-sm">
-          Eliminar carpeta
-        </button>
-      )}
-      {error ? <p className="font-sans text-xs text-alert">{error}</p> : null}
+      <TopCards compact className="lg:col-span-4" lines={top} onOpenCard={onOpenCard} />
     </div>
   )
 }
@@ -688,7 +627,7 @@ export function BinderCardList({
           return (
           <li
             key={line.id}
-            className="relative overflow-visible rounded-xl border border-line bg-surface"
+            className="relative flex h-full flex-col rounded-xl border border-line bg-surface"
           >
             <button type="button" onClick={() => openLine(line)} className="block w-full touch-manipulation text-left">
               <span className="relative grid place-items-center bg-surface px-2 pt-2">
@@ -702,30 +641,28 @@ export function BinderCardList({
                 <GradeBadge company={line.gradingCompany} grade={line.grade} className="absolute top-3 left-3" />
               </span>
               <div className="px-2.5 pt-2">
-                <p className="line-clamp-1 font-semibold text-paper">{line.name}</p>
-                <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
-                  <span className="min-w-0 truncate">
-                    {[line.setName, line.numberLabel].filter(Boolean).join(' · ') || '—'}
-                  </span>
-                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-sans text-[10px]">
-                    {languageBadge(line.language)}
-                  </span>
-                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 font-sans text-[10px]">{line.condition}</span>
+                <p className="truncate font-semibold text-paper">{line.name}</p>
+                <p className="mt-0.5 flex min-w-0 gap-1 text-[11px] text-muted">
+                  {line.setName ? <span className="min-w-0 truncate">{line.setName}</span> : null}
+                  {line.numberLabel ? <span className="shrink-0 tabular-nums">#{line.numberLabel}</span> : null}
                 </p>
-                <p className="mt-1 truncate text-sm font-bold text-paper tabular-nums">
+                <p className="mt-1.5 flex flex-wrap gap-1">
+                  {line.variant !== 'normal' ? <MetaChip>{variantLabel(line.variant)}</MetaChip> : null}
+                  <MetaChip>{languageBadge(line.language)}</MetaChip>
+                  <MetaChip>{line.condition}</MetaChip>
+                </p>
+                <p className="mt-1.5 truncate text-base leading-tight font-bold text-paper tabular-nums">
                   {line.intercambio == null ? 'Sin precio' : money(line.intercambio)}
-                  {line.variant !== 'normal' ? (
-                    <span className="ml-1.5 text-[11px] font-normal text-muted">{variantLabel(line.variant)}</span>
-                  ) : null}
                 </p>
                 {delta ? <PriceDeltaPill delta={delta} money={money} /> : null}
               </div>
             </button>
             <GradedNotice line={line} own={editable} onSetValue={onSave ? () => edit(line, true) : undefined} className="mx-2.5" />
-            <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-2">
+            {/* Al fondo de la tarjeta: queda a la misma altura en toda la fila, con chip de variación o sin él. */}
+            <div className="mt-auto flex items-center justify-between gap-1 px-2.5 pt-2.5 pb-2.5">
               {editable && onQuantity ? (
                 <QuantityStepper
-                  className="inline-flex min-h-10 items-center rounded-full border border-line"
+                  pill
                   quantity={line.quantity}
                   onChange={(quantity) => void onQuantity(line.id, quantity)}
                 />
@@ -738,9 +675,9 @@ export function BinderCardList({
                   aria-label="Acciones de la carta"
                   aria-expanded={menuId === line.id}
                   onClick={() => setMenuId((current) => (current === line.id ? null : line.id))}
-                  className="grid min-h-10 min-w-10 touch-manipulation place-items-center rounded-full text-muted"
+                  className="relative grid h-8 w-8 touch-manipulation place-items-center rounded-full border border-line bg-subtle text-paper transition-colors before:absolute before:-inset-2 hover:bg-subtle-hover"
                 >
-                  <MoreVertical size={16} />
+                  <MoreHorizontal size={16} aria-hidden="true" />
                 </button>
               ) : null}
             </div>
@@ -817,6 +754,12 @@ export function BinderCardList({
   )
 }
 
+function MetaChip({ children }: { children: ReactNode }) {
+  return <span className="rounded-full border border-line bg-subtle px-1.5 py-px text-[10px] leading-4 text-muted">{children}</span>
+}
+
+/** La misma medida que la píldora de Explorar, para ir sobre el fondo de una tarjeta. */
+const CARD_PILL = 'inline-flex h-8 items-center rounded-full border border-line bg-subtle px-px text-paper'
 const OVERLAY_PILL =
   'inline-flex h-8 items-center rounded-full bg-surface/95 px-0.5 text-paper shadow-sm ring-2 ring-white backdrop-blur-sm dark:bg-surface/85 dark:ring-white/20'
 /** Se ve de 28 px; el área táctil invisible llega al borde de la carta. */
@@ -829,6 +772,7 @@ export function QuantityStepper({
   pending,
   className,
   overlay = false,
+  pill = false,
 }: {
   quantity: number
   onChange: (quantity: number) => void
@@ -836,30 +780,33 @@ export function QuantityStepper({
   className?: string
   /** Píldora de 32 px para ir encima del arte de la carta. */
   overlay?: boolean
+  /** Píldora de 32 px para el pie de una tarjeta. */
+  pill?: boolean
 }) {
-  const button = overlay
+  const small = overlay || pill
+  const button = small
     ? OVERLAY_BUTTON
     : 'grid min-h-10 min-w-10 touch-manipulation place-items-center font-display text-lg leading-none'
   return (
-    <div className={overlay ? OVERLAY_PILL : (className ?? 'mt-2 inline-flex min-h-9 items-center rounded-full border border-line')}>
+    <div className={overlay ? OVERLAY_PILL : pill ? CARD_PILL : (className ?? 'mt-2 inline-flex min-h-9 items-center rounded-full border border-line')}>
       <button
         type="button"
         disabled={pending}
         aria-label="Quitar una copia"
         onClick={() => onChange(quantity - 1)}
-        className={`${button} ${overlay ? 'before:-left-2' : ''}`}
+        className={`${button} ${small ? 'before:-left-2' : ''}`}
       >
-        {overlay ? <Minus size={14} strokeWidth={2.25} aria-hidden="true" /> : '-'}
+        {small ? <Minus size={14} strokeWidth={2.25} aria-hidden="true" /> : '-'}
       </button>
-      <span className={`text-center font-sans tabular-nums ${overlay ? 'min-w-4 text-[13px] font-semibold' : 'min-w-6 text-sm'}`}>{quantity}</span>
+      <span className={`text-center font-sans tabular-nums ${small ? 'min-w-4 text-[13px] font-semibold' : 'min-w-6 text-sm'}`}>{quantity}</span>
       <button
         type="button"
         disabled={pending}
         aria-label="Sumar una copia"
         onClick={() => onChange(quantity + 1)}
-        className={`${button} ${overlay ? 'before:-right-2' : ''}`}
+        className={`${button} ${small ? 'before:-right-2' : ''}`}
       >
-        {overlay ? <Plus size={14} strokeWidth={2.25} aria-hidden="true" /> : '+'}
+        {small ? <Plus size={14} strokeWidth={2.25} aria-hidden="true" /> : '+'}
       </button>
     </div>
   )

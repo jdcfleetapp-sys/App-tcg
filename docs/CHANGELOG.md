@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Carpeta compacta y cápsula `Idioma carta`
+
+- **Bloque:** Header, Carpetas, gráfica de historial, docs. Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/`, `packages/shared`, `apps/mobile` y los cálculos de precios no se tocan.
+- **Resumen:**
+  - **Header:** `Idioma carta` con ícono y `ES-LATAM | EN` van en una sola cápsula. Por debajo de 1024 px, el botón lleva el mismo ícono. Entre 1024 y 1279 px el menú va más junto y el acceso dice `Entrar`, para que todo quepa.
+  - **Encabezado de carpeta:** una fila con volver, nombre, `Privada | Pública`, `ⓘ`, `Copiar enlace`, editar y eliminar; en móvil, dos. Desaparece el título `Carpetas` con una carpeta abierta. Renombrar y eliminar abren su propia ventana.
+  - **Métricas:** cuatro columnas en escritorio y 2×2 en móvil. Sin ganancia o pérdida son tres, y en móvil la primera ocupa el renglón.
+  - **Resumen:** la gráfica (8 de 12 columnas) y `Más valiosas` (4 de 12) van lado a lado y con la misma altura. La gráfica ya no repite el valor total; la variación va bajo el título.
+  - **Cartas:** los controles quedan al fondo de la tarjeta, a la misma altura en toda la fila. `- 1 +` es una píldora y `⋯` un círculo. Expansión y número van en un renglón; variante, idioma y condición, en chips.
+- **Archivos:** `docs/CHANGELOG.md`, `src/App.tsx`, `src/components/CardIcon.tsx`, `src/features/binders/BinderBody.tsx`, `src/features/binders/BinderHeader.tsx`, `src/features/binders/BinderVisibility.tsx`, `src/features/binders/BindersPanel.tsx`, `src/features/binders/TopCards.tsx`, `src/features/search/PriceHistoryCard.tsx`.
+
 ## 2026-12-25 — Pulido visual: modo claro, header, Mercado y chips de precio
 
 - **Bloque:** Header, Explorar, Watchlist, Mercado, Perfil, Cambios, Carpetas, Expansiones, tokens web y móvil, docs. Stripe, billing, `VITE_PRO_PUBLIC`, `scan-card`, `matchScan.ts` y la fórmula ES-LATAM no se tocan.

@@ -1,6 +1,6 @@
 import { Check, FolderOpen, FolderPlus, Share2, Trash2 } from 'lucide-react'
 import { plural } from '../../lib/plural'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   changeCardQuantity,
   moveBinderCard,
@@ -22,7 +22,8 @@ import {
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
 import { BinderPortfolio } from './BinderBody'
-import { BinderVisibility, ShareBinderDialog } from './BinderVisibility'
+import { BinderHeader } from './BinderHeader'
+import { ShareBinderDialog } from './BinderVisibility'
 import { CreateBinderModal } from './CreateBinderModal'
 import {
   folderPreviewKey,
@@ -52,10 +53,13 @@ type View = 'binders' | 'watchlist'
 export function BindersPanel({
   onOpenCard,
   watchlistRequest = 0,
+  onBinderOpen,
 }: {
   onOpenCard?: (preview: CardPreview) => void
   /** Aumenta cada vez que se pide abrir Watchlist. */
   watchlistRequest?: number
+  /** Con una carpeta abierta sobra el título de la sección. */
+  onBinderOpen?: (open: boolean) => void
 }) {
   const store = useActiveBinder()
   const [view, setView] = useState<View>('binders')
@@ -73,11 +77,17 @@ export function BindersPanel({
   if (openedFromStore) openedRef.current = openedFromStore
   if (!openedId) openedRef.current = null
   const opened = openedFromStore ?? (openedId && openedRef.current?.id === openedId ? openedRef.current : null)
+  const isOpen = opened != null
   const sharing = store.binders.find((binder) => binder.id === sharingId) ?? null
   const limit = usePlanLimit(FREE_BINDER_LIMIT)
   const { canBuy } = useSubscription()
   const atCap = store.binders.length >= limit
   const quotaError = /QuotaExceededError|exceeded the quota/i.test(store.error ?? '')
+
+  useLayoutEffect(() => {
+    onBinderOpen?.(isOpen)
+    return () => onBinderOpen?.(false)
+  }, [isOpen, onBinderOpen])
 
   useEffect(() => {
     if (watchlistRequest === 0) return
@@ -575,21 +585,15 @@ function OpenedBinder({
 
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-2 py-3">
-        <button type="button" onClick={onBack} className="min-h-9 rounded-full border border-line px-3 py-1 text-sm">
-          ← Volver
-        </button>
-        <h2 className="min-w-0 flex-1 truncate font-display text-2xl leading-none tracking-tight md:text-3xl">{binder.name}</h2>
-      </div>
-      <BinderVisibility binder={binder} onShare={onShare} />
+      <BinderHeader binder={binder} onBack={onBack} onShare={onShare} onRename={onRenamed} onDelete={onDeleted} />
       {actionError ? <p className="py-3 font-mono text-xs text-alert">{actionError}</p> : null}
       {error ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
       {!ready ? (
-        <div className="grid gap-3 py-3" aria-hidden="true">
-          <div className="h-10 w-1/2 animate-pulse rounded bg-line" />
-          <div className="grid grid-cols-2 gap-3">
-            <div className="h-20 animate-pulse rounded-2xl bg-subtle" />
-            <div className="h-20 animate-pulse rounded-2xl bg-subtle" />
+        <div className="pb-3" aria-hidden="true">
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="h-20 animate-pulse rounded-2xl bg-subtle" />
+            ))}
           </div>
         </div>
       ) : null}
@@ -601,8 +605,6 @@ function OpenedBinder({
           refreshing={refreshing}
           fx={fx}
           onOpenCard={onOpenCard}
-          onRename={onRenamed}
-          onDelete={onDeleted}
           onQuantity={async (id, quantity) => {
             try {
               await changeCardQuantity(id, quantity)

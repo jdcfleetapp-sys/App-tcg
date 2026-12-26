@@ -10,7 +10,7 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AuthDialogProvider, useAuthDialog } from './context/authDialog'
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext'
 import { COUNTRY_OPTIONS } from './lib/geo'
@@ -27,6 +27,7 @@ import { readCardPreview, rememberCardPreview, type CardPreview } from './featur
 import { TradeGate, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
 import { NotFoundPage } from './components/NotFoundPage'
+import { CardIcon } from './components/CardIcon'
 import { PageTitle } from './components/PageTitle'
 import { UpdateNotice } from './components/UpdateNotice'
 import { PaidPrompt } from './features/binders/PaidPrompt'
@@ -137,6 +138,7 @@ function AppShell() {
   const [profileSection, setProfileSection] = useState<ProfileSection>(() => profileSectionFrom(window.location))
   /** Aumenta cada vez que se pide abrir Watchlist desde otra sección. */
   const [watchlistRequest, setWatchlistRequest] = useState(0)
+  const [binderOpen, setBinderOpen] = useState(false)
   const [pendingSellers, setPendingSellers] = useState<number | null>(null)
   /** Cambia al limpiar los datos de la persona: vuelve a montar las secciones para que no los guarden en memoria. */
   const [personalEpoch, setPersonalEpoch] = useState(0)
@@ -381,11 +383,11 @@ function AppShell() {
         className={`sticky top-0 z-50 border-b border-line bg-raised ${tab === 'escanear' ? 'hidden' : ''}`}
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
-        <div className="mx-auto flex w-full max-w-[1440px] flex-nowrap items-center gap-1.5 px-2 py-2 sm:gap-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-nowrap items-center gap-1.5 px-2 py-2 sm:gap-3 sm:px-6 xl:px-8">
         <button type="button" onClick={goExplore} className="shrink-0 text-left" aria-label="Ir a Explorar">
           <KardexiaLogo variant="full" />
         </button>
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Secciones">
+        <nav className="hidden items-center gap-1 md:flex lg:max-xl:gap-0" aria-label="Secciones">
           {visibleDesktopTabs.map((item) => {
             const active = !storeSlug && !notFound && item.id === tab
             return (
@@ -394,7 +396,7 @@ function AppShell() {
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => navigateTab(item.id)}
-                className={`min-h-10 touch-manipulation rounded-full px-3 py-1 text-sm ${active ? 'font-semibold text-accent-text' : 'text-muted hover:text-paper'}`}
+                className={`min-h-10 touch-manipulation rounded-full px-3 py-1 text-sm lg:max-xl:px-2 ${active ? 'font-semibold text-accent-text' : 'text-muted hover:text-paper'}`}
               >
                 {item.label}
               </button>
@@ -413,10 +415,11 @@ function AppShell() {
           ) : null}
         </nav>
         <div className="ml-auto flex shrink-0 items-center justify-end gap-1 sm:gap-2">
-          <PillToggle label={CARD_LANGUAGE_LABEL} value={cardLang} options={CARD_LANGUAGES} onChange={setCardLang} className="hidden lg:flex" />
+          <CardLanguageToggle value={cardLang} onChange={setCardLang} />
           <HeaderSelect
             label={CARD_LANGUAGE_LABEL}
             heading
+            icon={<CardIcon size={15} className="text-accent-text" />}
             value={cardLang}
             options={CARD_LANGUAGES}
             short={cardLang === 'ES-LATAM' ? 'ES' : 'EN'}
@@ -458,8 +461,8 @@ function AppShell() {
                 onClick={openAuth}
                 className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-lime px-2.5 py-1 font-display text-[12px] font-bold tracking-tight whitespace-nowrap text-accent-fg touch-manipulation sm:px-3 sm:text-[13px]"
               >
-                <span className="sm:hidden">Entrar</span>
-                <span className="hidden sm:inline">Iniciar sesión</span>
+                <span className="sm:hidden lg:max-xl:inline">Entrar</span>
+                <span className="hidden sm:inline lg:max-xl:hidden">Iniciar sesión</span>
               </button>
           )}
         </div>
@@ -534,7 +537,7 @@ function AppShell() {
                       </button>
                     </div>
                   </div>
-                ) : (
+                ) : tab === 'carpetas' && session && binderOpen ? null : (
                 <div className="border-b border-line py-4">
                   <PageTitle>{pageLabel}</PageTitle>
                 </div>
@@ -564,7 +567,7 @@ function AppShell() {
                 ) : session && keptTabs.has('carpetas') ? (
                   <div hidden={tab !== 'carpetas'}>
                     <Suspense fallback={<PanelLoading label="Cargando carpetas…" />}>
-                      <BindersPanel onOpenCard={openPreview} watchlistRequest={watchlistRequest} />
+                      <BindersPanel onOpenCard={openPreview} watchlistRequest={watchlistRequest} onBinderOpen={setBinderOpen} />
                     </Suspense>
                   </div>
                 ) : null}
@@ -772,6 +775,7 @@ const CARD_LANGUAGE_LABEL = 'Idioma de la carta'
 function HeaderSelect<T extends string>({
   label,
   heading = false,
+  icon,
   value,
   options,
   short = value,
@@ -780,6 +784,7 @@ function HeaderSelect<T extends string>({
 }: {
   label: string
   heading?: boolean
+  icon?: ReactNode
   value: T
   options: readonly T[]
   short?: string
@@ -800,6 +805,7 @@ function HeaderSelect<T extends string>({
         onClick={() => setOpen((current) => !current)}
         className="flex min-h-10 shrink-0 touch-manipulation items-center gap-1 rounded-lg border border-line bg-subtle px-2 py-1 font-display text-[12px] tracking-wide text-paper uppercase hover:bg-subtle-hover sm:px-2.5"
       >
+        {icon}
         {short}
         <span aria-hidden="true">▾</span>
       </button>
@@ -849,27 +855,21 @@ function ThemeToggle({ className }: { className: string }) {
   )
 }
 
-function PillToggle<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-  className,
-}: {
-  label: string
-  value: T
-  options: readonly T[]
-  onChange: (value: T) => void
-  className: string
-}) {
+/** Cápsula de escritorio: ícono, etiqueta y las dos opciones. Por debajo de 1024 px la reemplaza `HeaderSelect`. */
+function CardLanguageToggle({ value, onChange }: { value: CardLanguage; onChange: (value: (typeof CARD_LANGUAGES)[number]) => void }) {
   return (
-    <div role="group" aria-label={label} title={label} className={`shrink-0 items-center gap-2 ${className}`}>
-      {/* En dos renglones hasta 1280 px, donde ya cabe en uno. */}
-      <span aria-hidden="true" className="w-13 text-right text-[11px] leading-tight text-muted xl:w-auto xl:whitespace-nowrap">
-        {label}
+    <div
+      role="group"
+      aria-label={CARD_LANGUAGE_LABEL}
+      title={CARD_LANGUAGE_LABEL}
+      className="hidden h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-subtle pr-[3px] pl-3 lg:flex dark:bg-surface"
+    >
+      <CardIcon size={16} className="shrink-0 text-accent-text" />
+      <span aria-hidden="true" className="text-xs whitespace-nowrap text-muted lg:max-xl:text-[11px]">
+        Idioma carta
       </span>
-      <span className="flex overflow-hidden rounded-lg border border-line">
-        {options.map((option) => {
+      <span className="ml-0.5 flex rounded-full border border-line bg-raised p-px">
+        {CARD_LANGUAGES.map((option) => {
           const active = option === value
           return (
             <button
@@ -877,8 +877,8 @@ function PillToggle<T extends string>({
               type="button"
               aria-pressed={active}
               onClick={() => onChange(option)}
-              className={`min-h-10 touch-manipulation px-2.5 py-1 font-display text-[12px] tracking-wide uppercase ${
-                active ? 'bg-lime font-bold text-accent-fg' : 'bg-subtle font-medium text-paper hover:bg-subtle-hover'
+              className={`h-7 touch-manipulation rounded-full px-2.5 lg:max-xl:px-2 font-display text-[12px] tracking-wide whitespace-nowrap ${
+                active ? 'bg-lime font-bold text-accent-fg' : 'font-medium text-muted hover:text-paper'
               }`}
             >
               {option}

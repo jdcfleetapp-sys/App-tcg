@@ -17,6 +17,8 @@ export function PriceHistoryCard({
   emptyNote = 'Historial en construcción — se actualiza diariamente',
   label = 'Historial de precios',
   note,
+  summary = false,
+  className = '',
 }: {
   /** Los puntos que se dibujan, ya con el rango aplicado: la variación sale de ellos. */
   points: PriceHistoryPoint[]
@@ -31,13 +33,19 @@ export function PriceHistoryCard({
   emptyNote?: string
   label?: string
   note?: string
+  /** La variación va junto al título y la gráfica llena el alto de la tarjeta. */
+  summary?: boolean
+  className?: string
 }) {
   const current = amountInCurrency(currentMxn, currency, fx)
 
   return (
-    <section aria-label={label} className="w-full rounded-2xl border border-line bg-surface p-4">
+    <section aria-label={label} className={`w-full min-w-0 rounded-2xl border border-line bg-surface p-4 ${summary ? 'flex flex-col' : ''} ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
+        <div className="min-w-0">
+          <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
+          {summary && status === 'ready' && points.length >= 2 ? <HistoryDelta points={points} format={format} compact /> : null}
+        </div>
         <div className="flex rounded-full border border-line bg-raised p-0.5" role="group" aria-label="Rango del historial">
           {HISTORY_RANGES.map((item) => (
             <button
@@ -57,16 +65,16 @@ export function PriceHistoryCard({
       {currentMxn != null ? (
         <p className="mt-4 font-display text-3xl leading-none font-bold text-paper tabular-nums">{format(currentMxn)}</p>
       ) : null}
-      {status === 'ready' && points.length >= 2 ? <HistoryDelta points={points} format={format} /> : null}
-      {status === 'loading' ? <div className="mt-4 h-44 animate-pulse rounded-xl bg-line" /> : null}
+      {!summary && status === 'ready' && points.length >= 2 ? <HistoryDelta points={points} format={format} /> : null}
+      {status === 'loading' ? <div className={`mt-4 animate-pulse rounded-xl bg-line ${summary ? 'min-h-44 flex-1' : 'h-44'}`} /> : null}
       {status === 'error' ? <p className="mt-4 text-sm text-muted">No pude leer el historial.</p> : null}
       {status === 'ready' && points.length < 2 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center">
+        <div className={`mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center ${summary ? 'grid min-h-44 flex-1 place-items-center' : ''}`}>
           <p className="text-sm text-muted">{emptyNote}</p>
         </div>
       ) : null}
       {status === 'ready' && points.length >= 2 ? (
-        <PriceChart points={points} currency={currency} fx={fx} format={format} />
+        <PriceChart points={points} currency={currency} fx={fx} format={format} fill={summary} />
       ) : null}
       {status === 'ready' && current != null && points.length >= 2 ? (
         <p className="mt-2 text-right font-sans text-[11px] text-muted tabular-nums">Hoy {format(currentMxn)}</p>
@@ -79,15 +87,17 @@ export function PriceHistoryCard({
 function HistoryDelta({
   points,
   format,
+  compact = false,
 }: {
   points: PriceHistoryPoint[]
   format: (mxn: number | null | undefined) => string
+  compact?: boolean
 }) {
   const change = priceChange(points)
   if (!change) return null
   return (
-    <p className={`mt-2 text-sm tabular-nums ${change.deltaMxn > 0 ? 'text-up' : change.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
-      {withSign(change.deltaMxn, format)} ({formatPercent(change.deltaPct)})
+    <p className={`${compact ? 'mt-0.5 font-semibold' : 'mt-2'} text-sm tabular-nums ${change.deltaMxn > 0 ? 'text-up' : change.deltaMxn < 0 ? 'text-down' : 'text-muted'}`}>
+      {withSign(change.deltaMxn, format)} {compact ? `· ${formatPercent(change.deltaPct)}` : `(${formatPercent(change.deltaPct)})`}
     </p>
   )
 }
@@ -105,21 +115,26 @@ function smoothPath(coords: { x: number; y: number }[]): string {
   return path
 }
 
+const CHART_HEIGHT = 188
+
 function PriceChart({
   points,
   currency,
   fx,
   format,
+  fill,
 }: {
   points: PriceHistoryPoint[]
   currency: DisplayCurrency
   fx: FxRates
   format: (mxn: number | null | undefined) => string
+  /** Usa todo el alto disponible en vez de uno fijo. */
+  fill: boolean
 }) {
   const [hover, setHover] = useState<number | null>(null)
   const frame = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(360)
-  const height = 188
+  const [height, setHeight] = useState(CHART_HEIGHT)
 
   useEffect(() => {
     const node = frame.current
@@ -127,12 +142,13 @@ function PriceChart({
     const update = () => {
       const next = Math.max(280, Math.round(node.clientWidth))
       setWidth((current) => (current === next ? current : next))
+      if (fill) setHeight(Math.max(CHART_HEIGHT, Math.round(node.clientHeight)))
     }
     update()
     const observer = new ResizeObserver(update)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [])
+  }, [fill])
   const pad = { left: 78, right: 12, top: 16, bottom: 24 }
   const values = points.map((point) => amountInCurrency(point.mxn, currency, fx) ?? point.mxn)
   const min = Math.min(...values)
@@ -156,11 +172,11 @@ function PriceChart({
   }
 
   return (
-    <div ref={frame} className="relative mt-3 w-full">
+    <div ref={frame} className={`relative mt-3 w-full ${fill ? 'min-h-48 flex-1' : ''}`}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="xMinYMin meet"
-        className="block h-48 w-full touch-none"
+        className={`block w-full touch-none ${fill ? 'absolute inset-0 h-full' : 'h-48'}`}
         role="img"
         aria-label="Gráfica de precio"
         onPointerDown={(event) => move(event.clientX, event.currentTarget.getBoundingClientRect())}
