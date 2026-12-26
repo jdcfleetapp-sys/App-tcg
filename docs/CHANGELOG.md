@@ -2,6 +2,15 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Redirect de Google en Expo Go y carga independiente del botón
+
+- **Bloque:** App móvil y docs. Web, `supabase/`, Stripe, billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.
+- **Resumen:**
+  - **Google en Expo Go:** `redirectTo` ya no fuerza `kardexia://auth-callback` dentro de Expo Go. Ahí usa `Linking.createURL('auth-callback')` (`exp://<ip>:<puerto>/--/auth-callback`); en Dev Build o APK sigue `kardexia://auth-callback`. En desarrollo Metro imprime `[auth] Google redirectTo:`.
+  - **Retorno de Chrome Custom Tabs:** `maybeCompleteAuthSession` en el módulo, el mismo `redirectTo` en `signInWithOAuth` y `openAuthSessionAsync`, y un listener temporal de `Linking` por si Android entrega el deep link a Expo Router. `/auth-callback` no muestra *Unmatched Route* y vuelve a la app al guardar la sesión.
+  - **Botones:** `Continuar con Google` tiene su propio estado de carga; el botón verde de correo no pasa a `Espera…` al entrar con Google.
+- **Archivos:** `apps/mobile/src/auth/{googleAuth.ts,googleAuth.test.ts,googleRedirect.ts}`, `apps/mobile/src/app/{acceso.tsx,auth-callback.tsx}`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
 ## 2026-12-25 — Login con Google en Expo y correcciones del escáner, precios EN-only y traducciones
 
 - **Bloque:** App móvil, `packages/shared`, web (ficha y detalle de expansión para la misma regla de precio), docs. Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.

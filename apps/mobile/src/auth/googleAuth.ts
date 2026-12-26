@@ -1,16 +1,24 @@
-import { makeRedirectUri } from 'expo-auth-session'
+import Constants, { ExecutionEnvironment } from 'expo-constants'
+import * as Linking from 'expo-linking'
 import * as WebBrowser from 'expo-web-browser'
 import { supabase } from '../lib/supabase'
 import { parseOAuthCallback } from './googleCallback'
+import { googleRedirectTo, isAuthCallbackUrl, isExpoGoRuntime } from './googleRedirect'
 
 WebBrowser.maybeCompleteAuthSession()
-
-export const GOOGLE_REDIRECT = makeRedirectUri({ scheme: 'kardexia', path: 'auth-callback' })
 
 export type GoogleSignInResult = { ok: true } | { ok: false; cancelled: boolean; message: string }
 
 const CANCELLED = 'Cancelaste el inicio con Google.'
 const FAILED = 'No pude entrar con Google. Inténtalo otra vez.'
+
+/** En Expo Go, `exp://<ip>:<puerto>/--/auth-callback`. En Dev Build o APK, `kardexia://auth-callback`. */
+export function currentGoogleRedirect(): string {
+  const expoGoUrl = Linking.createURL('auth-callback')
+  // `createURL` ya devuelve `exp://` en Expo Go. StoreClient + appOwnership `expo` confirma el mismo caso.
+  const expoGo = expoGoUrl.startsWith('exp://') || isExpoGoRuntime(Constants.executionEnvironment ?? ExecutionEnvironment.Standalone, Constants.appOwnership)
+  return googleRedirectTo({ expoGo, expoGoUrl })
+}
 
 /** Completa la sesión con el código PKCE o con los tokens del fragmento. */
 export async function sessionFromRedirect(url: string): Promise<void> {
@@ -18,30 +26,74 @@ export async function sessionFromRedirect(url: string): Promise<void> {
   if (callback.error) throw new Error(oauthMessage(callback.error, callback.errorDescription))
   if (callback.code) {
     const { error } = await supabase.auth.exchangeCodeForSession(callback.code)
-    if (error) throw error
+    if (error) {
+      const { data } = await supabase.auth.getSession()
+      if (data.session) return
+      throw error
+    }
     return
   }
   if (!callback.accessToken || !callback.refreshToken) throw new Error(FAILED)
   const { error } = await supabase.auth.setSession({ access_token: callback.accessToken, refresh_token: callback.refreshToken })
-  if (error) throw error
+  if (error) {
+    const { data } = await supabase.auth.getSession()
+    if (data.session) return
+    throw error
+  }
 }
 
 export async function signInWithGoogle(): Promise<GoogleSignInResult> {
-  const redirectTo = GOOGLE_REDIRECT
+  const redirectTo = currentGoogleRedirect()
+  if (__DEV__) console.log('[auth] Google redirectTo:', redirectTo)
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo, skipBrowserRedirect: true },
   })
   if (error || !data.url) return { ok: false, cancelled: false, message: error?.message ? oauthMessage(error.message) : FAILED }
-  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo)
-  if (result.type === 'cancel' || result.type === 'dismiss') return { ok: false, cancelled: true, message: CANCELLED }
-  if (result.type !== 'success' || !result.url) return { ok: false, cancelled: false, message: FAILED }
+
   try {
-    await sessionFromRedirect(result.url)
+    const callbackUrl = await waitForOAuthReturn(data.url, redirectTo)
+    if (!callbackUrl) return { ok: false, cancelled: true, message: CANCELLED }
+    await sessionFromRedirect(callbackUrl)
     return { ok: true }
   } catch (reason) {
     const message = reason instanceof Error && reason.message ? reason.message : FAILED
     return { ok: false, cancelled: false, message }
+  }
+}
+
+/**
+ * Android a veces entrega el deep link a Expo Router y `openAuthSessionAsync` no resuelve.
+ * El listener cubre ese retorno mientras dura la sesión de Google.
+ */
+async function waitForOAuthReturn(authUrl: string, redirectTo: string): Promise<string | null> {
+  let stop: (() => void) | undefined
+  const fromLink = new Promise<string>((resolve) => {
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      if (isAuthCallbackUrl(url)) resolve(url)
+    })
+    stop = () => sub.remove()
+  })
+  try {
+    const winner = await Promise.race([
+      WebBrowser.openAuthSessionAsync(authUrl, redirectTo).then((result) => ({ source: 'browser' as const, result })),
+      fromLink.then((url) => ({ source: 'link' as const, url })),
+    ])
+    if (winner.source === 'link') {
+      void WebBrowser.dismissBrowser().catch(() => undefined)
+      return winner.url
+    }
+    if (winner.result.type === 'success' && winner.result.url) return winner.result.url
+    // En Android el Custom Tab a veces se cierra (`dismiss`) un instante antes de entregar el deep link.
+    const late = await Promise.race([
+      fromLink,
+      new Promise<null>((resolve) => {
+        setTimeout(() => resolve(null), 2000)
+      }),
+    ])
+    return late
+  } finally {
+    stop?.()
   }
 }
 

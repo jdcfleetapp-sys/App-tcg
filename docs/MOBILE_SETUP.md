@@ -80,7 +80,7 @@ npm test
 - La sesión de Supabase se guarda en `expo-secure-store` (Keychain / Keystore) en partes de 600 caracteres, porque algunas versiones de iOS rechazan valores de más de ~2048 bytes. Nunca usa `localStorage` ni AsyncStorage.
 - No hace falta `react-native-url-polyfill`: Expo ya instala `URL` global (guía de Supabase para SDK 58).
 - Iniciar sesión, crear cuenta y `¿Olvidaste tu contraseña?` usan los mismos textos y `friendlyAuthError` de la web.
-- `Continuar con Google` abre el navegador de sesión (`expo-web-browser`) y vuelve con `makeRedirectUri({ scheme: 'kardexia', path: 'auth-callback' })`. En Expo Go esa URI es `exp://…/--/auth-callback`; en Dev Build o producción, `kardexia://auth-callback`. El cliente usa PKCE (`exchangeCodeForSession`) y, si el retorno trae tokens en el fragmento, `setSession`. La sesión queda en SecureStore.
+- `Continuar con Google` abre el navegador de sesión (`expo-web-browser`). En Expo Go el retorno es `Linking.createURL('auth-callback')` → `exp://<ip>:<puerto>/--/auth-callback`. En Dev Build o APK es `kardexia://auth-callback`. No se fuerza `scheme: 'kardexia'` dentro de Expo Go: Android solo reconoce `exp://` ahí. En Metro, `__DEV__` imprime `[auth] Google redirectTo:`. El cliente usa PKCE (`exchangeCodeForSession`) y, si el retorno trae tokens en el fragmento, `setSession`. La sesión queda en SecureStore.
 - En **Supabase → Authentication → URL Configuration → Redirect URLs** agrega exactamente estas dos entradas (los comodines cubren Expo Go y el esquema de la app):
 
 ```

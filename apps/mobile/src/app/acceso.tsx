@@ -31,7 +31,9 @@ export default function AccessScreen() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(supabaseConfigError)
   const [notice, setNotice] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [loadingEmail, setLoadingEmail] = useState(false)
+  const [loadingGoogle, setLoadingGoogle] = useState(false)
+  const busy = loadingEmail || loadingGoogle
 
   function changeMode(next: AuthMode) {
     setMode(next)
@@ -47,7 +49,7 @@ export default function AccessScreen() {
 
   async function submit() {
     if (supabaseConfigError) return
-    setBusy(true)
+    setLoadingEmail(true)
     setError(null)
     setNotice(null)
     const trimmed = email.trim()
@@ -81,13 +83,13 @@ export default function AccessScreen() {
     } catch (reason) {
       setError(friendlyAuthError(reason))
     } finally {
-      setBusy(false)
+      setLoadingEmail(false)
     }
   }
 
   async function google() {
     if (supabaseConfigError) return
-    setBusy(true)
+    setLoadingGoogle(true)
     setError(null)
     setNotice(null)
     try {
@@ -96,7 +98,7 @@ export default function AccessScreen() {
     } catch (reason) {
       setError(friendlyAuthError(reason, 'Google'))
     } finally {
-      setBusy(false)
+      setLoadingGoogle(false)
     }
   }
 
@@ -133,13 +135,19 @@ export default function AccessScreen() {
           {error ? <Notice tone="error">{error}</Notice> : null}
           {notice ? <Notice tone="ok">{notice}</Notice> : null}
           <Button
-            label={busy ? 'Espera…' : mode === 'recover' && notice ? 'Enviar otra vez' : COPY[mode].submit}
-            busy={busy}
-            disabled={!ready || Boolean(supabaseConfigError)}
+            label={loadingEmail ? 'Espera…' : mode === 'recover' && notice ? 'Enviar otra vez' : COPY[mode].submit}
+            busy={loadingEmail}
+            disabled={!ready || busy || Boolean(supabaseConfigError)}
             onPress={submit}
           />
           {mode === 'recover' ? null : (
-            <Button label="Continuar con Google" variant="ghost" busy={busy} disabled={Boolean(supabaseConfigError)} onPress={() => void google()} />
+            <Button
+              label="Continuar con Google"
+              variant="ghost"
+              busy={loadingGoogle}
+              disabled={busy || Boolean(supabaseConfigError)}
+              onPress={() => void google()}
+            />
           )}
           <TextLink
             label={mode === 'signin' ? '¿No tienes cuenta? Crear cuenta' : mode === 'signup' ? '¿Ya tienes cuenta? Iniciar sesión' : 'Volver a iniciar sesión'}
