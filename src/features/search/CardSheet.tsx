@@ -43,7 +43,7 @@ import { AddToBinderDialog } from '../binders'
 import { useMarketIntent } from '../market'
 import { useTrade } from '../trade'
 import { cardAssetUrl } from './cardAssets'
-import { energyTypes, formatCardEffectText } from './formatCardEffectText'
+import { energyTypes, formatCardEffectText, stageLabel } from './formatCardEffectText'
 import {
   cardImageForLanguage,
   gradedEmptyText,
@@ -107,6 +107,7 @@ export function CardSheet({
   const japaneseCard = isJapaneseCardId(cardId)
   const [language, setLanguage] = useState<CardLanguage>(japaneseCard ? 'JP' : (initialLanguage ?? prefs.cardLang))
   const [spanishAvailable, setSpanishAvailable] = useState(true)
+  const [spanishReady, setSpanishReady] = useState(japaneseCard)
   const [condition, setCondition] = useState<CardCondition>('NM')
   const [variantId, setVariantId] = useState('normal')
   const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(null)
@@ -146,18 +147,23 @@ export function CardSheet({
   useEffect(() => {
     if (japaneseCard) {
       setSpanishAvailable(false)
+      setSpanishReady(true)
       return
     }
     let active = true
     setSpanishAvailable(true)
+    setSpanishReady(false)
     void hasSpanishCard(cardId)
       .then((ok) => {
         if (!active) return
         setSpanishAvailable(ok)
+        setSpanishReady(true)
         if (!ok) setLanguage('EN')
       })
       .catch(() => {
-        if (active) setSpanishAvailable(true)
+        if (!active) return
+        setSpanishAvailable(true)
+        setSpanishReady(true)
       })
     return () => {
       active = false
@@ -301,7 +307,7 @@ export function CardSheet({
   function quoteFor(quoteLanguage: CardLanguage, quoteCondition = condition): PriceQuote | null {
     return sheetQuote(detail, variantId, { fx, condition: quoteCondition, language: quoteLanguage })
   }
-  const quote = quoteFor(language)
+  const quote = spanishReady ? quoteFor(language) : null
   const title = sheetTitle(detail, language, preview?.name)
   const japaneseSubtitle =
     language === 'JP'
@@ -324,7 +330,7 @@ export function CardSheet({
   const rarityText =
     language === 'EN' || language === 'JP' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
   const rarityName = rarityLabel(rarityText, language === 'JP' ? prefs.cardLang : language)
-  const pending = !detail && !error
+  const pending = !spanishReady || (!detail && !error)
   const headlineMxn = detail
     ? (quote?.intercambio ?? (selected ? null : (preview?.priceMxn ?? null)))
     : (preview?.priceMxn ?? null)
@@ -851,7 +857,7 @@ export function CardSheet({
               </Detail>
             </dl>
           </section>
-          {hasCardPlay(play) && play ? <CardPlaySection play={play} language={language} /> : null}
+          {hasCardPlay(play) && play ? <CardPlaySection play={play} language={language} labels={prefs.cardLang} /> : null}
         </div>
       </div>
 
@@ -957,11 +963,12 @@ function Bone({ className }: { className?: string }) {
   return <span aria-hidden className={`block animate-pulse rounded-md bg-line ${className ?? ''}`} />
 }
 
-function CardPlaySection({ play, language }: { play: CardPlay; language: CardLanguage }) {
+function CardPlaySection({ play, language, labels }: { play: CardPlay; language: CardLanguage; labels: CardLanguage }) {
+  const shown = labels === 'EN' ? 'EN' : 'ES-LATAM'
   const facts = [
     play.hp ? { label: 'PS', value: String(play.hp) } : null,
-    play.types.length ? { label: 'Tipo', value: energyTypes(play.types, language).join(', ') } : null,
-    play.stage ? { label: 'Etapa', value: play.stage } : null,
+    play.types.length ? { label: 'Tipo', value: energyTypes(play.types, shown).join(', ') } : null,
+    play.stage ? { label: 'Etapa', value: stageLabel(play.stage, shown) } : null,
     play.category ? { label: 'Categoría', value: play.category } : null,
     play.evolveFrom ? { label: 'Evoluciona de', value: play.evolveFrom } : null,
   ].filter((item): item is { label: string; value: string } => item != null)

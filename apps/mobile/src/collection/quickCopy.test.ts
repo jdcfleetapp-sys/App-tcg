@@ -31,7 +31,7 @@ describe('+ rápido y - 1 + de Explorar', () => {
     assert.deepEqual(copiesBesides([loose, slab], 'sv3-125', stack), { total: 1, graded: 1 })
     assert.equal(besidesLabel({ total: 1, graded: 1 }), '+1 gradeada')
     const holo = row({ id: 'holo', variant: 'holo', quantity: 2 })
-    assert.equal(besidesLabel(copiesBesides([loose, slab, holo], 'sv3-125', stack)), '+3 en otras versiones')
+    assert.equal(besidesLabel(copiesBesides([loose, slab, holo], 'sv3-125', stack)), '+3 otra ver.')
     assert.equal(besidesLabel(copiesBesides([loose], 'sv3-125', stack)), '')
   })
 

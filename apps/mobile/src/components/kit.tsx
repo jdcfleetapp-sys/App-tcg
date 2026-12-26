@@ -210,5 +210,5 @@ const styles = StyleSheet.create({
   choiceBlock: { gap: space.sm },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   choice: { borderRadius: radius.pill, borderWidth: 1, minHeight: 34, justifyContent: 'center', paddingHorizontal: space.md },
-  help: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 24, justifyContent: 'center', width: 24 },
+  help: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
 })

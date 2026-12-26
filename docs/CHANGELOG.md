@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Login con Google en Expo y correcciones del escáner, precios EN-only y traducciones
+
+- **Bloque:** App móvil, `packages/shared`, web (ficha y detalle de expansión para la misma regla de precio), docs. Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.
+- **Resumen:**
+  - **Google:** `Continuar con Google` en Iniciar sesión y Crear cuenta. `makeRedirectUri({ scheme: 'kardexia', path: 'auth-callback' })` sirve en Expo Go (`exp://…`) y en Dev Build (`kardexia://auth-callback`). PKCE y tokens en fragmento; cancelar o fallar muestra un aviso en español. En Supabase hay que agregar Redirect URLs `exp://**` y `kardexia://**`.
+  - **Escáner:** un `429` de `scan-card` ya no se muestra como «No hay conexión…»; el aviso de red queda solo para un fallo real de red. Con 0 lecturas y sin ser admin no se llama a `scan-card`: el disparador y Galería avisan el límite y ofrecen ver PRO. Una toma fallida (límite, sesión o red) no entra al lote. El aviso va arriba, sin tapar el marco, y se borra al disparar de nuevo. El cupo se guarda por cuenta; admin ve lecturas sin tope al entrar (`is_admin()`), y PRO desbloquea `Página` con `my_pro_access()`.
+  - **Precios EN-only:** si la carta o la expansión no tiene edición en español, Destacadas, Explorar y la ficha cotizan en `EN` sin el descuento ES-LATAM. *Zubat 59/64* (Neo Revelation) queda en MX$ 13 en las dos pantallas, sin salto al hidratar.
+  - **Ficha y pulidos:** `TIPO` y `ETAPA` salen en español (`Grass` → `Planta`, `Basic` → `Básico`, `Stage 1` → `Fase 1`). El aviso de otras copias cabe en 2 columnas (`+1 otra ver.`). `Más valiosas` muestra el número impreso completo. El `ⓘ` junto a `Privada | Pública` mide 36 px, igual que `🔗` y `⋯`.
+  - **Paquetes (solo `apps/mobile`):** `expo-auth-session` ~58.0.21 y `expo-web-browser` ~58.1.0.
+  - **Pruebas:** web 476 (165 `node:test` y 311 Vitest), `tsc` y `npm run build` en verde. Móvil 66 `node --test` (Google, 429 sin sumar al lote, precio EN-only, TIPO/ETAPA), `tsc`, `expo lint`, `expo install --check` y `expo export --platform android` en verde.
+- **Archivos:** `apps/mobile/package.json`, `apps/mobile/package-lock.json`, `apps/mobile/app.json`, `apps/mobile/src/**`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`, `packages/shared/src/catalog/{searchQuotes,sets}.ts`, `packages/shared/src/collection/binderCopies.ts`, `packages/shared/src/pricing/priceHistory.ts`, `packages/shared/src/scanner/scanClient.ts`, `packages/shared/src/text/cardEffectText.ts`, `src/features/scanner/scanClient.test.ts`, `src/features/search/{CardSheet.tsx,searchQuotes.test.ts}`, `src/features/sets/SetDetailView.tsx`, `src/lib/quoteLanguage.test.ts`.
+
 ## 2026-12-25 — Pulido de la Fase 2 móvil y números de promos
 
 - **Bloque:** App móvil, `packages/shared`, web (solo la fuente de precio de la ficha), docs. Sin Fase 3. Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sin paquetes nuevos; sigue compatible con Expo Go.

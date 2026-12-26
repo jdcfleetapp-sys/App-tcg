@@ -51,21 +51,23 @@ export const CardTile = memo(function CardTile({ card, language, delta, money, o
         </View>
       </Pressable>
       <View style={styles.foot}>
-        <View style={styles.price}>
-          <Text style={[type.body, numeric, { color: colors.textPrimary, fontSize: 15 }]} numberOfLines={1}>
-            {card.pricePending ? '…' : money(card.priceMxn)}
+        {besides ? (
+          <Text style={[type.caption, { color: colors.accentText }]} numberOfLines={1}>
+            {besides}
           </Text>
-          <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-            {showVariant ? variantLabel(variant) : ' '}
-          </Text>
-          <DeltaChip delta={delta} />
-          {besides ? (
-            <Text style={[type.caption, { color: colors.accentText }]} numberOfLines={1}>
-              {besides}
+        ) : null}
+        <View style={styles.footRow}>
+          <View style={styles.price}>
+            <Text style={[type.body, numeric, { color: colors.textPrimary, fontSize: 15 }]} numberOfLines={1}>
+              {card.pricePending ? '…' : money(card.priceMxn)}
             </Text>
-          ) : null}
+            <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+              {showVariant ? variantLabel(variant) : ' '}
+            </Text>
+            <DeltaChip delta={delta} />
+          </View>
+          <QuickCopy cardId={card.id} name={card.name} language={language} variant={variant} stack={stack} />
         </View>
-        <QuickCopy cardId={card.id} name={card.name} language={language} variant={variant} stack={stack} />
       </View>
     </View>
   )
@@ -130,7 +132,8 @@ const styles = StyleSheet.create({
   press: { gap: space.sm, padding: space.sm },
   art: { aspectRatio: 0.716, borderRadius: 8, width: '100%' },
   text: { gap: 2 },
-  foot: { alignItems: 'flex-end', flexDirection: 'row', gap: space.xs, justifyContent: 'space-between', paddingBottom: space.sm, paddingHorizontal: space.sm },
+  foot: { gap: 4, paddingBottom: space.sm, paddingHorizontal: space.sm },
+  footRow: { alignItems: 'flex-end', flexDirection: 'row', gap: space.xs, justifyContent: 'space-between' },
   price: { flex: 1, gap: 3, minWidth: 0 },
   quick: { alignItems: 'flex-end', gap: 4 },
 })

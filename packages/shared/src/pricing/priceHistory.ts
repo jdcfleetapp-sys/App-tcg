@@ -5,6 +5,7 @@ import { readAllRows } from '../lib/readAllRows.ts'
 import { supabase } from '../platform/platform.ts'
 import { getFxRates } from './fx.ts'
 import { isSheetPrice } from '../catalog/tcgdex.ts'
+import { quoteLanguageForCard } from '../catalog/sets.ts'
 import { CHIP_DAYS, isNotableChange, type PortfolioSeries, type PriceChange, type PriceHistoryPoint } from './priceChange.ts'
 
 const deltaMemory = new Map<string, Map<string, PriceDelta>>()
@@ -241,7 +242,7 @@ export async function loadPriceDeltas(cardIds: string[], language: CardLanguage)
         if (typeof row.card_id !== 'string' || typeof row.recorded_at !== 'string') continue
         const latam = asNumber(row.latam_mxn)
         const base = asNumber(row.base_en_mxn)
-        const mxn = priceFor(language, base, latam)
+        const mxn = priceFor(await quoteLanguageForCard(row.card_id, language), base, latam)
         if (mxn == null) continue
         const series = grouped.get(row.card_id) ?? []
         if (series.some((point) => point.day === row.recorded_at)) continue

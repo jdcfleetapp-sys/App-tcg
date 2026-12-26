@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { energyTypes, formatCardEffectText } from '../../../../packages/shared/src/text/cardEffectText.ts'
+import { energyTypes, formatCardEffectText, stageLabel } from '../../../../packages/shared/src/text/cardEffectText.ts'
 
 describe('tipos de energía en la ficha', () => {
   it('en ES-LATAM traduce los tipos que TCGdex deja en inglés', () => {
@@ -14,6 +14,15 @@ describe('tipos de energía en la ficha', () => {
 
   it('en EN no cambia nada', () => {
     assert.deepEqual(energyTypes(['Fire'], 'EN'), ['Fire'])
+  })
+
+  it('TIPO y ETAPA salen en español', () => {
+    assert.deepEqual(energyTypes(['Grass', 'Fire', 'Water'], 'ES-LATAM'), ['Planta', 'Fuego', 'Agua'])
+    assert.equal(stageLabel('Basic', 'ES-LATAM'), 'Básico')
+    assert.equal(stageLabel('Stage 1', 'ES-LATAM'), 'Fase 1')
+    assert.equal(stageLabel('Stage 2', 'ES-LATAM'), 'Fase 2')
+    assert.equal(stageLabel('VMAX', 'ES-LATAM'), 'VMAX')
+    assert.equal(stageLabel('EX', 'ES-LATAM'), 'EX')
   })
 
   it('el texto del ataque nunca dice «Energías Fire»', () => {

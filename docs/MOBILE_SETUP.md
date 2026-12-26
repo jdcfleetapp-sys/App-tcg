@@ -80,6 +80,14 @@ npm test
 - La sesión de Supabase se guarda en `expo-secure-store` (Keychain / Keystore) en partes de 600 caracteres, porque algunas versiones de iOS rechazan valores de más de ~2048 bytes. Nunca usa `localStorage` ni AsyncStorage.
 - No hace falta `react-native-url-polyfill`: Expo ya instala `URL` global (guía de Supabase para SDK 58).
 - Iniciar sesión, crear cuenta y `¿Olvidaste tu contraseña?` usan los mismos textos y `friendlyAuthError` de la web.
+- `Continuar con Google` abre el navegador de sesión (`expo-web-browser`) y vuelve con `makeRedirectUri({ scheme: 'kardexia', path: 'auth-callback' })`. En Expo Go esa URI es `exp://…/--/auth-callback`; en Dev Build o producción, `kardexia://auth-callback`. El cliente usa PKCE (`exchangeCodeForSession`) y, si el retorno trae tokens en el fragmento, `setSession`. La sesión queda en SecureStore.
+- En **Supabase → Authentication → URL Configuration → Redirect URLs** agrega exactamente estas dos entradas (los comodines cubren Expo Go y el esquema de la app):
+
+```
+exp://**
+kardexia://**
+```
+
 - Los enlaces de confirmación y de nueva contraseña abren la web (`https://kardexia.app/restablecer-contrasena`). Abrirlos dentro de la app con el esquema `kardexia://` queda para la siguiente fase.
 
 ## Estilos
@@ -138,7 +146,8 @@ Igual que el escáner, los cálculos viven en `packages/shared` y la web los usa
 | Ficha: variante, precio por idioma y condición, título, set, historial a escala NM, gradeadas | `catalog/cardSheet.ts`, `pricing/gradedPrices.ts`, `pricing/priceHistory.ts` |
 | Gráficas (curva, área, marcas del eje, punto más cercano) | `pricing/chartGeometry.ts` |
 | Hoja `?` de precios (misma que `PriceGuideModal`) | `pricing/priceGuide.ts` |
-| Tipos de energía en español (`Fire` → `Fuego`) | `text/cardEffectText.ts` (`energyTypes`) |
+| Tipos de energía y etapa en español (`Fire` → `Fuego`, `Basic` → `Básico`) | `text/cardEffectText.ts` (`energyTypes`, `stageLabel`) |
+| Cotizar en EN si la carta o la expansión no tiene edición en español | `catalog/sets.ts` (`quoteLanguage`, `quoteLanguageForCard`, `quoteLanguageForSet`) |
 | `+` rápido y `- 1 +` (solo copias sin gradear), sumar a la misma copia, «Editar carta» | `collection/binderCopies.ts` |
 | Precios de la carpeta, vistas previas, portafolio y enlace público | `collection/binderQuotes.ts`, `collection/folderPreviews.ts`, `collection/binderShare.ts`, `pricing/priceChange.ts` |
 | Idioma de la carta y moneda (misma clave que la web) | `account/preferences.ts` |
@@ -149,7 +158,8 @@ Móvil solo agrega las pantallas (`src/app/(tabs)/index.tsx`, `carta/[id].tsx`, 
 `packages/shared`: Metro resolvería el React de la raíz y habría dos copias.
 
 Paquetes nativos nuevos, instalados con `npx expo install` y disponibles en Expo Go: `react-native-svg` (gráficas e
-ícono de carta) y `expo-clipboard` (`Copiar enlace` de una carpeta pública).
+ícono de carta), `expo-clipboard` (`Copiar enlace` de una carpeta pública), `expo-auth-session` y `expo-web-browser`
+(`Continuar con Google`).
 
 ## Probar Explorar, la ficha y Carpetas (PowerShell)
 
@@ -168,7 +178,8 @@ npx expo start --clear      # escanea el QR con Expo Go
 ## Expo Go o Dev Build
 
 `npx @expo/agent-cli status` reporta **Expo Go compatible**: cámara, Galería, `expo-image-manipulator`, fuentes,
-splash, AsyncStorage, `expo-crypto`, SecureStore, `react-native-svg` y `expo-clipboard` vienen en Expo Go para SDK 58.
+splash, AsyncStorage, `expo-crypto`, SecureStore, `react-native-svg`, `expo-clipboard`, `expo-auth-session` y
+`expo-web-browser` vienen en Expo Go para SDK 58.
 
 | | Expo Go | Dev Build (`eas build --profile development` o `npx expo run:android`) |
 | :--- | :--- | :--- |
@@ -186,7 +197,7 @@ npm install                 # solo la primera vez o si cambió package.json
 npx expo start --clear      # escanea el QR con Expo Go (Android) o la cámara (iPhone)
 ```
 
-1. Entra a **Perfil** e inicia sesión con una cuenta de prueba.
+1. Entra a **Perfil** e inicia sesión con correo o con `Continuar con Google`. Antes, en Supabase → Authentication → URL Configuration → Redirect URLs deben estar `exp://**` y `kardexia://**`.
 2. **Escanear** → permite la cámara → `1 carta` → dispara. Puedes disparar otra mientras la píldora dice `Analizando carta…`.
 3. `Galería` → elige una foto de una carta o, con PRO, una página en modo `Página`.
 4. `SIGUIENTE →` → `REVISAR LOTE`: toca una fila para el detalle, cambia a una alternativa o usa `BUSCAR MANUALMENTE` (`charizard`, `4/102`).

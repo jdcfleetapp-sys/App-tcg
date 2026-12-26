@@ -3,12 +3,13 @@ import { beforeEach, describe, it } from 'node:test'
 import { configurePlatform } from '../../../../packages/shared/src/platform/platform.ts'
 import { createMemoryStore } from '../lib/memoryStore.ts'
 import { friendlyError } from './scanErrors.ts'
-import { mexicoDay, readRemaining, remainingText, saveRemaining } from './scanQuota.ts'
+import { bindScanQuota, mexicoDay, readRemaining, remainingText, saveRemaining, scansExhausted } from './scanQuota.ts'
 
 const writes: [string, string | null][] = []
 
 beforeEach(() => {
   writes.length = 0
+  bindScanQuota(null)
   const store = createMemoryStore((key, value) => writes.push([key, value]))
   configurePlatform({ storage: () => store, session: () => createMemoryStore() })
 })
@@ -39,6 +40,22 @@ describe('lecturas restantes', () => {
     assert.equal(remainingText(0, false, 10), 'Sin lecturas hoy · Se renuevan a las 00:00 (CDMX)')
     assert.match(remainingText(null, false, 50), /^50 lecturas al día/)
     assert.equal(remainingText(3, true, 50), 'Lecturas sin tope')
+  })
+
+  it('con 0 lecturas y sin ser admin no se dispara', () => {
+    assert.equal(scansExhausted(0, false), true)
+    assert.equal(scansExhausted(0, true), false)
+    assert.equal(scansExhausted(null, false), false)
+  })
+
+  it('el 0 de una cuenta no pasa a otra', () => {
+    const now = Date.parse('2026-12-25T18:00:00Z')
+    bindScanQuota('free')
+    saveRemaining(0, now)
+    bindScanQuota('admin')
+    assert.equal(readRemaining(now), null)
+    bindScanQuota('free')
+    assert.equal(readRemaining(now), 0)
   })
 })
 

@@ -53,6 +53,32 @@ const ENGLISH_ENERGY = /\b(?:Fire|Water|Grass|Lightning|Psychic|Fighting|Darknes
  * Tipos de la carta para mostrar. Si TCGdex en español no los trae, salen del inglés (`Fire`): en ES-LATAM se
  * traducen. Lo que ya viene en español se queda igual.
  */
+const STAGE_LABEL: Record<string, string> = {
+  basic: 'Básico',
+  'stage 1': 'Fase 1',
+  stage1: 'Fase 1',
+  'stage 2': 'Fase 2',
+  stage2: 'Fase 2',
+  vmax: 'VMAX',
+  vstar: 'VSTAR',
+  v: 'V',
+  ex: 'EX',
+  gx: 'GX',
+  mega: 'MEGA',
+  break: 'BREAK',
+  'level-up': 'Nivel+',
+  restored: 'Restaurado',
+  baby: 'Bebé',
+  legend: 'LEYENDA',
+}
+
+/** Etapa de `DATOS DE JUEGO`. En ES-LATAM traduce `Basic`, `Stage 1`, `Stage 2`; VMAX, EX y similares se quedan. */
+export function stageLabel(stage: string | null | undefined, language: CardLanguage = 'ES-LATAM'): string {
+  const text = stage?.trim() ?? ''
+  if (!text || language !== 'ES-LATAM') return text
+  return STAGE_LABEL[text.toLowerCase()] ?? text
+}
+
 export function energyTypes(types: string[], language: CardLanguage = 'ES-LATAM'): string[] {
   if (language !== 'ES-LATAM') return types
   return types.map((type) => {

@@ -57,7 +57,8 @@
           "cameraPermission": "Kardexia usa la cámara para fotografiar tus cartas y páginas de carpeta y reconocerlas.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true

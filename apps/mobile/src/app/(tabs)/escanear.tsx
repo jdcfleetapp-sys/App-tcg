@@ -5,7 +5,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera'
 import * as ImagePicker from 'expo-image-picker'
 import { useIsFocused, useRouter } from 'expo-router'
 import { useRef, useState } from 'react'
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../../account/usePlan'
 import { useAuth } from '../../auth/AuthProvider'
@@ -16,7 +16,7 @@ import { prepareCard, preparePage } from '../../scanner/imagePrep'
 import { IconButton, ProgressPill, Segmented } from '../../scanner/parts'
 import { pendingPill } from '../../scanner/pendingScans'
 import { remainingText } from '../../scanner/scanQuota'
-import { chooseMode, readCardPhoto, readPagePhoto, setNotice, usedMode, useScanSession } from '../../scanner/scanSession'
+import { chooseMode, quotaBlocked, readCardPhoto, readPagePhoto, setNotice, usedMode, useScanSession } from '../../scanner/scanSession'
 import { fonts, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
 
@@ -60,26 +60,48 @@ function Scanner() {
   const mode = usedMode(plan)
   const page = mode === 'page'
   const pagesFull = page && scan.jobs.pages >= MAX_PENDING_PAGES
-  const shutterLocked = !cameraReady || scan.shutterBusy || pagesFull
+  const quotaOut = quotaBlocked()
+  const shutterLocked = !cameraReady || scan.shutterBusy || pagesFull || quotaOut
   const pill = pendingPill(scan.jobs, scan.items)
   const hasBatch = scan.items.length > 0 || scan.jobs.pending > 0
   const locked = plan.ready && !plan.pro
   const dailyLimit = plan.pro ? PRO_DAILY_SCANS : FREE_DAILY_SCANS
 
+  function warnQuota() {
+    Alert.alert('Sin lecturas hoy', 'Se renuevan a las 00:00 (CDMX). Con PRO tienes más lecturas al día.', [
+      { text: 'Cerrar', style: 'cancel' },
+      { text: 'Ver plan PRO', onPress: () => router.push('/perfil') },
+    ])
+  }
+
   function read(uri: string) {
+    if (quotaBlocked()) {
+      warnQuota()
+      return
+    }
+    setNotice('')
     if (page) void readPagePhoto(() => preparePage(uri))
     else void readCardPhoto(() => prepareCard(uri))
   }
 
   function shoot() {
     const camera = cameraRef.current
+    if (quotaBlocked()) {
+      warnQuota()
+      return
+    }
     if (!camera || shutterLocked) return
+    setNotice('')
     if (page) void readPagePhoto(async () => preparePage(await takePhoto(camera)))
     else void readCardPhoto(async () => prepareCard(await takePhoto(camera)))
   }
 
   async function pickFromGallery() {
     if (picking) return
+    if (quotaBlocked()) {
+      warnQuota()
+      return
+    }
     if (pagesFull) {
       setNotice('Espera a que termine una de las hojas que se están analizando.')
       return
@@ -120,6 +142,12 @@ function Scanner() {
           onChange={changeMode}
         />
         <Text style={[type.caption, styles.quota]}>{remainingText(scan.remaining, scan.unlimited, dailyLimit)}</Text>
+        {scan.notice ? (
+          <Pressable accessibilityRole="alert" onPress={() => setNotice('')} style={[styles.notice, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+            <Text style={[type.label, { color: colors.textPrimary, flex: 1 }]}>{scan.notice}</Text>
+            <Text style={[type.caption, { color: colors.textSecondary }]}>Cerrar</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.viewport}>
@@ -156,22 +184,16 @@ function Scanner() {
       </View>
 
       <View style={styles.bottom}>
-        {scan.notice ? (
-          <Pressable accessibilityRole="alert" onPress={() => setNotice('')} style={[styles.notice, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
-            <Text style={[type.label, { color: colors.textPrimary, flex: 1 }]}>{scan.notice}</Text>
-            <Text style={[type.caption, { color: colors.textSecondary }]}>Cerrar</Text>
-          </Pressable>
-        ) : null}
         <ProgressPill progress={pill.progress} batch={pill.batch} />
         <View style={styles.controls}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Elegir foto de Galería" onPress={() => void pickFromGallery()} disabled={picking} style={styles.side}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Elegir foto de Galería" onPress={() => void pickFromGallery()} disabled={picking} style={[styles.side, quotaOut ? { opacity: 0.45 } : null]}>
             {picking ? <ActivityIndicator color="#FFFFFF" /> : <Text style={[type.label, { color: '#FFFFFF' }]}>Galería</Text>}
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={page ? 'Tomar foto de la página' : 'Tomar foto de la carta'}
             accessibilityState={{ disabled: shutterLocked, busy: scan.shutterBusy }}
-            disabled={shutterLocked}
+            disabled={!quotaOut && shutterLocked}
             onPress={shoot}
             style={({ pressed }) => [styles.shutter, { opacity: shutterLocked ? 0.45 : pressed ? 0.8 : 1 }]}
           >

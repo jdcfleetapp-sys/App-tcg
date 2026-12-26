@@ -252,6 +252,25 @@ export async function hasSpanishSet(setId: string): Promise<boolean> {
   }
 }
 
+/**
+ * Idioma con el que se cotiza. ES-LATAM solo aplica si hay edición en español: si no, el precio es el de EN
+ * (sin el descuento LATAM), igual que la ficha cuando `hasSpanishCard` es falso.
+ */
+export function quoteLanguage(preferred: CardLanguage, spanishAvailable: boolean): CardLanguage {
+  if (preferred === 'JP' || preferred === 'EN') return preferred
+  return spanishAvailable ? 'ES-LATAM' : 'EN'
+}
+
+export async function quoteLanguageForCard(cardId: string, preferred: CardLanguage): Promise<CardLanguage> {
+  if (preferred !== 'ES-LATAM') return preferred
+  return quoteLanguage(preferred, await hasSpanishCard(cardId))
+}
+
+export async function quoteLanguageForSet(setId: string, preferred: CardLanguage): Promise<CardLanguage> {
+  if (preferred !== 'ES-LATAM') return preferred
+  return quoteLanguage(preferred, await hasSpanishSet(setId))
+}
+
 export async function hasSpanishCard(cardId: string): Promise<boolean> {
   const id = cardId.trim()
   if (!id || id.startsWith('ja:')) return false
@@ -1160,11 +1179,12 @@ async function loadCachedFeatured(
       if (language === 'JP' ? !japanese : japanese) continue
       const imageUrl = usableImageUrl(row.image_url)
       if (!imageUrl) continue
-      if (language === 'ES-LATAM' && !(cacheNumber(row.latam_mxn) != null && (cacheNumber(row.latam_mxn) ?? 0) > 0)) continue
-      if (language === 'EN' && !(cacheNumber(row.base_en_mxn) != null && (cacheNumber(row.base_en_mxn) ?? 0) > 0) && !(cacheNumber(row.tcg_usd) != null && (cacheNumber(row.tcg_usd) ?? 0) > 0)) {
+      const quoteLang = japanese ? language : await quoteLanguageForSet(setIdFromCard(row.card_id), language)
+      if (quoteLang === 'ES-LATAM' && !(cacheNumber(row.latam_mxn) != null && (cacheNumber(row.latam_mxn) ?? 0) > 0)) continue
+      if (quoteLang === 'EN' && !(cacheNumber(row.base_en_mxn) != null && (cacheNumber(row.base_en_mxn) ?? 0) > 0) && !(cacheNumber(row.tcg_usd) != null && (cacheNumber(row.tcg_usd) ?? 0) > 0)) {
         continue
       }
-      const priceMxn = cachePriceMxn(row, language, fx)
+      const priceMxn = cachePriceMxn(row, quoteLang, fx)
       if (priceMxn == null) continue
       const nameEn = typeof row.name_en === 'string' ? row.name_en.trim() : ''
       const nameEs = typeof row.name_es === 'string' ? row.name_es.trim() : ''
@@ -1204,6 +1224,7 @@ async function loadFeaturedFromSet(
     loadSetQuotes(set.id, set.nameEn, japanese ? 'jp' : 'western'),
   ])
   const setName = language === 'EN' ? set.nameEn : set.nameLatam
+  const quoteLang = japanese ? language : await quoteLanguageForSet(set.id, language)
   const priced = cards
     .filter((card) => (language === 'EN' ? Boolean(card.nameEn) : Boolean(card.name)))
     .map((card) => {
@@ -1220,7 +1241,7 @@ async function loadFeaturedFromSet(
               eurToMxn: fx.eurToMxn,
               rarity: quote.rarity,
               condition: 'NM',
-              language,
+              language: quoteLang,
             }).intercambio
           : null
       return {

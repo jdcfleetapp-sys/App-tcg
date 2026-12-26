@@ -20,6 +20,8 @@ export const supabase = createClient(supabaseConfigError ? 'https://sin-configur
     storage: secureSessionStorage,
     autoRefreshToken: true,
     persistSession: true,
+    // PKCE: Google vuelve con un código de un solo uso. El flujo implícito (tokens en el fragmento) se sigue aceptando.
+    flowType: 'pkce',
     // Android e iOS no tienen una URL de la que leer la sesión.
     detectSessionInUrl: false,
   },

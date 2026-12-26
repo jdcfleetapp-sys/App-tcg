@@ -2,7 +2,8 @@ import { friendlyAuthError, MIN_PASSWORD } from '@kardexia/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native'
-import { Body, Button, Field, Notice, Screen, TextLink, Title } from '../components/ui'
+import { signInWithGoogle } from '../auth/googleAuth'
+import { Button, Field, Notice, Screen, TextLink, Title } from '../components/ui'
 import { supabase, supabaseConfigError } from '../lib/supabase'
 import { space } from '../theme/tokens'
 
@@ -84,6 +85,21 @@ export default function AccessScreen() {
     }
   }
 
+  async function google() {
+    if (supabaseConfigError) return
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await signInWithGoogle()
+      if (!result.ok) setError(result.message)
+    } catch (reason) {
+      setError(friendlyAuthError(reason, 'Google'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const needsPassword = mode !== 'recover'
   const ready = email.trim().length > 0 && (!needsPassword || password.length >= (mode === 'signup' ? MIN_PASSWORD : 1))
 
@@ -122,12 +138,14 @@ export default function AccessScreen() {
             disabled={!ready || Boolean(supabaseConfigError)}
             onPress={submit}
           />
+          {mode === 'recover' ? null : (
+            <Button label="Continuar con Google" variant="ghost" busy={busy} disabled={Boolean(supabaseConfigError)} onPress={() => void google()} />
+          )}
           <TextLink
             label={mode === 'signin' ? '¿No tienes cuenta? Crear cuenta' : mode === 'signup' ? '¿Ya tienes cuenta? Iniciar sesión' : 'Volver a iniciar sesión'}
             onPress={() => changeMode(mode === 'signin' ? 'signup' : 'signin')}
           />
         </View>
-        <Body muted>Entrar con Google llegará en la siguiente fase.</Body>
         <Button label="Seguir explorando" variant="ghost" onPress={close} />
       </Screen>
     </KeyboardAvoidingView>

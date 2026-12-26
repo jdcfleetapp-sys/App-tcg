@@ -48,11 +48,11 @@ export function copiesBesides(cards: BinderCardRow[], cardId: string, stack: Bin
   return { total, graded }
 }
 
-/** Micro-aviso junto a `- 1 +`: `+1 gradeada`, `+2 en otras versiones`; vacío si no hay más copias. */
+/** Micro-aviso junto a `- 1 +`: `+1 gradeada`, `+2 otra ver.`; vacío si no hay más copias. */
 export function besidesLabel({ total, graded }: { total: number; graded: number }): string {
   if (total < 1) return ''
   if (graded === total) return `+${total} ${total === 1 ? 'gradeada' : 'gradeadas'}`
-  return `+${total} ${total === 1 ? 'en otra versión' : 'en otras versiones'}`
+  return `+${total} otra ver.`
 }
 
 /** Qué hacer al sumar una copia: crecer la fila igual (y promediar el costo) o crear otra. */

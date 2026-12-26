@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react'
 import { AuthProvider, useAuth } from '../auth/AuthProvider'
 import { clearBinders, refreshBinders } from '../collection/binderStore'
 import { loadPreferences } from '../prefs/preferences'
-import { startScanSession } from '../scanner/scanSession'
+import { bindScanUser, startScanSession } from '../scanner/scanSession'
 import { useTheme } from '../theme/useTheme'
 
 // Sin esto se ve un cuadro con la fuente del sistema antes de Space Grotesk e Inter.
@@ -29,6 +29,7 @@ function RootStack() {
   useEffect(() => {
     if (userId) void refreshBinders()
     else clearBinders()
+    bindScanUser(userId)
   }, [userId])
 
   useEffect(() => {
@@ -44,6 +45,7 @@ function RootStack() {
         <Stack.Screen name="carta/[id]" options={{ presentation: 'modal' }} />
         <Stack.Screen name="expansiones/[id]" />
         <Stack.Screen name="carpetas/[id]" />
+        <Stack.Screen name="auth-callback" />
         {/* Con sesión abierta, la pantalla de acceso regresa a las pestañas. */}
         <Stack.Protected guard={!session} redirectTo="(tabs)">
           <Stack.Screen name="acceso" options={{ presentation: 'modal' }} />

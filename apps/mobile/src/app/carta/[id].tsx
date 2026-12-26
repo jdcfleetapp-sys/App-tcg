@@ -24,7 +24,7 @@ import { priceChange, type HistoryRange, type PriceHistoryPoint } from '@kardexi
 import { LATAM_CEILING, LATAM_FLOOR, type CardCondition, type CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { loadCardPriceHistory } from '@kardexia/shared/pricing/priceHistory'
 import { percentText, PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
-import { energyTypes, formatCardEffectText } from '@kardexia/shared/text/cardEffectText'
+import { energyTypes, formatCardEffectText, stageLabel } from '@kardexia/shared/text/cardEffectText'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -54,7 +54,7 @@ export default function CardScreen() {
   const [detail, setDetail] = useState<CardDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [chosenLanguage, setLanguage] = useState<CardLanguage | null>(null)
-  const [spanishAvailable, setSpanishAvailable] = useState(true)
+  const [spanish, setSpanish] = useState<{ id: string; ok: boolean } | null>(null)
   const [condition, setCondition] = useState<CardCondition>('NM')
   const [variantId, setVariantId] = useState('normal')
   const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(null)
@@ -67,15 +67,19 @@ export default function CardScreen() {
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const openedRef = useRef(openedVariant)
-  const language: CardLanguage = spanishAvailable ? (chosenLanguage ?? prefs.cardLang) : 'EN'
+  const spanishKnown = spanish?.id === cardId
+  const spanishAvailable = spanish?.ok ?? true
+  const language: CardLanguage = spanishKnown && !spanishAvailable ? 'EN' : (chosenLanguage ?? prefs.cardLang)
 
   useEffect(() => {
     let active = true
     hasSpanishCard(cardId)
       .then((ok) => {
-        if (active) setSpanishAvailable(ok)
+        if (active) setSpanish({ id: cardId, ok })
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (active) setSpanish({ id: cardId, ok: true })
+      })
     getCardDetail(cardId)
       .then((next) => {
         if (!active) return
@@ -109,7 +113,7 @@ export default function CardScreen() {
 
   const historyKey = `${cardId}:${variantId}:${language}`
   const baseVariant = preferredVariant(detail?.variants ?? [])?.id ?? 'normal'
-  const ready = detail != null || error != null
+  const ready = spanishKnown && (detail != null || error != null)
   useEffect(() => {
     if (!ready) return
     let active = true
@@ -153,7 +157,7 @@ export default function CardScreen() {
   const image = detail ? cardImageForLanguage(detail, language) : null
   const numberLabel = collectorLabel(detail?.numberLabel) || collectorLabel(detail?.localId) || '—'
   const rarityName = rarityLabel(detail?.rarity, language)
-  const pending = !detail && !error
+  const pending = !spanishKnown || (!detail && !error)
   const headlineMxn = detail ? (quote?.intercambio ?? null) : null
   const nmMxn = condition === 'NM' || !detail ? null : quoteFor(language, 'NM')?.intercambio
   const historyReady = history?.key === historyKey ? history : null
@@ -242,7 +246,7 @@ export default function CardScreen() {
         </View>
 
         <Field label="Precio por idioma">
-          {spanishAvailable ? (
+          {spanishKnown && spanishAvailable ? (
             <View style={styles.compare} accessibilityRole="radiogroup">
               {(
                 [
@@ -272,9 +276,11 @@ export default function CardScreen() {
             </View>
           )}
           <Text style={[type.caption, { color: colors.textSecondary }]}>
-            {spanishAvailable
-              ? `ES-LATAM queda entre el ${percentText(LATAM_FLOOR)} y el ${percentText(LATAM_CEILING)} del precio EN.`
-              : 'Esta carta no tiene edición en español: se cotiza en inglés.'}
+            {!spanishKnown
+              ? ' '
+              : spanishAvailable
+                ? `ES-LATAM queda entre el ${percentText(LATAM_FLOOR)} y el ${percentText(LATAM_CEILING)} del precio EN.`
+                : 'Esta carta no tiene edición en español: se cotiza en inglés.'}
           </Text>
         </Field>
 
@@ -407,7 +413,7 @@ export default function CardScreen() {
           </View>
         </Panel>
 
-        {shownPlay && hasCardPlay(shownPlay) ? <PlaySection play={shownPlay} language={language} /> : null}
+        {shownPlay && hasCardPlay(shownPlay) ? <PlaySection play={shownPlay} language={language} labels={prefs.cardLang} /> : null}
       </ScrollView>
       <PriceGuideSheet visible={guideOpen} onClose={() => setGuideOpen(false)} />
     </SafeAreaView>
@@ -435,12 +441,13 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Datos de juego: los tipos de energía en español, nunca «Energías Fire». */
-function PlaySection({ play, language }: { play: CardPlay; language: CardLanguage }) {
+function PlaySection({ play, language, labels }: { play: CardPlay; language: CardLanguage; labels: CardLanguage }) {
   const { colors } = useTheme()
+  const shown = labels === 'EN' ? 'EN' : 'ES-LATAM'
   const facts = [
     play.hp ? { label: 'PS', value: String(play.hp) } : null,
-    play.types.length ? { label: 'Tipo', value: energyTypes(play.types, language).join(', ') } : null,
-    play.stage ? { label: 'Etapa', value: play.stage } : null,
+    play.types.length ? { label: 'Tipo', value: energyTypes(play.types, shown).join(', ') } : null,
+    play.stage ? { label: 'Etapa', value: stageLabel(play.stage, shown) } : null,
     play.category ? { label: 'Categoría', value: play.category } : null,
     play.evolveFrom ? { label: 'Evoluciona de', value: play.evolveFrom } : null,
   ].filter((item): item is { label: string; value: string } => item != null)

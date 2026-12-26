@@ -93,11 +93,11 @@ export default function FolderScreen() {
   const variation = history.status === 'ready' ? priceChange(view.points) : null
   const unique = useMemo(() => new Set(quotes.lines.map((line) => line.cardId)).size, [quotes.lines])
   const performance = useMemo(() => paidPerformance(quotes.lines), [quotes.lines])
-  const top = useMemo(() => topBinderLines(quotes.lines), [quotes.lines])
   const lines = useMemo(
     () => quotes.lines.map((line) => ({ ...line, numberLabel: featuredNumber({ id: line.cardId, localId: line.numberLabel, numberLabel: line.numberLabel }, totals) })),
     [quotes.lines, totals],
   )
+  const top = useMemo(() => topBinderLines(lines), [lines])
   const shown = useMemo(() => {
     const filtered = lines.filter((line) => !query.trim() || matchesSearchQuery(query, [line.name, line.numberLabel, line.setName]))
     return sortBinderLines(filtered, sort)

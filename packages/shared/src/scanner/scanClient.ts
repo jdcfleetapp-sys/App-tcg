@@ -59,6 +59,39 @@ export async function loadQuote(cardId: string, language: CardLanguage, fx: FxRa
 /** El servidor dijo que ya no quedan lecturas hoy. */
 export class ScanQuotaError extends Error {}
 
+/** Fallo de `scan-card` que no deja carta en el lote: red, sesión o tope. */
+export class ScanCallError extends Error {
+  readonly kind: 'quota' | 'auth' | 'network' | 'other'
+  constructor(message: string, kind: 'quota' | 'auth' | 'network' | 'other') {
+    super(message)
+    this.kind = kind
+  }
+}
+
+export function dropFailedScan(error: unknown): boolean {
+  return error instanceof ScanQuotaError || (error instanceof ScanCallError && (error.kind === 'auth' || error.kind === 'network' || error.kind === 'quota'))
+}
+
+function invokeStatus(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null
+  const context = (error as { context?: { status?: unknown } }).context
+  return typeof context?.status === 'number' ? context.status : null
+}
+
+export function classifyInvokeError(error: unknown): 'quota' | 'auth' | 'network' | 'other' {
+  if (!error || typeof error !== 'object') return 'network'
+  const named = error as { name?: string; context?: { name?: string } }
+  if (named.name === 'TimeoutError' || named.name === 'AbortError' || named.context?.name === 'TimeoutError' || named.context?.name === 'AbortError') {
+    return 'network'
+  }
+  if (named.name === 'FunctionsFetchError') return 'network'
+  const status = invokeStatus(error)
+  if (status === 429) return 'quota'
+  if (status === 401 || status === 403) return 'auth'
+  if (status == null && named.name !== 'FunctionsHttpError' && named.name !== 'FunctionsRelayError') return 'network'
+  return 'other'
+}
+
 export function scanErrorMessage(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : ''
   if (/memory|allocation|out of memory|quotaexceeded/i.test(message)) {
@@ -81,8 +114,9 @@ export async function scanCard(
     signal: AbortSignal.timeout(SCAN_TIMEOUT_MS),
   })
   if (error) {
-    if (isQuotaError(error)) throw new ScanQuotaError(quotaMessage ?? (await readInvokeError(error)))
-    throw new Error(await readInvokeError(error))
+    const kind = classifyInvokeError(error)
+    if (kind === 'quota' || isQuotaError(error)) throw new ScanQuotaError(quotaMessage ?? (await readInvokeError(error)))
+    throw new ScanCallError(await readInvokeError(error), kind)
   }
   const body = data as ScanBody
   if (body?.error) throw new Error(body.error)
@@ -96,8 +130,9 @@ export async function scanPage(pageImageBase64: string, imageSize: string): Prom
     signal: AbortSignal.timeout(SCAN_TIMEOUT_MS),
   })
   if (error) {
-    if (isQuotaError(error)) throw new ScanQuotaError(await readInvokeError(error))
-    throw new Error(await readInvokeError(error))
+    const kind = classifyInvokeError(error)
+    if (kind === 'quota' || isQuotaError(error)) throw new ScanQuotaError(await readInvokeError(error))
+    throw new ScanCallError(await readInvokeError(error), kind)
   }
   const body = data as { cards?: unknown; remaining?: number | null; unlimited?: boolean } | null
   const cards = Array.isArray(body?.cards) ? (body.cards as (ScanBody & { box?: unknown })[]) : []
@@ -199,9 +234,7 @@ function positiveInt(value: unknown): number | null {
 }
 
 export function isQuotaError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const context = (error as { context?: unknown }).context
-  return context instanceof Response && context.status === 429
+  return invokeStatus(error) === 429
 }
 
 /** Texto en español para un error de `functions.invoke('scan-card')`. Nunca vacío. */
@@ -217,19 +250,22 @@ export async function readInvokeError(error: unknown): Promise<string> {
     return 'El análisis tardó demasiado. Revisa tu conexión y vuelve a intentarlo.'
   }
   if (named.name === 'FunctionsFetchError') return network
-  const context = named.context
-  if (!(context instanceof Response)) return network
+  const context = named.context as { status?: number; clone?: () => { json: () => Promise<unknown> }; json?: () => Promise<unknown> } | undefined
+  const status = typeof context?.status === 'number' ? context.status : null
+  if (status == null) return named.name === 'FunctionsHttpError' || named.name === 'FunctionsRelayError' ? server : network
   let bodyError = ''
   try {
-    const body = (await context.clone().json()) as { error?: unknown }
-    if (typeof body.error === 'string') bodyError = body.error.trim()
+    const reader = typeof context?.clone === 'function' ? context.clone() : context
+    const body = (await reader?.json?.()) as { error?: unknown } | undefined
+    if (typeof body?.error === 'string') bodyError = body.error.trim()
   } catch {
     bodyError = ''
   }
   const genericLight = bodyError.includes('más luz') || bodyError.includes('mas luz')
-  if (context.status === 429) return genericLight ? quota : bodyError || quota
-  if (context.status >= 500) return genericLight ? server : bodyError || server
+  if (status === 429) return genericLight ? quota : bodyError || quota
+  if (status === 401) return bodyError || 'Tu sesión venció. Vuelve a iniciar sesión.'
+  if (status >= 500) return genericLight ? server : bodyError || server
   if (bodyError) return bodyError
-  if (context.status >= 400) return server
+  if (status >= 400) return server
   return light
 }

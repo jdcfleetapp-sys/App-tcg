@@ -22,6 +22,7 @@ import {
   getSetCards,
   loadSetCardImages,
   loadSetQuotes,
+  quoteLanguageForSet,
   type CatalogSet,
   type SetCard,
   type SetQuote,
@@ -58,6 +59,7 @@ export function SetDetailView({
 }) {
   const { cardLang } = usePreferences()
   const viewLang: CardLanguage = catalog === 'jp' ? 'JP' : cardLang
+  const [quoteLang, setQuoteLang] = useState<CardLanguage>(viewLang)
   const market = catalog === 'jp' ? 'jp' : 'western'
   const money = useFormatMoney()
   const binder = useActiveBinder()
@@ -117,11 +119,25 @@ export function SetDetailView({
   useEffect(() => {
     if (!cardKey) return
     let active = true
-    void loadSheetFacts(latestCards.current, quotesBySet, viewLang, setFacts, () => active)
+    void loadSheetFacts(latestCards.current, quotesBySet, quoteLang, setFacts, () => active)
     return () => {
       active = false
     }
-  }, [cardKey, quotesBySet, viewLang])
+  }, [cardKey, quotesBySet, quoteLang])
+
+  useEffect(() => {
+    let active = true
+    if (catalog === 'jp') {
+      setQuoteLang('JP')
+      return
+    }
+    void quoteLanguageForSet(set.id, viewLang).then((next) => {
+      if (active) setQuoteLang(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [catalog, set.id, viewLang])
 
   const entries = useMemo(
     () =>
@@ -129,11 +145,11 @@ export function SetDetailView({
         viewLang === 'EN' ? cards.filter((card) => card.nameEn) : cards,
         quotesBySet,
         masterSet,
-        viewLang,
+        quoteLang,
         fx,
         facts,
       ),
-    [cards, facts, fx, masterSet, quotesBySet, viewLang],
+    [cards, facts, fx, masterSet, quoteLang, quotesBySet, viewLang],
   )
   const hasVariantData = useMemo(() => quotesBySet.some((quote) => quote.variants), [quotesBySet])
   const rowsByCard = useMemo(() => {

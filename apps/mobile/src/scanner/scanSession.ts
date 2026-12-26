@@ -10,7 +10,7 @@ import { matchScan, scanLanguageFor, type ScanMatch, type ScanRead } from '@kard
 import { eachLimited } from '@kardexia/shared/scanner/pageBox'
 import { settleSets, type PageCard as SettledCard } from '@kardexia/shared/scanner/pageConsensus'
 import { chooseCard, paidOf, readyToAdd, replaceWithCards, saveScanItems, settlePage, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
-import { blankItem, loadQuote, newItemId, ScanQuotaError, scanCard, scanPage } from '@kardexia/shared/scanner/scanClient'
+import { blankItem, dropFailedScan, loadQuote, newItemId, ScanCallError, ScanQuotaError, scanCard, scanPage } from '@kardexia/shared/scanner/scanClient'
 import { createScanJobs, NO_JOBS, type ScanJobsView } from '@kardexia/shared/scanner/scanJobs'
 import { activeScanMode, savedScanMode, saveScanMode, type ScanMode } from '@kardexia/shared/scanner/scanMode'
 import { CARD_COOLDOWN_MS, createShutter, MAX_PENDING_PAGES, PAGE_COOLDOWN_MS } from '@kardexia/shared/scanner/shutter'
@@ -18,7 +18,8 @@ import { plural } from '@kardexia/shared/text/plural'
 import { cropPageCard, cropShotCard, type CardShot, type PageShot } from './imagePrep'
 import { SHOT_TAKEN, type SavedBatch } from './postSave'
 import { friendlyError } from './scanErrors'
-import { readRemaining, saveRemaining } from './scanQuota'
+import { supabase } from '@kardexia/shared/platform/platform'
+import { bindScanQuota, readRemaining, readUnlimited, saveRemaining, saveUnlimited, scansExhausted } from './scanQuota'
 
 /** Idioma de una carta cuando la foto no lo deja claro. Es el predeterminado de la web. */
 const DEFAULT_LANGUAGE: CardLanguage = 'ES-LATAM'
@@ -87,7 +88,8 @@ export function scanSession(): ScanSessionState {
 
 /** Lee el modo y las lecturas de hoy ya guardados en el teléfono. Se llama al terminar de leer el almacenamiento. */
 export function startScanSession() {
-  commit({ mode: savedScanMode(), remaining: readRemaining(Date.now()), fx: peekFxRates() })
+  const now = Date.now()
+  commit({ mode: savedScanMode(), remaining: readRemaining(now), unlimited: readUnlimited(now), fx: peekFxRates() })
   void getFxRates()
     .then((fx) => commit({ fx }))
     .catch(() => undefined)
@@ -129,9 +131,28 @@ function dropItem(id: string) {
   setItems((items) => items.filter((item) => item.id !== id))
 }
 
+export function bindScanUser(userId: string | null) {
+  bindScanQuota(userId)
+  const now = Date.now()
+  commit({ remaining: readRemaining(now), unlimited: readUnlimited(now) })
+  if (!userId || readUnlimited(now)) return
+  // El tope ilimitado de admin lo aplica `scan-card`; `is_admin()` deja verlo al entrar, sin esperar la primera foto.
+  void supabase.rpc('is_admin').then(({ data }) => {
+    if (data !== true) return
+    commit({ unlimited: true, remaining: null })
+    saveUnlimited(Date.now())
+  })
+}
+
+export function quotaBlocked(): boolean {
+  return scansExhausted(state.remaining, state.unlimited)
+}
+
 function showRemaining(result: { unlimited: boolean; remaining: number | null }) {
-  if (result.unlimited) commit({ unlimited: true, remaining: null })
-  else if (result.remaining != null) {
+  if (result.unlimited) {
+    commit({ unlimited: true, remaining: null })
+    saveUnlimited(Date.now())
+  } else if (result.remaining != null) {
     commit({ unlimited: false, remaining: result.remaining })
     saveRemaining(result.remaining, Date.now())
   }
@@ -173,6 +194,11 @@ async function readCardJob(id: string, capture: () => Promise<CardShot>) {
     if (error instanceof ScanQuotaError) {
       dropItem(id)
       outOfReads(error.message)
+      return
+    }
+    if (dropFailedScan(error) || error instanceof ScanCallError) {
+      dropItem(id)
+      commit({ notice: friendlyError(error, 'No pude leer la carta.') })
       return
     }
     const message = friendlyError(error, 'No pude leer la carta.')

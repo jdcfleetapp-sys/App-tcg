@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { localLogoUrl } from '@kardexia/shared/data/localLogoFiles'
 import { safeGetItem } from '@kardexia/shared/lib/storage'
 import { configurePlatform, type KeyValueStore } from '@kardexia/shared/platform/platform'
-import { readInvokeError, ScanQuotaError, scanCard, scanPage, selectedHit, toScanRead } from '@kardexia/shared/scanner/scanClient'
+import { classifyInvokeError, dropFailedScan, readInvokeError, ScanCallError, ScanQuotaError, scanCard, scanPage, selectedHit, toScanRead } from '@kardexia/shared/scanner/scanClient'
 import { savedScanMode, saveScanMode } from '@kardexia/shared/scanner/scanMode'
 import type { ScanItem } from '@kardexia/shared/scanner/scanBatch'
 
@@ -67,6 +67,16 @@ describe('errores de scan-card en español', () => {
     expect(await readInvokeError(answer(403, { error: 'Escanear una página completa es parte de Kardexia PRO.' }))).toMatch(/PRO/)
     expect(await readInvokeError(answer(502, {}))).toBe('Error del servidor al analizar la imagen.')
     expect(await readInvokeError(answer(429, {}))).toBe('Límite diario de escaneos alcanzado')
+  })
+
+  it('un 429 no se confunde con falta de red y no deja la toma en el lote', async () => {
+    const quota = answer(429, { error: 'Hoy ya usaste las 10 lecturas del escáner.' })
+    expect(classifyInvokeError(quota)).toBe('quota')
+    expect(await readInvokeError(quota)).toMatch(/10 lecturas/)
+    expect(await readInvokeError(quota)).not.toMatch(/No hay conexión/)
+    expect(classifyInvokeError({ name: 'FunctionsHttpError', context: { status: 429 } })).toBe('quota')
+    expect(dropFailedScan(new ScanQuotaError('tope'))).toBe(true)
+    expect(dropFailedScan(new ScanCallError('No hay conexión para analizar la imagen.', 'network'))).toBe(true)
   })
 
   it('el tope diario llega como ScanQuotaError con el aviso del servidor', async () => {

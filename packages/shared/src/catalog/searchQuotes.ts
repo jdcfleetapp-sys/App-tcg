@@ -5,7 +5,7 @@ import { loadCachedQuotes, type CachedQuote } from '../pricing/priceHistory.ts'
 import { sheetVariants } from '../pricing/setMarket.ts'
 import { isJapaneseCardId } from './cardLanguage.ts'
 import { cleanMarketCardName, hasJapaneseScript, readableJapaneseCardName } from '../data/pokemonNamesJa.ts'
-import { cardImageFromTcgcsv, baseQuote, loadSetCardImages, loadSetQuotes, quoteForCard, type SetCard } from './sets.ts'
+import { cardImageFromTcgcsv, baseQuote, loadSetCardImages, loadSetQuotes, quoteForCard, quoteLanguageForCard, type SetCard } from './sets.ts'
 import { getBilingualSets, getCardVariantPrices, getEuropeanPrices, type CardHit } from './tcgdex.ts'
 
 const API_BATCH = 6
@@ -67,10 +67,24 @@ export async function loadSearchQuotes(
   onProgress: (quotes: Map<string, CachedQuote>) => void,
   { sheetPrices = false }: { sheetPrices?: boolean } = {},
 ): Promise<Map<string, CachedQuote>> {
-  const quotes = await loadCachedQuotes(
-    hits.map((hit) => hit.id),
-    language,
+  const langById = new Map<string, CardLanguage>()
+  await Promise.all(
+    hits.map(async (hit) => {
+      langById.set(hit.id, await quoteLanguageForCard(hit.id, language))
+    }),
   )
+  const langOf = (cardId: string) => langById.get(cardId) ?? language
+  const quotes = new Map<string, CachedQuote>()
+  const byLang = new Map<CardLanguage, string[]>()
+  for (const hit of hits) {
+    const lang = langOf(hit.id)
+    const list = byLang.get(lang) ?? []
+    list.push(hit.id)
+    byLang.set(lang, list)
+  }
+  for (const [lang, ids] of byLang) {
+    for (const [id, quote] of await loadCachedQuotes(ids, lang)) quotes.set(id, quote)
+  }
   onProgress(new Map(quotes))
 
   const fx = await getFxRates().catch(() => peekFxRates())
@@ -112,7 +126,7 @@ export async function loadSearchQuotes(
         const euro = european.get(hit.id)
         const sheet = euro ? preferredVariant(sheetVariants(match, euro.variants)) : null
         if (euro && sheet) {
-          const priceMxn = quoteFromUsd(sheet.tcgUsd, sheet.cmEur, euro.rarity, language, fx)
+          const priceMxn = quoteFromUsd(sheet.tcgUsd, sheet.cmEur, euro.rarity, langOf(hit.id), fx)
           if (priceMxn != null) {
             const rarity = match?.rarity?.trim() || previous?.rarity || euro.rarity || null
             quotes.set(hit.id, { priceMxn, rarity, label, tcgUsd: sheet.tcgUsd, cmEur: sheet.cmEur, variantId: sheet.id })
@@ -124,7 +138,7 @@ export async function loadSearchQuotes(
         const variantId = base.tcgUsd != null ? base.variantId : (previous?.variantId ?? null)
         // El EUR guardado es de su variante; no se mezcla con el USD de otra.
         const cmEur = !variantId || !previous?.variantId || previous.variantId === variantId ? (previous?.cmEur ?? null) : null
-        const priceMxn = quoteFromUsd(marketUsd, cmEur, match?.rarity || previous?.rarity || '', language, fx)
+        const priceMxn = quoteFromUsd(marketUsd, cmEur, match?.rarity || previous?.rarity || '', langOf(hit.id), fx)
         if (priceMxn == null && !label) continue
         quotes.set(hit.id, {
           priceMxn: priceMxn ?? previous?.priceMxn ?? null,
@@ -152,7 +166,7 @@ export async function loadSearchQuotes(
           preferred?.tcgUsd ?? null,
           preferred?.cmEur ?? null,
           quotes.get(hit.id)?.rarity ?? '',
-          language,
+          langOf(hit.id),
           fx,
         )
         if (priceMxn == null) return

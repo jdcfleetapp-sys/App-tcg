@@ -2,7 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { buildSetEntries, type SetEntry } from '@kardexia/shared/catalog/setEntries'
 import { setOwnership, setProgress } from '@kardexia/shared/catalog/setOwnership'
 import { loadSheetFacts, type SheetFacts } from '@kardexia/shared/catalog/setPrices'
-import { collectionTarget, getSetCards, listSetSeries, loadSetQuotes, type CatalogSet, type SetCard, type SetQuote } from '@kardexia/shared/catalog/sets'
+import { collectionTarget, getSetCards, listSetSeries, loadSetQuotes, quoteLanguageForSet, type CatalogSet, type SetCard, type SetQuote } from '@kardexia/shared/catalog/sets'
+import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { matchesSearchQuery } from '@kardexia/shared/catalog/tcgdex'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -32,6 +33,7 @@ export default function SetScreen() {
   const setId = String(params.id ?? '')
   const { colors } = useTheme()
   const { cardLang: language } = usePreferences()
+  const [quoteLang, setQuoteLang] = useState<CardLanguage>(language)
   const fx = useFxRates()
   const money = useMoney()
   const binder = useBinders()
@@ -74,21 +76,31 @@ export default function SetScreen() {
     latestCards.current = cards
   })
   const cardKey = useMemo(() => cards.map((card) => card.id).join(), [cards])
-  const factsKey = `${language}:${cardKey}`
+  const factsKey = `${quoteLang}:${cardKey}`
   // Hasta la primera entrega (lo guardado de la expansión) el precio sería el de la cotización suelta, que cambia al segundo.
   const factsReady = facts.key === factsKey
   useEffect(() => {
     if (!cardKey) return
     let active = true
-    void loadSheetFacts(latestCards.current, setQuotes, language, (byId) => setFacts({ key: factsKey, byId }), () => active)
+    void loadSheetFacts(latestCards.current, setQuotes, quoteLang, (byId) => setFacts({ key: factsKey, byId }), () => active)
     return () => {
       active = false
     }
-  }, [cardKey, factsKey, setQuotes, language])
+  }, [cardKey, factsKey, setQuotes, quoteLang])
+
+  useEffect(() => {
+    let active = true
+    void quoteLanguageForSet(setId, language).then((next) => {
+      if (active) setQuoteLang(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [language, setId])
 
   const entries = useMemo(
-    () => buildSetEntries(language === 'EN' ? cards.filter((card) => card.nameEn) : cards, setQuotes, false, language, fx, facts.byId),
-    [cards, facts, fx, language, setQuotes],
+    () => buildSetEntries(language === 'EN' ? cards.filter((card) => card.nameEn) : cards, setQuotes, false, quoteLang, fx, facts.byId),
+    [cards, facts, fx, language, quoteLang, setQuotes],
   )
   const ownedById = useMemo(() => {
     const counts = new Map<string, number>()
