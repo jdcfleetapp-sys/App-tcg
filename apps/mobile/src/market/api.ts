@@ -11,6 +11,7 @@ import {
 } from '@kardexia/shared'
 import type { CardCondition, CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { readAllRows } from '@kardexia/shared/lib/readAllRows'
+import { normalizeSupabaseUrl } from '../lib/publicEnv'
 import { supabase } from '../lib/supabase'
 
 export const MARKET_AVAILABILITY = 'Disponible actualmente solo en México (MXN)'
@@ -60,7 +61,7 @@ function trustedHttps(value: unknown): string | null {
     const url = new URL(value.trim())
     if (url.protocol !== 'https:' || url.username || url.password) return null
     if (url.hostname.endsWith('.googleusercontent.com')) return url.href
-    const project = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ?? ''
+    const project = normalizeSupabaseUrl(process.env.EXPO_PUBLIC_SUPABASE_URL)
     if (project && url.origin === new URL(project).origin && url.pathname.startsWith('/storage/v1/object/public/')) return url.href
     return null
   } catch {

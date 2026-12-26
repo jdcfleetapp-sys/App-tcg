@@ -2,6 +2,24 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — El APK preview no inicializaba Supabase
+
+- **Bloque:** App móvil y docs. La web, Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - El APK `preview` arrancaba y en Perfil, Escanear e Iniciar sesión mostraba que `EXPO_PUBLIC_SUPABASE_URL` no era la URL del proyecto. `eas.json` no traía placeholders. En EAS `preview` las cuatro variables públicas se habían guardado con el texto de ejemplo de `MOBILE_SETUP.md`: la URL era el literal `https://<ref>.supabase.co`, y la clave anon y las de RevenueCat también eran placeholders. `apps/mobile/.env` sí tenía la URL limpia y la clave publishable, por eso Expo Go funcionaba.
+  - Antes de validar, la app ahora recorta espacios, comillas envolventes y diagonales finales de la URL, y recorta espacios y comillas de la clave anon y de `EXPO_PUBLIC_REVENUECAT_*`. Sigue rechazando una URL ausente, que no sea `https://`, del dashboard o con ruta como `/rest/v1`, sin mostrar la URL ni secretos.
+  - En EAS `preview` y `production` quedaron la URL y la clave pública tomadas de `apps/mobile/.env`. `eas.json` declara el environment de cada perfil.
+- **Archivos:** `apps/mobile/src/lib/{publicEnv.ts,publicEnv.test.ts,supabase.ts,purchases.ts}`, `apps/mobile/src/market/api.ts`, `apps/mobile/eas.json`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
+## 2026-12-25 — El APK preview fallaba al compilar Worklets 0.15
+
+- **Bloque:** App móvil y docs. La web, Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - El build EAS `preview` de Android (`2211dcc9-7ba3-4919-b039-72f8edede0d2`) falló en Gradle: `expo-modules-core` compilaba `react-native-worklets` 0.15.0 y Clang exigía `WORKLETS_STABLE_API_TARGET`. SDK 58 trae `expo-modules-core` 58.2.4, que no define esa bandera.
+  - `expo-router` instalaba peers opcionales sin fijar versión: Reanimated 4.9.0, Worklets 0.15.0 y Gesture Handler 3.5.2. Quedaron las versiones de SDK 58: `react-native-reanimated` 4.7.1, `react-native-worklets` 0.13.3 y `react-native-gesture-handler` ~3.3.0. Worklets 0.13.3 no pide esa bandera.
+  - `app.json` conserva el `projectId` de EAS y el permiso de cámara que dejó el CLI.
+- **Archivos:** `apps/mobile/{package.json,package-lock.json,app.json}`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
 ## 2026-12-25 — Fase 3 móvil: Mercado, Perfil, Cambios, RevenueCat y EAS
 
 - **Bloque:** App móvil, `packages/shared` y docs. La web, Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

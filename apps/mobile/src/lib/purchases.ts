@@ -1,4 +1,5 @@
 import { hasProEntitlement, mapOfferingPackages, type PurchasePackage } from '../../../../packages/shared/src/account/purchases.ts'
+import { normalizePublicEnvValue } from './publicEnv.ts'
 
 type PurchasesModule = {
   configure: (options: { apiKey: string }) => void
@@ -30,8 +31,8 @@ function platformOS(): string {
 }
 
 function apiKey(): string {
-  if (platformOS() === 'ios') return process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY?.trim() ?? ''
-  return process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY?.trim() ?? ''
+  if (platformOS() === 'ios') return normalizePublicEnvValue(process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY)
+  return normalizePublicEnvValue(process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY)
 }
 
 /** Carga el módulo nativo solo si existe. En pruebas y en Expo Go no debe tumbar la app. */

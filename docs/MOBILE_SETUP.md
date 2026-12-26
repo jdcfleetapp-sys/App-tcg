@@ -191,19 +191,23 @@ Para Explorar, Carpetas, Escáner, Mercado, Perfil y Cambios basta Expo Go. Reve
 
 ## Primer APK preview con EAS (PowerShell)
 
-La primera vez hay que entrar a Expo y cargar las variables públicas en el proyecto de EAS. No subas `.env` ni llaves secretas.
+La primera vez hay que entrar a Expo y cargar las variables públicas en el proyecto de EAS. No subas `.env` ni llaves secretas. Sustituye cada placeholder por el valor real: si dejas `https://<ref>.supabase.co` o `<clave anon o publishable>`, el APK abre y Supabase no inicializa.
 
 ```powershell
 cd D:\app-tcg\apps\mobile
 npx eas-cli@latest login
-npx eas-cli@latest env:create --name EXPO_PUBLIC_SUPABASE_URL --value "https://<ref>.supabase.co" --environment preview --visibility plaintext
-npx eas-cli@latest env:create --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "<clave anon o publishable>" --environment preview --visibility plaintext
-npx eas-cli@latest env:create --name EXPO_PUBLIC_REVENUECAT_ANDROID_KEY --value "<llave publica Android de RevenueCat>" --environment preview --visibility plaintext
-npx eas-cli@latest env:create --name EXPO_PUBLIC_REVENUECAT_IOS_KEY --value "<llave publica iOS de RevenueCat>" --environment preview --visibility plaintext
+npx eas-cli@latest env:set preview --name EXPO_PUBLIC_SUPABASE_URL --value "https://<ref>.supabase.co" --visibility plaintext
+npx eas-cli@latest env:set preview --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "<clave anon o publishable>" --visibility plaintext
+npx eas-cli@latest env:set preview --name EXPO_PUBLIC_REVENUECAT_ANDROID_KEY --value "<llave publica Android de RevenueCat>" --visibility plaintext
+npx eas-cli@latest env:set preview --name EXPO_PUBLIC_REVENUECAT_IOS_KEY --value "<llave publica iOS de RevenueCat>" --visibility plaintext
+npx eas-cli@latest env:set production --name EXPO_PUBLIC_SUPABASE_URL --value "https://<ref>.supabase.co" --visibility plaintext
+npx eas-cli@latest env:set production --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "<clave anon o publishable>" --visibility plaintext
 npx eas-cli@latest build --platform android --profile preview
 ```
 
 `preview` genera un APK instalable sin Metro. `development` genera un Dev Build (`developmentClient`) también en APK. `production` genera el AAB para Google Play y sube el `versionCode` solo.
+
+SDK 58 fija `react-native-reanimated` 4.7.1, `react-native-worklets` 0.13.3 y `react-native-gesture-handler` ~3.3.0. Esas tres van en `apps/mobile/package.json` porque `expo-router` las pide como peers. Si npm sube Worklets a 0.15, el APK falla en Gradle: `expo-modules-core` 58.2.4 no define `WORKLETS_STABLE_API_TARGET`.
 
 En RevenueCat, `app_user_id` es `auth.users.id` (`Purchases.logIn`). El entitlement es `kardexia_pro` y el SKU `kardexia_pro_monthly`. Las llaves de `.env.example` van vacías a propósito.
 
