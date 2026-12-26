@@ -147,7 +147,11 @@ export function ProgressPill({ progress, batch }: { progress: string; batch: str
   if (!progress && !batch) return null
   return (
     <View accessibilityLiveRegion="polite" style={[styles.pill, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
-      {progress ? <ActivityIndicator size="small" color={colors.accentText} style={styles.spinner} /> : null}
+      {progress ? (
+        <View style={styles.spinnerWrap}>
+          <ActivityIndicator size="small" color={colors.accentText} />
+        </View>
+      ) : null}
       <Text style={[type.label, numeric, styles.pillText, { color: colors.textPrimary }]} numberOfLines={1}>
         {[progress, batch].filter(Boolean).join(' · ')}
       </Text>
@@ -165,7 +169,7 @@ const styles = StyleSheet.create({
     gap: space.xs,
     justifyContent: 'center',
     minHeight: 40,
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.sm,
   },
   chip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
   blank: { alignItems: 'center', borderWidth: 1, justifyContent: 'center', padding: space.xs },
@@ -179,9 +183,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: space.sm,
     maxWidth: '100%',
-    paddingHorizontal: space.md,
+    overflow: 'visible',
+    paddingLeft: space.lg,
+    paddingRight: space.md,
     paddingVertical: space.sm,
   },
-  spinner: { flexShrink: 0, height: 20, width: 20 },
+  spinnerWrap: { alignItems: 'center', flexShrink: 0, height: 22, justifyContent: 'center', width: 22 },
   pillText: { flexShrink: 1 },
 })

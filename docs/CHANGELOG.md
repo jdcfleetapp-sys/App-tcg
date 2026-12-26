@@ -2,6 +2,16 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Portada 2×2, layout de Perfil, PRO Admin, Mi tienda y pulido del escáner
+
+- **Bloque:** App móvil y docs. La web, Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - La portada 2×2 de Carpetas queda encerrada en un recuadro con medidas fijas y `overflow: hidden`, así las fotos ya no se salen de la tarjeta. Al volver a Carpetas se reutiliza la caché de vistas previas.
+  - Perfil deja el título y la cápsula de pestañas arriba, sin el hueco que empujaba el contenido. Admin ve lecturas ilimitadas en PRO; `Administrar PRO` abre el estado de administrador o la gestión de Google Play / App Store.
+  - Mi tienda espera a resolver el permiso antes de mostrar el aviso de vendedor, usa skeleton en los KPIs y el alta incluye idioma y condición.
+  - El spinner de Escanear ya no se recorta. En Revisar lote el chevron queda centrado y el scroll no salta al llegar cartas. El detalle de escaneo respeta el área segura y cierra con `Listo`. Mercado usa `Sellado`, skeleton de tiendas y oculta Filtros si solo hay una tienda.
+- **Archivos:** `apps/mobile/src/app/(tabs)/{carpetas,perfil,mercado,escanear}.tsx`, `apps/mobile/src/app/{revisar,carpetas/[id]}.tsx`, `apps/mobile/src/scanner/{parts,ScanDetail}.tsx`, `apps/mobile/src/account/{proStatus.ts,proStatus.test.ts}`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — Pulido visual del APK: Mercado, Cambios, Watchlist, Perfil y carpetas
 
 - **Bloque:** App móvil, `packages/shared` y docs. La web, Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

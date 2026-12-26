@@ -213,7 +213,11 @@ function Scanner() {
             onPress={() => router.push('/revisar')}
             style={[styles.side, styles.next, { backgroundColor: hasBatch ? colors.accentBg : 'rgba(255,255,255,0.12)' }]}
           >
-            {pill.busy ? <ActivityIndicator size="small" color={hasBatch ? colors.accentFg : '#FFFFFF'} style={styles.spinner} /> : null}
+            {pill.busy ? (
+              <View style={styles.spinnerWrap}>
+                <ActivityIndicator size="small" color={hasBatch ? colors.accentFg : '#FFFFFF'} />
+              </View>
+            ) : null}
             <Text style={[styles.nextText, { color: hasBatch ? colors.accentFg : 'rgba(255,255,255,0.6)' }]} numberOfLines={1}>
               SIGUIENTE →
             </Text>
@@ -269,8 +273,8 @@ const styles = StyleSheet.create({
   notice: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.md },
   controls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   side: { alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 96 },
-  next: { borderRadius: radius.pill, flexDirection: 'row', flexShrink: 0, gap: space.sm, paddingLeft: space.md, paddingRight: space.lg },
-  spinner: { flexShrink: 0, height: 20, width: 20 },
+  next: { alignItems: 'center', borderRadius: radius.pill, flexDirection: 'row', flexShrink: 0, gap: space.sm, overflow: 'visible', paddingLeft: space.lg, paddingRight: space.lg },
+  spinnerWrap: { alignItems: 'center', flexShrink: 0, height: 22, justifyContent: 'center', width: 22 },
   nextText: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 0.4 },
   shutter: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 40, height: 76, justifyContent: 'center', width: 76 },
   shutterCore: { borderColor: '#000000', borderRadius: 32, borderWidth: 3, height: 64, width: 64 },

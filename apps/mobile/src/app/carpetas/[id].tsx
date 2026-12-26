@@ -222,7 +222,7 @@ export default function FolderScreen() {
       />
       {quotes.refreshing ? (
         <Text style={[type.caption, { color: colors.textSecondary }]}>Actualizando precios…</Text>
-      ) : quotes.totals.unpriced > 0 ? (
+      ) : valuesReady && quotes.totals.unpriced > 0 ? (
         <Text style={[type.caption, { color: colors.textSecondary }]}>{unpricedNote(quotes.totals.unpriced)}</Text>
       ) : null}
       {tab === 'resumen' ? (

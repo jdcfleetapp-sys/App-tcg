@@ -9,7 +9,7 @@ import { itemQuote, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
 import { selectedHit } from '@kardexia/shared/scanner/scanClient'
 import { useState, type ReactNode } from 'react'
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/ui'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
@@ -30,7 +30,7 @@ export function ScanDetail({ item, fx, onClose }: { item: ScanItem | null; fx: F
   }
   return (
     <Modal visible={item != null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => (searching ? setSearching(false) : close())}>
-      <SafeAreaView style={[styles.sheet, { backgroundColor: colors.bgBase }]}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.sheet, { backgroundColor: colors.bgBase }]}>
         {item && searching ? (
           <ScanSearch
             initialQuery={item.read?.name || selectedHit(item)?.name || ''}
@@ -51,6 +51,7 @@ export function ScanDetail({ item, fx, onClose }: { item: ScanItem | null; fx: F
 
 function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; onClose: () => void; onSearch: () => void }) {
   const { colors } = useTheme()
+  const insets = useSafeAreaInsets()
   const hit = selectedHit(item)
   const name = hit?.name || item.read?.name || 'Carta'
   const number = printedNumber(item.read, hit)
@@ -59,86 +60,88 @@ function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; 
   const muted = { color: colors.textSecondary }
   const note = photoNote(item)
   return (
-    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={[type.title, styles.caps, { color: colors.textPrimary }]}>
+    <View style={styles.detail}>
+      <View style={[styles.header, { borderBottomColor: colors.borderSubtle }]}>
+        <Text accessibilityRole="header" style={[type.title, styles.caps, { color: colors.textPrimary, flex: 1 }]}>
           Detalle de escaneo
         </Text>
         <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
-          <Text style={[type.label, { color: colors.accentText }]}>Cerrar</Text>
+          <Text style={[type.label, { color: colors.accentText }]}>Listo</Text>
         </Pressable>
       </View>
-
-      <View style={styles.pair}>
-        <View style={styles.figure}>
-          {item.previewUrl ? (
-            <Image
-              source={{ uri: item.previewUrl }}
-              accessibilityLabel="Tu foto"
-              resizeMode={note ? 'contain' : 'cover'}
-              style={[styles.art, { backgroundColor: colors.bgSubtle }]}
-            />
-          ) : (
-            <View style={[styles.art, styles.blank, { borderColor: colors.borderSubtle }]}>
-              <Text style={[type.caption, muted]}>Sin foto</Text>
-            </View>
-          )}
-          <Text style={[type.caption, styles.caption, muted]}>TU FOTO</Text>
-          {note && item.previewUrl ? <Text style={[type.caption, styles.note, muted]}>{note}</Text> : null}
-        </View>
-        <View style={styles.figure}>
-          <CardPicture hit={hit} language={item.language} size="high" label={name} style={styles.art} />
-          <Text style={[type.caption, styles.caption, muted]}>COINCIDENCIA</Text>
-        </View>
-      </View>
-
-      <View style={styles.block}>
-        <Text style={[type.title, { color: colors.textPrimary }]}>{name}</Text>
-        <Text style={[type.caption, numeric, muted]}>{[number, hit?.setName].filter(Boolean).join(' · ') || 'Sin coincidencia'}</Text>
-        {item.confidence === 'review' && item.status === 'ready' ? <ReviewBadge /> : null}
-        {item.message ? <Text style={[type.label, muted]}>{item.message}</Text> : null}
-      </View>
-
-      {item.selectedId ? (
-        <>
-          <View style={[styles.prices, { borderColor: colors.borderSubtle }]}>
-            <Level label={PRICE_LEVEL_LABEL.mercado} value={market} />
-            <Level label={PRICE_LEVEL_LABEL.trato} value={quote?.efectivo ?? null} />
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: Math.max(insets.bottom, space.md) + space.xl }]} keyboardShouldPersistTaps="handled">
+        <View style={styles.pair}>
+          <View style={styles.figure}>
+            {item.previewUrl ? (
+              <Image
+                source={{ uri: item.previewUrl }}
+                accessibilityLabel="Tu foto"
+                resizeMode={note ? 'contain' : 'cover'}
+                style={[styles.art, { backgroundColor: colors.bgSubtle }]}
+              />
+            ) : (
+              <View style={[styles.art, styles.blank, { borderColor: colors.borderSubtle }]}>
+                <Text style={[type.caption, muted]}>Sin foto</Text>
+              </View>
+            )}
+            <Text style={[type.caption, styles.caption, muted]}>TU FOTO</Text>
+            {note && item.previewUrl ? <Text style={[type.caption, styles.note, muted]}>{note}</Text> : null}
           </View>
-          <Choice label="Idioma">
-            {LANGUAGES.map((language) => (
-              <Chip key={language} label={language} active={item.language === language} onPress={() => void changeItem(item.id, { language })} />
-            ))}
-          </Choice>
-          <Choice label="Variante">
-            {item.variants.map((variant) => (
-              <Chip key={variant.id} label={variant.label} active={item.variant === variant.id} onPress={() => void changeItem(item.id, { variant: variant.id })} />
-            ))}
-          </Choice>
-          <Choice label="Condición">
-            {CONDITIONS.map((condition) => (
-              <Chip key={condition} label={condition} active={item.condition === condition} onPress={() => void changeItem(item.id, { condition })} />
-            ))}
-          </Choice>
-          <Choice label="Cantidad">
-            <Stepper value={item.quantity} onChange={(quantity) => void changeItem(item.id, { quantity })} />
-          </Choice>
-        </>
-      ) : null}
-
-      {item.candidates.length > 0 ? (
-        <View style={styles.block}>
-          <Text style={[type.caption, styles.caps, muted]}>Resultados alternativos</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.candidates}>
-            {item.candidates.map((candidate) => (
-              <Candidate key={candidate.id} hit={candidate} language={item.language} active={candidate.id === item.selectedId} onPress={() => void chooseCandidate(item.id, candidate)} />
-            ))}
-          </ScrollView>
+          <View style={styles.figure}>
+            <CardPicture hit={hit} language={item.language} size="high" label={name} style={styles.art} />
+            <Text style={[type.caption, styles.caption, muted]}>COINCIDENCIA</Text>
+          </View>
         </View>
-      ) : null}
 
-      <Button label="BUSCAR MANUALMENTE" variant="ghost" onPress={onSearch} />
-    </ScrollView>
+        <View style={styles.block}>
+          <Text style={[type.title, { color: colors.textPrimary }]}>{name}</Text>
+          <Text style={[type.caption, numeric, muted]}>{[number, hit?.setName].filter(Boolean).join(' · ') || 'Sin coincidencia'}</Text>
+          {item.confidence === 'review' && item.status === 'ready' ? <ReviewBadge /> : null}
+          {item.message ? <Text style={[type.label, muted]}>{item.message}</Text> : null}
+        </View>
+
+        {item.selectedId ? (
+          <>
+            <View style={[styles.prices, { borderColor: colors.borderSubtle }]}>
+              <Level label={PRICE_LEVEL_LABEL.mercado} value={market} />
+              <Level label={PRICE_LEVEL_LABEL.trato} value={quote?.efectivo ?? null} />
+            </View>
+            <Choice label="Idioma">
+              {LANGUAGES.map((language) => (
+                <Chip key={language} label={language} active={item.language === language} onPress={() => void changeItem(item.id, { language })} />
+              ))}
+            </Choice>
+            <Choice label="Variante">
+              {item.variants.map((variant) => (
+                <Chip key={variant.id} label={variant.label} active={item.variant === variant.id} onPress={() => void changeItem(item.id, { variant: variant.id })} />
+              ))}
+            </Choice>
+            <Choice label="Condición">
+              {CONDITIONS.map((condition) => (
+                <Chip key={condition} label={condition} active={item.condition === condition} onPress={() => void changeItem(item.id, { condition })} />
+              ))}
+            </Choice>
+            <Choice label="Cantidad">
+              <Stepper value={item.quantity} onChange={(quantity) => void changeItem(item.id, { quantity })} />
+            </Choice>
+          </>
+        ) : null}
+
+        {item.candidates.length > 0 ? (
+          <View style={styles.block}>
+            <Text style={[type.caption, styles.caps, muted]}>Resultados alternativos</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.candidates}>
+              {item.candidates.map((candidate) => (
+                <Candidate key={candidate.id} hit={candidate} language={item.language} active={candidate.id === item.selectedId} onPress={() => void chooseCandidate(item.id, candidate)} />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        <Button label="BUSCAR MANUALMENTE" variant="ghost" onPress={onSearch} />
+        <Button label="Listo" onPress={onClose} />
+      </ScrollView>
+    </View>
   )
 }
 
@@ -213,8 +216,9 @@ function Candidate({ hit, language, active, onPress }: { hit: CardHit; language:
 
 const styles = StyleSheet.create({
   sheet: { flex: 1, paddingHorizontal: space.lg, paddingTop: space.md },
-  body: { gap: space.lg, paddingBottom: space.xxl },
-  header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  detail: { flex: 1 },
+  body: { gap: space.lg, paddingTop: space.md },
+  header: { alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', justifyContent: 'space-between', paddingBottom: space.sm },
   caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
   pair: { flexDirection: 'row', gap: space.md },
   figure: { flex: 1, gap: space.xs },

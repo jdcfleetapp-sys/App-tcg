@@ -1,17 +1,21 @@
 import { COUNTRY_OPTIONS } from '@kardexia/shared/account/country'
+import { CONDITIONS } from '@kardexia/shared/catalog/conditions'
 import { DISPLAY_CURRENCIES, formatMarketPrice } from '@kardexia/shared/pricing/currency'
 import { friendlyAuthError } from '@kardexia/shared'
 import { sellerStoreTotals } from '@kardexia/shared/market/sellerStats'
+import type { CardCondition, CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Application from 'expo-application'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../../account/usePlan'
 import { useProPaywall } from '../../account/proPaywall'
+import { proManageKind, proTabButton, proTabDetail, proTabTitle, storeSubscriptionsUrl } from '../../account/proStatus'
 import { useAuth } from '../../auth/AuthProvider'
 import { SignInPrompt } from '../../components/SignInPrompt'
-import { Body, Button, Card, Field, Notice, Screen, Title } from '../../components/ui'
+import { Body, Button, Card, Field, Notice, Title } from '../../components/ui'
 import {
   canPublishListings,
   createListing,
@@ -37,17 +41,16 @@ type Section = 'resumen' | 'tienda' | 'ajustes' | 'pro'
 
 export default function ProfileScreen() {
   const { session, loading } = useAuth()
+  const { colors } = useTheme()
   const [section, setSection] = useState<Section>('resumen')
 
   return (
-    <Screen>
-      <Title>Perfil</Title>
-      {supabaseConfigError ? <Notice tone="error">{supabaseConfigError}</Notice> : null}
-      {loading ? <Body muted>Revisando tu sesión…</Body> : null}
-      {!loading && !session ? <SignInPrompt lead="Entra para guardar carpetas, cambios y publicaciones." /> : null}
-      {session ? (
-        <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.segmentWrap}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
+      <View style={styles.header}>
+        <Title>Perfil</Title>
+        {supabaseConfigError ? <Notice tone="error">{supabaseConfigError}</Notice> : null}
+        {session ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.segmentScroll} contentContainerStyle={styles.segmentWrap}>
             <View style={styles.segmentInner}>
               <Segmented
                 options={[
@@ -61,13 +64,17 @@ export default function ProfileScreen() {
               />
             </View>
           </ScrollView>
-          {section === 'resumen' ? <Summary userId={session.user.id} email={session.user.email ?? 'Cuenta sin correo'} /> : null}
-          {section === 'tienda' ? <MyStore userId={session.user.id} /> : null}
-          {section === 'ajustes' ? <Settings /> : null}
-          {section === 'pro' ? <ProSection /> : null}
-        </>
-      ) : null}
-    </Screen>
+        ) : null}
+      </View>
+      <ScrollView style={styles.bodyScroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {loading ? <Body muted>Revisando tu sesión…</Body> : null}
+        {!loading && !session ? <SignInPrompt lead="Entra para guardar carpetas, cambios y publicaciones." /> : null}
+        {session && section === 'resumen' ? <Summary userId={session.user.id} email={session.user.email ?? 'Cuenta sin correo'} /> : null}
+        {session && section === 'tienda' ? <MyStore userId={session.user.id} /> : null}
+        {session && section === 'ajustes' ? <Settings /> : null}
+        {session && section === 'pro' ? <ProSection /> : null}
+      </ScrollView>
+    </SafeAreaView>
   )
 }
 
@@ -151,12 +158,16 @@ function AccessRow({ icon, title, subtitle, onPress }: { icon: 'swap-horizontal-
 }
 
 function MyStore({ userId }: { userId: string }) {
+  const { colors } = useTheme()
   const [listings, setListings] = useState<MarketListing[] | null>(null)
   const [totals, setTotals] = useState({ views: 0, whatsappClicks: 0, linkClicks: 0, active: 0 })
   const [canPublish, setCanPublish] = useState(false)
+  const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [price, setPrice] = useState('')
+  const [language, setLanguage] = useState<CardLanguage>('ES-LATAM')
+  const [condition, setCondition] = useState<CardCondition>('NM')
   const [editing, setEditing] = useState<MarketListing | null>(null)
 
   async function reload() {
@@ -165,8 +176,10 @@ function MyStore({ userId }: { userId: string }) {
       setListings(mine)
       setTotals(sellerStoreTotals(stats, mine))
       setCanPublish(publish)
+      setReady(true)
       setError(null)
     } catch (reason) {
+      setReady(true)
       setError(reason instanceof Error ? reason.message : 'No pude cargar tu tienda.')
     }
   }
@@ -179,10 +192,13 @@ function MyStore({ userId }: { userId: string }) {
         setListings(mine)
         setTotals(sellerStoreTotals(stats, mine))
         setCanPublish(publish)
+        setReady(true)
         setError(null)
       })
       .catch((reason: unknown) => {
-        if (live) setError(reason instanceof Error ? reason.message : 'No pude cargar tu tienda.')
+        if (!live) return
+        setReady(true)
+        setError(reason instanceof Error ? reason.message : 'No pude cargar tu tienda.')
       })
     return () => {
       live = false
@@ -201,8 +217,8 @@ function MyStore({ userId }: { userId: string }) {
         localId: null,
         officialImageUrl: null,
         binderCardId: null,
-        language: 'ES-LATAM',
-        condition: 'NM',
+        language,
+        condition,
         variant: 'normal',
         isGraded: false,
         gradingCompany: null,
@@ -228,24 +244,50 @@ function MyStore({ userId }: { userId: string }) {
     }
   }
 
+  const active = (listings ?? []).filter((listing) => listing.status === 'active')
+  const rest = (listings ?? []).filter((listing) => listing.status !== 'active')
+
   return (
     <>
       <View style={styles.stats}>
-        <Stat label="Vistas" value={totals.views} />
-        <Stat label="Clics a WhatsApp" value={totals.whatsappClicks} />
-        <Stat label="Clics a enlace" value={totals.linkClicks} />
-        <Stat label="Activas" value={totals.active} />
+        {ready ? (
+          <>
+            <Stat label="Vistas" value={totals.views} />
+            <Stat label="Clics a WhatsApp" value={totals.whatsappClicks} />
+            <Stat label="Clics a enlace" value={totals.linkClicks} />
+            <Stat label="Activas" value={totals.active} />
+          </>
+        ) : (
+          [0, 1, 2, 3].map((item) => <View key={item} style={[styles.stat, styles.statSkeleton, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]} />)
+        )}
       </View>
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {!canPublish ? <Notice tone="info">Publicar requiere una cuenta de vendedor verificado.</Notice> : null}
-      {canPublish ? (
+      {!ready ? <Body muted>Cargando tu tienda…</Body> : null}
+      {ready && !canPublish ? <Notice tone="info">Publicar requiere una cuenta de vendedor verificado.</Notice> : null}
+      {ready && canPublish ? (
         <Card>
           <Field label="Nueva publicación" value={title} onChangeText={setTitle} placeholder="Nombre de la carta" />
           <Field label="Precio (MXN)" value={price} onChangeText={setPrice} keyboardType="numeric" />
+          <Body muted>Idioma</Body>
+          <ChoiceRow options={[['ES-LATAM', 'ES-LATAM'], ['EN', 'EN'], ['JP', 'JP']]} value={language} onChange={(value) => setLanguage(value as CardLanguage)} />
+          <Body muted>Condición</Body>
+          <ChoiceRow options={CONDITIONS.map((item) => [item, item])} value={condition} onChange={(value) => setCondition(value as CardCondition)} />
           <Button label="Crear publicación" onPress={() => void saveNew()} disabled={!title.trim()} />
+          <Pressable onPress={() => void Linking.openURL('https://kardexia.app')}>
+            <Body muted>Fotos, WhatsApp y el resto de la ficha se editan en la web.</Body>
+          </Pressable>
         </Card>
       ) : null}
-      {(listings ?? []).map((listing) => (
+      {ready && active.length > 0 ? <Body>Publicaciones activas</Body> : null}
+      {active.map((listing) => (
+        <Card key={listing.id}>
+          <Body>{listing.title}</Body>
+          <Body muted>{`${listing.language} · ${listing.condition} · ${formatMarketPrice(listing.priceMxn)} · ${listing.stock} disp.`}</Body>
+          <Button label="Pausar" variant="ghost" onPress={() => void setListingPaused(listing.id, true).then(reload)} />
+          <Button label="Editar precio" variant="ghost" onPress={() => setEditing(listing)} />
+        </Card>
+      ))}
+      {rest.map((listing) => (
         <Card key={listing.id}>
           <Body>{listing.title}</Body>
           <Body muted>{`${listing.status} · ${formatMarketPrice(listing.priceMxn)} · ${listing.stock} disp.`}</Body>
@@ -341,11 +383,41 @@ function Settings() {
 function ProSection() {
   const plan = usePlan()
   const paywall = useProPaywall()
+  const [admin, setAdmin] = useState(false)
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    void isAdminAccount().then(setAdmin)
+  }, [])
+
+  async function manage() {
+    const kind = proManageKind(admin, plan.pro)
+    if (kind === 'admin') {
+      setAdminOpen(true)
+      setNotice(null)
+      return
+    }
+    if (kind === 'paywall') {
+      paywall.open()
+      return
+    }
+    const url = storeSubscriptionsUrl(Platform.OS)
+    try {
+      await Linking.openURL(url)
+    } catch {
+      paywall.open()
+      setNotice('No pude abrir la tienda. Puedes restaurar compras desde Kardexia PRO.')
+    }
+  }
+
   return (
     <Card>
-      <Body>{plan.pro ? 'Tu suscripción PRO está activa.' : 'Kardexia PRO'}</Body>
-      <Body muted>Escaneo de Página, 50 lecturas diarias y carpetas ilimitadas.</Body>
-      <Button label={plan.pro ? 'Administrar PRO' : 'Ver Kardexia PRO'} onPress={paywall.open} />
+      <Body>{proTabTitle(admin, plan.pro)}</Body>
+      <Body muted>{proTabDetail(admin, plan.pro)}</Body>
+      {adminOpen ? <Notice tone="info">Tu acceso de administrador no tiene cobro. Lecturas, Página y carpetas quedan ilimitadas en esta cuenta.</Notice> : null}
+      {notice ? <Notice tone="info">{notice}</Notice> : null}
+      <Button label={proTabButton(admin, plan.pro)} onPress={() => void manage()} />
     </Card>
   )
 }
@@ -364,15 +436,21 @@ function ChoiceRow({ options, value, onChange }: { options: (readonly [string, s
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  header: { flexGrow: 0, gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
+  bodyScroll: { flex: 1 },
+  body: { flexGrow: 1, gap: space.lg, justifyContent: 'flex-start', padding: space.lg, paddingBottom: space.xxl },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   tab: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm },
-  segmentWrap: { flexGrow: 1 },
+  segmentScroll: { flexGrow: 0 },
+  segmentWrap: { flexGrow: 0 },
   segmentInner: { minWidth: '100%' },
   account: { alignItems: 'center', flexDirection: 'row', gap: space.md },
   avatar: { borderRadius: 24, height: 48, width: 48 },
   initial: { alignItems: 'center', justifyContent: 'center' },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   stat: { borderRadius: radius.card, borderWidth: 1, flexGrow: 1, gap: 2, minWidth: '45%', padding: space.md },
+  statSkeleton: { minHeight: 64 },
   planBadge: { alignSelf: 'flex-start', borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 2 },
   planHead: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
   access: { alignItems: 'center', flexDirection: 'row', gap: space.md, minHeight: 52 },

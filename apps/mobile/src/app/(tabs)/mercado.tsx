@@ -74,7 +74,7 @@ export default function MarketScreen() {
       <Title lead={marketEnabled(country) ? MARKET_AVAILABILITY : undefined}>Mercado</Title>
       <Segmented
         options={[
-          { value: 'sealed', label: 'Producto Cerrado' },
+          { value: 'sealed', label: 'Sellado' },
           { value: 'cards', label: 'Cartas' },
           { value: 'stores', label: 'Tiendas' },
         ]}
@@ -89,7 +89,19 @@ export default function MarketScreen() {
   )
 }
 
-function SearchBar({ query, onQuery, count, onFilters }: { query: string; onQuery: (value: string) => void; count: number; onFilters: () => void }) {
+function SearchBar({
+  query,
+  onQuery,
+  count,
+  onFilters,
+  showFilters = true,
+}: {
+  query: string
+  onQuery: (value: string) => void
+  count: number
+  onFilters: () => void
+  showFilters?: boolean
+}) {
   const { colors } = useTheme()
   return (
     <View style={styles.searchRow}>
@@ -101,9 +113,11 @@ function SearchBar({ query, onQuery, count, onFilters }: { query: string; onQuer
         onChangeText={onQuery}
         style={[styles.search, type.body, { color: colors.textPrimary, backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}
       />
-      <Pressable accessibilityRole="button" onPress={onFilters} style={[styles.filterBtn, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSurface }]}>
-        <Text style={[type.label, { color: colors.textPrimary }]}>{count > 0 ? `Filtros (${count})` : 'Filtros'}</Text>
-      </Pressable>
+      {showFilters ? (
+        <Pressable accessibilityRole="button" onPress={onFilters} style={[styles.filterBtn, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSurface }]}>
+          <Text style={[type.label, { color: colors.textPrimary }]}>{count > 0 ? `Filtros (${count})` : 'Filtros'}</Text>
+        </Pressable>
+      ) : null}
     </View>
   )
 }
@@ -449,9 +463,15 @@ function StoresSection() {
 
   return (
     <View style={styles.section}>
-      <SearchBar query={filter.query} onQuery={(query) => setFilter({ ...filter, query })} count={count} onFilters={() => setFiltersOpen(true)} />
+      <SearchBar
+        query={filter.query}
+        onQuery={(query) => setFilter({ ...filter, query })}
+        count={count}
+        onFilters={() => setFiltersOpen(true)}
+        showFilters={(rows?.length ?? 0) > 1}
+      />
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {rows == null ? <Body muted>Cargando tiendas…</Body> : null}
+      {rows == null ? <StoreSkeleton /> : null}
       <ScrollView contentContainerStyle={styles.list}>
         {visible.map((store) => (
           <Pressable key={store.sellerId} onPress={() => void openStore(store)}>
@@ -544,6 +564,23 @@ function StoreModal({ store, listings, onClose }: { store: StoreSummary | null; 
   )
 }
 
+function StoreSkeleton() {
+  const { colors } = useTheme()
+  return (
+    <View style={styles.list}>
+      {[0, 1].map((item) => (
+        <View key={item} style={[styles.skeletonCard, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+          <View style={[styles.storeAvatar, { backgroundColor: colors.bgSubtle }]} />
+          <View style={{ flex: 1, gap: space.sm }}>
+            <View style={[styles.skeletonLine, { backgroundColor: colors.bgSubtle, width: '62%' }]} />
+            <View style={[styles.skeletonLine, { backgroundColor: colors.bgSubtle, width: '44%' }]} />
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
 function Badge({ text, hot = false }: { text: string; hot?: boolean }) {
   const { colors } = useTheme()
   return (
@@ -574,6 +611,8 @@ const styles = StyleSheet.create({
   modalBody: { gap: space.md, padding: space.lg, paddingBottom: space.xxl },
   close: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
   storeActions: { gap: space.sm },
+  skeletonCard: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.lg },
+  skeletonLine: { borderRadius: 6, height: 12 },
   whatsapp: { alignItems: 'center', borderRadius: radius.pill, flexDirection: 'row', gap: space.sm, justifyContent: 'center', minHeight: 48, paddingHorizontal: space.lg },
   linkBtn: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: space.sm, justifyContent: 'center', minHeight: 48, paddingHorizontal: space.lg },
 })

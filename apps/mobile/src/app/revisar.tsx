@@ -113,7 +113,9 @@ export default function ReviewScreen() {
 
       <FlatList
         data={scan.items}
+        extraData={scan.items.map((item) => `${item.id}:${item.status}:${item.selectedId}`).join('|')}
         keyExtractor={(item) => item.id}
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => <Row item={item} price={todayPrice(item, scan.fx) ?? item.priceMxn} onOpen={() => setOpenId(item.id)} onRemove={() => remove(item.id)} />}
         ListEmptyComponent={
@@ -290,13 +292,13 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: space.xxl },
   savedCard: { alignItems: 'center', alignSelf: 'stretch', borderRadius: radius.container, borderWidth: 1, gap: space.lg, marginTop: space.xl, padding: space.xl },
   savedIcon: { alignItems: 'center', borderRadius: radius.pill, height: 52, justifyContent: 'center', width: 52 },
-  row: { alignItems: 'flex-start', borderRadius: radius.container, borderWidth: 1, flexDirection: 'row', gap: space.sm, padding: space.md },
-  rowMain: { flex: 1, flexDirection: 'row', gap: space.md },
+  row: { alignItems: 'center', borderRadius: radius.container, borderWidth: 1, flexDirection: 'row', gap: space.sm, padding: space.md },
+  rowMain: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: space.md },
   thumb: { borderRadius: 6, height: 84, width: 60 },
   rowText: { flex: 1, gap: 4, minWidth: 0 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   priceLine: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  remove: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', marginLeft: space.sm, width: 36 },
+  remove: { alignItems: 'center', alignSelf: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', marginLeft: space.sm, width: 36 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
   snack: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.md },
   actions: { flexDirection: 'row', gap: space.sm },
