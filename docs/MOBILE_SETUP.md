@@ -88,7 +88,7 @@ exp://**
 kardexia://**
 ```
 
-- Los enlaces de confirmación y de nueva contraseña abren la web (`https://kardexia.app/restablecer-contrasena`). Abrirlos dentro de la app con el esquema `kardexia://` queda para la siguiente fase.
+- Los enlaces de confirmación siguen abriendo la web. En un Dev Build o APK, `¿Olvidaste tu contraseña?` pide el retorno `kardexia://restablecer-contrasena`; Expo Go sigue usando `https://kardexia.app/restablecer-contrasena`.
 
 ## Estilos
 
@@ -187,7 +187,31 @@ splash, AsyncStorage, `expo-crypto`, SecureStore, `react-native-svg`, `expo-clip
 | Textos de permisos en español de `app.json` | No: Expo Go muestra los suyos | Sí |
 | Splash e ícono propios | No | Sí |
 
-Para probar el flujo completo basta Expo Go. Para revisar permisos, splash e ícono hace falta un Dev Build.
+Para Explorar, Carpetas, Escáner, Mercado, Perfil y Cambios basta Expo Go. RevenueCat y las compras de Google Play solo funcionan en un Dev Build o APK: en Expo Go el wrapper detecta que no hay módulo nativo y no cierra la app.
+
+## Primer APK preview con EAS (PowerShell)
+
+La primera vez hay que entrar a Expo y cargar las variables públicas en el proyecto de EAS. No subas `.env` ni llaves secretas.
+
+```powershell
+cd D:\app-tcg\apps\mobile
+npx eas-cli@latest login
+npx eas-cli@latest env:create --name EXPO_PUBLIC_SUPABASE_URL --value "https://<ref>.supabase.co" --environment preview --visibility plaintext
+npx eas-cli@latest env:create --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "<clave anon o publishable>" --environment preview --visibility plaintext
+npx eas-cli@latest env:create --name EXPO_PUBLIC_REVENUECAT_ANDROID_KEY --value "<llave publica Android de RevenueCat>" --environment preview --visibility plaintext
+npx eas-cli@latest env:create --name EXPO_PUBLIC_REVENUECAT_IOS_KEY --value "<llave publica iOS de RevenueCat>" --environment preview --visibility plaintext
+npx eas-cli@latest build --platform android --profile preview
+```
+
+`preview` genera un APK instalable sin Metro. `development` genera un Dev Build (`developmentClient`) también en APK. `production` genera el AAB para Google Play y sube el `versionCode` solo.
+
+En RevenueCat, `app_user_id` es `auth.users.id` (`Purchases.logIn`). El entitlement es `kardexia_pro` y el SKU `kardexia_pro_monthly`. Las llaves de `.env.example` van vacías a propósito.
+
+## Mercado, Perfil y Cambios
+
+- **Mercado:** Producto Cerrado (Amazon MX y vendedores verificados), Cartas y Tiendas (`list_stores()`, sin `owner_id`). El país por defecto es MX.
+- **Perfil:** Resumen, Mi tienda, Ajustes y PRO. Watchlist y Cambios se abren desde Resumen.
+- **Cambios:** Yo doy / Yo recibo, desde carpetas o el catálogo. También desde `Agregar a intercambio` en la ficha.
 
 ## Probar el escáner en el teléfono (PowerShell)
 

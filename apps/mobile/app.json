@@ -23,7 +23,19 @@
         "backgroundColor": "#101410",
         "foregroundImage": "./assets/icon.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": false,
+          "data": [
+            { "scheme": "kardexia", "host": "auth-callback" },
+            { "scheme": "kardexia", "host": "restablecer-contrasena" },
+            { "scheme": "kardexia" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"

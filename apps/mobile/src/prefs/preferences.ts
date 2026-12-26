@@ -1,11 +1,13 @@
+import { COUNTRY_KEY, parseCountry } from '@kardexia/shared/account/country'
 import { parsePreferences, PREFERENCES_KEY, serializePreferences, type StoredPreferences } from '@kardexia/shared/account/preferences'
 import { safeGetItem, safeSetItem } from '@kardexia/shared/lib/storage'
 import { getFxRates, peekFxRates, type FxRates } from '@kardexia/shared/pricing/fx'
 import { formatDisplayAmount, type DisplayCurrency, type WesternLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
-/** Idioma de carta y moneda, con la misma clave que la web. En el teléfono no hay selector de país: MXN por defecto. */
+/** Idioma de carta, moneda y país, con las mismas claves que la web. País por defecto: MX. */
 let prefs: StoredPreferences = { cardLang: 'ES-LATAM', currency: 'MXN' }
+let country = 'MX'
 const listeners = new Set<() => void>()
 
 function commit(next: StoredPreferences) {
@@ -18,7 +20,28 @@ function commit(next: StoredPreferences) {
 export function loadPreferences() {
   const saved = parsePreferences(safeGetItem(PREFERENCES_KEY))
   prefs = { cardLang: saved.cardLang, currency: saved.currency ?? 'MXN' }
+  country = parseCountry(safeGetItem(COUNTRY_KEY))
   for (const listener of listeners) listener()
+}
+
+export function setCountry(next: string) {
+  const code = parseCountry(next)
+  if (code === country) return
+  country = code
+  safeSetItem(COUNTRY_KEY, JSON.stringify({ code, manual: true }))
+  for (const listener of listeners) listener()
+}
+
+export function useCountry(): string {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    () => country,
+  )
 }
 
 export function setCardLang(cardLang: WesternLanguage) {

@@ -1,4 +1,5 @@
 import { friendlyAuthError, MIN_PASSWORD } from '@kardexia/shared'
+import * as Application from 'expo-application'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native'
@@ -55,7 +56,10 @@ export default function AccessScreen() {
     const trimmed = email.trim()
     try {
       if (mode === 'recover') {
-        const { error: authError } = await supabase.auth.resetPasswordForEmail(trimmed, { redirectTo: `${WEB_APP_URL}${RECOVERY_PATH}` })
+        const nativeApp = Application.applicationId === 'app.kardexia.mobile'
+        const { error: authError } = await supabase.auth.resetPasswordForEmail(trimmed, {
+          redirectTo: nativeApp ? 'kardexia://restablecer-contrasena' : `${WEB_APP_URL}${RECOVERY_PATH}`,
+        })
         // No dice si la cuenta existe: cualquiera podría probar correos ajenos.
         if (authError) setError(friendlyAuthError(authError))
         else setNotice(`Si ${trimmed} tiene cuenta, en unos minutos recibirá un enlace. Revisa también la carpeta de spam.`)

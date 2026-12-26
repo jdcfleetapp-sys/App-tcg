@@ -401,6 +401,25 @@ export default function CardScreen() {
               <Text style={[type.label, { color: colors.accentText }]}>Iniciar sesión para guardar</Text>
             </Pressable>
           )}
+          {session ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                router.push({
+                  pathname: '/cambios',
+                  params: {
+                    cardId,
+                    name: detail ? sheetTitle(detail, language, null) : cardId,
+                    price: quote?.intercambio != null ? String(quote.intercambio) : '',
+                    language,
+                    condition,
+                  },
+                })
+              }
+            >
+              <Text style={[type.label, { color: colors.accentText }]}>Agregar a intercambio</Text>
+            </Pressable>
+          ) : null}
           {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
         </Panel>
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../account/usePlan'
+import { useProPaywall } from '../account/proPaywall'
 import { refreshBinders, reloadBinder } from '../collection/binderStore'
 import { Button, Field, Notice } from '../components/ui'
 import { radius, space, type } from '../theme/tokens'
@@ -18,6 +19,7 @@ import { saveBatchTo } from './scanSession'
 export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClose: () => void; onSaved: () => void }) {
   const { colors } = useTheme()
   const plan = usePlan()
+  const paywall = useProPaywall()
   const [binders, setBinders] = useState<BinderRow[] | null>(null)
   const [binderId, setBinderId] = useState('')
   const [name, setName] = useState('')
@@ -118,7 +120,10 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
           </View>
 
           {binders && atCap ? (
-            <Text style={[type.label, { color: colors.textSecondary }]}>{`Llegaste al máximo de ${FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.`}</Text>
+            <>
+              <Text style={[type.label, { color: colors.textSecondary }]}>{`Llegaste al máximo de ${FREE_BINDER_LIMIT} carpetas en la cuenta gratuita.`}</Text>
+              <Button label="Ver Kardexia PRO" variant="ghost" onPress={paywall.open} />
+            </>
           ) : binders ? (
             <View style={styles.create}>
               <Field label="Nueva carpeta" value={name} onChangeText={setName} placeholder="Ej. Pokémon 151" maxLength={80} returnKeyType="done" onSubmitEditing={() => void create()} />

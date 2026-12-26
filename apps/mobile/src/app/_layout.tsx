@@ -12,11 +12,15 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { useEffect, useState } from 'react'
+import { ProPaywallProvider } from '../account/proPaywall'
 import { AuthProvider, useAuth } from '../auth/AuthProvider'
 import { clearBinders, refreshBinders } from '../collection/binderStore'
+import { syncPurchasesUser } from '../lib/purchases'
 import { loadPreferences } from '../prefs/preferences'
 import { bindScanUser, startScanSession } from '../scanner/scanSession'
+import { loadThemePreference } from '../theme/themePreference'
 import { useTheme } from '../theme/useTheme'
+import { loadTrade } from '../trade/tradeStore'
 
 // Sin esto se ve un cuadro con la fuente del sistema antes de Space Grotesk e Inter.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
@@ -30,6 +34,7 @@ function RootStack() {
     if (userId) void refreshBinders()
     else clearBinders()
     bindScanUser(userId)
+    void syncPurchasesUser(userId)
   }, [userId])
 
   useEffect(() => {
@@ -45,7 +50,10 @@ function RootStack() {
         <Stack.Screen name="carta/[id]" options={{ presentation: 'modal' }} />
         <Stack.Screen name="expansiones/[id]" />
         <Stack.Screen name="carpetas/[id]" />
+        <Stack.Screen name="cambios" />
+        <Stack.Screen name="watchlist" />
         <Stack.Screen name="auth-callback" />
+        <Stack.Screen name="restablecer-contrasena" />
         {/* Con sesión abierta, la pantalla de acceso regresa a las pestañas. */}
         <Stack.Protected guard={!session} redirectTo="(tabs)">
           <Stack.Screen name="acceso" options={{ presentation: 'modal' }} />
@@ -71,6 +79,8 @@ export default function RootLayout() {
   useEffect(() => {
     void hydrateStorage().then(() => {
       loadPreferences()
+      loadThemePreference()
+      loadTrade()
       startScanSession()
       setStorageReady(true)
     })
@@ -83,7 +93,9 @@ export default function RootLayout() {
   if (!ready) return null
   return (
     <AuthProvider>
-      <RootStack />
+      <ProPaywallProvider>
+        <RootStack />
+      </ProPaywallProvider>
     </AuthProvider>
   )
 }

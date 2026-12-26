@@ -2,6 +2,16 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-25 — Fase 3 móvil: Mercado, Perfil, Cambios, RevenueCat y EAS
+
+- **Bloque:** App móvil, `packages/shared` y docs. La web, Stripe, billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - Mercado deja el placeholder: Producto Cerrado (Amazon MX y vendedores verificados), Cartas y Tiendas con `list_stores()`, filtros y contacto por WhatsApp o enlace, registrando el clic igual que la web.
+  - Perfil queda en Resumen, Mi tienda, Ajustes y PRO. Ajustes guarda tema, idioma de carta, moneda y país. Cambios se abre desde Perfil y desde `Agregar a intercambio` en la ficha, con totales Mercado 100 % y Trato / Efectivo 85 %.
+  - RevenueCat (`react-native-purchases`) se carga solo si el módulo nativo existe, así Expo Go y las pruebas no truenan. El candado de Página y el tope de 5 carpetas abren el modal de Kardexia PRO.
+  - `eas.json` deja listos `development`, `preview` (APK) y `production` (AAB). El esquema `kardexia://` cubre `auth-callback` y `restablecer-contrasena`. En Dev Build o APK el `redirectTo` de Google sigue siendo `kardexia://auth-callback`.
+- **Archivos:** `packages/shared/src/{account,market,trade}/*`, `packages/shared/src/index.ts`, `apps/mobile/src/**`, `apps/mobile/{app.json,eas.json,package.json,package-lock.json,.env.example}`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
 ## 2026-12-25 — OAuth de Google en la app usa el redirectTo directo
 
 - **Bloque:** App móvil, web (se retira el puente `/auth/movil`) y docs. `supabase/`, Stripe, billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. Sigue compatible con Expo Go.

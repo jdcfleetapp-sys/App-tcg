@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { progressLabel } from '@kardexia/shared/collection/binderPricing'
 import { FREE_BINDER_LIMIT, type BinderRow } from '@kardexia/shared/collection/binders'
+import { useProPaywall } from '../../account/proPaywall'
 import { clearFolderPreviews, folderPreviewKey, readFolderPreviews, writeFolderPreviews, type FolderPreview } from '@kardexia/shared/collection/folderPreviewCache'
 import { loadFolderPreviews, mergeFolderPreviews } from '@kardexia/shared/collection/folderPreviews'
 import { PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
@@ -26,6 +27,7 @@ export default function BindersScreen() {
   const { session } = useAuth()
   const binders = useBinders()
   const plan = usePlan()
+  const paywall = useProPaywall()
   const money = useMoney()
   const cell = useGridCell()
   const [previews, setPreviews] = useState<Map<string, FolderPreview> | null>(null)
@@ -111,7 +113,12 @@ export default function BindersScreen() {
             <Text style={[type.body, { color: colors.textSecondary }]}>Tu colección, valuada en tiempo real.</Text>
             {binders.error ? <Notice tone="error">{binders.error}</Notice> : null}
             {binders.bindersReady && !canCreate ? (
-              <Notice tone="info">{`Con Free tienes hasta ${FREE_BINDER_LIMIT} carpetas. PRO no tiene límite.`}</Notice>
+              <>
+                <Notice tone="info">{`Con Free tienes hasta ${FREE_BINDER_LIMIT} carpetas. PRO no tiene límite.`}</Notice>
+                <Pressable accessibilityRole="button" onPress={paywall.open}>
+                  <Text style={[type.label, { color: colors.accentText }]}>Ver Kardexia PRO</Text>
+                </Pressable>
+              </>
             ) : null}
           </View>
         }

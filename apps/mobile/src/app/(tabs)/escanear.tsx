@@ -8,6 +8,7 @@ import { useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../../account/usePlan'
+import { useProPaywall } from '../../account/proPaywall'
 import { useAuth } from '../../auth/AuthProvider'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { Body, Button, Card, Notice, Screen, Title } from '../../components/ui'
@@ -50,6 +51,7 @@ function Scanner() {
   const focused = useIsFocused()
   const { colors } = useTheme()
   const plan = usePlan()
+  const paywall = useProPaywall()
   const scan = useScanSession()
   const cameraRef = useRef<CameraView>(null)
   const [permission, requestPermission] = useCameraPermissions()
@@ -70,7 +72,7 @@ function Scanner() {
   function warnQuota() {
     Alert.alert('Sin lecturas hoy', 'Se renuevan a las 00:00 (CDMX). Con PRO tienes más lecturas al día.', [
       { text: 'Cerrar', style: 'cancel' },
-      { text: 'Ver plan PRO', onPress: () => router.push('/perfil') },
+      { text: 'Ver plan PRO', onPress: () => paywall.open() },
     ])
   }
 
@@ -119,6 +121,10 @@ function Scanner() {
   }
 
   function changeMode(next: ScanMode) {
+    if (next === 'page' && plan.ready && !plan.pro) {
+      paywall.open()
+      return
+    }
     if (chooseMode(next, plan) && next === 'page') setTorch(false)
   }
 

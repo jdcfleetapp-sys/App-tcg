@@ -1,0 +1,40 @@
+import type { MarketListing } from '../types/market.ts'
+import { matchesSearch } from '../text/searchText.ts'
+import { whatsappHref } from './whatsapp.ts'
+
+export type ListingEvent = 'view' | 'whatsapp' | 'link'
+
+export function listingGrade(listing: MarketListing): string | null {
+  if (listing.isGraded) return [listing.gradingCompany, listing.grade].filter(Boolean).join(' ')
+  return listing.condition
+}
+
+export function listingMatches(listing: MarketListing, query: string, ...extra: string[]): boolean {
+  return matchesSearch(query, listing.language, [
+    listing.title,
+    listing.setName,
+    listing.localId,
+    listing.sealedType,
+    listing.description,
+    listingGrade(listing),
+    ...extra,
+  ])
+}
+
+function formatMxn(value: number): string {
+  return `MX$${Math.round(value).toLocaleString('es-MX')}`
+}
+
+/** Con link de compra lleva a la tienda; sin link, abre WhatsApp con el mensaje escrito. */
+export function listingAction(listing: MarketListing): { label: string; href: string; event: ListingEvent } | null {
+  if (listing.purchaseUrl) {
+    return /^https?:\/\//i.test(listing.purchaseUrl) ? { label: 'Ir al enlace ↗', href: listing.purchaseUrl, event: 'link' } : null
+  }
+  const detail = [listing.language, listingGrade(listing)].filter(Boolean).join(' / ')
+  const price = listing.priceMxn == null ? '' : ` en ${formatMxn(listing.priceMxn)}`
+  const href = whatsappHref(
+    listing.contactWhatsapp,
+    `Hola ${listing.storeName}, vi tu publicación en Kardexia: ${listing.title} (${detail})${price}. ¿Sigue disponible?`,
+  )
+  return href ? { label: 'Contactar por WhatsApp', href, event: 'whatsapp' } : null
+}
