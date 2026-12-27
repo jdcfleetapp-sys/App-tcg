@@ -1,3 +1,5 @@
+import { LEGAL_DISCLAIMER } from './disclaimer'
+
 export function AppFooter() {
   return (
     <footer className="mx-auto w-full max-w-[1440px] px-4 pt-2 pb-[calc(10.5rem+env(safe-area-inset-bottom))] text-center sm:px-6 md:pb-8 lg:px-8">
@@ -13,8 +15,7 @@ export function AppFooter() {
         </a>
       </p>
       <p className="mx-auto mt-2 max-w-2xl text-[11px] leading-4 text-muted">
-        Kardexia no está afiliada, patrocinada ni aprobada por The Pokémon Company, Nintendo, Creatures Inc. ni GAME FREAK
-        Inc. Las marcas e imágenes de las cartas pertenecen a sus propietarios.
+        {LEGAL_DISCLAIMER}
       </p>
     </footer>
   )

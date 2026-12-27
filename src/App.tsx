@@ -3,11 +3,9 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/react'
 import {
   ArrowLeftRight,
   FolderOpen,
-  Moon,
   ScanLine,
   Search,
   Store,
-  Sun,
   type LucideIcon,
 } from 'lucide-react'
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -30,10 +28,12 @@ import { KardexiaLogo } from './components/KardexiaLogo'
 import { NotFoundPage } from './components/NotFoundPage'
 import { CardIcon } from './components/CardIcon'
 import { PageTitle } from './components/PageTitle'
+import { ThemeToggle } from './components/ThemeToggle'
 import { UpdateNotice } from './components/UpdateNotice'
 import { PaidPrompt } from './features/binders/PaidPrompt'
 import { lazyPanel, PanelLoading } from './lib/lazyPanel'
 import { claimPersonalData, erasePersonalData, onSignedOutElsewhere } from './lib/personalData'
+import { mayHaveSession } from './lib/pendingSession'
 import { startPasswordRecovery } from './lib/passwordRecovery'
 import { plural } from './lib/plural'
 import { recoveryLink } from './lib/recoveryLink'
@@ -51,6 +51,7 @@ import { countPendingApplications, getMyProfile, type MyProfile } from './servic
 // Explorar y la ficha de carta abren al instante; lo demás se descarga al entrar.
 const BindersPanel = lazyPanel(() => import('./features/binders/BindersPanel'), 'BindersPanel')
 const PublicBinder = lazyPanel(() => import('./features/binders/PublicBinder'), 'PublicBinder')
+const LandingPage = lazyPanel(() => import('./features/landing/LandingPage'), 'LandingPage')
 const MarketPanel = lazyPanel(() => import('./features/market/MarketPanel'), 'MarketPanel')
 const NewsPanel = lazyPanel(() => import('./features/notifications/NewsPanel'), 'NewsPanel')
 const ProfilePanel = lazyPanel(() => import('./features/profile/ProfilePanel'), 'ProfilePanel')
@@ -152,11 +153,13 @@ function AppShell() {
   const [storeSlug, setStoreSlug] = useState<string | null>(() => storeSlugFromPath())
   const [legalPage, setLegalPage] = useState<LegalPageId | null>(() => legalFromPath())
   const [notFound, setNotFound] = useState(isUnknownPath)
-  const [keptTabs, setKeptTabs] = useState<ReadonlySet<TabId>>(() => new Set([tabFromPath() ?? 'buscar']))
+  const [keptTabs, setKeptTabs] = useState<ReadonlySet<TabId>>(() => new Set(window.location.pathname === '/' ? [] : [tabFromPath() ?? 'buscar']))
   const tabBeforeScan = useRef<TabId>('buscar')
   const [session, setSession] = useState<Session | null>(null)
   /** Falso hasta leer la sesión guardada: evita mostrar la pantalla de acceso a quien ya entró. */
   const [sessionReady, setSessionReady] = useState(false)
+  const [atRoot, setAtRoot] = useState(() => window.location.pathname === '/')
+  const [expectSession] = useState(mayHaveSession)
   const [accountDeleted, setAccountDeleted] = useState(wasAccountDeleted)
   const [authError, setAuthError] = useState<string | null>(null)
   const { openAuth } = useAuthDialog()
@@ -178,6 +181,9 @@ function AppShell() {
   const visibleDesktopTabs = desktopTabs.filter((item) => item.id !== 'mercado' || marketEnabled)
   const visibleMobileTabs = tabs.filter((item) => item.id !== 'mercado' || marketEnabled)
   const shareSlug = readShareSlug(window.location.pathname)
+  /** `/` sin sesión es la portada. Con una sesión por confirmar se muestra la app, como en `/explorar`. */
+  const landing = atRoot && !session && (sessionReady || !expectSession)
+
   useEffect(() => {
     let active = true
 
@@ -254,18 +260,27 @@ function AppShell() {
   }, [userId])
 
   useEffect(() => {
-    if (tab === 'escanear') return
+    if (tab === 'escanear' || landing) return
     setKeptTabs((current) => {
       if (current.has(tab)) return current
       const next = new Set(current)
       next.add(tab)
       return next
     })
-  }, [tab])
+  }, [tab, landing])
+
+  // Con sesión, `/` es Explorar. Reemplaza el paso del historial para que Atrás no regrese a la portada.
+  useEffect(() => {
+    if (!atRoot || !session) return
+    writeTabPath('buscar', 'replace')
+    setAtRoot(false)
+    window.scrollTo(0, 0)
+  }, [atRoot, session])
 
   useEffect(() => {
     function syncRoute() {
       const unknown = isUnknownPath()
+      setAtRoot(window.location.pathname === '/')
       setNotFound(unknown)
       // El escáner ocupa toda la pantalla y taparía el aviso.
       if (unknown) setTab('buscar')
@@ -424,6 +439,22 @@ function AppShell() {
 
   if (legalPage) {
     return <Suspense fallback={<div className="min-h-dvh bg-ink" />}>{legalPage === 'terminos' ? <TermsPage /> : <PrivacyPage />}</Suspense>
+  }
+
+  if (landing) {
+    return (
+      <Suspense fallback={<div className="min-h-dvh bg-ink" />}>
+        <LandingPage
+          onExplore={goExplore}
+          onExpansions={goExpansions}
+          onSignIn={openAuth}
+          onPro={() => {
+            navigateTab('perfil', true, 'suscripcion')
+            openAuth()
+          }}
+        />
+      </Suspense>
+    )
   }
 
   return (
@@ -955,20 +986,6 @@ function MarketUnavailable({ country, onCountry }: { country: string; onCountry:
         </select>
       </label>
     </section>
-  )
-}
-
-function ThemeToggle({ className }: { className: string }) {
-  const light = useTheme() === 'light'
-  return (
-    <button
-      type="button"
-      onClick={toggleTheme}
-      aria-label={light ? 'Usar modo oscuro' : 'Usar modo claro'}
-      className={`h-10 w-10 shrink-0 touch-manipulation place-items-center rounded-lg border border-line bg-subtle text-paper hover:bg-subtle-hover ${className}`}
-    >
-      {light ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
-    </button>
   )
 }
 

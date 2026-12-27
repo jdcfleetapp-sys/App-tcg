@@ -23,6 +23,23 @@
   --color-chart-1: #7ba428;
   --color-chart-2: #3987e5;
   --color-chart-3: #d95926;
+  /* Escáner de la portada: una sola pasada, después de que entra la captura. */
+  --animate-landing-scan: landing-scan 2.4s ease-in-out 700ms 1 both;
+
+  @keyframes landing-scan {
+    0% {
+      transform: translateY(0);
+      opacity: 0;
+    }
+    12%,
+    88% {
+      opacity: 0.45;
+    }
+    100% {
+      transform: translateY(100%);
+      opacity: 0;
+    }
+  }
 }
 
 html,

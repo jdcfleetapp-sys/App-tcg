@@ -2,6 +2,15 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Landing: entradas suaves al hacer scroll y preguntas frecuentes
+
+- **Bloque:** Web y docs. `package.json`, `package-lock.json`, `supabase/`, `packages/shared/`, `apps/mobile/`, `vercel.json` y billing no se tocan.
+- **Resumen:**
+  - **Animaciones:** `Reveal` muestra cada bloque una sola vez, con `IntersectionObserver` y sin librerías. Métricas y funciones entran escalonadas; en los bloques con captura, el texto entra primero. Las tarjetas de funciones suben 2 px al pasar el cursor. Una línea fina recorre una vez la captura del escáner.
+  - **Movimiento reducido:** Con `prefers-reduced-motion: reduce` todo aparece visible desde el inicio, sin desplazamiento ni línea.
+  - **FAQ:** Seis preguntas en acordeón entre PRO y el CTA final, una abierta a la vez, con enlace `FAQ` en la barra. Los topes y el precio salen de las mismas constantes que Perfil.
+- **Archivos tocados:** `src/features/landing/{Reveal,LandingFaq,LandingPage,LandingNav,LandingHero,LandingMetrics,LandingFeatures,LandingShowcase,LandingShot,LandingPro,LandingFooter}.tsx`, `src/index.css`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — Ruta propia de ficha, variantes visibles y cierre de auditoría web móvil
 
 - **Bloque:** Web y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. El selector global del header se queda en `ES-LATAM | EN`. `JP` sigue solo como filtro o edición en Explorar, Carpetas, Mercado y Cambios.
@@ -22,6 +31,17 @@ Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, b
   - **Carpetas:** Encabezado limpio con el total grande. Trato, progreso y ganancia pasan a Resumen. Lista e interior usan `sumBinderLines` y el mismo redondeo: sin centavos desde MX$ 20. El pie de la gráfica aclara registros cuando no coinciden con las cartas de Progreso.
   - **Perfil:** Admin, PRO y Mi tienda viven en el padre: cambiar de pestaña no recarga ni parpadea Admin → PRO. Crear publicación valida nombre y precio, pide la carta del catálogo y muestra el resultado real. Las publicaciones del vendedor se listan debajo del formulario.
 - **Archivos tocados:** `apps/mobile/package.json`, `apps/mobile/package-lock.json`, `apps/mobile/app.json`, `apps/mobile/src/account/{profileAccount.ts,usePlan.ts}`, `apps/mobile/src/collection/{binderStore.ts,prefetchUser.ts,useBinderQuotes.ts,userSnapshot.ts,portfolio.test.ts}`, `apps/mobile/src/app/{_layout.tsx,(tabs)/{index,carpetas,mercado,perfil}.tsx,carpetas/[id].tsx,expansiones/[id].tsx}`, `apps/mobile/src/components/{kit.tsx,CardTile.tsx,SetTile.tsx,ActiveFolderBar.tsx}`, `apps/mobile/src/market/{api.ts,listingDraft.ts,listingDraft.test.ts}`, `apps/mobile/src/prefs/preferences.ts`, `apps/mobile/src/scanner/parts.tsx`, `packages/shared/src/collection/{binderPricing.ts,folderPreviewCache.ts}`, `packages/shared/src/pricing/currency.ts`, `src/lib/currency.test.ts`, `docs/CHANGELOG.md`.
+
+## 2026-12-26 — Landing pública en `/`
+
+- **Bloque:** Web y docs. `supabase/`, `packages/shared/`, `apps/mobile/`, `.github/`, `package.json`, `package-lock.json`, `vercel.json`, Stripe/billing y `VITE_PRO_PUBLIC` no se tocan.
+- **Resumen:**
+  - **Ruteo:** Sin sesión, `/` muestra la landing sin la barra de la app ni la inferior. Con sesión, `/` abre Explorar y la dirección pasa a `/explorar`. Si hay una sesión guardada o se vuelve de Google, la landing no aparece mientras se confirma. El resto de las rutas no cambia.
+  - **Landing:** Navbar, hero, cuatro métricas, cinco funciones, tres bloques con captura, tarjeta PRO, CTA final y pie. Va en su propio chunk y no consulta Supabase ni el catálogo. Los topes y el precio de PRO salen de las mismas constantes que Perfil.
+  - **PRO:** Con `VITE_PRO_PUBLIC=true` el botón abre `/perfil?tab=pro` con el acceso; si no, `Empezar gratis` lleva a `/explorar`.
+  - **Capturas:** Las de `public/landing/` son de la app real en modo oscuro, con precios del día y una carpeta de demostración; la foto del escáner se armó con imágenes del catálogo y su lectura es simulada. `LandingShot` usa una captura vertical del escáner en móvil y, si falta un archivo, muestra su nombre y proporción.
+  - El botón de tema y el aviso legal del pie pasan a archivos propios para compartirlos con la landing.
+- **Archivos tocados:** `src/App.tsx`, `src/features/landing/{LandingPage,LandingNav,LandingHero,LandingMetrics,LandingFeatures,LandingShowcase,LandingShot,LandingPro,LandingFooter,links}.tsx`, `src/components/ThemeToggle.tsx`, `src/lib/pendingSession.ts`, `src/features/legal/{AppFooter.tsx,disclaimer.ts}`, `public/landing/{hero-binder,feature-card-sheet,feature-scanner,feature-scanner-mobile,feature-trade}.webp`, `docs/CHANGELOG.md`.
 
 ## 2026-12-26 — Zona horaria CDMX en gráficas, Agregar solo-EN, Limpiar y pulido web móvil
 
