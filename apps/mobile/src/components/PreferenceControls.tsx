@@ -14,9 +14,10 @@ const LANGUAGES: { value: WesternLanguage; label: string }[] = [
 ]
 
 /** `Idioma de la carta`: cambia imagen, nombre y precio en toda la app. */
-export function LanguageCapsule() {
+export function LanguageCapsule({ language }: { language?: WesternLanguage }) {
   const { colors } = useTheme()
-  const { cardLang } = usePreferences()
+  const prefs = usePreferences()
+  const cardLang = language ?? prefs.cardLang
   return (
     <View style={[styles.capsule, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
       <View accessibilityLabel="Idioma de la carta" style={styles.lead}>

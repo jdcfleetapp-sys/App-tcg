@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { printedNumber } from '../../../../packages/shared/src/catalog/collectorNumber.ts'
 import { axisPadLeft, labelWidth, tickValues } from '../../../../packages/shared/src/pricing/chartGeometry.ts'
-import { formatAxisLabels } from '../../../../packages/shared/src/pricing/currency.ts'
+import { formatAxisLabels, formatPortfolioAmount, FX_FALLBACK } from '../../../../packages/shared/src/pricing/currency.ts'
 
 describe('eje Y de las gráficas', () => {
   it('redondea al peso, sin centavos', () => {
@@ -25,6 +25,13 @@ describe('eje Y de las gráficas', () => {
     assert.ok(long > short)
     assert.ok(long >= labelWidth('MX$ 8,698', 9) + 4)
     assert.equal(axisPadLeft([], 9), 24)
+  })
+})
+
+describe('tooltip táctil de la gráfica', () => {
+  it('desde 20 redondea al peso, sin centavos', () => {
+    assert.equal(formatPortfolioAmount(36.78, 'MXN', FX_FALLBACK), 'MX$ 37')
+    assert.equal(formatPortfolioAmount(19.4, 'MXN', FX_FALLBACK), 'MX$ 19.40')
   })
 })
 

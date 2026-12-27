@@ -73,7 +73,7 @@ export function PriceChart({ title, points, status, range, onRange, currency, fx
           <Text style={[type.label, { color: colors.textSecondary, textAlign: 'center' }]}>{emptyNote}</Text>
         </View>
       ) : (
-        <Chart points={points} currency={currency} fx={fx} money={money} />
+        <Chart points={points} currency={currency} fx={fx} money={money} rangeKey={range} />
       )}
       {status === 'ready' && coverage ? <Text style={[type.caption, { color: colors.textSecondary }]}>{coverage}</Text> : null}
       {status === 'ready' && note ? <Text style={[type.caption, { color: colors.textSecondary }]}>{note}</Text> : null}
@@ -81,18 +81,38 @@ export function PriceChart({ title, points, status, range, onRange, currency, fx
   )
 }
 
-function Chart({ points, currency, fx, money }: { points: PriceHistoryPoint[]; currency: DisplayCurrency; fx: FxRates; money: (mxn: number | null | undefined) => string }) {
+function Chart({
+  points,
+  currency,
+  fx,
+  money,
+  rangeKey,
+}: {
+  points: PriceHistoryPoint[]
+  currency: DisplayCurrency
+  fx: FxRates
+  money: (mxn: number | null | undefined) => string
+  rangeKey: string
+}) {
   const { colors } = useTheme()
   const [width, setWidth] = useState(320)
-  const [hover, setHover] = useState<number | null>(null)
   const values = points.map((point) => amountInCurrency(point.mxn, currency, fx) ?? point.mxn)
+  const pointKey = `${rangeKey}:${points.map((point) => point.recordedAt).join(',')}`
+  const [hover, setHover] = useState<{ key: string; index: number } | null>(null)
   const labels = formatAxisLabels(tickValues(values), currency)
   const pad = { ...EDGES, left: axisPadLeft(labels, AXIS_FONT, AXIS_GAP + 4) }
   const { coords, line, area, ticks } = lineChart(points, values, width, HEIGHT, pad)
-  const active = hover == null ? null : coords[hover]
+  const activeIndex = hover?.key === pointKey ? hover.index : null
+  const active = activeIndex == null ? null : coords[activeIndex]
 
   function scrub(x: number) {
-    setHover(nearestIndex((x - pad.left) / Math.max(1, width - pad.left - pad.right), coords.length))
+    const last = coords[coords.length - 1]
+    // El último punto queda pegado al borde: tocar o arrastrar hasta la derecha siempre lo elige.
+    if (last && x >= Math.min(width - 1, last.x - 18)) {
+      setHover({ key: pointKey, index: coords.length - 1 })
+      return
+    }
+    setHover({ key: pointKey, index: nearestIndex((x - pad.left) / Math.max(1, width - pad.left - pad.right), coords.length) })
   }
 
   return (
@@ -102,8 +122,6 @@ function Chart({ points, currency, fx, money }: { points: PriceHistoryPoint[]; c
       onMoveShouldSetResponder={() => true}
       onResponderGrant={(event) => scrub(event.nativeEvent.locationX)}
       onResponderMove={(event) => scrub(event.nativeEvent.locationX)}
-      onResponderRelease={() => setHover(null)}
-      onResponderTerminate={() => setHover(null)}
       accessibilityLabel="Gráfica de precio"
     >
       <Svg width={width} height={HEIGHT}>

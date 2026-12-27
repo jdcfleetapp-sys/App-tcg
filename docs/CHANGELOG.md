@@ -2,6 +2,15 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Búsqueda pikachu, idioma de Explorar y ficha móvil
+
+- **Bloque:** App móvil, `packages/shared` y docs. Stripe Live, billing web, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Explorar:** Buscar `pikachu` ya no muestra `Fetch request has been canceled` ni el vacío de «ninguna carta». Una petición cancelada al seguir escribiendo se ignora; un timeout real sale en español con `Reintentar`. Los precios de resultados se cotizan al aparecer en pantalla, no las ~246 cartas de golpe.
+  - **Idioma:** La cápsula `ES-LATAM | EN` de Explorar lee el mismo `cardLang` que Perfil → Ajustes y se queda fuera de la lista, para no desfasarse al volver a la pestaña.
+  - **Ficha:** El tooltip de la gráfica redondea desde `MX$ 20` (`MX$ 37`) y el último punto derecho responde al toque y al arrastre. `TIPO`, `ETAPA` y `CATEGORÍA` salen siempre en español (`Rayo`, `Básico`, `Pokémon`). Un ataque en inglés conserva `[Lightning]`, sin mezclar `[Rayo]`.
+- **Archivos tocados:** `apps/mobile/src/app/(tabs)/index.tsx`, `apps/mobile/src/app/carta/[id].tsx`, `apps/mobile/src/catalog/{searchStatus.ts,searchStatus.test.ts}`, `apps/mobile/src/components/{PreferenceControls,PriceChart}.tsx`, `apps/mobile/src/components/chartAxis.test.ts`, `apps/mobile/src/collection/energyTypes.test.ts`, `packages/shared/src/text/cardEffectText.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — Acciones masivas en Mi tienda
 
 - **Bloque:** Web y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. La app móvil sigue con las acciones de a una.

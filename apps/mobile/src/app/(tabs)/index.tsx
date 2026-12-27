@@ -19,8 +19,8 @@ import {
 import { getBilingualSets, matchesSearchQuery, type BilingualSet, type CardHit } from '@kardexia/shared/catalog/tcgdex'
 import { loadPriceDeltas, type CachedQuote, type PriceDelta } from '@kardexia/shared/pricing/priceHistory'
 import { translateCardName } from '@kardexia/shared/text/cardEffectText'
-import { router } from 'expo-router'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { router, useFocusEffect } from 'expo-router'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type FlatListProps } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useBinders } from '../../collection/binderStore'
@@ -30,7 +30,8 @@ import { CardTile, type TileCard } from '../../components/CardTile'
 import { useGridCell } from '../../components/kit'
 import { CurrencyPicker, LanguageCapsule } from '../../components/PreferenceControls'
 import { SetTile } from '../../components/SetTile'
-import { Notice } from '../../components/ui'
+import { isCanceledSearch, searchFailureMessage } from '../../catalog/searchStatus'
+import { Button, Notice } from '../../components/ui'
 import { usePreferences, usePortfolioMoney } from '../../prefs/preferences'
 import { Chip, Segmented } from '../../scanner/parts'
 import { fonts, radius, space, type } from '../../theme/tokens'
@@ -69,6 +70,13 @@ export default function ExploreScreen() {
   const [query, setQuery] = useState('')
   const [term, setTerm] = useState('')
   const [sets, setSets] = useState<BilingualSet[]>([])
+  const [, setFocusTick] = useState(0)
+
+  useFocusEffect(
+    useCallback(() => {
+      setFocusTick((tick) => tick + 1)
+    }, []),
+  )
 
   useEffect(() => {
     const next = query.trim()
@@ -95,7 +103,7 @@ export default function ExploreScreen() {
           Explorar
         </Text>
         <View style={styles.prefs}>
-          <LanguageCapsule />
+          <LanguageCapsule language={cardLang} />
           <CurrencyPicker />
         </View>
       </View>
@@ -133,18 +141,19 @@ export default function ExploreScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
+      <View style={styles.stickyHeader}>{header}</View>
       {mode === 'cards' ? (
-        <CardsView header={header} term={term} sets={sets} language={cardLang} money={money} />
+        <CardsView term={term} sets={sets} language={cardLang} money={money} />
       ) : (
-        <SetsView header={header} term={term} language={cardLang} money={money} />
+        <SetsView term={term} language={cardLang} money={money} />
       )}
     </SafeAreaView>
   )
 }
 
-type ViewProps = { header: ReactElement; term: string; language: 'ES-LATAM' | 'EN'; money: (mxn: number | null | undefined) => string }
+type ViewProps = { term: string; language: 'ES-LATAM' | 'EN'; money: (mxn: number | null | undefined) => string }
 
-function CardsView({ header, term, sets, language, money }: ViewProps & { sets: BilingualSet[] }) {
+function CardsView({ term, sets, language, money }: ViewProps & { sets: BilingualSet[] }) {
   const { colors } = useTheme()
   const [seed, setSeed] = useState(() => lastFeatured(language)?.seed ?? freshSeed())
   const lotKey = `${language}:${seed}`
@@ -157,7 +166,8 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
   const loadedOnce = useRef(false)
   const hitsKey = `western:${language}:${term.toLowerCase()}`
   const [found, setFound] = useState<{ key: string; rows: CardHit[]; error: string | null } | null>(null)
-  const [quotes, setQuotes] = useState<{ rows: CardHit[]; map: Map<string, CachedQuote>; pending: boolean } | null>(null)
+  const [retryTick, setRetryTick] = useState(0)
+  const [quotes, setQuotes] = useState<{ key: string; map: Map<string, CachedQuote>; pending: boolean } | null>(null)
   const [deltas, setDeltas] = useState<Map<string, PriceDelta>>(new Map())
   const [shownIds, setShownIds] = useState('')
   const cell = useGridCell()
@@ -238,48 +248,80 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
   useEffect(() => {
     if (!searching || readHits(hitsKey)) return
     let active = true
-    findPrintedCards(term, sets, language)
-      .then((rows) => {
-        if (!active) return
-        const ordered = exactNameFirst(rows, term, sets)
-        // Sin expansiones cargadas la búsqueda no reconoce sets: ese resultado no se guarda.
-        if (sets.length > 0) writeHits(hitsKey, ordered)
-        setFound({ key: hitsKey, rows: ordered, error: null })
-      })
-      .catch((reason: unknown) => {
-        if (!active) return
-        setFound({ key: hitsKey, rows: [], error: reason instanceof Error ? reason.message : 'No pude buscar cartas.' })
-      })
+    const run = (attempt: number) => {
+      findPrintedCards(term, sets, language)
+        .then((rows) => {
+          if (!active) return
+          const ordered = exactNameFirst(rows, term, sets)
+          // Sin expansiones cargadas la búsqueda no reconoce sets: ese resultado no se guarda.
+          if (sets.length > 0) writeHits(hitsKey, ordered)
+          setFound({ key: hitsKey, rows: ordered, error: null })
+        })
+        .catch((reason: unknown) => {
+          if (!active) return
+          // Seguir escribiendo cancela la petición anterior: no es un fallo ni un vacío de resultados.
+          if (isCanceledSearch(reason) && attempt < 1) {
+            run(attempt + 1)
+            return
+          }
+          const message = searchFailureMessage(reason, false)
+          if (!message) return
+          setFound({ key: hitsKey, rows: [], error: message })
+        })
+    }
+    run(0)
     return () => {
       active = false
     }
-  }, [hitsKey, term, sets, language, searching])
+  }, [hitsKey, term, sets, language, searching, retryTick])
 
   const result = !searching ? null : found?.key === hitsKey ? found : null
   const rows = !searching ? null : (result?.rows ?? readHits(hitsKey))
   const hitsError = result?.error ?? null
+  const quoted = quotes?.key === hitsKey ? quotes : null
+  const searchAsked = useRef({ key: hitsKey, asked: new Set<string>() })
   useEffect(() => {
-    if (!rows || rows.length === 0) return
+    if (!searching || !rows || rows.length === 0) return
+    if (searchAsked.current.key !== hitsKey) searchAsked.current = { key: hitsKey, asked: new Set() }
+    const rowIds = new Set(rows.map((hit) => hit.id))
+    const visible = shownIds.split(',').filter((id) => rowIds.has(id))
+    const wanted = new Set(visible.length > 0 ? visible : rows.slice(0, 8).map((hit) => hit.id))
+    const pending = rows.filter((hit) => wanted.has(hit.id) && !searchAsked.current.asked.has(hit.id))
+    if (pending.length === 0) return
+    for (const hit of pending) searchAsked.current.asked.add(hit.id)
     let active = true
-    loadSearchQuotes(rows, language, (map) => {
-      if (active) setQuotes({ rows, map, pending: true })
+    loadSearchQuotes(pending, language, (map) => {
+      if (!active) return
+      setQuotes((current) => {
+        const base = current?.key === hitsKey ? current.map : new Map<string, CachedQuote>()
+        const next = new Map(base)
+        for (const [id, quote] of map) next.set(id, quote)
+        return { key: hitsKey, map: next, pending: true }
+      })
     })
       .then((map) => {
-        if (active) setQuotes({ rows, map, pending: false })
+        if (!active) return
+        setQuotes((current) => {
+          const base = current?.key === hitsKey ? current.map : new Map<string, CachedQuote>()
+          const next = new Map(base)
+          for (const [id, quote] of map) next.set(id, quote)
+          return { key: hitsKey, map: next, pending: false }
+        })
       })
       .catch(() => {
-        if (active) setQuotes((current) => (current ? { ...current, pending: false } : null))
+        for (const hit of pending) searchAsked.current.asked.delete(hit.id)
+        if (active) setQuotes((current) => (current?.key === hitsKey ? { ...current, pending: false } : current))
       })
     return () => {
       active = false
     }
-  }, [rows, language])
+  }, [rows, language, searching, shownIds, hitsKey])
 
   const officialTotals = useMemo(() => new Map(sets.map((set) => [set.id, set.officialCount ?? set.cardCount])), [sets])
   const tiles: TileCard[] = useMemo(() => {
     if (searching) {
-      const map = quotes?.rows === rows ? quotes.map : new Map<string, CachedQuote>()
-      const pending = quotes?.rows === rows ? quotes.pending : true
+      const map = quoted?.map ?? new Map<string, CachedQuote>()
+      const pending = quoted ? quoted.pending : true
       return (rows ?? []).map((hit) => {
         const quote = map.get(hit.id)
         return {
@@ -310,7 +352,7 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
       priceMxn: card.priceMxn,
       variantId: card.variantId,
     }))
-  }, [featured, language, officialTotals, quotes, rows, searching])
+  }, [featured, language, officialTotals, quoted, rows, searching])
 
   const deltaIds = tiles.map((tile) => tile.id).join(',')
   useEffect(() => {
@@ -350,10 +392,9 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
   }, [])
 
   const loading = searching ? rows == null : featuredStatus === 'loading' && featured.length === 0
-  const listExtra = useMemo(() => ({ deltas, money }), [deltas, money])
+  const listExtra = useMemo(() => ({ deltas, money, language }), [deltas, money, language])
   const listHeader = (
     <View style={styles.listHeader}>
-      {header}
       <View style={styles.sectionRow}>
         <Text style={[type.label, styles.caps, { color: colors.textSecondary }]}>{searching ? 'Resultados' : 'Destacadas'}</Text>
         <View style={styles.sectionActions}>
@@ -371,7 +412,19 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
           ) : null}
         </View>
       </View>
-      {hitsError && searching ? <Notice tone="error">{hitsError}</Notice> : null}
+      {hitsError && searching ? (
+        <View style={styles.searchError}>
+          <Notice tone="error">{hitsError}</Notice>
+          <Button
+            label="Reintentar"
+            variant="ghost"
+            onPress={() => {
+              setFound(null)
+              setRetryTick((tick) => tick + 1)
+            }}
+          />
+        </View>
+      ) : null}
     </View>
   )
 
@@ -403,7 +456,7 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
           </View>
         ) : (
           <Text style={[type.body, styles.emptyText, { color: colors.textSecondary }]}>
-            {searching ? 'Ninguna carta coincide con esa búsqueda.' : featuredStatus === 'error' ? 'No pude cargar Destacadas.' : 'Sin cartas por ahora.'}
+            {hitsError && searching ? '' : searching ? 'Ninguna carta coincide con esa búsqueda.' : featuredStatus === 'error' ? 'No pude cargar Destacadas.' : 'Sin cartas por ahora.'}
           </Text>
         )
       }
@@ -411,7 +464,7 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
   )
 }
 
-function SetsView({ header, term, language, money }: ViewProps) {
+function SetsView({ term, language, money }: ViewProps) {
   const { colors } = useTheme()
   const { cards } = useBinders()
   const quotes = useBinderQuotes(cards)
@@ -459,7 +512,6 @@ function SetsView({ header, term, language, money }: ViewProps) {
 
   const listHeader = (
     <View style={styles.listHeader}>
-      {header}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.eras}>
         {ERA_FILTERS.map((item) => (
           <Chip key={item.id} label={item.label} active={era === item.id} onPress={() => setEra(item.id)} />
@@ -524,9 +576,11 @@ function SetsView({ header, term, language, money }: ViewProps) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  stickyHeader: { paddingHorizontal: space.lg, paddingTop: space.sm },
   list: { gap: space.sm, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   listHeader: { gap: space.sm, paddingTop: space.sm },
   header: { gap: space.sm },
+  searchError: { gap: space.sm },
   titleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'space-between' },
   prefs: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
   search: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: space.sm, minHeight: 40, paddingHorizontal: space.lg },

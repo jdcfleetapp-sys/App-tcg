@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { energyTypes, formatCardEffectText, stageLabel, translateCardName } from '../../../../packages/shared/src/text/cardEffectText.ts'
+import { categoryLabel, energyTypes, formatCardEffectText, stageLabel, translateCardName } from '../../../../packages/shared/src/text/cardEffectText.ts'
 
 describe('tipos de energía en la ficha', () => {
   it('en ES-LATAM traduce los tipos que TCGdex deja en inglés', () => {
@@ -23,6 +23,14 @@ describe('tipos de energía en la ficha', () => {
     assert.equal(stageLabel('Stage 2', 'ES-LATAM'), 'Fase 2')
     assert.equal(stageLabel('VMAX', 'ES-LATAM'), 'VMAX')
     assert.equal(stageLabel('EX', 'ES-LATAM'), 'EX')
+  })
+
+  it('aunque la carta esté en EN, TIPO, ETAPA y CATEGORÍA de la ficha salen en español', () => {
+    assert.deepEqual(energyTypes(['Lightning'], 'ES-LATAM'), ['Rayo'])
+    assert.equal(stageLabel('Basic', 'ES-LATAM'), 'Básico')
+    assert.equal(categoryLabel('Pokemon', 'ES-LATAM'), 'Pokémon')
+    assert.equal(formatCardEffectText('Does 30 damage. {L}', 'EN'), 'Does 30 damage. [Lightning]')
+    assert.doesNotMatch(formatCardEffectText('Does 30 damage. {L}', 'EN'), /Rayo/)
   })
 
   it('el texto del ataque nunca dice «Energías Fire»', () => {

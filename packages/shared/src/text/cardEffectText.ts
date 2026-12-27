@@ -31,9 +31,46 @@ const ENERGY_LABEL: Record<string, string> = {
 const ENERGY_SPAN =
   /<span\b[^>]*class\s*=\s*["'][^"']*energy-symbol[^"']*["'][^>]*>[\s\S]*?<\/span>/gi
 
-function energyLabel(raw: string | undefined): string {
+const ENERGY_LABEL_EN: Record<string, string> = {
+  fire: 'Fire',
+  r: 'Fire',
+  water: 'Water',
+  w: 'Water',
+  grass: 'Grass',
+  g: 'Grass',
+  lightning: 'Lightning',
+  electric: 'Lightning',
+  l: 'Lightning',
+  psychic: 'Psychic',
+  p: 'Psychic',
+  fighting: 'Fighting',
+  f: 'Fighting',
+  darkness: 'Darkness',
+  dark: 'Darkness',
+  d: 'Darkness',
+  metal: 'Metal',
+  steel: 'Metal',
+  m: 'Metal',
+  dragon: 'Dragon',
+  n: 'Dragon',
+  fairy: 'Fairy',
+  y: 'Fairy',
+  colorless: 'Colorless',
+  c: 'Colorless',
+}
+
+function energyLabel(raw: string | undefined, language: CardLanguage = 'ES-LATAM'): string {
   const key = (raw ?? '').trim().toLowerCase()
+  if (language === 'EN') return ENERGY_LABEL_EN[key] ?? (key ? key[0]!.toUpperCase() + key.slice(1) : 'Energy')
   return ENERGY_LABEL[key] ?? (key ? key[0]!.toUpperCase() + key.slice(1) : 'Energía')
+}
+
+/** Categoría de `DATOS DE JUEGO`. En la ficha en español `Pokemon` sale `Pokémon`. */
+export function categoryLabel(category: string | null | undefined, language: CardLanguage = 'ES-LATAM'): string {
+  const text = category?.trim() ?? ''
+  if (!text) return ''
+  if (language !== 'EN' && /^pokemon$/i.test(text)) return 'Pokémon'
+  return text
 }
 
 function decodeEntities(value: string): string {
@@ -94,15 +131,15 @@ export function energyTypes(types: string[], language: CardLanguage = 'ES-LATAM'
 export function translateCardName(name: string, language: CardLanguage = 'ES-LATAM'): string {
   const text = name.trim()
   if (!text || language !== 'ES-LATAM') return name
-  return text.replace(ENGLISH_ENERGY, (type) => energyLabel(type))
+  return text.replace(ENGLISH_ENERGY, (type) => energyLabel(type, language))
 }
 
 export function formatCardEffectText(text: string, language: CardLanguage = 'ES-LATAM'): string {
   let next = text.replace(ENERGY_SPAN, (tag) => {
     const type = /energy-symbol\s+([a-z]+)/i.exec(tag)?.[1]
-    return `[${energyLabel(type)}]`
+    return `[${energyLabel(type, language)}]`
   })
-  next = next.replace(/\{([A-Za-z])\}/g, (_match, token: string) => `[${energyLabel(token)}]`)
+  next = next.replace(/\{([A-Za-z])\}/g, (_match, token: string) => `[${energyLabel(token, language)}]`)
   next = next.replace(/<[^>]+>/g, ' ')
   next = decodeEntities(next)
   if (language === 'ES-LATAM') next = next.replace(ENGLISH_ENERGY, (type) => energyLabel(type))

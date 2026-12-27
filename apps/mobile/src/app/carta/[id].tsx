@@ -28,7 +28,7 @@ import { LATAM_CEILING, LATAM_FLOOR, type CardCondition, type CardLanguage } fro
 import { loadCardPriceHistory } from '@kardexia/shared/pricing/priceHistory'
 import { percentText, PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
 import { sheetLanguageNotice } from '@kardexia/shared/catalog/exploreLanguage'
-import { energyTypes, formatCardEffectText, stageLabel, translateCardName } from '@kardexia/shared/text/cardEffectText'
+import { categoryLabel, energyTypes, formatCardEffectText, stageLabel, translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -39,7 +39,7 @@ import { CardArt, Choices, HelpButton, Panel, QuantityPill } from '../../compone
 import { PriceChart } from '../../components/PriceChart'
 import { PriceGuideSheet } from '../../components/PriceGuideSheet'
 import { Notice } from '../../components/ui'
-import { useFxRates, useMoney, usePreferences } from '../../prefs/preferences'
+import { useFxRates, useMoney, usePortfolioMoney, usePreferences } from '../../prefs/preferences'
 import { fonts, numeric, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
 
@@ -69,6 +69,7 @@ export default function CardScreen() {
   const prefs = usePreferences()
   const fx = useFxRates()
   const money = useMoney()
+  const chartMoney = usePortfolioMoney()
   const { session } = useAuth()
   const binder = useBinders()
   const [detail, setDetail] = useState<CardDetail | null>(null)
@@ -370,7 +371,7 @@ export default function CardScreen() {
           onRange={setRange}
           currency={prefs.currency}
           fx={fx}
-          money={money}
+          money={chartMoney}
           emptyNote="Todavía no hay suficiente historial para esta carta."
         />
 
@@ -492,7 +493,7 @@ export default function CardScreen() {
           </View>
         </Panel>
 
-        {shownPlay && hasCardPlay(shownPlay) ? <PlaySection play={shownPlay} language={language} labels={prefs.cardLang} /> : null}
+        {shownPlay && hasCardPlay(shownPlay) ? <PlaySection play={shownPlay} language={language} /> : null}
       </ScrollView>
       <PriceGuideSheet visible={guideOpen} onClose={() => setGuideOpen(false)} />
     </SafeAreaView>
@@ -519,15 +520,14 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** Datos de juego: los tipos de energía en español, nunca «Energías Fire». */
-function PlaySection({ play, language, labels }: { play: CardPlay; language: CardLanguage; labels: CardLanguage }) {
+/** Datos de juego: TIPO, ETAPA y CATEGORÍA siempre en español, aunque la carta esté en EN. */
+function PlaySection({ play, language }: { play: CardPlay; language: CardLanguage }) {
   const { colors } = useTheme()
-  const shown = labels === 'EN' ? 'EN' : 'ES-LATAM'
   const facts = [
     play.hp ? { label: 'PS', value: String(play.hp) } : null,
-    play.types.length ? { label: 'Tipo', value: energyTypes(play.types, shown).join(', ') } : null,
-    play.stage ? { label: 'Etapa', value: stageLabel(play.stage, shown) } : null,
-    play.category ? { label: 'Categoría', value: play.category === 'Pokemon' && shown !== 'EN' ? 'Pokémon' : play.category } : null,
+    play.types.length ? { label: 'Tipo', value: energyTypes(play.types, 'ES-LATAM').join(', ') } : null,
+    play.stage ? { label: 'Etapa', value: stageLabel(play.stage, 'ES-LATAM') } : null,
+    play.category ? { label: 'Categoría', value: categoryLabel(play.category, 'ES-LATAM') } : null,
     play.evolveFrom ? { label: 'Evoluciona de', value: play.evolveFrom } : null,
   ].filter((item): item is { label: string; value: string } => item != null)
   const moves = (title: string, list: CardPlay['attacks']) =>
