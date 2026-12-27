@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Ruta propia de ficha, variantes visibles y cierre de auditoría web móvil
+
+- **Bloque:** Web y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. El selector global del header se queda en `ES-LATAM | EN`. `JP` sigue solo como filtro o edición en Explorar, Carpetas, Mercado y Cambios.
+- **Resumen:**
+  - **Ficha:** Abrir una carta desde Explorar, Expansiones, Carpetas o Watchlist deja `/carta/:cardId` con `lang` y `variant` opcionales. El enlace se puede copiar y Atrás cierra la ficha. Entrar directo a `/carta/<id>` carga la ficha; el rewrite SPA de `vercel.json` ya cubre esa ruta.
+  - **Variantes:** Explorar y Cambios muestran `Normal`, `Holo`, `Reverse` y el resto junto al número y la expansión. La búsqueda cotiza con el mismo precio de ficha y abre esa variante, para que el resultado y la ficha coincidan.
+  - **Web móvil:** El padding inferior suma el área segura y la altura del botón `ESCANEAR`, para que tablas, tarjetas y el pie no queden tapados.
+  - **Moneda:** Mercado, Cambios, Perfil PRO, Carpetas y la ficha usan el mismo formato (`MX$ 1,401`, centavos solo bajo `MX$ 20`). Los placeholders de Mercado caben en 360–390 px.
+  - **Tiendas:** Sin reseñas activas no se prometen calificaciones. La tarjeta y Draco Store muestran `Tienda verificada` y las publicaciones activas. En `/tienda/:slug` el nombre de la tienda no se repite en cada publicación.
+- **Archivos tocados:** `src/App.tsx`, `src/features/search/{cardRoute.ts,cardRoute.test.ts,cardPreview.ts,CardSheet.tsx,ExploreGrid.tsx,SearchPanel.tsx}`, `src/features/sets/SetDetailView.tsx`, `src/features/binders/{TopCards.tsx,WatchlistPanel.tsx}`, `src/features/trade/{TradeSources.tsx,shareTrade.ts}`, `src/features/market/{MarketPanel.tsx,SealedRadarPanel.tsx,StoresPanel.tsx,StoreCard.tsx,ListingCard.tsx,SealedCard.tsx,listingContact.ts,ProductForm.tsx,StoreReviews.tsx,SellerBlock.tsx}`, `src/features/store/StorePage.tsx`, `src/features/profile/{ProfileSummary.tsx,SellerPanel.tsx}`, `src/features/subscription/SubscriptionPanel.tsx`, `src/features/scanner/{ScannerPanel.tsx,ScanSearch.tsx}`, `src/features/legal/AppFooter.tsx`, `src/context/PreferencesContext.tsx`, `src/lib/{webAnalytics.ts,storeImages.test.ts}`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — Caché local, expo-image y pulido de Explorar, Carpetas y Perfil
 
 - **Bloque:** App móvil, `packages/shared` y docs. Stripe Live, billing web, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

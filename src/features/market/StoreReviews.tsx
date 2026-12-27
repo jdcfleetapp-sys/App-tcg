@@ -93,7 +93,7 @@ export function StoreReviews({
             Ver más reseñas
           </button>
         ) : null}
-        {userId === sellerId || editing || total == null ? null : (
+        {userId === sellerId || editing || total == null || total === 0 ? null : (
           <button
             type="button"
             onClick={() => {

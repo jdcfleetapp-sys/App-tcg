@@ -53,6 +53,7 @@ describe('analyticsUrl', () => {
     assert.equal(analyticsUrl('https://k.app/?code=secreto#x'), 'https://k.app/')
     assert.equal(analyticsUrl('https://k.app/c/llave-privada'), 'https://k.app/c/carpeta')
     assert.equal(analyticsUrl('https://k.app/tienda/draco'), 'https://k.app/tienda/draco')
+    assert.equal(analyticsUrl('https://k.app/carta/sv3-125?variant=holofoil'), 'https://k.app/carta/ficha')
     assert.equal(analyticsUrl('nada'), null)
   })
 })

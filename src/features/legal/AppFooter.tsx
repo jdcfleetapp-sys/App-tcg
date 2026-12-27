@@ -1,6 +1,6 @@
 export function AppFooter() {
   return (
-    <footer className="mx-auto w-full max-w-[1440px] px-4 pt-2 pb-[calc(8.5rem+env(safe-area-inset-bottom))] text-center sm:px-6 md:pb-8 lg:px-8">
+    <footer className="mx-auto w-full max-w-[1440px] px-4 pt-2 pb-[calc(10.5rem+env(safe-area-inset-bottom))] text-center sm:px-6 md:pb-8 lg:px-8">
       <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted">
         <a href="/terminos" className="hover:text-paper">
           Términos

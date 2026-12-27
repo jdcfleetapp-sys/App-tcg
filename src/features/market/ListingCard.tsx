@@ -9,7 +9,15 @@ import { placeLabel } from './listingFilters'
 import { StoreBadge } from './StoreBadge'
 
 /** Tarjeta de una carta en venta. El título abre la ficha y su área cubre la tarjeta. */
-export function ListingCard({ listing, onOpen }: { listing: MarketListing; onOpen: () => void }) {
+export function ListingCard({
+  listing,
+  onOpen,
+  hideStore = false,
+}: {
+  listing: MarketListing
+  onOpen: () => void
+  hideStore?: boolean
+}) {
   const money = useFormatMoney()
   const thumb = listing.photos[0]?.thumbUrl || listing.officialImageUrl
   const action = listingAction(listing)
@@ -39,10 +47,12 @@ export function ListingCard({ listing, onOpen }: { listing: MarketListing; onOpe
           <p className="mt-1.5 font-display text-xl leading-none font-semibold text-paper tabular-nums">
             {listing.priceMxn == null ? 'Sin precio' : money(listing.priceMxn)}
           </p>
-          <div className="mt-2 flex min-w-0 items-center gap-2">
-            <StoreBadge listing={listing} />
-            {place ? <span className="min-w-0 truncate text-xs text-muted">{place}</span> : null}
-          </div>
+          {hideStore && !place ? null : (
+            <div className="mt-2 flex min-w-0 items-center gap-2">
+              {hideStore ? null : <StoreBadge listing={listing} />}
+              {place ? <span className="min-w-0 truncate text-xs text-muted">{place}</span> : null}
+            </div>
+          )}
         </div>
       </div>
       <DeliveryChips listing={listing} className="mt-3" />

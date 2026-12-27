@@ -18,17 +18,16 @@ import {
 import { usePreferences } from '../../context/PreferencesContext'
 import { GRADING_COMPANIES, gradesFor, type GradingCompany } from '../../lib/grading'
 import {
-  formatDisplayAmount,
   type CardCondition,
   type CardLanguage,
   type PriceQuote,
 } from '../../engine/priceEngine'
+import { formatPercent, formatPortfolioAmount } from '../../lib/currency'
 import { preferredVariant, resolveVariantId, variantLabel } from '../../services/cardVariants'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
 import { loadGradedPrice, type GradedPriceResult } from '../../services/gradedPrices'
 import { loadCardPriceHistory } from '../../services/priceHistory'
-import { formatPercent } from '../../lib/currency'
 import { priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { sheetLanguageNotice } from '@kardexia/shared/catalog/exploreLanguage'
@@ -82,6 +81,7 @@ export function CardSheet({
   cardId,
   preview,
   initialLanguage,
+  initialVariant,
   session,
   onSignIn,
   onClose,
@@ -89,6 +89,7 @@ export function CardSheet({
   cardId: string
   preview: CardPreview | null
   initialLanguage: CardLanguage | null
+  initialVariant?: string | null
   session: Session | null
   onSignIn: () => void
   onClose: () => void
@@ -185,7 +186,7 @@ export function CardSheet({
       .then((next) => {
         if (!active) return
         setDetail(next)
-        const opened = previewRef.current?.variantId
+        const opened = previewRef.current?.variantId ?? initialVariant
         const wanted = opened ? resolveVariantId(opened, next.variants) : null
         setVariantId(
           next.variants.find((item) => item.id === wanted)?.id ?? preferredVariant(next.variants)?.id ?? 'normal',
@@ -198,7 +199,7 @@ export function CardSheet({
     return () => {
       active = false
     }
-  }, [cardId, initialLanguage])
+  }, [cardId, initialLanguage, initialVariant])
 
   useEffect(() => {
     let active = true
@@ -302,7 +303,7 @@ export function CardSheet({
 
   const selected = sheetVariant(detail, variantId)
   const activeVariant = selected?.id ?? variantId
-  const money = (mxn: number | null | undefined) => formatDisplayAmount(mxn, prefs.currency, fx)
+  const money = (mxn: number | null | undefined) => formatPortfolioAmount(mxn, prefs.currency, fx)
   function quoteFor(quoteLanguage: CardLanguage, quoteCondition = condition): PriceQuote | null {
     return sheetQuote(detail, variantId, { fx, condition: quoteCondition, language: quoteLanguage })
   }
@@ -504,9 +505,7 @@ export function CardSheet({
                 <p className={`mt-1 font-sans text-sm tabular-nums ${change.deltaPct >= 0 ? 'text-up' : 'text-down'}`}>
                   {formatPercent(change.deltaPct)} · {range}
                 </p>
-              ) : (
-                <p className="mt-1 text-xs text-muted">{prefs.currency}</p>
-              )}
+              ) : null}
             </div>
             <button
               type="button"

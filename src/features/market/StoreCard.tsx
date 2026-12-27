@@ -18,11 +18,12 @@ export function StoreCard({ store }: { store: StoreSummary }) {
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="line-clamp-2 font-display text-base leading-tight font-semibold tracking-tight break-words text-paper">{store.name}</h3>
-          <p className="mt-1 text-xs text-accent-text">✓ Vendedor verificado</p>
-          {place ? <p className="mt-0.5 truncate text-xs text-muted">{place}</p> : null}
           <p className="mt-1 text-xs font-semibold text-paper tabular-nums">
-            {store.listings === 0 ? 'Sin publicaciones activas' : plural(store.listings, 'publicación', 'publicaciones')}
+            {store.listings === 0
+              ? 'Tienda verificada · Sin publicaciones activas'
+              : `Tienda verificada · ${plural(store.listings, 'publicación activa', 'publicaciones activas')}`}
           </p>
+          {place ? <p className="mt-0.5 truncate text-xs text-muted">{place}</p> : null}
         </div>
       </div>
       <DeliveryChips

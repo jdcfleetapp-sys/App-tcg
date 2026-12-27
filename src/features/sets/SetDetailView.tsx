@@ -335,6 +335,7 @@ export function SetDetailView({
               rarity: entry.rarity || null,
               priceMxn: price,
               variantId,
+              language: viewLang,
             })
           return (
             <li key={entry.key} className={`flex flex-col overflow-hidden rounded-xl border bg-surface ${ownedKeys.has(entry.key) ? 'border-accent-text' : 'border-line'}`}>
@@ -383,8 +384,8 @@ export function SetDetailView({
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
                   <p className="text-sm font-bold whitespace-nowrap text-paper tabular-nums">
                     {price == null ? <span className="text-xs font-normal text-muted">Sin precio</span> : money(price)}
-                    {!masterSet && price != null && variantId && variantId !== 'normal' ? (
-                      <span className="block truncate text-[10px] font-normal text-muted">{variantLabel(variantId)}</span>
+                    {!masterSet ? (
+                      <span className="block truncate text-[10px] font-normal text-muted">{variantLabel(variantId ?? 'normal')}</span>
                     ) : null}
                   </p>
                   <CopyStepper

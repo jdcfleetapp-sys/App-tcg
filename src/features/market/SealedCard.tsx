@@ -1,4 +1,4 @@
-import { formatMxn } from '../../lib/currency'
+import { formatPercent, formatPortfolioAmount, FX_FALLBACK } from '../../lib/currency'
 import { plural } from '../../lib/plural'
 import { sealedSetName, sealedTitle } from '../../lib/sealedTitle'
 import { trackListingEvent } from '../../services/listingStats'
@@ -22,7 +22,7 @@ const HOT_RULE = {
 } as const
 
 export function moneyMxn(value: number): string {
-  return formatMxn(Math.round(value))
+  return formatPortfolioAmount(value, 'MXN', FX_FALLBACK)
 }
 
 /** Fecha de salida legible si todavía no llega; null si ya se vende. */
@@ -77,7 +77,15 @@ export function fromListing(listing: MarketListing): SealedOffer {
 }
 
 /** Las de tiendas verificadas abren su ficha; las de Amazon solo llevan al enlace. */
-export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: (listing: MarketListing) => void }) {
+export function SealedCard({
+  product,
+  onOpen,
+  hideStore = false,
+}: {
+  product: SealedOffer
+  onOpen: (listing: MarketListing) => void
+  hideStore?: boolean
+}) {
   const { listing } = product
   const contact = listing ? listingAction(listing) : null
   const action = listing
@@ -116,7 +124,7 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
               {isHotDeal(product) ? (
                 <span className="rounded-full bg-lime px-2 py-0.5 font-sans text-[10px] font-semibold text-accent-fg">Hot</span>
               ) : null}
-              {listing ? <StoreBadge listing={listing} /> : null}
+              {listing && !hideStore ? <StoreBadge listing={listing} /> : null}
               {product.sellerBadge ? (
                 <span className="rounded-full border border-line px-2 py-0.5 font-sans text-[10px] text-muted">
                   {product.sellerBadge}
@@ -154,7 +162,7 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
             ) : null}
             {vsMsrp != null ? (
               <p className={`mt-0.5 font-sans text-[11px] tabular-nums ${vsMsrp <= 0 ? 'text-up' : 'text-down'}`}>
-                {vsMsrp > 0 ? `+${vsMsrp}%` : `${vsMsrp}%`}
+                {formatPercent(vsMsrp)}
               </p>
             ) : null}
             {perPack != null ? (
@@ -165,7 +173,9 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
                 {[listing.stock > 1 ? `${listing.stock} disponibles` : null, placeLabel(listing)].filter(Boolean).join(' · ')}
               </p>
             ) : null}
-            {product.storeName ? <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p> : null}
+            {product.storeName && product.storeName !== product.sellerBadge ? (
+              <p className="mt-0.5 truncate text-xs text-muted">{product.storeName}</p>
+            ) : null}
           </div>
         </div>
         {listing ? <DeliveryChips listing={listing} className="mt-3" /> : null}

@@ -1,17 +1,18 @@
-import { formatDisplayAmount, type DisplayCurrency } from '../../engine/priceEngine'
+import { formatPortfolioAmount } from '../../lib/currency'
+import type { DisplayCurrency } from '../../engine/priceEngine'
 import { nameWithVariant } from '../../services/cardVariants'
 import { peekFxRates, type FxRates } from '../../services/fx'
 import type { ClosedTrade, ClosedTradeItem } from '../../services/trades'
 
 function bothCurrencies(mxn: number, currency: DisplayCurrency, fx: FxRates): string {
-  const active = formatDisplayAmount(mxn, currency, fx)
-  if (currency === 'MXN') return `${active} / ${formatDisplayAmount(mxn, 'USD', fx)}`
-  return `${active} / ${formatDisplayAmount(mxn, 'MXN', fx)}`
+  const active = formatPortfolioAmount(mxn, currency, fx)
+  if (currency === 'MXN') return `${active} / ${formatPortfolioAmount(mxn, 'USD', fx)}`
+  return `${active} / ${formatPortfolioAmount(mxn, 'MXN', fx)}`
 }
 
 function itemLine(item: ClosedTradeItem, currency: DisplayCurrency, fx: FxRates): string {
   const setName = item.setName ? ` (${item.setName})` : ''
-  const price = item.unitValueMxn > 0 ? formatDisplayAmount(item.unitValueMxn, currency, fx) : 'sin precio'
+  const price = item.unitValueMxn > 0 ? formatPortfolioAmount(item.unitValueMxn, currency, fx) : 'sin precio'
   return `• ${item.quantity}× ${nameWithVariant(item.cardName, item.variant)}${setName} · ${item.condition} · ${item.language} · ${price}`
 }
 

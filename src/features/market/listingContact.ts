@@ -1,4 +1,4 @@
-import { formatMxn } from '../../lib/currency'
+import { formatPortfolioAmount, FX_FALLBACK } from '../../lib/currency'
 import { nameWithVariant } from '../../services/cardVariants'
 import { matchesSearch } from '../../lib/searchText'
 import { whatsappHref } from '../../lib/whatsapp'
@@ -32,7 +32,7 @@ export function listingAction(listing: MarketListing): { label: string; href: st
       : null
   }
   const detail = [listing.language, listingGrade(listing)].filter(Boolean).join(' / ')
-  const price = listing.priceMxn == null ? '' : ` en ${formatMxn(listing.priceMxn)}`
+  const price = listing.priceMxn == null ? '' : ` en ${formatPortfolioAmount(listing.priceMxn, 'MXN', FX_FALLBACK)}`
   const href = whatsappHref(
     listing.contactWhatsapp,
     `Hola ${listing.storeName}, vi tu publicación en Kardexia: ${nameWithVariant(listing.title, listing.variant)} (${detail})${price}. ¿Sigue disponible?`,

@@ -219,8 +219,8 @@ export function SealedRadarPanel({
         <FilterBar
           query={query}
           onQuery={setQuery}
-          placeholder="Buscar producto o tienda"
-          label="Buscar producto o tienda"
+          placeholder="Buscar producto"
+          label="Buscar producto"
           count={activeFilterCount([typeFilter, langFilter, place.state, place.city, place.delivery], [admin && showSoldOut])}
           primary={
             <>

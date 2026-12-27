@@ -17,6 +17,7 @@ export function previewFromLine(line: PricedBinderLine): CardPreview {
     rarity: null,
     priceMxn: line.intercambio,
     variantId: line.variant,
+    language: line.language,
   }
 }
 

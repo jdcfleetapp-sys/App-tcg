@@ -14,7 +14,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { AuthDialogProvider, useAuthDialog } from './context/authDialog'
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext'
 import { COUNTRY_OPTIONS } from './lib/geo'
-import { legalFromPath, tabFromPath, writeTabPath, type AppTabId, type LegalPageId } from './features/sets/expansionRoute'
+import { legalFromPath, pathForTab, tabFromPath, writeTabPath, type AppTabId, type LegalPageId } from './features/sets/expansionRoute'
 import { AppFooter } from './features/legal/AppFooter'
 import type { CardLanguage, DisplayCurrency } from './engine/priceEngine'
 import { BindersGate } from './features/binders'
@@ -24,6 +24,7 @@ import { profileSectionFrom, searchForProfile, type ProfileSection } from './fea
 import { ScannerGate } from './features/scanner'
 import { CardSheet, SearchPanel } from './features/search'
 import { readCardPreview, rememberCardPreview, type CardPreview } from './features/search/cardPreview'
+import { cardIdFromPath, cardPath, cardQueryFromSearch } from './features/search/cardRoute'
 import { TradeGate, TradeProvider, useTrade } from './features/trade'
 import { KardexiaLogo } from './components/KardexiaLogo'
 import { NotFoundPage } from './components/NotFoundPage'
@@ -93,7 +94,36 @@ function readShareSlug(path: string): string | null {
 /** Ninguna sección, tienda, carpeta compartida ni página legal tiene esta dirección. */
 function isUnknownPath(): boolean {
   const path = window.location.pathname
-  return !(tabFromPath(path) || storeSlugFromPath(path) || legalFromPath(path) || readShareSlug(path) || recoveryLink(window.location).onPath)
+  return !(
+    tabFromPath(path) ||
+    cardIdFromPath(path) ||
+    storeSlugFromPath(path) ||
+    legalFromPath(path) ||
+    readShareSlug(path) ||
+    recoveryLink(window.location).onPath
+  )
+}
+
+function previewFromLocation(): CardPreview | null {
+  const id = cardIdFromPath()
+  if (!id) return null
+  const query = cardQueryFromSearch()
+  const cached = readCardPreview(id)
+  if (cached) {
+    return { ...cached, variantId: query.variant ?? cached.variantId, language: query.lang ?? cached.language }
+  }
+  return {
+    id,
+    name: '',
+    imageUrl: null,
+    imageFallbackUrl: null,
+    setName: '',
+    numberLabel: '',
+    rarity: null,
+    priceMxn: null,
+    variantId: query.variant,
+    language: query.lang,
+  }
 }
 
 function cleanVisit(event: BeforeSendEvent): BeforeSendEvent | null {
@@ -130,9 +160,10 @@ function AppShell() {
   const [accountDeleted, setAccountDeleted] = useState(wasAccountDeleted)
   const [authError, setAuthError] = useState<string | null>(null)
   const { openAuth } = useAuthDialog()
-  const [cardId, setCardId] = useState<string | null>(null)
-  const [cardPreview, setCardPreview] = useState<CardPreview | null>(null)
-  const [cardLanguage, setCardLanguage] = useState<CardLanguage | null>(null)
+  const [cardId, setCardId] = useState<string | null>(() => cardIdFromPath())
+  const [cardPreview, setCardPreview] = useState<CardPreview | null>(() => previewFromLocation())
+  const [cardLanguage, setCardLanguage] = useState<CardLanguage | null>(() => cardQueryFromSearch().lang)
+  const [cardVariant, setCardVariant] = useState<string | null>(() => cardQueryFromSearch().variant)
   const [openToken, setOpenToken] = useState(0)
   const [ownProfile, setOwnProfile] = useState<MyProfile | null>(null)
   const [profileSection, setProfileSection] = useState<ProfileSection>(() => profileSectionFrom(window.location))
@@ -147,7 +178,6 @@ function AppShell() {
   const visibleDesktopTabs = desktopTabs.filter((item) => item.id !== 'mercado' || marketEnabled)
   const visibleMobileTabs = tabs.filter((item) => item.id !== 'mercado' || marketEnabled)
   const shareSlug = readShareSlug(window.location.pathname)
-
   useEffect(() => {
     let active = true
 
@@ -241,18 +271,24 @@ function AppShell() {
       if (unknown) setTab('buscar')
       setLegalPage(legalFromPath())
       setStoreSlug(storeSlugFromPath())
-      if (history.state?.kardexia !== 'card') {
-        setCardId(null)
-        setCardPreview(null)
+      const fromCard = cardIdFromPath()
+      if (fromCard) {
+        const query = cardQueryFromSearch()
+        setCardId(fromCard)
+        setCardPreview(previewFromLocation())
+        setCardLanguage(query.lang)
+        setCardVariant(query.variant)
+        if (!tabFromPath()) setTab('buscar')
+        return
       }
+      setCardId(null)
+      setCardPreview(null)
+      setCardLanguage(null)
+      setCardVariant(null)
       const next = tabFromPath()
       if (!next) return
       setTab(next)
       if (next === 'perfil') setProfileSection(profileSectionFrom(window.location))
-      if (next !== 'escanear') {
-        setCardId(null)
-        setCardPreview(null)
-      }
     }
     window.addEventListener('popstate', syncRoute)
     return () => window.removeEventListener('popstate', syncRoute)
@@ -280,12 +316,22 @@ function AppShell() {
   function openCard(id: string, language: CardLanguage | null, preview?: CardPreview | null) {
     const next = preview ?? readCardPreview(id)
     if (preview) rememberCardPreview(preview)
+    const lang = language ?? next?.language ?? cardLang
+    const variant = next?.variantId ?? null
     setCardPreview(next)
-    setCardLanguage(language)
+    setCardLanguage(lang)
+    setCardVariant(variant)
     setCardId(id)
     setOpenToken((value) => value + 1)
-    if (history.state?.kardexia !== 'card') {
-      history.pushState({ kardexia: 'card' }, '', window.location.href)
+    const path = cardPath(id, { lang, variant })
+    if (history.state?.kardexia === 'card') {
+      history.replaceState({ kardexia: 'card', from: history.state.from }, '', path)
+    } else {
+      history.pushState(
+        { kardexia: 'card', from: `${window.location.pathname}${window.location.search}` },
+        '',
+        path,
+      )
     }
   }
 
@@ -294,20 +340,29 @@ function AppShell() {
       history.back()
       return
     }
+    const fallback = typeof history.state?.from === 'string' ? history.state.from : '/explorar'
+    history.replaceState({ kardexia: 'buscar' }, '', fallback.startsWith('/carta/') ? '/explorar' : fallback)
     setCardId(null)
     setCardPreview(null)
+    setCardLanguage(null)
+    setCardVariant(null)
+    const next = tabFromPath()
+    if (next) setTab(next)
   }
 
   function leaveCard() {
-    if (history.state?.kardexia === 'card') {
-      history.replaceState({ kardexia: 'home' }, '', window.location.href)
+    if (cardIdFromPath() || history.state?.kardexia === 'card') {
+      const from = typeof history.state?.from === 'string' ? history.state.from : pathForTab(tab)
+      history.replaceState({ kardexia: tab }, '', from.startsWith('/carta/') ? pathForTab(tab) : from)
     }
     setCardId(null)
     setCardPreview(null)
+    setCardLanguage(null)
+    setCardVariant(null)
   }
 
   function openPreview(preview: CardPreview) {
-    openCard(preview.id, null, preview)
+    openCard(preview.id, preview.language ?? cardLang, preview)
   }
 
   /** `section` solo cuenta para Mi perfil; sin ella se abre la última que se vio. */
@@ -334,7 +389,7 @@ function AppShell() {
   /** Abre la ruta de un aviso sin recargar si es una sección, una tienda o una página legal. */
   function openNotice(path: string, kind: string) {
     const { pathname } = new URL(path, window.location.origin)
-    if (!tabFromPath(pathname) && !storeSlugFromPath(pathname) && !legalFromPath(pathname)) {
+    if (!tabFromPath(pathname) && !cardIdFromPath(pathname) && !storeSlugFromPath(pathname) && !legalFromPath(pathname)) {
       window.location.assign(path)
       return
     }
@@ -488,7 +543,7 @@ function AppShell() {
         </div>
       ) : null}
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pb-[calc(8.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-10 lg:px-8">
+      <main className="mx-auto w-full max-w-[1440px] px-4 pb-[calc(10.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-10 lg:px-8">
         {shareSlug ? (
           <Suspense fallback={<PanelLoading label="Cargando carpeta…" />}>
             <PublicBinder slug={shareSlug} />
@@ -507,6 +562,7 @@ function AppShell() {
                 cardId={cardId}
                 preview={cardPreview}
                 initialLanguage={cardLanguage}
+                initialVariant={cardVariant}
                 session={session}
                 onSignIn={openAuth}
                 onClose={closeCard}
@@ -650,12 +706,13 @@ function AppShell() {
         </Suspense>
       ) : null}
       {!shareSlug && tab === 'escanear' && cardId ? (
-        <div className="fixed inset-0 z-[80] overflow-y-auto bg-ink pb-[calc(8.5rem+env(safe-area-inset-bottom))]">
+        <div className="fixed inset-0 z-[80] overflow-y-auto bg-ink pb-[calc(10.5rem+env(safe-area-inset-bottom))]">
           <CardSheet
             key={`${cardId}:${openToken}`}
             cardId={cardId}
             preview={cardPreview}
             initialLanguage={cardLanguage}
+            initialVariant={cardVariant}
             session={session}
             onSignIn={openAuth}
             onClose={closeCard}
@@ -841,20 +898,6 @@ function HeaderSelect<T extends string>({
   )
 }
 
-function ThemeToggle({ className }: { className: string }) {
-  const light = useTheme() === 'light'
-  return (
-    <button
-      type="button"
-      onClick={toggleTheme}
-      aria-label={light ? 'Usar modo oscuro' : 'Usar modo claro'}
-      className={`h-10 w-10 shrink-0 touch-manipulation place-items-center rounded-lg border border-line bg-subtle text-paper hover:bg-subtle-hover ${className}`}
-    >
-      {light ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
-    </button>
-  )
-}
-
 /** Cápsula de escritorio: ícono, etiqueta y las dos opciones. Por debajo de 1024 px la reemplaza `HeaderSelect`. */
 function CardLanguageToggle({ value, onChange }: { value: CardLanguage; onChange: (value: (typeof CARD_LANGUAGES)[number]) => void }) {
   return (
@@ -912,6 +955,20 @@ function MarketUnavailable({ country, onCountry }: { country: string; onCountry:
         </select>
       </label>
     </section>
+  )
+}
+
+function ThemeToggle({ className }: { className: string }) {
+  const light = useTheme() === 'light'
+  return (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={light ? 'Usar modo oscuro' : 'Usar modo claro'}
+      className={`h-10 w-10 shrink-0 touch-manipulation place-items-center rounded-lg border border-line bg-subtle text-paper hover:bg-subtle-hover ${className}`}
+    >
+      {light ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
+    </button>
   )
 }
 

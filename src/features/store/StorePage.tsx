@@ -11,8 +11,8 @@ import { activePlaceFilter, matchesPlaceFilter, NO_PLACE_FILTER } from '../marke
 import { PlaceFilters } from '../market/PlaceFilters'
 import { ListingDetailModal } from '../market/ListingDetailModal'
 import { fromListing, SealedCard } from '../market/SealedCard'
-import { RatingSummary, StoreReviews, type ReputationState } from '../market/StoreReviews'
 import { sellerTypeLabel } from '../profile/sellerForm'
+import { plural } from '../../lib/plural'
 
 /** Página pública de una tienda verificada, visible sin iniciar sesión. */
 export function StorePage({ slug }: { slug: string }) {
@@ -77,7 +77,7 @@ export function StorePage({ slug }: { slug: string }) {
 }
 
 function StoreView({ store }: { store: PublicStore }) {
-  const [reputation, setReputation] = useState<ReputationState>('loading')
+  const [listingCount, setListingCount] = useState<number | null>(null)
   const chat = whatsappHref(store.whatsapp, `Hola ${store.name}, vi tu catálogo en Kardexia.`)
   const links = [
     ['Instagram', store.instagramUrl],
@@ -113,15 +113,16 @@ function StoreView({ store }: { store: PublicStore }) {
             </span>
             <div className="min-w-0 flex-1">
               <h1 className="font-display text-2xl leading-tight font-bold tracking-tight break-words text-paper sm:text-3xl">
-                {store.name}{' '}
-                <span className="align-middle font-sans text-xs font-normal tracking-normal whitespace-nowrap text-accent-text">
-                  ✓ Verificada
-                </span>
+                {store.name}
               </h1>
-              <p className="mt-1 text-sm text-muted">{facts.join(' · ')}</p>
-              <a href="#resenas" className="mt-1 inline-block hover:underline">
-                <RatingSummary state={reputation} />
-              </a>
+              <p className="mt-1 text-sm text-muted">
+                {listingCount == null
+                  ? 'Tienda verificada'
+                  : listingCount === 0
+                    ? 'Tienda verificada · Sin publicaciones activas'
+                    : `Tienda verificada · ${plural(listingCount, 'publicación activa', 'publicaciones activas')}`}
+              </p>
+              {facts.length > 0 ? <p className="mt-1 text-sm text-muted">{facts.join(' · ')}</p> : null}
             </div>
           </div>
           {store.about ? <p className="mt-4 max-w-3xl text-sm break-words whitespace-pre-line text-paper">{store.about}</p> : null}
@@ -147,17 +148,7 @@ function StoreView({ store }: { store: PublicStore }) {
         </div>
       </header>
 
-      <Catalog slug={store.slug} />
-
-      <section id="resenas" aria-labelledby="store-reviews-title" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h2 id="store-reviews-title" className="font-display text-lg font-semibold tracking-tight text-paper">
-            Reseñas
-          </h2>
-          <RatingSummary state={reputation} />
-        </div>
-        <StoreReviews sellerId={store.sellerId} first={5} onReputation={setReputation} />
-      </section>
+      <Catalog slug={store.slug} onCount={setListingCount} />
       <p className="text-center text-xs text-muted">{MARKET_AVAILABILITY}</p>
     </div>
   )
@@ -171,7 +162,7 @@ const TABS: [Tab, string][] = [
   ['sealed', 'Producto sellado'],
 ]
 
-function Catalog({ slug }: { slug: string }) {
+function Catalog({ slug, onCount }: { slug: string; onCount: (count: number) => void }) {
   const [rows, setRows] = useState<MarketListing[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('all')
@@ -184,7 +175,9 @@ function Catalog({ slug }: { slug: string }) {
     let live = true
     void listStoreListings(slug)
       .then((next) => {
-        if (live) setRows(next)
+        if (!live) return
+        setRows(next)
+        onCount(next.length)
       })
       .catch(() => {
         if (live) setError('No pude cargar el catálogo. Intenta otra vez.')
@@ -192,7 +185,7 @@ function Catalog({ slug }: { slug: string }) {
     return () => {
       live = false
     }
-  }, [slug])
+  }, [slug, onCount])
 
   const total = (id: Tab) => (rows ?? []).filter((row) => id === 'all' || row.category === id).length
 
@@ -252,9 +245,9 @@ function Catalog({ slug }: { slug: string }) {
         {visible.map((row) => (
           <li key={row.id} className="min-w-0">
             {row.category === 'sealed' ? (
-              <SealedCard product={fromListing(row)} onOpen={setSelected} />
+              <SealedCard product={fromListing(row)} onOpen={setSelected} hideStore />
             ) : (
-              <ListingCard listing={row} onOpen={() => setSelected(row)} />
+              <ListingCard listing={row} onOpen={() => setSelected(row)} hideStore />
             )}
           </li>
         ))}

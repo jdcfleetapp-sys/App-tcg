@@ -150,6 +150,8 @@ export function WatchlistPanel({
                     numberLabel: line.numberLabel,
                     rarity: null,
                     priceMxn: line.intercambio,
+                    variantId: line.variant,
+                    language: line.language,
                   })
                 }
                 onMarket={() => requestBrowse({ cardId: line.cardId, name: line.name })}

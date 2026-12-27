@@ -82,7 +82,7 @@ export function TradeSources({
       setHits(pictured)
       void loadSearchQuotes(pictured, sourceLang, (quotes) => {
         if (seq === searchSeq.current) setHitQuotes(quotes)
-      })
+      }, { sheetPrices: true })
       if (seq !== searchSeq.current) return
       setResultsOpen(true)
       if (next.length === 0) setError('No encontré cartas con esa búsqueda.')
@@ -125,7 +125,8 @@ export function TradeSources({
     setError(null)
     try {
       const [detail, fx] = await Promise.all([getCardDetail(hit.id), getFxRates()])
-      const variant = preferredVariant(detail.variants)
+      const quoted = hitQuotes.get(hit.id)?.variantId
+      const variant = (quoted ? detail.variants.find((item) => item.id === quoted) : null) ?? preferredVariant(detail.variants)
       const quote = calculateCardPrices({
         tcgUsd: variant?.tcgUsd ?? detail.tcgUsd,
         marketUsd: detail.priceSource === 'tcgcsv' ? (variant?.tcgUsd ?? detail.tcgUsd) : null,
@@ -335,7 +336,14 @@ export function TradeSources({
                     <p className="min-w-0 flex-1">
                       <span className="line-clamp-1 text-sm font-semibold text-paper">{hit.name}</span>
                       <span className="mt-0.5 block line-clamp-1 text-xs text-muted">
-                        {[hit.numberLabel || hit.localId, hit.setName, sourceLang].filter(Boolean).join(' • ')}
+                        {[
+                          hit.numberLabel || hit.localId,
+                          hit.setName,
+                          hitQuotes.has(hit.id) ? variantLabel(hitQuotes.get(hit.id)?.variantId ?? 'normal') : null,
+                          sourceLang,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
                       </span>
                     </p>
                     <span className="flex shrink-0 flex-col items-end gap-0.5">

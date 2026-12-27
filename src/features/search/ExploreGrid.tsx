@@ -240,6 +240,7 @@ export function ExploreGrid({
                     rarity: card.rarity,
                     priceMxn: card.priceMxn,
                     variantId: card.variantId,
+                    language: imageLang,
                   })
                 }
                 className="block w-full text-left"
@@ -270,9 +271,7 @@ export function ExploreGrid({
                   </p>
                   <p className="mt-1.5 text-base font-bold text-paper tabular-nums sm:text-lg">
                     {card.pricePending ? '…' : money(card.priceMxn)}
-                    {card.priceMxn != null && card.variantId && card.variantId !== 'normal' ? (
-                      <span className="ml-1.5 text-[11px] font-normal text-muted">{variantLabel(card.variantId)}</span>
-                    ) : null}
+                    <span className="ml-1.5 text-[11px] font-normal text-muted">{variantLabel(card.variantId ?? 'normal')}</span>
                   </p>
                   {delta ? <PriceDeltaPill delta={delta} money={money} /> : null}
                 </div>

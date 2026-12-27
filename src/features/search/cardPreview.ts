@@ -1,3 +1,5 @@
+import type { CardLanguage } from '../../engine/priceEngine'
+
 export type CardPreview = {
   id: string
   name: string
@@ -9,6 +11,8 @@ export type CardPreview = {
   priceMxn: number | null
   /** Variante que se tocó; la ficha abre en ella. */
   variantId?: string | null
+  /** Idioma con el que se abrió; la ficha lo conserva en la URL. */
+  language?: CardLanguage | null
 }
 
 const cache = new Map<string, CardPreview>()

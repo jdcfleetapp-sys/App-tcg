@@ -1,6 +1,7 @@
 import { ChevronLeft, LoaderCircle, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { formatDisplayAmount, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
+import { type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
+import { formatPortfolioAmount } from '../../lib/currency'
 import { collectorLabel } from '../../lib/collectorNumber'
 import { CONTROL, SECONDARY_BUTTON } from '../../lib/formStyles'
 import type { FxRates } from '../../services/fx'
@@ -198,7 +199,7 @@ export function ScanSearch({
                   <span className="block text-xs text-muted tabular-nums">{collectorLabel(hit.numberLabel) || hit.numberLabel}</span>
                 </span>
                 <span className="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums">
-                  {formatDisplayAmount(prices.get(hit.id) ?? null, currency, fx)}
+                  {formatPortfolioAmount(prices.get(hit.id) ?? null, currency, fx)}
                 </span>
               </button>
             </li>

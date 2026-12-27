@@ -183,8 +183,8 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
         <FilterBar
           query={query}
           onQuery={setQuery}
-          placeholder="Buscar carta o tienda"
-          label="Buscar carta o tienda"
+          placeholder="Buscar carta"
+          label="Buscar carta"
           count={activeFilterCount([condition, language, place.state, place.city, place.delivery])}
           primary={stores.length > 2 ? <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} /> : null}
         >

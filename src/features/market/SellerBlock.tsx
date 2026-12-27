@@ -43,9 +43,11 @@ export function SellerBlock({ listing, onLeave }: { listing: MarketListing; onLe
             ) : null}
           </div>
         </div>
-        <RatingSummary state={reputation} />
+        {typeof reputation === 'object' && reputation.total > 0 ? <RatingSummary state={reputation} /> : null}
       </div>
-      <StoreReviews sellerId={listing.userId} onReputation={setReputation} onLeave={onLeave} />
+      <div hidden={!(typeof reputation === 'object' && reputation.total > 0)}>
+        <StoreReviews sellerId={listing.userId} onReputation={setReputation} onLeave={onLeave} />
+      </div>
     </section>
   )
 }

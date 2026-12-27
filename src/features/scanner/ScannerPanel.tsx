@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ActiveBinderBar } from '../binders/ActiveBinderBar'
 import { addToActiveBinder, signInWithGoogle, useActiveBinder } from '../../context/activeBinder'
 import { usePreferences } from '../../context/PreferencesContext'
-import { formatDisplayAmount, type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
+import { type CardCondition, type CardLanguage, type DisplayCurrency } from '../../engine/priceEngine'
+import { formatPortfolioAmount } from '../../lib/currency'
 import { CONDITIONS } from '../../lib/conditions'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
@@ -155,7 +156,7 @@ export function ScannerPanel({
   const tone = hold > 0 ? '#3dbe7a' : '#ffffff'
 
   const totalLabel = useMemo(
-    () => formatDisplayAmount(totalMxn > 0 ? totalMxn : null, currency, fx),
+    () => formatPortfolioAmount(totalMxn > 0 ? totalMxn : null, currency, fx),
     [currency, fx, totalMxn],
   )
   const detailModal = detail ? (
@@ -1116,7 +1117,7 @@ function TrayCard({
             <>
               <span className="line-clamp-2 text-sm leading-tight">{number ? `${name} • ${number}` : name}</span>
               {hit?.setName ? <span className="mt-0.5 block truncate text-[10px] text-white/70">{hit.setName}</span> : null}
-              <span className="mt-1 block font-sans text-[11px] text-[#a3e635] tabular-nums">{formatDisplayAmount(item.priceMxn, currency, fx)}</span>
+              <span className="mt-1 block font-sans text-[11px] text-[#a3e635] tabular-nums">{formatPortfolioAmount(item.priceMxn, currency, fx)}</span>
             </>
           )}
           {item.status === 'ready' ? <LanguageBadge language={item.language} tone="tray" /> : null}

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { formatDisplayAmount, type DisplayCurrency, type WesternLanguage } from '../engine/priceEngine'
+import { formatPortfolioAmount } from '../lib/currency'
+import { type DisplayCurrency, type WesternLanguage } from '../engine/priceEngine'
 import {
   currencyForCountry,
   detectCountry,
@@ -115,5 +116,5 @@ export function useFxRates(): FxRates {
 export function useFormatMoney() {
   const { currency } = usePreferences()
   const rates = useFxRates()
-  return (mxn: number | null | undefined) => formatDisplayAmount(mxn, currency, rates)
+  return (mxn: number | null | undefined) => formatPortfolioAmount(mxn, currency, rates)
 }

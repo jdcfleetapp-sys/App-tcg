@@ -5,7 +5,7 @@
 export function analyticsUrl(value: string): string | null {
   try {
     const url = new URL(value)
-    return `${url.origin}${url.pathname.replace(/^\/c\/[^/]+/, '/c/carpeta')}`
+    return `${url.origin}${url.pathname.replace(/^\/c\/[^/]+/, '/c/carpeta').replace(/^\/carta\/[^/]+/, '/carta/ficha')}`
   } catch {
     return null
   }

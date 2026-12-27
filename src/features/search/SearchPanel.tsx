@@ -351,7 +351,7 @@ export function SearchPanel({
     let active = true
     void loadSearchQuotes(suggestions, quoteLang, (next) => {
       if (active) setSuggestQuotes(next)
-    }).catch(() => {
+    }, { sheetPrices: true }).catch(() => {
       // La fila sigue visible con el nombre y la imagen de TCGdex.
     })
     return () => {
@@ -488,7 +488,7 @@ export function SearchPanel({
     setQuotesPending(true)
     void loadSearchQuotes(hits, quoteLang, (next) => {
       if (active) setQuotes(next)
-    })
+    }, { sheetPrices: true })
       .then((next) => {
         if (!active) return
         setQuotes(next)
@@ -540,6 +540,8 @@ export function SearchPanel({
       numberLabel: hit.numberLabel,
       rarity: quote?.rarity ?? null,
       priceMxn: quote?.priceMxn ?? null,
+      variantId: quote?.variantId,
+      language: exploreLang === 'jp' ? 'JP' : cardLang,
     })
   }
 

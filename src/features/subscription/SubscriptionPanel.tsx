@@ -159,7 +159,7 @@ export function SubscriptionPanel() {
               Kardexia PRO
             </h2>
             <p className="text-sm text-muted tabular-nums">
-              <span className="font-display text-2xl font-bold text-paper">${PRO_PRICE_MXN}</span> MXN al mes
+              <span className="font-display text-2xl font-bold text-paper">MX$ {PRO_PRICE_MXN}</span> al mes
             </p>
           </div>
 

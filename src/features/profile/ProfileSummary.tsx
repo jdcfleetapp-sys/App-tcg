@@ -1,4 +1,4 @@
-import { withSign } from '../../lib/currency'
+import { formatPercent, withSign } from '../../lib/currency'
 import { ArrowLeftRight, ExternalLink, ScanLine, Store, type LucideIcon } from 'lucide-react'
 import { useFormatMoney } from '../../context/PreferencesContext'
 import { storePath } from '../../lib/storePath'
@@ -67,7 +67,7 @@ export function ProfileSummary({
             <>
               <p className={`mt-1 font-display text-2xl font-bold tabular-nums ${gain >= 0 ? 'text-up' : 'text-down'}`}>
                 {withSign(gain, money)}
-                {gainPct != null ? <span className="ml-2 text-sm font-semibold">({gainPct}%)</span> : null}
+                {gainPct != null ? <span className="ml-2 text-sm font-semibold">({formatPercent(gainPct)})</span> : null}
               </p>
               <p className="mt-1 text-sm text-muted">
                 Pagaste {money(paidMxn)} y hoy valen {money(paidValueMxn)}. Solo cuenta las cartas con precio de compra.
