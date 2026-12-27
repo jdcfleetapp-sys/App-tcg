@@ -63,9 +63,10 @@ type ButtonProps = {
   busy?: boolean
   disabled?: boolean
   singleLine?: boolean
+  icon?: ReactNode
 }
 
-export function Button({ label, onPress, variant = 'primary', busy = false, disabled = false, singleLine = false }: ButtonProps) {
+export function Button({ label, onPress, variant = 'primary', busy = false, disabled = false, singleLine = false, icon }: ButtonProps) {
   const { colors } = useTheme()
   const primary = variant === 'primary'
   const off = disabled || busy
@@ -81,7 +82,7 @@ export function Button({ label, onPress, variant = 'primary', busy = false, disa
         { opacity: off ? 0.55 : pressed ? 0.85 : 1 },
       ]}
     >
-      {busy ? <ActivityIndicator color={primary ? colors.accentFg : colors.textPrimary} /> : null}
+      {busy ? <ActivityIndicator color={primary ? colors.accentFg : colors.textPrimary} /> : icon}
       <Text
         style={[type.label, { color: primary ? colors.accentFg : colors.textPrimary, flexShrink: 1 }]}
         numberOfLines={singleLine ? 1 : undefined}

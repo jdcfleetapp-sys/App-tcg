@@ -18,7 +18,7 @@ export function DeleteAccount() {
   return (
     <section aria-labelledby="danger-title" className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <h2 id="danger-title" className="font-display text-lg font-semibold tracking-tight text-paper">
-        Eliminar cuenta
+        Zona de peligro
       </h2>
       <p className="mt-1 text-sm text-muted">Borra tu cuenta y todos sus datos. No se puede deshacer.</p>
       <button
@@ -26,7 +26,7 @@ export function DeleteAccount() {
         onClick={() => setOpen(true)}
         className="mt-3 min-h-10 rounded-full border border-line px-4 py-2 text-sm text-down transition-colors hover:border-down"
       >
-        Eliminar mi cuenta
+        Eliminar cuenta
       </button>
       {open ? <DeleteAccountDialog onClose={() => setOpen(false)} /> : null}
     </section>
@@ -37,7 +37,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
   const [word, setWord] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const ready = word.trim() === WORD
+  const ready = word.trim().toUpperCase() === WORD
   const { plan } = useSubscription()
 
   useEffect(() => {
@@ -75,12 +75,18 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
         <h2 id="delete-account-title" className="font-display text-xl font-bold tracking-tight text-paper">
           ¿Eliminar tu cuenta?
         </h2>
-        <p className="mt-2 text-sm text-muted">Se borrará para siempre:</p>
+        <p className="mt-2 text-sm text-muted">
+          Se eliminarán de forma permanente tus carpetas, cartas, watchlist, publicaciones y cuenta. Esta acción no se puede
+          deshacer.
+        </p>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-paper">
           {LOST.map((item) => (
             <li key={item}>{item}</li>
           ))}
         </ul>
+        <p className="mt-3 text-sm text-muted">
+          Si tienes Kardexia PRO, cancela la suscripción en Google Play o App Store para evitar cobros futuros.
+        </p>
         <StoreBillingNotice plan={plan} />
         <label className="mt-4 block text-sm text-muted">
           Escribe <strong className="font-semibold text-paper">{WORD}</strong> para confirmar
@@ -109,7 +115,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
             disabled={!ready || busy}
             className="min-h-10 rounded-full bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy ? 'Eliminando…' : 'Eliminar para siempre'}
+            {busy ? 'Eliminando…' : 'Eliminar permanentemente'}
           </button>
         </div>
       </form>

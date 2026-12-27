@@ -15,7 +15,12 @@
     },
     "ios": {
       "bundleIdentifier": "app.kardexia.mobile",
-      "supportsTablet": true
+      "supportsTablet": false,
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Kardexia usa la cámara para escanear tus cartas Pokémon y páginas de carpeta.",
+        "NSPhotoLibraryUsageDescription": "Kardexia usa tu galería para elegir fotos de cartas o publicaciones."
+      }
     },
     "android": {
       "package": "app.kardexia.mobile",
@@ -70,7 +75,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Kardexia usa la cámara para fotografiar tus cartas y páginas de carpeta y reconocerlas.",
+          "cameraPermission": "Kardexia usa la cámara para escanear tus cartas Pokémon y páginas de carpeta.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": false
@@ -79,13 +84,14 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Kardexia abre tus fotos solo cuando eliges una carta o una página desde Galería.",
-          "cameraPermission": "Kardexia usa la cámara para fotografiar tus cartas y páginas de carpeta y reconocerlas.",
+          "photosPermission": "Kardexia usa tu galería para elegir fotos de cartas o publicaciones.",
+          "cameraPermission": "Kardexia usa la cámara para escanear tus cartas Pokémon y páginas de carpeta.",
           "microphonePermission": false
         }
       ],
       "expo-web-browser",
-      "expo-image"
+      "expo-image",
+      "expo-apple-authentication"
     ],
     "experiments": {
       "typedRoutes": true

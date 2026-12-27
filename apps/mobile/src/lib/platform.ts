@@ -21,6 +21,12 @@ configurePlatform({
   logoOrigin: WEB_ORIGIN,
 })
 
+/** Vacía cachés en memoria y en AsyncStorage (`kx:`). El tema se puede volver a guardar después. */
+export function clearPlatformStores(): void {
+  persistent.clear()
+  session.clear()
+}
+
 let hydrated: Promise<void> | null = null
 
 /** Lee lo guardado en el teléfono (modo de escaneo, tipo de cambio, cachés). Si falla, la app sigue sin caché. */

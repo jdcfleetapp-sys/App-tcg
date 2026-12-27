@@ -1,12 +1,16 @@
 import { friendlyAuthError, MIN_PASSWORD } from '@kardexia/shared'
 import * as Application from 'expo-application'
 import { useRouter } from 'expo-router'
-import { useState } from 'react'
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { clearAccountDeletedNotice, peekAccountDeletedNotice } from '../account/deleteAccount'
+import { appleSignInAvailable, signInWithApple } from '../auth/appleAuth'
 import { signInWithGoogle } from '../auth/googleAuth'
+import { AppleMark, GoogleMark } from '../components/BrandMarks'
 import { Button, Field, Notice, Screen, TextLink, Title } from '../components/ui'
 import { supabase, supabaseConfigError } from '../lib/supabase'
-import { space } from '../theme/tokens'
+import { radius, space, type } from '../theme/tokens'
+import { useTheme } from '../theme/useTheme'
 
 type AuthMode = 'signin' | 'signup' | 'recover'
 
@@ -27,14 +31,22 @@ const RECOVERY_PATH = '/restablecer-contrasena'
 
 export default function AccessScreen() {
   const router = useRouter()
+  const { scheme } = useTheme()
   const [mode, setMode] = useState<AuthMode>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(supabaseConfigError)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(() => peekAccountDeletedNotice())
   const [loadingEmail, setLoadingEmail] = useState(false)
   const [loadingGoogle, setLoadingGoogle] = useState(false)
-  const busy = loadingEmail || loadingGoogle
+  const [loadingApple, setLoadingApple] = useState(false)
+  const [appleReady, setAppleReady] = useState(false)
+  const busy = loadingEmail || loadingGoogle || loadingApple
+
+  useEffect(() => {
+    clearAccountDeletedNotice()
+    void appleSignInAvailable().then(setAppleReady)
+  }, [])
 
   function changeMode(next: AuthMode) {
     setMode(next)
@@ -106,6 +118,21 @@ export default function AccessScreen() {
     }
   }
 
+  async function apple() {
+    if (supabaseConfigError) return
+    setLoadingApple(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await signInWithApple()
+      if (!result.ok && !result.cancelled) setError(result.message)
+    } catch (reason) {
+      setError(friendlyAuthError(reason, 'Apple'))
+    } finally {
+      setLoadingApple(false)
+    }
+  }
+
   const needsPassword = mode !== 'recover'
   const ready = email.trim().length > 0 && (!needsPassword || password.length >= (mode === 'signup' ? MIN_PASSWORD : 1))
 
@@ -148,11 +175,33 @@ export default function AccessScreen() {
             <Button
               label="Continuar con Google"
               variant="ghost"
+              icon={<GoogleMark />}
               busy={loadingGoogle}
               disabled={busy || Boolean(supabaseConfigError)}
               onPress={() => void google()}
             />
           )}
+          {mode !== 'recover' && appleReady ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Continuar con Apple"
+              accessibilityState={{ disabled: busy || Boolean(supabaseConfigError), busy: loadingApple }}
+              disabled={busy || Boolean(supabaseConfigError)}
+              onPress={() => void apple()}
+              style={({ pressed }) => [
+                styles.apple,
+                scheme === 'dark' ? styles.appleDark : styles.appleLight,
+                { opacity: busy || supabaseConfigError ? 0.55 : pressed ? 0.85 : 1 },
+              ]}
+            >
+              {loadingApple ? (
+                <ActivityIndicator color={scheme === 'dark' ? '#000000' : '#FFFFFF'} />
+              ) : (
+                <AppleMark color={scheme === 'dark' ? '#000000' : '#FFFFFF'} />
+              )}
+              <Text style={[type.label, { color: scheme === 'dark' ? '#000000' : '#FFFFFF' }]}>Continuar con Apple</Text>
+            </Pressable>
+          ) : null}
           <TextLink
             label={mode === 'signin' ? '¿No tienes cuenta? Crear cuenta' : mode === 'signup' ? '¿Ya tienes cuenta? Iniciar sesión' : 'Volver a iniciar sesión'}
             onPress={() => changeMode(mode === 'signin' ? 'signup' : 'signin')}
@@ -167,4 +216,15 @@ export default function AccessScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   form: { gap: space.md },
+  apple: {
+    alignItems: 'center',
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    gap: space.sm,
+    justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: space.xl,
+  },
+  appleLight: { backgroundColor: '#000000' },
+  appleDark: { backgroundColor: '#FFFFFF' },
 })

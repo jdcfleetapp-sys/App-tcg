@@ -2,6 +2,16 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-27 — Sign in with Apple, logos oficiales, eliminar cuenta y fixes de búsqueda, idioma y ficha
+
+- **Bloque:** App móvil, web y docs. Stripe Live, webhooks/funciones de billing, `scan-card`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. La Edge Function `delete-account` ya existía y no se reescribe.
+- **Resumen:**
+  - **APK:** Se confirman los tres arreglos de `393a07d`: `pikachu` ignora `AbortError` y una cancelación interna; la cápsula `ES-LATAM | EN` de Explorar lee el mismo `cardLang` que Perfil → Ajustes; el tooltip de la ficha redondea desde `MX$ 20` y `DATOS DE JUEGO` sale siempre en español.
+  - **Acceso:** `Continuar con Google` lleva la G oficial en móvil y web. En iOS, `Continuar con Apple` usa el logo oficial (negro en Claro, blanco en Oscuro), nonce SHA-256 y `signInWithIdToken`. Cancelar el diálogo no muestra error. El nombre de Apple se guarda en el primer inicio.
+  - **Eliminar cuenta:** Perfil → Ajustes, en móvil y web, tiene Zona de peligro. Hay que escribir `ELIMINAR` (da igual mayúsculas). El aviso pide cancelar PRO en Google Play o App Store. El móvil llama a la función ya desplegada, limpia AsyncStorage y SecureStore, cierra RevenueCat y vuelve a Iniciar sesión.
+  - **EAS:** `app.json` deja `app.kardexia.mobile`, `supportsTablet: false`, Sign in with Apple y los textos de cámara y galería. `eas.json` tiene perfiles Android e iOS.
+- **Archivos tocados:** `apps/mobile/app.json`, `apps/mobile/eas.json`, `apps/mobile/package.json`, `apps/mobile/package-lock.json`, `apps/mobile/.gitignore`, `apps/mobile/src/app/acceso.tsx`, `apps/mobile/src/app/(tabs)/perfil.tsx`, `apps/mobile/src/auth/{appleAuth,appleAuthLogic,appleAuth.test}.ts`, `apps/mobile/src/account/{deleteAccount,deleteAccountLogic,deleteAccount.test}.ts`, `apps/mobile/src/components/{BrandMarks,DeleteAccount}.tsx`, `apps/mobile/src/components/ui.tsx`, `apps/mobile/src/lib/{memoryStore,platform,purchases}.ts`, `src/components/AuthModal.tsx`, `src/features/profile/DeleteAccount.tsx`, `docs/CHANGELOG.md`, `docs/MOBILE_SETUP.md`.
+
 ## 2026-12-26 — Búsqueda pikachu, idioma de Explorar y ficha móvil
 
 - **Bloque:** App móvil, `packages/shared` y docs. Stripe Live, billing web, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

@@ -74,6 +74,19 @@ export function configurePurchases(): PurchasesStatus {
   return purchasesStatus()
 }
 
+/** Cierra la sesión de RevenueCat aunque `syncPurchasesUser` no haya llegado a identificar a nadie. */
+export async function logOutPurchases(): Promise<void> {
+  const status = configurePurchases()
+  const module = loadPurchasesModule()
+  if (!status.configured || !module) return
+  try {
+    await module.logOut()
+  } catch {
+    // Un fallo de la tienda no impide borrar la cuenta.
+  }
+  currentUser = null
+}
+
 export async function syncPurchasesUser(userId: string | null): Promise<void> {
   const status = configurePurchases()
   const module = loadPurchasesModule()

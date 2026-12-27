@@ -34,8 +34,9 @@ yarn-error.*
 .env
 .env*.local
 
-# `npm run check:bundle`
+# `npm run check:bundle` y la exportación iOS de verificación
 dist-check/
+dist-ios/
 
 # typescript
 *.tsbuildinfo

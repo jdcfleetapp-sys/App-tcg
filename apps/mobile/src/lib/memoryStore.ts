@@ -3,6 +3,8 @@ import type { KeyValueStore } from '../../../../packages/shared/src/platform/pla
 export type MemoryStore = KeyValueStore & {
   /** Carga lo guardado sin avisar de cambios: es lo que ya estaba en el disco. */
   load(entries: readonly (readonly [string, string | null])[]): void
+  /** Vacía la memoria y avisa cada clave para que el disco también la borre. */
+  clear(): void
 }
 
 /**
@@ -32,6 +34,11 @@ export function createMemoryStore(onChange: (key: string, value: string | null) 
         // Lo que se escribió antes de terminar de leer el disco es más nuevo.
         if (value != null && !data.has(key)) data.set(key, value)
       }
+    },
+    clear() {
+      const keys = [...data.keys()]
+      data.clear()
+      for (const key of keys) onChange(key, null)
     },
   }
 }

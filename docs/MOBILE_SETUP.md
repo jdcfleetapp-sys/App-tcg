@@ -81,6 +81,7 @@ npm test
 - No hace falta `react-native-url-polyfill`: Expo ya instala `URL` global (guía de Supabase para SDK 58).
 - Iniciar sesión, crear cuenta y `¿Olvidaste tu contraseña?` usan los mismos textos y `friendlyAuthError` de la web.
 - `Continuar con Google` abre el navegador de sesión (`expo-web-browser`). El mismo `redirectTo` va a `signInWithOAuth` y a `openAuthSessionAsync`: en Expo Go es `exp://<ip>:<puerto>/--/auth-callback`; en Dev Build o APK es `kardexia://auth-callback`. En Android, Expo Go puede reportar `executionEnvironment: bare` y `linkingUri` vacío; ahí se reconoce por `Application.applicationId` (`host.exp.exponent`) y la URL sale del origen HTTP de Metro. En Metro, `__DEV__` imprime `[auth] Google redirectTo:` y `[auth] Google runtime:`. El cliente usa PKCE (`exchangeCodeForSession`) y, si el retorno trae tokens en el fragmento, `setSession`. La sesión queda en SecureStore.
+- En iOS, `Continuar con Apple` usa `expo-apple-authentication` y `supabase.auth.signInWithIdToken`. Apple recibe el nonce en SHA-256; Supabase recibe el nonce en claro. En **Supabase → Authentication → Providers → Apple** hay que tener activo el proveedor y, en Client IDs, el bundle `app.kardexia.mobile` (y el Services ID de la web si algún día se enciende Apple ahí). Cancelar el diálogo no muestra error. El nombre completo solo llega la primera vez: se guarda en los metadatos de Auth y, si cabe, en `profiles.display_name`.
 - En **Supabase → Authentication → URL Configuration → Redirect URLs** agrega exactamente estas dos entradas (los comodines cubren Expo Go y el esquema de la app):
 
 ```
@@ -207,6 +208,26 @@ npx eas-cli@latest build --platform android --profile preview
 
 `preview` genera un APK instalable sin Metro. `development` genera un Dev Build (`developmentClient`) también en APK. `production` genera el AAB para Google Play y sube el `versionCode` solo.
 
+Para iOS, con las mismas variables públicas en el entorno de EAS:
+
+```powershell
+npx eas-cli@latest build --platform ios --profile preview
+npx eas-cli@latest build --platform ios --profile production
+```
+
+`preview` de iOS es distribución interna (hace falta cuenta de Apple y dispositivos registrados). `production` genera el IPA para App Store. El bundle es `app.kardexia.mobile`. Sign in with Apple exige un build nativo: Expo Go en iPhone sirve para probar el flujo, pero la tienda pide el binario de EAS.
+
+## Eliminar cuenta
+
+La Edge Function `delete-account` ya está en el repo y desplegada (`verify_jwt: true`). Borra solo la cuenta del JWT. Si hay que volver a publicarla:
+
+```powershell
+cd D:\app-tcg
+supabase functions deploy delete-account
+```
+
+En la app: **Perfil → Ajustes → Zona de peligro → Eliminar cuenta**. Hay que escribir `ELIMINAR`. Después se limpia el teléfono y se vuelve a Iniciar sesión. Si la cuenta paga PRO en Google Play o App Store, hay que cancelar esa suscripción en la tienda: borrar la cuenta no detiene el cobro.
+
 SDK 58 fija `react-native-reanimated` 4.7.1, `react-native-worklets` 0.13.3 y `react-native-gesture-handler` ~3.3.0. Esas tres van en `apps/mobile/package.json` porque `expo-router` las pide como peers. Si npm sube Worklets a 0.15, el APK falla en Gradle: `expo-modules-core` 58.2.4 no define `WORKLETS_STABLE_API_TARGET`.
 
 En RevenueCat, `app_user_id` es `auth.users.id` (`Purchases.logIn`). El entitlement es `kardexia_pro` y el SKU `kardexia_pro_monthly`. Las llaves de `.env.example` van vacías a propósito.
@@ -225,7 +246,7 @@ npm install                 # solo la primera vez o si cambió package.json
 npx expo start --clear      # escanea el QR con Expo Go (Android) o la cámara (iPhone)
 ```
 
-1. Entra a **Perfil** e inicia sesión con correo o con `Continuar con Google`. Antes, en Supabase → Authentication → URL Configuration → Redirect URLs deben estar `exp://**` y `kardexia://**`.
+1. Entra a **Perfil** e inicia sesión con correo, con `Continuar con Google` o, en iPhone, con `Continuar con Apple`. Antes, en Supabase → Authentication → URL Configuration → Redirect URLs deben estar `exp://**` y `kardexia://**`.
 2. **Escanear** → permite la cámara → `1 carta` → dispara. Puedes disparar otra mientras la píldora dice `Analizando carta…`.
 3. `Galería` → elige una foto de una carta o, con PRO, una página en modo `Página`.
 4. `SIGUIENTE →` → `REVISAR LOTE`: toca una fila para el detalle, cambia a una alternativa o usa `BUSCAR MANUALMENTE` (`charizard`, `4/102`).

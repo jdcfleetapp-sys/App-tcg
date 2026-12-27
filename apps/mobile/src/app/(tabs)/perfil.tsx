@@ -17,6 +17,7 @@ import { useProPaywall } from '../../account/proPaywall'
 import { proManageKind, proTabButton, proTabDetail, proTabTitle, storeSubscriptionsUrl } from '../../account/proStatus'
 import { useAuth } from '../../auth/AuthProvider'
 import { SignInPrompt } from '../../components/SignInPrompt'
+import { DeleteAccount } from '../../components/DeleteAccount'
 import { Body, Button, Card, Field, Notice, Title } from '../../components/ui'
 import { createListing, renewListing, setListingPaused, updateListingPrice } from '../../market/api'
 import { LISTING_FORM_HINT, listingFormIssue, parseListingPrice } from '../../market/listingDraft'
@@ -355,6 +356,7 @@ function Stat({ label, value }: { label: string; value: number }) {
 }
 
 function Settings() {
+  const router = useRouter()
   const prefs = usePreferences()
   const country = useCountry()
   const [theme, setTheme] = useState<ThemePreference>(themePreference())
@@ -406,6 +408,7 @@ function Settings() {
         {error ? <Notice tone="error">{error}</Notice> : null}
         <Button label="Cerrar sesión" variant="ghost" busy={busy} onPress={() => void signOut()} />
       </Card>
+      <DeleteAccount onDeleted={() => router.replace('/acceso')} />
     </>
   )
 }

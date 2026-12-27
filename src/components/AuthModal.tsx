@@ -21,10 +21,10 @@ const COPY: Record<AuthMode, { title: string; lead: string; submit: string }> = 
 type ProviderId = 'google' | 'apple'
 
 /** Solo se muestran los que ya funcionan en Supabase → Authentication → Providers. */
-const PROVIDERS: { id: ProviderId; label: string; enabled: boolean }[] = [
-  { id: 'google', label: 'Google', enabled: true },
+const PROVIDERS: { id: ProviderId; label: string; errorLabel: string; enabled: boolean }[] = [
+  { id: 'google', label: 'Continuar con Google', errorLabel: 'Google', enabled: true },
   // Obligatorio en la app de iOS. Al configurarlo en Supabase basta con ponerlo en `true`.
-  { id: 'apple', label: 'Apple', enabled: false },
+  { id: 'apple', label: 'Continuar con Apple', errorLabel: 'Apple', enabled: false },
 ]
 const VISIBLE_PROVIDERS = PROVIDERS.filter((provider) => provider.enabled)
 
@@ -221,7 +221,7 @@ export function AuthModal({ initialMode = 'signin', onClose }: { initialMode?: A
                   key={provider.id}
                   type="button"
                   disabled={busy}
-                  onClick={() => void signInProvider(provider.id, provider.label)}
+                  onClick={() => void signInProvider(provider.id, provider.errorLabel)}
                   className="inline-flex items-center justify-center gap-2 rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-60"
                 >
                   <ProviderMark id={provider.id} />
