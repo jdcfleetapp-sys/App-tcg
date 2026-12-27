@@ -11,15 +11,19 @@ import { getCardDetail, matchesSearchQuery, searchCards, searchJapaneseCards, ty
 import { useBinderQuotes, type PricedBinderLine } from '../binders/useBinderQuotes'
 import { CardImage } from '../search/CardImage'
 import { attachTradeSearchImages, pickTradeImages } from './tradeImages'
+import { loadSearchQuotes } from '../search/searchQuotes'
+import type { CachedQuote } from '../../services/priceHistory'
 
 export function TradeSources({
   side,
   onSide,
   searchRef,
+  clearToken = 0,
 }: {
   side: TradeSide
   onSide: (side: TradeSide) => void
   searchRef: RefObject<HTMLInputElement | null>
+  clearToken?: number
 }) {
   const { add, give, receive } = useTrade()
   const { cardLang } = usePreferences()
@@ -35,6 +39,7 @@ export function TradeSources({
   const [binderId, setBinderId] = useState('')
   const [cards, setCards] = useState<BinderCardRow[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [hitQuotes, setHitQuotes] = useState<Map<string, CachedQuote>>(new Map())
   const { lines } = useBinderQuotes(cards)
   const searchSeq = useRef(0)
   const sideLabel = side === 'give' ? 'Yo doy' : 'Yo recibo'
@@ -52,9 +57,15 @@ export function TradeSources({
   function clearSearch() {
     setQuery('')
     setHits([])
+    setHitQuotes(new Map())
     setResultsOpen(false)
     setError(null)
   }
+
+  useEffect(() => {
+    if (clearToken === 0) return
+    clearSearch()
+  }, [clearToken])
 
   async function search(nextQuery = query) {
     const trimmed = nextQuery.trim()
@@ -66,7 +77,12 @@ export function TradeSources({
     try {
       const next = sourceLang === 'JP' ? await searchJapaneseCards(trimmed) : await searchCards(trimmed, null, sourceLang)
       if (seq !== searchSeq.current) return
-      setHits(await attachTradeSearchImages(next.slice(0, 40), sourceLang))
+      const pictured = await attachTradeSearchImages(next.slice(0, 40), sourceLang)
+      if (seq !== searchSeq.current) return
+      setHits(pictured)
+      void loadSearchQuotes(pictured, sourceLang, (quotes) => {
+        if (seq === searchSeq.current) setHitQuotes(quotes)
+      })
       if (seq !== searchSeq.current) return
       setResultsOpen(true)
       if (next.length === 0) setError('No encontré cartas con esa búsqueda.')
@@ -322,13 +338,18 @@ export function TradeSources({
                         {[hit.numberLabel || hit.localId, hit.setName, sourceLang].filter(Boolean).join(' • ')}
                       </span>
                     </p>
-                    {added > 0 ? (
-                      <span className="shrink-0 rounded-full bg-lime/20 px-2 py-0.5 text-[11px] font-semibold text-accent-text tabular-nums">
-                        ✓ ×{added}
+                    <span className="flex shrink-0 flex-col items-end gap-0.5">
+                      <span className="text-xs font-semibold text-paper tabular-nums">
+                        {hitQuotes.get(hit.id)?.priceMxn == null ? '…' : money(hitQuotes.get(hit.id)?.priceMxn)}
                       </span>
-                    ) : (
-                      <span className="shrink-0 text-xs font-semibold text-muted">{pricingId === hit.id ? '…' : '+ Agregar'}</span>
-                    )}
+                      {added > 0 ? (
+                        <span className="rounded-full bg-lime/20 px-2 py-0.5 text-[11px] font-semibold text-accent-text tabular-nums">
+                          ✓ ×{added}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-semibold text-muted">{pricingId === hit.id ? '…' : '+ Agregar'}</span>
+                      )}
+                    </span>
                   </button>
                 </li>
               )

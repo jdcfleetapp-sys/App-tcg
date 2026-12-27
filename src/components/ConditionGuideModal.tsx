@@ -8,7 +8,11 @@ const USAGE_STEPS: { title: string; text: string }[] = [
   },
   {
     title: 'Ajusta la condición',
-    text: 'Marca el estado real de cada carta. Si dudas, revisa la pestaña “Condición de cartas”. El porcentaje aplica a todo el lado: 100 % es Mercado y 85 % es Trato / Efectivo.',
+    text: 'La condición (NM, LP, MP…) describe el estado físico de la carta. Es distinta del nivel de trato.',
+  },
+  {
+    title: 'Elige el nivel de trato',
+    text: 'El porcentaje aplica a todo el lado: Mercado (100 %), Trato / Efectivo (85 %), Venta a tienda (80 %, lo que te paga una tienda) y Liquidación / Lote (70 %). Ejemplo: una carta de Mercado MX$ 100 vale MX$ 85 en trato, MX$ 80 si se la vendes a una tienda y MX$ 70 en liquidación.',
   },
   {
     title: 'Balancea la diferencia',

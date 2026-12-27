@@ -236,7 +236,7 @@ export default function FolderScreen() {
             currency={currency}
             fx={quotes.fx}
             money={money}
-            emptyNote="Historial de carpeta en construcción — se actualiza diariamente"
+            emptyNote="Aún no hay historial suficiente"
             note={view.points.length >= 2 && view.compared < view.total ? `La variación compara ${view.compared} de ${plural(view.total, 'carta')}: las que tienen precio guardado al inicio y al final del periodo.` : undefined}
           />
           <View style={[styles.topCard, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>

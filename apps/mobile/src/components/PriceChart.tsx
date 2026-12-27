@@ -1,7 +1,7 @@
 import { axisPadLeft, lineChart, nearestIndex, tickValues } from '@kardexia/shared/pricing/chartGeometry'
 import { formatAxisLabels, formatPercent, withSign } from '@kardexia/shared/pricing/currency'
 import type { FxRates } from '@kardexia/shared/pricing/fx'
-import { HISTORY_RANGES, priceChange, type HistoryRange, type PriceHistoryPoint } from '@kardexia/shared/pricing/priceChange'
+import { HISTORY_RANGES, historyCoverageNote, priceChange, uniqueHistoryDays, type HistoryRange, type PriceHistoryPoint } from '@kardexia/shared/pricing/priceChange'
 import { amountInCurrency, type DisplayCurrency } from '@kardexia/shared/pricing/priceEngine'
 import { useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
@@ -30,7 +30,9 @@ type Props = {
 /** Historial con los rangos 1M 3M 6M 1A. La variación sale de los mismos puntos que se dibujan. */
 export function PriceChart({ title, points, status, range, onRange, currency, fx, money, emptyNote, note }: Props) {
   const { colors } = useTheme()
-  const change = status === 'ready' ? priceChange(points) : null
+  const enough = uniqueHistoryDays(points) >= 2
+  const change = status === 'ready' && enough ? priceChange(points) : null
+  const coverage = historyCoverageNote(points, range)
   return (
     <View style={[styles.card, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
       <View style={styles.head}>
@@ -66,13 +68,14 @@ export function PriceChart({ title, points, status, range, onRange, currency, fx
         </View>
       ) : status === 'error' ? (
         <Text style={[type.body, { color: colors.textSecondary }]}>No pude leer el historial.</Text>
-      ) : points.length < 2 ? (
+      ) : !enough ? (
         <View style={[styles.empty, styles.dashed, { borderColor: colors.borderSubtle }]}>
           <Text style={[type.label, { color: colors.textSecondary, textAlign: 'center' }]}>{emptyNote}</Text>
         </View>
       ) : (
         <Chart points={points} currency={currency} fx={fx} money={money} />
       )}
+      {status === 'ready' && coverage ? <Text style={[type.caption, { color: colors.textSecondary }]}>{coverage}</Text> : null}
       {status === 'ready' && note ? <Text style={[type.caption, { color: colors.textSecondary }]}>{note}</Text> : null}
     </View>
   )

@@ -261,7 +261,7 @@ function SealedCard({ product }: { product: SealedOffer }) {
   const action = listing
     ? listingAction(listing)
     : product.affiliateUrl && product.inStock
-      ? { label: 'Ir al enlace ↗', href: product.affiliateUrl, event: null }
+      ? { label: /amazon\./i.test(product.affiliateUrl) ? 'Ver en Amazon ↗' : 'Ir al enlace ↗', href: product.affiliateUrl, event: null }
       : null
   const perPack = pricePerPack(product)
   const source = sourceBadge(product)
@@ -540,7 +540,7 @@ function StoreModal({ store, listings, onClose }: { store: StoreSummary | null; 
                 style={[styles.whatsapp, { backgroundColor: colors.accentBg }]}
               >
                 <Ionicons name="logo-whatsapp" size={18} color={colors.accentFg} />
-                <Text style={[type.label, { color: colors.accentFg }]}>Contactar por WhatsApp</Text>
+                <Text style={[type.label, { color: colors.accentFg }]}>Pedir por WhatsApp</Text>
               </Pressable>
             ) : null}
             {shopLink ? (

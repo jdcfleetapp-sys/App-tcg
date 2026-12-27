@@ -36,7 +36,6 @@ const PLAN_ROWS: readonly { label: string; hint?: string; free: string | boolean
     pro: String(PRO_LISTING_LIMIT),
   },
   { label: 'Exportar inventario a CSV', free: false, pro: true },
-  { label: 'Pre-grading', free: false, pro: 'Próximamente' },
 ]
 
 const QUESTIONS: readonly [string, string][] = [
@@ -240,6 +239,7 @@ export function SubscriptionPanel() {
 
 function PlanTable() {
   return (
+    <div>
     <table className="mt-4 w-full text-sm">
       <caption className="sr-only">Qué incluye la cuenta gratuita y qué incluye PRO</caption>
       <thead>
@@ -272,6 +272,8 @@ function PlanTable() {
         ))}
       </tbody>
     </table>
+    <p className="mt-3 text-xs text-muted">Pre-grading con IA (Próximamente). No forma parte de los beneficios activos de PRO.</p>
+    </div>
   )
 }
 

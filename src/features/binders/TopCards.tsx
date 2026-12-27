@@ -95,7 +95,8 @@ function TopRow({ line, position, compact }: { line: PricedBinderLine; position:
           <Chip>{variantLabel(line.variant)}</Chip>
           <Chip>{gradeBadge(line.gradingCompany, line.grade) ?? line.condition}</Chip>
           {line.quantity > 1 ? <Chip>×{line.quantity}</Chip> : null}
-          {line.setName ? <span className="hidden min-w-0 truncate pl-0.5 text-xs text-muted sm:block">{line.setName}</span> : null}
+          {line.setName ? <span className="min-w-0 truncate pl-0.5 text-xs text-muted">{line.setName}</span> : null}
+          {line.numberLabel ? <span className="shrink-0 text-xs text-muted tabular-nums">{line.numberLabel}</span> : null}
         </span>
       </span>
       <span className="shrink-0 text-right whitespace-nowrap tabular-nums">

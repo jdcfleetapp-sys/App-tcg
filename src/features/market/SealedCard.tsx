@@ -83,7 +83,7 @@ export function SealedCard({ product, onOpen }: { product: SealedOffer; onOpen: 
   const action = listing
     ? contact
     : product.affiliateUrl && product.inStock
-      ? { label: 'Ir al enlace ↗', href: product.affiliateUrl }
+      ? { label: /amazon\./i.test(product.affiliateUrl) ? 'Ver en Amazon ↗' : 'Ir al enlace ↗', href: product.affiliateUrl }
       : null
   const packs = product.packsCount != null && product.packsCount > 0 ? product.packsCount : null
   const perPack = pricePerPack(product)

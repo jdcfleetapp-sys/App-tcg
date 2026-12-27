@@ -26,11 +26,30 @@ export const HISTORY_RANGES = [
 
 export type HistoryRange = (typeof HISTORY_RANGES)[number]['id']
 
-function rangeStart(range: HistoryRange): string {
+export function rangeStart(range: HistoryRange): string {
   const days = HISTORY_RANGES.find((item) => item.id === range)?.days ?? 92
   const cutoff = new Date()
   cutoff.setUTCDate(cutoff.getUTCDate() - days)
   return cutoff.toISOString().slice(0, 10)
+}
+
+/** Fechas distintas con precio. Hace falta al menos 2 para trazar la línea. */
+export function uniqueHistoryDays(points: PriceHistoryPoint[]): number {
+  return new Set(points.map((point) => point.recordedAt).filter(Boolean)).size
+}
+
+export function formatHistoryDay(value: string): string {
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(date)
+}
+
+/** Si el rango pedido empieza antes que el primer dato, avisa desde cuándo hay historial. */
+export function historyCoverageNote(points: PriceHistoryPoint[], range: HistoryRange): string | null {
+  if (uniqueHistoryDays(points) < 2) return null
+  const first = points[0]?.recordedAt
+  if (!first || first <= rangeStart(range)) return null
+  return `Historial disponible desde el ${formatHistoryDay(first)}`
 }
 
 /** Del primer punto al último. Null si no hay dos que comparar. */

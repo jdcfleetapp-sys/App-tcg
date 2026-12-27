@@ -15,7 +15,7 @@ import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import type { CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
-import { PRO_PAGE_CARDS } from '../../services/subscription'
+import { FREE_DAILY_SCANS, PRO_DAILY_SCANS, PRO_PAGE_CARDS } from '../../services/subscription'
 import { SUBSCRIPTION_PATH } from '../subscription/checkoutReturn'
 import { useSubscription } from '../subscription/useSubscription'
 import { applyContinuousFocus, applyResolution, applyTorch, readCameraCaps, refocusTrack, videoSize } from './camera'
@@ -116,6 +116,8 @@ export function ScannerPanel({
   const [cameraReady, setCameraReady] = useState(false)
   const [cameraError, setCameraError] = useState('')
   const [remaining, setRemaining] = useState<number | null>(null)
+  const [unlimited, setUnlimited] = useState(false)
+  const [cameraAttempt, setCameraAttempt] = useState(0)
   const [notice, setNotice] = useState('')
   /** Tras leer una página, el visor muestra el total del lote hasta el siguiente aviso. */
   const [showLot, setShowLot] = useState(false)
@@ -269,7 +271,7 @@ export function ScannerPanel({
       stream?.getTracks().forEach((item) => item.stop())
       if (video.srcObject) video.srcObject = null
     }
-  }, [screen])
+  }, [screen, cameraAttempt])
 
   useEffect(() => {
     if (screen !== 'camera' || !auto || !cameraReady) return
@@ -558,8 +560,19 @@ export function ScannerPanel({
   }
 
   function showRemaining(result: { unlimited: boolean; remaining: number | null }) {
-    if (result.unlimited) setRemaining(null)
-    else if (result.remaining != null) setRemaining(result.remaining)
+    if (result.unlimited) {
+      setUnlimited(true)
+      setRemaining(null)
+    } else if (result.remaining != null) {
+      setUnlimited(false)
+      setRemaining(result.remaining)
+    }
+  }
+
+  function remainingCopy(): string {
+    if (unlimited) return 'Lecturas sin tope'
+    if (remaining == null) return `${pro ? PRO_DAILY_SCANS : FREE_DAILY_SCANS} lecturas al día`
+    return remaining === 1 ? 'Te queda 1 lectura hoy' : `Te quedan ${remaining} lecturas hoy`
   }
 
   function changeMode(next: ScanMode) {
@@ -839,11 +852,7 @@ export function ScannerPanel({
             <p className="rounded-full bg-black/55 px-3 py-1 text-white/90">
               {awaitingSwap
                 ? 'Carta capturada · Cambia de carta para escanear otra'
-                : remaining != null
-                  ? `${remaining === 1 ? 'Queda' : 'Quedan'} ${plural(remaining, 'lectura')}`
-                  : page
-                    ? `Llena el marco con la página · Hasta ${PRO_PAGE_CARDS} cartas`
-                    : 'Centra el frente de la carta'}
+                : remainingCopy()}
             </p>
           )}
           {page ? (
@@ -878,7 +887,18 @@ export function ScannerPanel({
               style={{ left: focusRing.x, top: focusRing.y }}
             />
           ) : null}
-          {cameraError ? <p className="pointer-events-none absolute inset-4 grid place-items-center text-center text-sm">{cameraError}</p> : null}
+          {cameraError ? (
+            <div className="absolute inset-4 grid place-items-center text-center text-sm">
+              <p>{cameraError}</p>
+              <button
+                type="button"
+                onClick={() => setCameraAttempt((current) => current + 1)}
+                className="pointer-events-auto mt-3 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-black"
+              >
+                Reintentar
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -971,7 +991,8 @@ export function ScannerPanel({
           </p>
         ) : null}
         {pro || page || (planReady && canBuy) ? (
-          <div role="group" aria-label="Qué escanear" className="mx-auto mb-3 flex w-fit rounded-full bg-white/10 p-1 text-xs">
+          <div role="group" aria-label="Qué escanear" className="mx-auto mb-3 flex w-fit flex-col items-center gap-1">
+          <div className="flex w-fit rounded-full bg-white/10 p-1 text-xs">
             {(['card', 'page'] as const).map((option) => (
               <button
                 key={option}
@@ -983,6 +1004,10 @@ export function ScannerPanel({
                 {option === 'card' ? '1 carta' : pro || !planReady ? 'Página' : 'Página · PRO'}
               </button>
             ))}
+          </div>
+          {!pro && planReady ? (
+            <p className="max-w-[16rem] text-center text-[11px] text-white/70">El chip PRO en Página indica que ese modo es de Kardexia PRO.</p>
+          ) : null}
           </div>
         ) : null}
         <div className="grid grid-cols-3 items-center">

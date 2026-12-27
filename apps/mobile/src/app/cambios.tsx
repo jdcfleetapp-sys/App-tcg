@@ -4,9 +4,10 @@ import { getBilingualSets, type CardHit } from '@kardexia/shared/catalog/tcgdex'
 import { listBinderCards, loadPriceCache } from '@kardexia/shared/collection/binders'
 import { lineFrom, FALLBACK_FX } from '@kardexia/shared/collection/binderPricing'
 import { getFxRates } from '@kardexia/shared/pricing/fx'
-import { formatMarketPrice } from '@kardexia/shared/pricing/currency'
+import { formatMarketPrice, formatMxn } from '@kardexia/shared/pricing/currency'
 import { PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
 import { tradeBalance } from '@kardexia/shared/trade/tradeTotals'
+import { tradeStatusText } from '@kardexia/shared/trade/tradeStatus'
 import { translateCardName } from '@kardexia/shared/text/cardEffectText'
 import type { CardCondition, CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import Ionicons from '@expo/vector-icons/Ionicons'
@@ -121,7 +122,15 @@ export default function TradeScreen() {
         <Text accessibilityRole="header" style={[type.title, styles.barTitle, { color: colors.textPrimary }]}>
           Cambios
         </Text>
-        <Pressable accessibilityRole="button" onPress={clearTrade} hitSlop={8}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            clearTrade()
+            setQuery('')
+            setHits([])
+          }}
+          hitSlop={8}
+        >
           <Text style={[type.label, { color: colors.accentText }]}>Limpiar</Text>
         </Pressable>
       </View>
@@ -138,9 +147,10 @@ export default function TradeScreen() {
               <Text style={[type.display, numeric, { color: colors.textPrimary, fontSize: 24 }]}>{formatMarketPrice(balance.receiveMarket)}</Text>
             </View>
           </View>
+          <Text style={[type.label, { color: colors.textPrimary }]}>{tradeStatusText(balance.giveMarket, balance.receiveMarket, formatMxn)}</Text>
           <View style={[styles.diff, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}>
-            <DiffRow label={`${PRICE_LEVEL_LABEL.mercado} (100 %)`} value={balance.diffMarket} />
-            <DiffRow label={`${PRICE_LEVEL_LABEL.trato} (85 %)`} value={balance.diffCash} />
+            <DiffRow label={PRICE_LEVEL_LABEL.mercado} value={balance.diffMarket} />
+            <DiffRow label={PRICE_LEVEL_LABEL.trato} value={balance.diffCash} />
           </View>
         </View>
         <Side title="Yo doy" side="give" lines={trade.give} onAdd={() => openAdd('give')} />

@@ -173,4 +173,18 @@ describe('calculateCardPrices', () => {
     })
     assert.equal(quote.intercambio, 20)
   })
+
+  it('bajo MX$ 20 conserva centavos en Mercado, Trato y Precio en tienda', () => {
+    const quote = calculateCardPrices({
+      tcgUsd: 0.078,
+      cmEur: null,
+      usdToMxn: 20,
+      rarity: 'Rare',
+      condition: 'NM',
+      language: 'EN',
+    })
+    assert.equal(quote.intercambio, 1.56)
+    assert.equal(quote.efectivo, 1.33)
+    assert.equal(quote.tienda, 1.79)
+  })
 })

@@ -186,7 +186,7 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
           placeholder="Buscar carta, expansión o tienda..."
           label="Buscar carta, expansión o tienda"
           count={activeFilterCount([condition, language, place.state, place.city, place.delivery])}
-          primary={<FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />}
+          primary={stores.length > 2 ? <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} /> : null}
         >
           <FilterSelect label="Condición" value={condition} options={CONDITION_OPTIONS} onChange={setCondition} />
           <FilterSelect label="Idioma" value={language} options={LANGUAGE_OPTIONS} onChange={setLanguage} />

@@ -398,6 +398,8 @@ export function SearchPanel({
           setName: card.setName,
           imageUrl: card.imageUrl,
           imageFallbackUrl: card.imageFallbackUrl,
+          imageEs: card.imageUrl,
+          imageEn: card.imageFallbackUrl,
           rarity: card.rarity,
           priceMxn: card.priceMxn,
           variantId: card.variantId,

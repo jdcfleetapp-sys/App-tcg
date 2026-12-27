@@ -52,6 +52,8 @@ const LANG_FILTERS = [
   ['ES-LATAM', 'ES-LATAM'],
   ['EN', 'EN'],
   ['JP', 'JP'],
+  ['ZH', 'ZH'],
+  ['Mixto EN/ES', 'Mixto EN/ES'],
 ] as const
 
 const TYPE_OPTIONS = ['ETB', 'Booster Box', 'Booster Bundle', 'UPC', 'Tin', 'Collection', 'Blister'] as const
@@ -222,7 +224,7 @@ export function SealedRadarPanel({
           count={activeFilterCount([typeFilter, langFilter, place.state, place.city, place.delivery], [admin && showSoldOut])}
           primary={
             <>
-              <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} />
+              {stores.length > 2 ? <FilterSelect label="Tienda" value={activeStore} options={stores} onChange={setStoreFilter} /> : null}
               <FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />
             </>
           }
@@ -360,6 +362,8 @@ function WatchProductModal({ onClose, onSaved }: { onClose: () => void; onSaved:
               <option value="ES-LATAM">ES-LATAM</option>
               <option value="EN">EN</option>
               <option value="JP">JP</option>
+              <option value="ZH">ZH</option>
+              <option value="Mixto EN/ES">Mixto EN/ES</option>
             </select>
           </label>
           <label className="block text-xs text-muted">
@@ -582,7 +586,7 @@ function WatchQueriesModal({ onClose }: { onClose: () => void }) {
               required
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Pokemon TCG 30th"
+              placeholder="Pokémon TCG 30th"
               className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-2 text-sm text-paper"
             />
           </label>
@@ -597,6 +601,8 @@ function WatchQueriesModal({ onClose }: { onClose: () => void }) {
                 <option value="ES-LATAM">ES-LATAM</option>
                 <option value="EN">EN</option>
                 <option value="JP">JP</option>
+                <option value="ZH">ZH</option>
+                <option value="Mixto EN/ES">Mixto EN/ES</option>
               </select>
             </label>
             <label className="block text-xs text-muted">

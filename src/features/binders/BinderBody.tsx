@@ -28,7 +28,7 @@ import { CardMenu, MoveCardDialog, RemoveCardDialog, type FolderOption } from '.
 import { PaidField, useTodayPrice } from './PaidField'
 import { parsePaid } from './paidPrice'
 import { readCardDraft } from '@kardexia/shared/collection/binderCopies'
-import { gradedNotice, progressLabel, topBinderLines, unpricedNote } from './binderPricing'
+import { gradedNotice, topBinderLines, unpricedNote } from './binderPricing'
 import { previewFromLine, TopCards } from './TopCards'
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG']
@@ -171,7 +171,7 @@ export function BinderPortfolio({
         <MetricCard
           label="Copias y cartas"
           value={totals.quantity.toLocaleString('es-MX')}
-          detail={<span className="text-xs text-muted tabular-nums">{progressLabel(totals.quantity, unique).replace(/^\S+ /, '')}</span>}
+          detail={<span className="text-xs text-muted tabular-nums">{plural(unique, 'carta')}</span>}
         />
         {totals.balance != null ? (
           <MetricCard label="Ganancia / Pérdida" value={withSign(totals.balance, money)} tone={totals.balance} />
@@ -260,7 +260,7 @@ function BinderOverview({
             ? `La variación compara ${view.compared} de ${plural(view.total, 'carta')}: las que tienen precio guardado al inicio y al final del periodo.`
             : undefined
         }
-        emptyNote="Historial de carpeta en construcción — se actualiza diariamente"
+        emptyNote="Aún no hay historial suficiente"
       />
       <TopCards compact className="lg:col-span-4" lines={top} onOpenCard={onOpenCard} />
     </div>

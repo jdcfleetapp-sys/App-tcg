@@ -9,6 +9,7 @@ import {
   type SealedProduct,
   type StoreSummary,
 } from '@kardexia/shared'
+import { inferSealedLanguage } from '@kardexia/shared/market/sealedLanguage'
 import type { CardCondition, CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { readAllRows } from '@kardexia/shared/lib/readAllRows'
 import { normalizeSupabaseUrl } from '../lib/publicEnv'
@@ -221,7 +222,7 @@ export async function listSealedProducts(countryCode = 'MX'): Promise<SealedProd
     setName: String(row.set_name ?? ''),
     productName: String(row.product_name ?? ''),
     productType: String(row.product_type ?? 'Otro'),
-    language: String(row.language ?? 'ES-LATAM'),
+    language: inferSealedLanguage(String(row.product_name ?? ''), String(row.language ?? 'ES-LATAM')),
     packsCount: asNumber(row.packs_count),
     msrpMxn: asNumber(row.msrp_mxn),
     bestPriceMxn: asNumber(row.best_price_mxn),

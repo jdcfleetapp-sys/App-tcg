@@ -4,8 +4,10 @@ import { besidesLabel, copiesBesides, stackForCard } from '@kardexia/shared/coll
 import type { BinderCardRow } from '@kardexia/shared/types/binders'
 import type { PriceChange } from '@kardexia/shared/pricing/priceChange'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
+import { exploreLanguageBadge } from '@kardexia/shared/catalog/exploreLanguage'
+import { hasSpanishCard } from '@kardexia/shared/catalog/sets'
 import { router } from 'expo-router'
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useAuth } from '../auth/AuthProvider'
 import { addCopy, changeQuantity, useBinders } from '../collection/binderStore'
@@ -18,6 +20,8 @@ export type TileCard = CardImageSource & {
   name: string
   numberLabel: string
   setName: string
+  imageEs?: string | null
+  imageEn?: string | null
   priceMxn: number | null
   variantId?: string | null
   pricePending?: boolean
@@ -37,6 +41,20 @@ export const CardTile = memo(function CardTile({ card, language, delta, money, o
   const variant = card.variantId ?? 'normal'
   const { stack, besides } = useCopyStack(card.id, variant)
   const showVariant = card.priceMxn != null && variant !== 'normal'
+  const [spanish, setSpanish] = useState<{ id: string; ok: boolean } | null>(null)
+  const spanishAvailable = language === 'ES-LATAM' && spanish?.id === card.id ? spanish.ok : null
+  useEffect(() => {
+    if (language !== 'ES-LATAM' || card.id.startsWith('ja:')) return
+    let live = true
+    void hasSpanishCard(card.id)
+      .then((ok) => {
+        if (live) setSpanish({ id: card.id, ok })
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [card.id, language])
   return (
     <View style={[styles.tile, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${card.name}, ${card.numberLabel}`} onPress={onPress} style={({ pressed }) => [styles.press, pressed ? { opacity: 0.85 } : null]}>
@@ -46,7 +64,7 @@ export const CardTile = memo(function CardTile({ card, language, delta, money, o
             {card.name}
           </Text>
           <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-            {[card.numberLabel, card.setName].filter(Boolean).join(' · ')}
+            {[card.numberLabel, card.setName, exploreLanguageBadge({ cardId: card.id, userLang: language, cardLang: language, imageEs: card.imageEs, imageEn: card.imageEn, spanishAvailable })].filter(Boolean).join(' · ')}
           </Text>
         </View>
       </Pressable>

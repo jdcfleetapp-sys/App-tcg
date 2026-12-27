@@ -304,6 +304,8 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
       setName: card.setName,
       imageUrl: card.imageUrl,
       imageFallbackUrl: card.imageFallbackUrl,
+      imageEs: card.imageUrl,
+      imageEn: card.imageFallbackUrl,
       priceMxn: card.priceMxn,
       variantId: card.variantId,
     }))

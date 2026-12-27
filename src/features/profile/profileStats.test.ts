@@ -32,7 +32,7 @@ const price = (id: string, tcg_usd: number | null, cm_eur: number | null = null)
   },
 ]
 
-/** Lugia costó 1,000 y vale 3,000. La Energía Fuego 002/16 (`mee-002`) está en 0.02 EUR: 0.43 MXN, que redondea a cero. */
+/** Lugia costó 1,000 y vale 3,000. La Energía Fuego 002/16 (`mee-002`) está en 0.02 EUR: 0.43 MXN, con centavos. */
 const data: ProfileData = {
   binders: [binder('a'), binder('b')],
   cards: [card('lugia', { price_paid_mxn: 1000 }), card('otra', { binder_id: 'b' })],
@@ -50,8 +50,8 @@ const open = (cards: BinderCardRow[], patch = {}) => ({
 })
 
 describe('rendimiento', () => {
-  it.each(['mee-002', 'sin-dato'])('una carta sin precio con 100 pagados no mueve la ganancia (%s)', (cardId) => {
-    const cards = [...data.cards, card(cardId, { price_paid_mxn: 100 })]
+  it('una carta sin precio con 100 pagados no mueve la ganancia', () => {
+    const cards = [...data.cards, card('sin-dato', { price_paid_mxn: 100 })]
     const before = summarizeProfile(data).performance
     const after = summarizeProfile({ ...data, cards }).performance
     expect(before).toEqual({ paidMxn: 1000, valueMxn: 3000, gainMxn: 2000, gainPct: 200, unpriced: 0 })
@@ -63,8 +63,14 @@ describe('rendimiento', () => {
     expect(folder(cards)).toMatchObject({ balance: 2000, unpriced: 1 })
   })
 
-  it('si solo hay cartas sin precio no hay ganancia ni pérdida', () => {
+  it('una carta de centavos bajo MX$ 20 conserva su precio', () => {
     const lines = priceBinderCards([card('mee-002', { price_paid_mxn: 100 })], data.quotes)
+    expect(lines[0]?.intercambio).toBeGreaterThan(0)
+    expect(lines[0]?.intercambio).toBeLessThan(1)
+  })
+
+  it('si solo hay cartas sin precio no hay ganancia ni pérdida', () => {
+    const lines = priceBinderCards([card('sin-dato', { price_paid_mxn: 100 })], data.quotes)
     expect(lines[0]).toMatchObject({ intercambio: null, efectivo: null })
     expect(sumBinderLines(lines)).toMatchObject({ balance: null, unpriced: 1 })
   })

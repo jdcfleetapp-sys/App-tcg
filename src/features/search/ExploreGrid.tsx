@@ -10,9 +10,10 @@ import { useAuthDialog } from '../../context/authDialog'
 import { usePreferences } from '../../context/PreferencesContext'
 import type { CardLanguage } from '../../engine/priceEngine'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
+import { exploreLanguageBadge } from '@kardexia/shared/catalog/exploreLanguage'
 import type { PriceDelta } from '../../services/priceHistory'
 import { variantLabel } from '../../services/cardVariants'
-import { cardImageFromTcgcsv, loadSetCardImages, setIdFromCard } from '../../services/sets'
+import { cardImageFromTcgcsv, hasSpanishCard, loadSetCardImages, setIdFromCard } from '../../services/sets'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
 import { collectorLabel } from '../../lib/collectorNumber'
 import { QuantityStepper } from '../binders/BinderBody'
@@ -62,6 +63,7 @@ export function ExploreGrid({
   const [marketImages, setMarketImages] = useState<Map<string, string>>(new Map())
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set())
   const [settledIds, setSettledIds] = useState<Set<string>>(new Set())
+  const [spanishById, setSpanishById] = useState<Map<string, boolean>>(new Map())
   const sentinel = useRef<HTMLDivElement>(null)
   const previousIds = useRef<string[]>([])
   const binder = useActiveBinder()
@@ -84,6 +86,24 @@ export function ExploreGrid({
   useEffect(() => {
     onShown?.(shownKey)
   }, [onShown, shownKey])
+
+  useEffect(() => {
+    if (cardLang !== 'ES-LATAM') return
+    const pending = shownRef.current.filter((card) => !spanishById.has(card.id) && !isJapaneseCardId(card.id))
+    if (pending.length === 0) return
+    let live = true
+    void Promise.all(pending.map(async (card) => [card.id, await hasSpanishCard(card.id)] as const)).then((rows) => {
+      if (!live) return
+      setSpanishById((current) => {
+        const next = new Map(current)
+        for (const [id, ok] of rows) next.set(id, ok)
+        return next
+      })
+    })
+    return () => {
+      live = false
+    }
+  }, [cardLang, shownKey, spanishById])
 
   useEffect(() => {
     const ids = sourceKey ? sourceKey.split(',') : []
@@ -181,6 +201,14 @@ export function ExploreGrid({
           const delta = deltas.get(card.id)
           const marketUrl = marketImages.get(card.id) ?? card.imageMarket ?? card.imageFallbackUrl ?? null
           const imageLang = card.language ?? (isJapaneseCardId(card.id) ? 'JP' : cardLang)
+          const langBadge = exploreLanguageBadge({
+            cardId: card.id,
+            userLang: cardLang,
+            cardLang: imageLang,
+            imageEs: card.imageEs,
+            imageEn: card.imageEn,
+            spanishAvailable: spanishById.get(card.id) ?? null,
+          })
           const sources = resolveCardImageCandidates(
             {
               imageUrl: card.imageUrl,
@@ -238,9 +266,7 @@ export function ExploreGrid({
                   {number ? <p className="mt-1.5 font-sans text-[12px] text-accent-text tabular-nums">{number}</p> : null}
                   <p className={`line-clamp-1 text-[13px] text-muted ${number ? '' : 'mt-1.5'}`}>
                     {card.setName}
-                    {imageLang === 'JP' ? (
-                      <span className="ml-1.5 rounded-full border border-line px-1.5 py-0.5 font-sans text-[10px] text-muted">JP</span>
-                    ) : null}
+                    <span className="ml-1.5 rounded-full border border-line px-1.5 py-0.5 font-sans text-[10px] text-muted">{langBadge}</span>
                   </p>
                   <p className="mt-1.5 text-base font-bold text-paper tabular-nums sm:text-lg">
                     {card.pricePending ? '…' : money(card.priceMxn)}

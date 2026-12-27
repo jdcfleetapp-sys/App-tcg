@@ -52,7 +52,7 @@ export function StoresPanel({ revision }: { revision: number }) {
 
   return (
     <>
-      <p className="text-sm text-muted">Tiendas de vendedores verificados. Entra a su página para ver su catálogo, reseñas y contacto.</p>
+      <p className="text-sm text-muted">Tiendas de vendedores verificados. Entra a su página para ver su catálogo y contacto.</p>
 
       <div className="mt-3">
         <FilterBar

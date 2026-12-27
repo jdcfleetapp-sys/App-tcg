@@ -95,6 +95,15 @@ function roundMxn(value: number): number {
   return Math.round(Number(value.toFixed(8)))
 }
 
+function roundCents(value: number): number {
+  return Math.round(Number(value.toFixed(8)) * 100) / 100
+}
+
+/** Bajo MX$ 20 se conservan centavos para que 100 %, 85 % y 115 % no se aplanen. */
+function roundQuote(value: number, keepCents: boolean): number {
+  return keepCents ? roundCents(value) : roundMxn(value)
+}
+
 function boundLatam(latamMxn: number, usdMxn: number): number {
   return Math.min(Math.max(latamMxn, usdMxn * LATAM_FLOOR), usdMxn * LATAM_CEILING)
 }
@@ -138,13 +147,14 @@ export function calculateCardPrices(input: PriceEngineInput): PriceQuote {
   if (selected == null) return { ...EMPTY_QUOTE, baseEnMxn, latamMxn, confidence }
 
   const adjusted = selected * CONDITION_MULTIPLIER[input.condition]
+  const keepCents = Math.abs(adjusted) < 20
   return {
     baseEnMxn,
     latamMxn,
     confidence,
-    intercambio: roundMxn(adjusted),
-    efectivo: roundMxn(adjusted * CASH_SHARE),
-    tienda: roundMxn(adjusted * STORE_SHARE),
+    intercambio: roundQuote(adjusted, keepCents),
+    efectivo: roundQuote(adjusted * CASH_SHARE, keepCents),
+    tienda: roundQuote(adjusted * STORE_SHARE, keepCents),
   }
 }
 

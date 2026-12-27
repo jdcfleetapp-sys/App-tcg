@@ -16,13 +16,11 @@ import {
   useActiveBinder,
 } from '../../context/activeBinder'
 import { usePreferences } from '../../context/PreferencesContext'
-import { DISPLAY_CURRENCIES } from '../../services/fx'
 import { GRADING_COMPANIES, gradesFor, type GradingCompany } from '../../lib/grading'
 import {
   formatDisplayAmount,
   type CardCondition,
   type CardLanguage,
-  type DisplayCurrency,
   type PriceQuote,
 } from '../../engine/priceEngine'
 import { preferredVariant, resolveVariantId, variantLabel } from '../../services/cardVariants'
@@ -33,6 +31,7 @@ import { loadCardPriceHistory } from '../../services/priceHistory'
 import { formatPercent } from '../../lib/currency'
 import { priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
+import { sheetLanguageNotice } from '@kardexia/shared/catalog/exploreLanguage'
 import { readableJapaneseSetName } from '../../data/japaneseSetNames'
 import { hasSpanishCard, setIdFromCard } from '../../services/sets'
 import { expansionSetPath } from '../sets/expansionRoute'
@@ -504,7 +503,6 @@ export function CardSheet({
                 <p className="mt-1 text-xs text-muted">{prefs.currency}</p>
               )}
             </div>
-            <SheetCurrencySelect value={prefs.currency} onChange={prefs.setCurrency} />
             <button
               type="button"
               aria-pressed={watched}
@@ -555,6 +553,11 @@ export function CardSheet({
                     {pending ? '…' : money(enQuote?.intercambio ?? null)}
                   </span>
                 </div>
+                {sheetLanguageNotice({ userLang: prefs.cardLang, sheetLang: language, spanishAvailable }) ? (
+                  <p className="mt-2 text-xs text-muted">
+                    {sheetLanguageNotice({ userLang: prefs.cardLang, sheetLang: language, spanishAvailable })}
+                  </p>
+                ) : null}
               </Field>
             ) : (
               <Field label="Precio por idioma">
@@ -581,6 +584,14 @@ export function CardSheet({
                     </button>
                   ))}
                 </div>
+                {sheetLanguageNotice({ userLang: prefs.cardLang, sheetLang: language, spanishAvailable }) ? (
+                  <p className="mt-2 text-xs text-muted">
+                    {sheetLanguageNotice({ userLang: prefs.cardLang, sheetLang: language, spanishAvailable })}
+                    {language === 'EN' && detail ? ` · ${priceSourceLabel(detail, variantId, language)}` : ''}
+                  </p>
+                ) : language === 'ES-LATAM' && detail ? (
+                  <p className="mt-2 text-xs text-muted">{priceSourceLabel(detail, variantId, language)}</p>
+                ) : null}
               </Field>
             )}
             {pending ? (
@@ -853,7 +864,11 @@ export function CardSheet({
               <Detail label="Idioma">{language}</Detail>
               <Detail label="Variante">{pending ? <Bone className="h-4 w-20" /> : variantLabel(activeVariant)}</Detail>
               <Detail label="Fuente de precio">
-                {detail ? priceSourceLabel(detail, variantId, language) : <Bone className="h-4 w-16" />}
+                {detail
+                  ? language === 'EN' && prefs.cardLang === 'ES-LATAM'
+                    ? `Viendo precio EN · ${priceSourceLabel(detail, variantId, language)}`
+                    : priceSourceLabel(detail, variantId, language)
+                  : <Bone className="h-4 w-16" />}
               </Detail>
             </dl>
           </section>
@@ -885,32 +900,6 @@ export function CardSheet({
         />
       ) : null}
     </section>
-  )
-}
-
-function SheetCurrencySelect({
-  value,
-  onChange,
-}: {
-  value: DisplayCurrency
-  onChange: (value: DisplayCurrency) => void
-}) {
-  return (
-    <label className="text-xs text-muted">
-      Moneda
-      <select
-        aria-label="Moneda de la ficha"
-        value={value}
-        onChange={(event) => onChange(event.target.value as DisplayCurrency)}
-        className="mt-1 block min-h-10 rounded-lg border border-line bg-subtle px-2 py-1 font-display text-[12px] tracking-wide text-paper uppercase"
-      >
-        {DISPLAY_CURRENCIES.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
-    </label>
   )
 }
 
@@ -969,7 +958,7 @@ function CardPlaySection({ play, language, labels }: { play: CardPlay; language:
     play.hp ? { label: 'PS', value: String(play.hp) } : null,
     play.types.length ? { label: 'Tipo', value: energyTypes(play.types, shown).join(', ') } : null,
     play.stage ? { label: 'Etapa', value: stageLabel(play.stage, shown) } : null,
-    play.category ? { label: 'Categoría', value: play.category } : null,
+    play.category ? { label: 'Categoría', value: play.category === 'Pokemon' && shown !== 'EN' ? 'Pokémon' : play.category } : null,
     play.evolveFrom ? { label: 'Evoluciona de', value: play.evolveFrom } : null,
   ].filter((item): item is { label: string; value: string } => item != null)
 
@@ -1001,10 +990,25 @@ function MoveList({ title, moves, language }: { title: string; moves: CardPlay['
           <li key={`${title}-${move.name}`} className="text-sm text-paper">
             <span className="font-medium">{move.name}</span>
             {move.damage ? <span className="ml-2 font-sans text-accent-text tabular-nums">{move.damage}</span> : null}
-            {move.effect ? <p className="mt-0.5 text-muted">{formatCardEffectText(move.effect, language)}</p> : null}
+            {move.effect ? <ExpandableEffect text={formatCardEffectText(move.effect, language)} /> : null}
           </li>
         ))}
       </ul>
     </div>
+  )
+}
+
+function ExpandableEffect({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 160
+  return (
+    <p className="mt-0.5 text-muted">
+      {long && !open ? `${text.slice(0, 160).trim()}…` : text}
+      {long ? (
+        <button type="button" onClick={() => setOpen((current) => !current)} className="ml-1 text-accent-text hover:underline">
+          {open ? 'Ver menos' : 'Ver más'}
+        </button>
+      ) : null}
+    </p>
   )
 }

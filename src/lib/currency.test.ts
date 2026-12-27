@@ -26,6 +26,13 @@ test('los enteros siguen sin decimales', () => {
   assert.equal(formatCurrency(20, 'COP', FX_FALLBACK), 'CO$ 3,420')
 })
 
+test('bajo MX$ 20 se conservan dos decimales', () => {
+  assert.equal(mxn(1.56), 'MX$ 1.56')
+  assert.equal(mxn(1.33), 'MX$ 1.33')
+  assert.equal(mxn(1.79), 'MX$ 1.79')
+  assert.equal(mxn(19), 'MX$ 19')
+})
+
 test('porcentaje con un solo formato', () => {
   assert.deepEqual([1.94, -1.94, 0, -0.01].map(formatPercent), ['+1.9%', '-1.9%', '0.0%', '0.0%'])
 })

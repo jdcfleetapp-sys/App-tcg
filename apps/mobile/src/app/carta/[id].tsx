@@ -24,6 +24,7 @@ import { priceChange, type HistoryRange, type PriceHistoryPoint } from '@kardexi
 import { LATAM_CEILING, LATAM_FLOOR, type CardCondition, type CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { loadCardPriceHistory } from '@kardexia/shared/pricing/priceHistory'
 import { percentText, PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
+import { sheetLanguageNotice } from '@kardexia/shared/catalog/exploreLanguage'
 import { energyTypes, formatCardEffectText, stageLabel, translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -294,9 +295,12 @@ export default function CardScreen() {
           <Text style={[type.caption, { color: colors.textSecondary }]}>
             {!spanishKnown
               ? ' '
-              : spanishAvailable
-                ? `ES-LATAM queda entre el ${percentText(LATAM_FLOOR)} y el ${percentText(LATAM_CEILING)} del precio EN.`
-                : 'Esta carta no tiene edición en español: se cotiza en inglés.'}
+              : sheetLanguageNotice({ userLang: prefs.cardLang, sheetLang: language, spanishAvailable }) ??
+                (spanishAvailable
+                  ? language === 'EN'
+                    ? `Viendo precio EN · ${detail ? priceSourceLabel(detail, variantId, language) : 'TCGplayer'}`
+                    : `ES-LATAM queda entre el ${percentText(LATAM_FLOOR)} y el ${percentText(LATAM_CEILING)} del precio EN. ${detail ? priceSourceLabel(detail, variantId, language) : 'TCGplayer + Cardmarket'}`
+                  : 'Sin precio ES-LATAM todavía · Cotizada en EN')}
           </Text>
         </Field>
 
@@ -444,7 +448,13 @@ export default function CardScreen() {
             <Detail label="Número">{numberLabel}</Detail>
             <Detail label="Rareza">{rarityName || (pending ? '…' : '—')}</Detail>
             <Detail label="Idioma">{language}</Detail>
-            <Detail label="Fuente de precio">{detail ? priceSourceLabel(detail, variantId, language) : '…'}</Detail>
+            <Detail label="Fuente de precio">
+              {detail
+                ? language === 'EN' && prefs.cardLang === 'ES-LATAM'
+                  ? `Viendo precio EN · ${priceSourceLabel(detail, variantId, language)}`
+                  : priceSourceLabel(detail, variantId, language)
+                : '…'}
+            </Detail>
           </View>
         </Panel>
 
@@ -483,7 +493,7 @@ function PlaySection({ play, language, labels }: { play: CardPlay; language: Car
     play.hp ? { label: 'PS', value: String(play.hp) } : null,
     play.types.length ? { label: 'Tipo', value: energyTypes(play.types, shown).join(', ') } : null,
     play.stage ? { label: 'Etapa', value: stageLabel(play.stage, shown) } : null,
-    play.category ? { label: 'Categoría', value: play.category } : null,
+    play.category ? { label: 'Categoría', value: play.category === 'Pokemon' && shown !== 'EN' ? 'Pokémon' : play.category } : null,
     play.evolveFrom ? { label: 'Evoluciona de', value: play.evolveFrom } : null,
   ].filter((item): item is { label: string; value: string } => item != null)
   const moves = (title: string, list: CardPlay['attacks']) =>

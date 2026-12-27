@@ -1,5 +1,5 @@
 import { levelOfPercent } from '../../lib/priceLevels'
-import { withSign } from '../../lib/currency'
+import { cashAlreadyBalances, isEmptyTrade, isFairTrade, tradeShare, tradeStatusText } from '@kardexia/shared/trade/tradeStatus'
 import type { Session } from '@supabase/supabase-js'
 import { ArrowLeftRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -26,18 +26,6 @@ import { peso, tradeSideTotal } from './tradeTotals'
 
 const PRESETS = [100, 85, 80, 70] as const
 
-function shareOf(give: number, receive: number): number {
-  const total = give + receive
-  if (total <= 0) return 50
-  return Math.max(0, Math.min(100, (give / total) * 100))
-}
-
-function isFairTrade(diff: number, give: number, receive: number): boolean {
-  const gap = Math.abs(diff)
-  const larger = Math.max(Math.abs(give), Math.abs(receive))
-  return gap <= 20 || (larger > 0 && gap <= larger * 0.05)
-}
-
 function suggestDraftName(give: TradeLine[], receive: TradeLine[]): string {
   const lead = give[0]?.name || receive[0]?.name
   const date = new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
@@ -59,6 +47,7 @@ export function TradePanel({ session }: { session: Session }) {
   const [closeOpen, setCloseOpen] = useState(false)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [notice, setNotice] = useState<string | null>(null)
+  const [searchClear, setSearchClear] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -109,19 +98,20 @@ export function TradePanel({ session }: { session: Session }) {
       searchRef.current?.focus()
     })
   }
+  const empty = isEmptyTrade(giveValue, receiveValue)
   const fair = isFairTrade(diff, giveValue, receiveValue)
   const gapBase = Math.max(Math.abs(giveValue), Math.abs(receiveValue), 1)
   const gapPercent = Math.round((Math.abs(diff) / gapBase) * 100)
-  const signedGap = `${withSign(diff, money)}${currency === 'MXN' ? ' MXN' : ''}`
-  const statusText = fair ? 'Trato justo' : diff > 0 ? `${signedGap} a tu favor` : `${signedGap} en tu contra`
-  const giveShare = shareOf(Math.max(giveValue, 0), Math.max(receiveValue, 0))
+  const statusText = tradeStatusText(giveValue, receiveValue, money)
+  const share = tradeShare(Math.max(giveValue, 0), Math.max(receiveValue, 0))
+  const giveShare = share?.give ?? 0
   const givePercentLabel = Math.round(giveShare)
-  const receivePercentLabel = 100 - givePercentLabel
+  const receivePercentLabel = share ? Math.round(share.receive) : 0
+  const hideEqualize = cashAlreadyBalances(giveValue, receiveValue, trade.giveCashMxn, trade.receiveCashMxn)
   const hasCards = trade.give.length + trade.receive.length > 0
-  const canClear = hasCards || trade.giveCashMxn > 0 || trade.receiveCashMxn > 0
-
   function clearCalculator() {
     trade.clear()
+    setSearchClear((current) => current + 1)
     // Lo siguiente es un intercambio nuevo: cerrarlo no debe borrar el borrador que estaba cargado.
     setActiveDraftId(null)
     setDraftOpen(false)
@@ -206,6 +196,7 @@ export function TradePanel({ session }: { session: Session }) {
             side={addSide}
             onSide={setAddSide}
             searchRef={searchRef}
+            clearToken={searchClear}
           />
 
           <div className="mt-3 flex items-center justify-end gap-2">
@@ -216,9 +207,8 @@ export function TradePanel({ session }: { session: Session }) {
               </span>
               <button
                 type="button"
-                disabled={!canClear}
                 onClick={clearCalculator}
-                className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle disabled:opacity-40"
+                className="min-h-9 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle"
               >
                 Limpiar
               </button>
@@ -275,10 +265,16 @@ export function TradePanel({ session }: { session: Session }) {
               <p className="font-display text-sm font-semibold tracking-tight text-paper">Balance del intercambio</p>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
-                  fair ? 'bg-lime text-accent-fg' : diff > 0 ? 'border border-up text-up' : 'border border-down text-down'
+                  empty
+                    ? 'border border-line text-muted'
+                    : fair
+                      ? 'bg-lime text-accent-fg'
+                      : diff > 0
+                        ? 'border border-up text-up'
+                        : 'border border-down text-down'
                 }`}
               >
-                {fair ? 'Trato justo' : diff > 0 ? 'A tu favor' : 'En tu contra'}
+                {empty ? 'Sin cartas' : fair ? 'Trato justo' : diff > 0 ? 'A tu favor' : 'En tu contra'}
               </span>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3">
@@ -301,19 +297,23 @@ export function TradePanel({ session }: { session: Session }) {
                 </p>
               </div>
             </div>
-            <div className="mt-3 flex h-3.5 overflow-hidden rounded-full bg-subtle" aria-hidden="true">
-              <span className="h-full bg-lime" style={{ width: `${giveShare}%` }} />
-              <span className="h-full bg-paper/70" style={{ width: `${100 - giveShare}%` }} />
-            </div>
-            <p className="mt-1.5 flex justify-between text-[11px] text-muted tabular-nums">
-              <span>{givePercentLabel}%</span>
-              <span>{fair ? '0%' : `${gapPercent}% de diferencia`}</span>
-              <span>{receivePercentLabel}%</span>
-            </p>
-            <p className={`mt-3 font-display text-base font-semibold tabular-nums ${fair ? 'text-up' : diff > 0 ? 'text-up' : 'text-down'}`}>
+            {share ? (
+              <>
+                <div className="mt-3 flex h-3.5 overflow-hidden rounded-full bg-subtle" aria-hidden="true">
+                  <span className="h-full bg-lime" style={{ width: `${giveShare}%` }} />
+                  <span className="h-full bg-paper/70" style={{ width: `${share.receive}%` }} />
+                </div>
+                <p className="mt-1.5 flex justify-between text-[11px] text-muted tabular-nums">
+                  <span>{givePercentLabel}%</span>
+                  <span>{fair ? '0%' : `${gapPercent}% de diferencia`}</span>
+                  <span>{receivePercentLabel}%</span>
+                </p>
+              </>
+            ) : null}
+            <p className={`mt-3 font-display text-base font-semibold tabular-nums ${empty ? 'text-muted' : fair ? 'text-up' : diff > 0 ? 'text-up' : 'text-down'}`}>
               {statusText}
             </p>
-            {fair ? null : (
+            {hideEqualize ? null : (
               <button
                 type="button"
                 onClick={() => {
@@ -537,7 +537,7 @@ function TradeColumn({
         >
           + Agregar carta
         </button>
-        {active ? <span className="text-[11px] text-accent-text">Recibe cartas</span> : null}
+        {active ? <p className="text-[11px] text-muted">Recibe cartas</p> : null}
       </div>
       <SideCashField cashMxn={cashMxn} currency={currency} fx={fx} onChange={onCash} />
       <PercentPicker value={percent} onChange={onPercent} />

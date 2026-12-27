@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { amountInCurrency, type DisplayCurrency } from '../../engine/priceEngine'
 import { currencyToMxn, type FxRates } from '../../services/fx'
 import { formatPercent, withSign } from '../../lib/currency'
-import { HISTORY_RANGES, priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
+import { HISTORY_RANGES, historyCoverageNote, priceChange, uniqueHistoryDays, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
 import { lineChart, nearestIndex } from '@kardexia/shared/pricing/chartGeometry'
 
 export function PriceHistoryCard({
@@ -39,13 +39,15 @@ export function PriceHistoryCard({
   className?: string
 }) {
   const current = amountInCurrency(currentMxn, currency, fx)
+  const enough = uniqueHistoryDays(points) >= 2
+  const coverage = historyCoverageNote(points, range)
 
   return (
     <section aria-label={label} className={`w-full min-w-0 rounded-2xl border border-line bg-surface p-4 ${summary ? 'flex flex-col' : ''} ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-sm font-semibold tracking-wide text-paper uppercase">{title}</h3>
-          {summary && status === 'ready' && points.length >= 2 ? <HistoryDelta points={points} format={format} compact /> : null}
+          {summary && status === 'ready' && enough ? <HistoryDelta points={points} format={format} compact /> : null}
         </div>
         <div className="flex rounded-full border border-line bg-raised p-0.5" role="group" aria-label="Rango del historial">
           {HISTORY_RANGES.map((item) => (
@@ -66,20 +68,21 @@ export function PriceHistoryCard({
       {currentMxn != null ? (
         <p className="mt-4 font-display text-3xl leading-none font-bold text-paper tabular-nums">{format(currentMxn)}</p>
       ) : null}
-      {!summary && status === 'ready' && points.length >= 2 ? <HistoryDelta points={points} format={format} /> : null}
+      {!summary && status === 'ready' && enough ? <HistoryDelta points={points} format={format} /> : null}
       {status === 'loading' ? <div className={`mt-4 animate-pulse rounded-xl bg-line ${summary ? 'min-h-44 flex-1' : 'h-44'}`} /> : null}
       {status === 'error' ? <p className="mt-4 text-sm text-muted">No pude leer el historial.</p> : null}
-      {status === 'ready' && points.length < 2 ? (
+      {status === 'ready' && !enough ? (
         <div className={`mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center ${summary ? 'grid min-h-44 flex-1 place-items-center' : ''}`}>
           <p className="text-sm text-muted">{emptyNote}</p>
         </div>
       ) : null}
-      {status === 'ready' && points.length >= 2 ? (
+      {status === 'ready' && enough ? (
         <PriceChart points={points} currency={currency} fx={fx} format={format} fill={summary} />
       ) : null}
-      {status === 'ready' && current != null && points.length >= 2 ? (
+      {status === 'ready' && current != null && enough ? (
         <p className="mt-2 text-right font-sans text-[11px] text-muted tabular-nums">Hoy {format(currentMxn)}</p>
       ) : null}
+      {status === 'ready' && coverage ? <p className="mt-2 text-[11px] text-muted">{coverage}</p> : null}
       {status === 'ready' && note ? <p className="mt-2 text-[11px] text-muted">{note}</p> : null}
     </section>
   )

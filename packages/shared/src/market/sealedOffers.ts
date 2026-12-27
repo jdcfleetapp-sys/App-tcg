@@ -1,5 +1,6 @@
 import type { MarketListing } from '../types/market.ts'
 import { matchesSearch } from '../text/searchText.ts'
+import { inferSealedLanguage } from './sealedLanguage.ts'
 
 export type SealedPriority = 'hot' | 'normal'
 export type SealedFulfillment = 'full' | 'official_store' | 'amazon_mx' | 'third_party'
@@ -54,7 +55,7 @@ export function fromListing(listing: MarketListing): SealedOffer {
     setName: '',
     productName: listing.title,
     productType: listing.sealedType ?? 'Otro',
-    language: listing.language,
+    language: inferSealedLanguage(listing.title, listing.language),
     packsCount: listing.packCount,
     msrpMxn: null,
     bestPriceMxn: listing.priceMxn,

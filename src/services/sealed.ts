@@ -1,5 +1,6 @@
 import { invokeFunction } from '../lib/invokeFunction'
 import { supabase } from '../lib/supabase'
+import { inferSealedLanguage } from '@kardexia/shared/market/sealedLanguage'
 
 export type SealedPriority = 'hot' | 'normal'
 export type SealedSource = 'all' | 'mercadolibre' | 'amazon'
@@ -97,7 +98,7 @@ function mapRow(row: SealedRow): SealedProduct {
     setName: row.set_name,
     productName: row.product_name,
     productType: row.product_type,
-    language: row.language,
+    language: inferSealedLanguage(row.product_name, row.language),
     packsCount: row.packs_count,
     msrpMxn: asMoney(row.msrp_mxn),
     bestPriceMxn: asMoney(row.best_price_mxn),

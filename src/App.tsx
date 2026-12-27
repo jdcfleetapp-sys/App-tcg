@@ -488,7 +488,7 @@ function AppShell() {
         </div>
       ) : null}
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 sm:px-6 md:pb-10 lg:px-8">
+      <main className="mx-auto w-full max-w-[1440px] px-4 pb-40 sm:px-6 md:pb-10 lg:px-8">
         {shareSlug ? (
           <Suspense fallback={<PanelLoading label="Cargando carpeta…" />}>
             <PublicBinder slug={shareSlug} />
