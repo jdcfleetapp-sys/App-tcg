@@ -289,12 +289,64 @@ export async function renewListing(id: string): Promise<void> {
   marketSummaryMemory.clear()
 }
 
+function renewedExpiry(): string {
+  return new Date(Date.now() + LISTING_DAYS * DAY_MS).toISOString()
+}
+
+/** Misma escritura que la acción individual, en un solo update. RLS y el tope siguen en la base. */
+export async function setListingsPaused(userId: string, ids: string[], paused: boolean): Promise<string[]> {
+  if (ids.length === 0) return []
+  const { data, error } = await supabase
+    .from('market_listings')
+    .update({ status: paused ? 'paused' : 'active' })
+    .eq('user_id', userId)
+    .in('id', ids)
+    .select('id')
+  if (error) throw failure(error)
+  marketSummaryMemory.clear()
+  return (data ?? []).map((row) => String((row as { id: string }).id))
+}
+
+export async function renewListings(userId: string, ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return []
+  const { data, error } = await supabase
+    .from('market_listings')
+    .update({ status: 'active', expires_at: renewedExpiry() })
+    .eq('user_id', userId)
+    .in('id', ids)
+    .select('id')
+  if (error) throw failure(error)
+  marketSummaryMemory.clear()
+  return (data ?? []).map((row) => String((row as { id: string }).id))
+}
+
 /** Primero las fotos: si algo falla, la publicación sigue ahí para reintentar y nada queda ocupando espacio. */
 export async function deleteListing(listing: MarketListing): Promise<void> {
   await deleteListingPhotos(listing.photos)
   const { error } = await supabase.from('market_listings').delete().eq('id', listing.id)
   if (error) throw failure(error)
   marketSummaryMemory.clear()
+}
+
+/**
+ * Borra fotos y luego las filas. Si las fotos de una fallan, esa publicación se queda
+ * para reintentar; el resto sí se elimina.
+ */
+export async function deleteListings(userId: string, listings: MarketListing[]): Promise<string[]> {
+  const ready: string[] = []
+  for (const listing of listings) {
+    try {
+      await deleteListingPhotos(listing.photos)
+      ready.push(listing.id)
+    } catch {
+      // La fila sigue: sin fotos borradas no se pierde el reintento.
+    }
+  }
+  if (ready.length === 0) return []
+  const { data, error } = await supabase.from('market_listings').delete().eq('user_id', userId).in('id', ready).select('id')
+  if (error) throw failure(error)
+  marketSummaryMemory.clear()
+  return (data ?? []).map((row) => String((row as { id: string }).id))
 }
 
 export type ListingState = 'active' | 'soon' | 'paused' | 'expired'

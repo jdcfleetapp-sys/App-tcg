@@ -2,6 +2,12 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Acciones masivas en Mi tienda
+
+- **Bloque:** Web y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. La app móvil sigue con las acciones de a una.
+- **Resumen:** En Mi tienda cada publicación tiene casilla, con `Seleccionar todas` sobre el filtro visible (`Todas`, `Activas`, `Pausadas`) y rango con `Shift + clic`. Con selección aparece una barra para renovar 14 días, pausar las activas, activar las pausadas y eliminar. Activar o renovar pausadas y vencidas respeta el cupo y dice cuántas caben. Eliminar pide confirmación. El lote usa el mismo update o delete que el botón individual, filtrado por dueño. `Duplicar` atenuado explica el tope de activas.
+- **Archivos tocados:** `src/features/profile/{SellerPanel.tsx,listingBulk.ts,listingBulk.test.ts}`, `src/services/market.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — Miniaturas del buscador, ficha, gráfica, aviso de versión y gradeadas
 
 - **Bloque:** Web, `packages/shared`, app móvil y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

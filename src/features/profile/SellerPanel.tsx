@@ -1,18 +1,21 @@
 import { formatPortfolioAmount, FX_FALLBACK } from '../../lib/currency'
 import { plural } from '../../lib/plural'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CopyLinkButton } from '../../components/CopyLinkButton'
 import { storePath, storeUrl } from '../../lib/storePath'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { getSellerStats, STATS_DAYS, type ListingStats, type SellerStats } from '../../services/listingStats'
 import {
   deleteListing,
+  deleteListings,
   FREE_ACTIVE_LISTING_LIMIT,
   LISTING_DAYS,
   listingState,
   listMyListings,
   renewListing,
+  renewListings,
   setListingPaused,
+  setListingsPaused,
   type ListingState,
   type MarketListing,
 } from '../../services/market'
@@ -24,14 +27,57 @@ import { listingGrade } from '../market/listingContact'
 import { draftFromListing, emptyDraft } from '../market/listingDraft'
 import { SealedTypeArt } from '../market/SealedTypeArt'
 import { StoreBranding } from './StoreBranding'
+import {
+  activeListingCount,
+  activeSlotBlockMessage,
+  getBulkTargets,
+  idsNeedingActiveSlot,
+  pruneSelectedIds,
+  remainingActiveSlots,
+  sameIdSet,
+  selectRangeIds,
+  selectionState,
+  setVisibleSelected,
+  storeFilterCounts,
+  toggleSelectedId,
+  visibleListings,
+  type BulkListing,
+  type BulkListingAction,
+  type StoreListFilter,
+} from './listingBulk'
 
 const DOT: Record<ListingState, string> = { active: 'bg-up', soon: 'bg-alert', paused: 'bg-muted', expired: 'bg-muted' }
+
+const FILTERS: { id: StoreListFilter; label: string }[] = [
+  { id: 'all', label: 'Todas' },
+  { id: 'active', label: 'Activas' },
+  { id: 'paused', label: 'Pausadas' },
+]
 
 function stateLabel(state: ListingState, days: number): string {
   const left = plural(days, 'día')
   if (state === 'active') return `Activa · vence en ${left}`
   if (state === 'soon') return `Por vencer · ${left}`
   return state === 'paused' ? 'Pausada' : 'Vencida'
+}
+
+function bulkRows(rows: MarketListing[]): BulkListing[] {
+  return rows.map((row) => ({ id: row.id, title: row.title, state: listingState(row).state }))
+}
+
+function progressLabel(action: BulkListingAction, count: number): string {
+  const noun = plural(count, 'publicación', 'publicaciones')
+  if (action === 'pause') return `Pausando ${noun}...`
+  if (action === 'activate') return `Activando ${noun}...`
+  if (action === 'renew') return `Renovando ${noun}...`
+  return `Eliminando ${noun}...`
+}
+
+function doneLabel(action: BulkListingAction, count: number): string {
+  if (action === 'pause') return count === 1 ? '1 publicación pausada' : `${count} publicaciones pausadas`
+  if (action === 'activate') return count === 1 ? '1 publicación activada' : `${count} publicaciones activadas`
+  if (action === 'renew') return count === 1 ? '1 publicación renovada' : `${count} publicaciones renovadas`
+  return count === 1 ? '1 publicación eliminada' : `${count} publicaciones eliminadas`
 }
 
 /** Inventario de un vendedor verificado. */
@@ -64,6 +110,12 @@ export function SellerPanel({
   const [statsFailed, setStatsFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [filter, setFilter] = useState<StoreListFilter>('all')
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const anchorId = useRef<string | null>(null)
+  const selectAllRef = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
     try {
@@ -101,6 +153,92 @@ export function SellerPanel({
   const active = count('active', 'soon') ?? 0
   // La base aplica el mismo tope y también exime a los administradores (`025`).
   const blocked = active >= limit && !isAdmin
+  const bulk = useMemo(() => bulkRows(rows ?? []), [rows])
+  const counts = storeFilterCounts(bulk)
+  const visible = visibleListings(bulk, filter)
+  const visibleIds = visible.map((row) => row.id)
+  const visibleKey = visibleIds.join('|')
+  const selectedVisible = selectionState(selectedIds, visibleIds)
+  const pauseIds = getBulkTargets('pause', selectedIds, bulk)
+  const activateIds = getBulkTargets('activate', selectedIds, bulk)
+  const renewIds = getBulkTargets('renew', selectedIds, bulk)
+  const deleteIds = getBulkTargets('delete', selectedIds, bulk)
+  const slots = remainingActiveSlots(activeListingCount(bulk), limit, isAdmin)
+
+  useEffect(() => {
+    setSelectedIds((current) => {
+      const next = pruneSelectedIds(current, visibleIds)
+      return sameIdSet(current, next) ? current : next
+    })
+    // visibleKey cambia cuando el filtro o la lista dejan de mostrar una fila.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleKey])
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selectedVisible === 'some'
+  }, [selectedVisible])
+
+  function toggleRow(id: string, shift: boolean) {
+    setSelectedIds((current) => (shift ? selectRangeIds(visibleIds, anchorId.current, id, current) : toggleSelectedId(current, id)))
+    if (!shift) anchorId.current = id
+  }
+
+  async function runBulk(action: BulkListingAction) {
+    const targets =
+      action === 'pause' ? pauseIds : action === 'activate' ? activateIds : action === 'renew' ? renewIds : deleteIds
+    if (targets.length === 0 || bulkBusy) return
+    if (action === 'activate' || action === 'renew') {
+      const needed = idsNeedingActiveSlot(action, targets, bulk).length
+      const blockedMessage = activeSlotBlockMessage(needed, slots)
+      if (blockedMessage) {
+        setError(blockedMessage)
+        setNotice(null)
+        return
+      }
+    }
+    const snapshot = rows
+    setBulkBusy(progressLabel(action, targets.length))
+    setError(null)
+    setNotice(null)
+    setConfirmDelete(false)
+    if (snapshot) {
+      const targetSet = new Set(targets)
+      if (action === 'delete') setRows(snapshot.filter((row) => !targetSet.has(row.id)))
+      else if (action === 'pause') setRows(snapshot.map((row) => (targetSet.has(row.id) ? { ...row, status: 'paused' } : row)))
+      else if (action === 'activate') setRows(snapshot.map((row) => (targetSet.has(row.id) ? { ...row, status: 'active' } : row)))
+      else {
+        const expiresAt = new Date(Date.now() + LISTING_DAYS * 24 * 60 * 60 * 1000).toISOString()
+        setRows(snapshot.map((row) => (targetSet.has(row.id) ? { ...row, status: 'active', expiresAt } : row)))
+      }
+    }
+    try {
+      const chosen = (snapshot ?? []).filter((row) => targets.includes(row.id))
+      const done =
+        action === 'delete'
+          ? await deleteListings(userId, chosen)
+          : action === 'renew'
+            ? await renewListings(userId, targets)
+            : await setListingsPaused(userId, targets, action === 'pause')
+      await load()
+      setSelectedIds(new Set())
+      anchorId.current = null
+      if (done.length === 0) {
+        setError('No pude actualizar las publicaciones. Revisa tu sesión e inténtalo de nuevo.')
+      } else if (done.length < targets.length) {
+        setNotice(`${doneLabel(action, done.length)}. ${targets.length - done.length} no se pudieron actualizar.`)
+      } else {
+        setNotice(doneLabel(action, done.length))
+      }
+    } catch (reason: unknown) {
+      if (snapshot) setRows(snapshot)
+      setError(reason instanceof Error ? reason.message : 'No pude actualizar las publicaciones.')
+      await load()
+    } finally {
+      setBulkBusy(null)
+    }
+  }
+
+  const selectedListings = (rows ?? []).filter((row) => deleteIds.includes(row.id))
 
   return (
     <div className="space-y-3">
@@ -185,7 +323,7 @@ export function SellerPanel({
         </p>
       ) : null}
       {notice ? (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-paper">
           {notice}
         </p>
       ) : null}
@@ -196,26 +334,132 @@ export function SellerPanel({
         </div>
       ) : null}
       {rows && rows.length > 0 ? (
-        <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
-          {rows.map((row) => (
-            <li
-              key={row.id}
-              className="transition-colors first:rounded-t-[0.9375rem] last:rounded-b-[0.9375rem] hover:bg-subtle dark:hover:bg-subtle-hover"
-            >
-              <ListingRow
-                listing={row}
-                stats={stats ? (stats.byListing.get(row.id) ?? NO_STATS) : null}
-                canDuplicate={!blocked}
-                onEdit={() => openForm(draftFromListing(row, 'edit'))}
-                onDuplicate={() => openForm(draftFromListing(row, 'duplicate'))}
-                onDone={(message) => {
-                  setNotice(message)
-                  return load()
-                }}
+        <div className={selectedIds.size > 0 ? 'pb-28 md:pb-24' : undefined}>
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface px-3 py-2">
+            <label className="inline-flex min-h-10 items-center gap-2 pr-1 text-sm text-paper">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={selectedVisible === 'all'}
+                disabled={visibleIds.length === 0 || bulkBusy != null}
+                onChange={() => setSelectedIds((current) => setVisibleSelected(current, visibleIds, selectedVisible !== 'all'))}
+                aria-label="Seleccionar todas"
+                className="h-4 w-4 accent-accent-text"
               />
-            </li>
-          ))}
-        </ul>
+              Seleccionar todas
+            </label>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar publicaciones">
+              {FILTERS.map((item) => {
+                const on = filter === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={bulkBusy != null}
+                    onClick={() => setFilter(item.id)}
+                    className={`min-h-9 rounded-full border px-3 text-xs font-semibold tabular-nums ${
+                      on ? 'border-accent-text bg-subtle text-paper' : 'border-line text-muted hover:text-paper'
+                    }`}
+                  >
+                    {item.label} {counts[item.id]}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          {visible.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-line bg-surface px-4 py-8 text-center text-sm text-muted">
+              No hay publicaciones en este filtro.
+            </p>
+          ) : (
+            <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
+              {visible.map((item) => {
+                const row = rows.find((listing) => listing.id === item.id)
+                if (!row) return null
+                const selected = selectedIds.has(row.id)
+                return (
+                  <li
+                    key={row.id}
+                    className={`transition-colors first:rounded-t-[0.9375rem] last:rounded-b-[0.9375rem] hover:bg-subtle dark:hover:bg-subtle-hover ${
+                      selected ? 'bg-subtle ring-1 ring-inset ring-accent-text/50' : ''
+                    }`}
+                  >
+                    <ListingRow
+                      listing={row}
+                      stats={stats ? (stats.byListing.get(row.id) ?? NO_STATS) : null}
+                      canDuplicate={!blocked}
+                      duplicateHint={
+                        blocked
+                          ? `Límite alcanzado: ${active} de ${limit} activas. Pausa o elimina una para duplicar.`
+                          : undefined
+                      }
+                      selected={selected}
+                      selectionDisabled={bulkBusy != null}
+                      onToggle={(shift) => toggleRow(row.id, shift)}
+                      onEdit={() => openForm(draftFromListing(row, 'edit'))}
+                      onDuplicate={() => openForm(draftFromListing(row, 'duplicate'))}
+                      onDone={(message) => {
+                        setNotice(message)
+                        return load()
+                      }}
+                    />
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {selectedIds.size > 0 ? (
+            <div
+              className="fixed inset-x-3 bottom-[calc(6.75rem+env(safe-area-inset-bottom))] z-20 rounded-2xl border border-line bg-surface p-3 shadow-lg md:inset-x-auto md:right-6 md:bottom-4 md:left-auto md:w-[min(36rem,calc(100%-3rem))]"
+              role="region"
+              aria-label="Acciones de las publicaciones seleccionadas"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="mr-auto text-sm font-semibold text-paper tabular-nums">
+                  {bulkBusy ?? `${selectedIds.size} ${selectedIds.size === 1 ? 'seleccionada' : 'seleccionadas'}`}
+                </p>
+                <button
+                  type="button"
+                  disabled={bulkBusy != null}
+                  onClick={() => {
+                    setSelectedIds(new Set())
+                    anchorId.current = null
+                  }}
+                  className="min-h-9 rounded-full border border-line px-3 text-xs font-semibold text-paper disabled:opacity-50"
+                >
+                  Limpiar
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <BulkButton disabled={bulkBusy != null || renewIds.length === 0} onClick={() => void runBulk('renew')}>
+                  Renovar (+{LISTING_DAYS} días)
+                </BulkButton>
+                {pauseIds.length > 0 ? (
+                  <BulkButton disabled={bulkBusy != null} onClick={() => void runBulk('pause')}>
+                    Pausar
+                  </BulkButton>
+                ) : null}
+                {activateIds.length > 0 ? (
+                  <BulkButton disabled={bulkBusy != null} onClick={() => void runBulk('activate')}>
+                    Activar
+                  </BulkButton>
+                ) : null}
+                <BulkButton danger disabled={bulkBusy != null || deleteIds.length === 0} onClick={() => setConfirmDelete(true)}>
+                  Eliminar
+                </BulkButton>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {confirmDelete ? (
+        <DeleteListingsDialog
+          listings={selectedListings}
+          busy={bulkBusy != null}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => void runBulk('delete')}
+        />
       ) : null}
     </div>
   )
@@ -245,10 +489,99 @@ function Kpi({ label, value, hint }: { label: string; value: number | null; hint
   )
 }
 
+function BulkButton({
+  children,
+  disabled,
+  danger = false,
+  onClick,
+}: {
+  children: ReactNode
+  disabled: boolean
+  danger?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={`min-h-9 rounded-full border bg-surface px-3 py-1 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+        danger ? 'border-alert text-alert' : 'border-line text-paper enabled:hover:border-accent-text enabled:hover:text-accent-text'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+function DeleteListingsDialog({
+  listings,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  listings: MarketListing[]
+  busy: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const shown = listings.slice(0, 4)
+  const extra = listings.length - shown.length
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !busy) onCancel()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [busy, onCancel])
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-end justify-center p-3 sm:items-center" role="presentation">
+      <button type="button" aria-label="Cancelar eliminación" className="absolute inset-0 bg-black/70" disabled={busy} onClick={onCancel} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="bulk-delete-title"
+        className="relative z-10 w-full max-w-md rounded-2xl border border-line bg-surface p-4 shadow-lg"
+      >
+        <h2 id="bulk-delete-title" className="text-base font-semibold text-paper">
+          ¿Eliminar {plural(listings.length, 'publicación', 'publicaciones')}?
+        </h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
+          {shown.map((listing) => (
+            <li key={listing.id} className="truncate">
+              {listing.title}
+            </li>
+          ))}
+        </ul>
+        {extra > 0 ? <p className="mt-1 text-sm text-muted">y {plural(extra, 'publicación más', 'publicaciones más')}</p> : null}
+        <p className="mt-3 text-sm text-paper">Esta acción no se puede deshacer.</p>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" disabled={busy} onClick={onCancel} className={SECONDARY_BUTTON}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className="min-h-10 rounded-full border border-alert px-4 py-2 text-sm font-semibold text-alert disabled:opacity-50"
+          >
+            Sí, eliminar
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function ListingRow({
   listing,
   stats,
   canDuplicate,
+  duplicateHint,
+  selected,
+  selectionDisabled,
+  onToggle,
   onEdit,
   onDuplicate,
   onDone,
@@ -258,6 +591,10 @@ function ListingRow({
   stats: ListingStats | null
   /** Falso en el tope: el duplicado sería una publicación activa más. */
   canDuplicate: boolean
+  duplicateHint?: string
+  selected: boolean
+  selectionDisabled: boolean
+  onToggle: (shift: boolean) => void
   onEdit: () => void
   onDuplicate: () => void
   onDone: (message: string) => Promise<void>
@@ -283,7 +620,23 @@ function ListingRow({
   }
 
   return (
-    <article className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4" aria-label={listing.title}>
+    <article className="flex flex-wrap items-center gap-x-3 gap-y-3 p-4 sm:gap-x-4" aria-label={listing.title}>
+      <label className="flex h-10 w-8 shrink-0 items-center justify-center">
+        <input
+          type="checkbox"
+          checked={selected}
+          disabled={selectionDisabled || busy}
+          aria-label={`Seleccionar ${listing.title}`}
+          className="h-4 w-4 accent-accent-text"
+          onMouseDown={(event) => {
+            if (event.shiftKey) event.preventDefault()
+          }}
+          onClick={(event) => {
+            event.preventDefault()
+            onToggle(event.shiftKey)
+          }}
+        />
+      </label>
       {sealed && !thumb ? (
         <SealedTypeArt type={listing.sealedType} className="h-16 w-12 shrink-0 rounded-lg" />
       ) : (
@@ -340,9 +693,11 @@ function ListingRow({
                 {state === 'paused' ? 'Activar' : 'Pausar'}
               </RowButton>
             )}
-            <RowButton disabled={busy || !canDuplicate} onClick={onDuplicate}>
-              Duplicar
-            </RowButton>
+            <span title={duplicateHint} className="inline-flex">
+              <RowButton disabled={busy || !canDuplicate} onClick={onDuplicate}>
+                Duplicar
+              </RowButton>
+            </span>
             <RowButton disabled={busy} onClick={onEdit}>
               Editar
             </RowButton>
