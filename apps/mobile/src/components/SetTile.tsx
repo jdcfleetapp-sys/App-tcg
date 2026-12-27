@@ -1,7 +1,8 @@
 import { getSetLogoCandidates, type CatalogSet } from '@kardexia/shared/catalog/sets'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
+import { Image } from 'expo-image'
 import { memo, useState } from 'react'
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 
@@ -14,7 +15,7 @@ export function SetLogo({ set, language, height = 64 }: { set: CatalogSet; langu
   if (!current) {
     return (
       <View style={[styles.code, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSurface }]}>
-        {set.symbolUrl ? <Image source={{ uri: set.symbolUrl }} style={styles.symbol} resizeMode="contain" /> : null}
+        {set.symbolUrl ? <Image source={{ uri: set.symbolUrl }} style={styles.symbol} contentFit="contain" cachePolicy="memory-disk" transition={120} /> : null}
         <Text style={[type.caption, { color: colors.textPrimary, letterSpacing: 1, textTransform: 'uppercase' }]}>{set.id}</Text>
       </View>
     )
@@ -23,11 +24,13 @@ export function SetLogo({ set, language, height = 64 }: { set: CatalogSet; langu
     <Image
       key={current}
       source={{ uri: current }}
-      resizeMode="contain"
+      contentFit="contain"
+      cachePolicy="memory-disk"
+      transition={120}
       accessibilityIgnoresInvertColors
       onError={() => setStep((value) => value + 1)}
       onLoad={(event) => {
-        const { width, height: tall } = event.nativeEvent.source
+        const { width, height: tall } = event.source
         if (width < 8 || tall < 8 || (!/tcgplayer-cdn/i.test(current) && tall > width)) setStep((value) => value + 1)
       }}
       style={{ height, width: '85%' }}

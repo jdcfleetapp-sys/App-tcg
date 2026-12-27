@@ -17,6 +17,7 @@ import { clearFolderPreviews } from '@kardexia/shared/collection/folderPreviewCa
 import { safeGetItem, safeRemoveItem, safeSetItem } from '@kardexia/shared/lib/storage'
 import { requestPriceRefresh } from '@kardexia/shared/pricing/refreshPrices'
 import { useSyncExternalStore } from 'react'
+import { persistFolderMemory, type UserSnapshot } from './userSnapshot'
 
 /** La misma clave que la web: la carpeta activa es la que reciben `+` y `- 1 +`. */
 const ACTIVE_KEY = 'app-tcg.activeBinderId'
@@ -37,6 +38,35 @@ let token = 0
 const listeners = new Set<() => void>()
 /** Última lectura de cada carpeta: al volver a abrirla no se vacía la pantalla. */
 const cardsByBinder = new Map<string, BinderCardRow[]>()
+let snapshotUserId: string | null = null
+
+function persistSoon() {
+  if (!snapshotUserId || !state.bindersReady) return
+  persistFolderMemory(snapshotUserId, state.binders, Object.fromEntries(cardsByBinder), state.activeId)
+}
+
+export function bindSnapshotUser(userId: string | null) {
+  snapshotUserId = userId
+}
+
+export function hydrateBindersFromSnapshot(snapshot: UserSnapshot) {
+  cardsByBinder.clear()
+  for (const [id, cards] of Object.entries(snapshot.cardsByBinder)) cardsByBinder.set(id, cards)
+  const activeId = snapshot.activeId && snapshot.binders.some((binder) => binder.id === snapshot.activeId) ? snapshot.activeId : (snapshot.binders[0]?.id ?? null)
+  const cards = activeId ? (cardsByBinder.get(activeId) ?? []) : []
+  commit({
+    binders: snapshot.binders,
+    bindersReady: snapshot.binders.length > 0 || snapshot.at > 0,
+    activeId,
+    cards,
+    cardsReady: activeId ? cardsByBinder.has(activeId) : true,
+    error: null,
+  })
+}
+
+export function cardsSnapshot(): Record<string, BinderCardRow[]> {
+  return Object.fromEntries(cardsByBinder)
+}
 
 function commit(patch: Partial<BinderState>) {
   state = { ...state, ...patch }
@@ -74,6 +104,7 @@ export function clearBinders() {
   token += 1
   clearFolderPreviews()
   cardsByBinder.clear()
+  snapshotUserId = null
   state = EMPTY
   for (const listener of listeners) listener()
 }
@@ -88,6 +119,7 @@ async function loadCards(id: string) {
     if (mine !== token) return
     cardsByBinder.set(id, cards)
     commit({ cards, cardsReady: true, error: null })
+    persistSoon()
   } catch (reason) {
     if (mine !== token) return
     if (cached) {
@@ -105,9 +137,15 @@ export async function refreshBinders(): Promise<void> {
     const saved = state.activeId ?? safeGetItem(ACTIVE_KEY)
     const activeId = binders.some((binder) => binder.id === saved) ? saved : (binders[0]?.id ?? null)
     const changed = activeId !== state.activeId
-    commit(changed ? { binders, bindersReady: true, activeId, cards: [], cardsReady: false, error: null } : { binders, bindersReady: true, activeId, error: null })
+    const cached = activeId ? cardsByBinder.get(activeId) : undefined
+    commit(
+      changed
+        ? { binders, bindersReady: true, activeId, cards: cached ?? [], cardsReady: cached != null, error: null }
+        : { binders, bindersReady: true, activeId, error: null },
+    )
     remember(activeId)
-    if (activeId && (changed || !state.cardsReady)) await loadCards(activeId)
+    persistSoon()
+    if (activeId && (changed || !state.cardsReady || cached != null)) await loadCards(activeId)
     if (!activeId) commit({ cards: [], cardsReady: true })
   } catch (reason) {
     commit({ bindersReady: true, error: message(reason, 'No pude cargar tus carpetas.') })
@@ -137,6 +175,7 @@ export async function createFolder(name: string, isPublic = false): Promise<Bind
   clearFolderPreviews()
   commit({ binders: [created, ...state.binders], activeId: created.id, cards: [], cardsReady: true })
   remember(created.id)
+  persistSoon()
   return created
 }
 

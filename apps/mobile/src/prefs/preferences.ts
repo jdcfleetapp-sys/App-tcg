@@ -2,6 +2,7 @@ import { COUNTRY_KEY, parseCountry } from '@kardexia/shared/account/country'
 import { parsePreferences, PREFERENCES_KEY, serializePreferences, type StoredPreferences } from '@kardexia/shared/account/preferences'
 import { safeGetItem, safeSetItem } from '@kardexia/shared/lib/storage'
 import { getFxRates, peekFxRates, type FxRates } from '@kardexia/shared/pricing/fx'
+import { formatPortfolioAmount } from '@kardexia/shared/pricing/currency'
 import { formatDisplayAmount, type DisplayCurrency, type WesternLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
@@ -85,4 +86,11 @@ export function useMoney(): (mxn: number | null | undefined) => string {
   const { currency } = usePreferences()
   const fx = useFxRates()
   return useCallback((mxn) => formatDisplayAmount(mxn, currency, fx), [currency, fx])
+}
+
+/** Totales de carpeta y precios de carta: sin centavos desde 20. */
+export function usePortfolioMoney(): (mxn: number | null | undefined) => string {
+  const { currency } = usePreferences()
+  const fx = useFxRates()
+  return useCallback((mxn) => formatPortfolioAmount(mxn, currency, fx), [currency, fx])
 }

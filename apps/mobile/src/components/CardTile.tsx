@@ -69,23 +69,21 @@ export const CardTile = memo(function CardTile({ card, language, delta, money, o
         </View>
       </Pressable>
       <View style={styles.foot}>
-        {besides ? (
-          <Text style={[type.caption, { color: colors.accentText }]} numberOfLines={1}>
-            {besides}
+        <View style={styles.priceRow}>
+          <Text style={[type.body, numeric, styles.price, { color: colors.textPrimary, fontSize: 15 }]}>
+            {card.pricePending ? '…' : money(card.priceMxn)}
           </Text>
-        ) : null}
-        <View style={styles.deltaRow}>
+          {showVariant ? (
+            <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+              {variantLabel(variant)}
+            </Text>
+          ) : null}
           <DeltaChip delta={delta} />
         </View>
         <View style={styles.footRow}>
-          <View style={styles.price}>
-            <Text style={[type.body, numeric, { color: colors.textPrimary, fontSize: 15 }]} numberOfLines={1}>
-              {card.pricePending ? '…' : money(card.priceMxn)}
-            </Text>
-            <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-              {showVariant ? variantLabel(variant) : ' '}
-            </Text>
-          </View>
+          <Text style={[type.caption, styles.besides, { color: colors.accentText }]} numberOfLines={1}>
+            {besides || ' '}
+          </Text>
           <QuickCopy cardId={card.id} name={card.name} language={language} variant={variant} stack={stack} />
         </View>
       </View>
@@ -152,9 +150,10 @@ const styles = StyleSheet.create({
   press: { gap: space.sm, padding: space.sm },
   art: { aspectRatio: 0.716, borderRadius: 8, width: '100%' },
   text: { gap: 2 },
-  foot: { gap: 4, paddingBottom: space.sm, paddingHorizontal: space.sm },
-  deltaRow: { minHeight: 18, justifyContent: 'center' },
+  foot: { gap: 6, paddingBottom: space.sm, paddingHorizontal: space.sm },
+  priceRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, width: '100%' },
+  price: { flexGrow: 1, flexShrink: 0 },
   footRow: { alignItems: 'center', flexDirection: 'row', gap: space.xs, justifyContent: 'space-between' },
-  price: { flex: 1, gap: 3, minWidth: 0 },
+  besides: { flex: 1, minWidth: 0 },
   quick: { alignItems: 'flex-end', gap: 4 },
 })

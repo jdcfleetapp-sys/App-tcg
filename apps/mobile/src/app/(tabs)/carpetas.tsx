@@ -2,21 +2,23 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { progressLabel } from '@kardexia/shared/collection/binderPricing'
 import { FREE_BINDER_LIMIT, type BinderRow } from '@kardexia/shared/collection/binders'
 import { useProPaywall } from '../../account/proPaywall'
-import { clearFolderPreviews, folderPreviewKey, readFolderPreviews, writeFolderPreviews, type FolderPreview } from '@kardexia/shared/collection/folderPreviewCache'
+import { clearFolderPreviews, folderPreviewKey, readFolderPreviews, subscribeFolderPreviews, writeFolderPreviews, type FolderPreview } from '@kardexia/shared/collection/folderPreviewCache'
 import { loadFolderPreviews, mergeFolderPreviews } from '@kardexia/shared/collection/folderPreviews'
 import { PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
+import { Image } from 'expo-image'
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../../account/usePlan'
 import { useAuth } from '../../auth/AuthProvider'
-import { refreshBinders, useBinders } from '../../collection/binderStore'
+import { cardsSnapshot, refreshBinders, useBinders } from '../../collection/binderStore'
+import { persistFolderMemory } from '../../collection/userSnapshot'
 import { FolderForm } from '../../components/FolderForm'
 import { useGridCell } from '../../components/kit'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { Notice } from '../../components/ui'
-import { useMoney } from '../../prefs/preferences'
+import { usePortfolioMoney } from '../../prefs/preferences'
 import { numeric, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
 
@@ -28,7 +30,7 @@ export default function BindersScreen() {
   const binders = useBinders()
   const plan = usePlan()
   const paywall = useProPaywall()
-  const money = useMoney()
+  const money = usePortfolioMoney()
   const cell = useGridCell()
   const ids = binders.binders.map((binder) => binder.id)
   const key = folderPreviewKey(ids)
@@ -52,23 +54,27 @@ export default function BindersScreen() {
     useCallback(() => {
       if (!binders.bindersReady || !key) return
       const cached = readFolderPreviews(key)
-      if (cached) {
-        setPreviews(cached)
-        return
-      }
+      if (cached) setPreviews(cached)
+      const stop = subscribeFolderPreviews(() => {
+        const next = readFolderPreviews(key)
+        if (next) setPreviews(next)
+      })
       let active = true
       loadFolderPreviews(listRef.current, (partial) => {
-        if (active) setPreviews((current) => mergeFolderPreviews(current, partial))
+        if (!active) return
+        setPreviews((current) => mergeFolderPreviews(current ?? cached, partial))
       })
         .then((done) => {
           writeFolderPreviews(key, done)
+          if (session) persistFolderMemory(session.user.id, listRef.current, cardsSnapshot(), binders.activeId)
           if (active) setPreviews(done)
         })
         .catch(() => undefined)
       return () => {
         active = false
+        stop()
       }
-    }, [binders.bindersReady, key]),
+    }, [binders.activeId, binders.bindersReady, key, session]),
   )
 
   if (!session) {
@@ -163,7 +169,7 @@ export default function BindersScreen() {
 function CoverImage({ uri, label, width, height }: { uri: string; label: string; width: number; height: number }) {
   return (
     <View style={{ height, overflow: 'hidden', width }}>
-      <Image source={{ uri }} resizeMode="cover" accessibilityLabel={label} style={{ height, width }} />
+      <Image source={{ uri }} contentFit="cover" cachePolicy="memory-disk" transition={120} accessibilityLabel={label} style={{ height, width }} />
     </View>
   )
 }
@@ -246,7 +252,7 @@ function FolderTile({
       </Text>
       <Text style={[type.caption, { color: colors.textSecondary }]}>{PRICE_LEVEL_LABEL.mercado}</Text>
       <Text style={[type.title, numeric, { color: colors.textPrimary }]} numberOfLines={1}>
-        {preview ? (preview.ready || preview.value > 0 ? money(preview.value) : '…') : '…'}
+        {preview ? money(preview.value) : '…'}
       </Text>
       <Text style={[type.caption, numeric, { color: colors.textSecondary }]} numberOfLines={1}>
         {preview ? progressLabel(preview.quantity, unique) : ' '}

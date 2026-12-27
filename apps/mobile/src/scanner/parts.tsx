@@ -14,10 +14,12 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  compact = false,
 }: {
   options: { value: T; label: string; locked?: boolean }[]
   value: T
   onChange: (value: T) => void
+  compact?: boolean
 }) {
   const { colors } = useTheme()
   return (
@@ -31,7 +33,7 @@ export function Segmented<T extends string>({
             accessibilityState={{ selected: active }}
             accessibilityLabel={option.locked ? `${option.label}, solo con PRO` : option.label}
             onPress={() => onChange(option.value)}
-            style={[styles.segment, active && { backgroundColor: colors.accentBg }]}
+            style={[styles.segment, compact && styles.segmentCompact, active && { backgroundColor: colors.accentBg }]}
           >
             <Text style={[type.label, { color: active ? colors.accentFg : colors.textPrimary }]}>{option.label}</Text>
             {option.locked ? <Ionicons name="lock-closed" size={13} color={active ? colors.accentFg : colors.textSecondary} /> : null}
@@ -171,6 +173,7 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: space.sm,
   },
+  segmentCompact: { minHeight: 32, paddingHorizontal: space.sm },
   chip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
   blank: { alignItems: 'center', borderWidth: 1, justifyContent: 'center', padding: space.xs },
   badge: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2 },

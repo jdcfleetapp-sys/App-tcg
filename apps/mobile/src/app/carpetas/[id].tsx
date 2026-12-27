@@ -3,6 +3,7 @@ import { binderSharePath, visibilityNote } from '@kardexia/shared/collection/bin
 import {
   gradedNotice,
   paidPerformance,
+  portfolioChartNote,
   progressLabel,
   sortBinderLines,
   topBinderLines,
@@ -14,6 +15,8 @@ import { featuredNumber } from '@kardexia/shared/catalog/featured'
 import { gradeBadge } from '@kardexia/shared/catalog/grading'
 import { getBilingualSets, matchesSearchQuery } from '@kardexia/shared/catalog/tcgdex'
 import { variantLabel } from '@kardexia/shared/pricing/cardVariants'
+import { previewFromLines } from '@kardexia/shared/collection/folderPreviews'
+import { folderPreviewKey, upsertFolderPreview } from '@kardexia/shared/collection/folderPreviewCache'
 import { formatPercent, withSign } from '@kardexia/shared/pricing/currency'
 import { portfolioHistoryView, priceChange, type HistoryRange } from '@kardexia/shared/pricing/priceChange'
 import { PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
@@ -23,15 +26,17 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { ActivityIndicator, Alert, FlatList, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { changeQuantity, deleteFolder, moveCard, openBinder, removeCard, setFolderVisibility, useBinders } from '../../collection/binderStore'
-import { useBinderHistory, useBinderQuotes } from '../../collection/useBinderQuotes'
+import { useAuth } from '../../auth/AuthProvider'
+import { cardsSnapshot, changeQuantity, deleteFolder, moveCard, openBinder, removeCard, setFolderVisibility, useBinders } from '../../collection/binderStore'
+import { persistFolderMemory, serializeQuotes, writeUserSnapshot } from '../../collection/userSnapshot'
+import { peekQuoteBag, useBinderHistory, useBinderQuotes } from '../../collection/useBinderQuotes'
 import { CardEditor } from '../../components/CardEditor'
 import { FolderForm } from '../../components/FolderForm'
 import { CardArt, HelpButton, QuantityPill, Sheet, useGridCell } from '../../components/kit'
 import { PriceChart } from '../../components/PriceChart'
 import { Notice } from '../../components/ui'
 import { WEB_ORIGIN } from '../../lib/platform'
-import { useMoney, usePreferences } from '../../prefs/preferences'
+import { usePortfolioMoney, usePreferences } from '../../prefs/preferences'
 import { friendlyError } from '../../scanner/scanErrors'
 import { Segmented } from '../../scanner/parts'
 import { fonts, numeric, radius, space, type } from '../../theme/tokens'
@@ -49,9 +54,10 @@ type MenuItem = { label: string; icon: ComponentProps<typeof Ionicons>['name']; 
 export default function FolderScreen() {
   const params = useLocalSearchParams<{ id: string }>()
   const binderId = String(params.id ?? '')
+  const { session } = useAuth()
   const { colors } = useTheme()
   const { currency } = usePreferences()
-  const money = useMoney()
+  const money = usePortfolioMoney()
   const state = useBinders()
   const binder = state.binders.find((item) => item.id === binderId) ?? null
   const isOpen = state.activeId === binderId
@@ -105,6 +111,18 @@ export default function FolderScreen() {
   const ready = isOpen && state.cardsReady
   // Sin precios todavía, los totales serían MX$ 0: se muestra el esqueleto hasta tenerlos.
   const valuesReady = ready && !quotes.loading
+  const records = quotes.lines.length
+
+  useEffect(() => {
+    if (!binderId || !valuesReady || !state.bindersReady) return
+    const preview = previewFromLines(cards, quotes.lines, true)
+    upsertFolderPreview(folderPreviewKey(state.binders.map((item) => item.id)), binderId, preview)
+    const userId = session?.user.id
+    if (!userId) return
+    persistFolderMemory(userId, state.binders, cardsSnapshot(), state.activeId)
+    const bag = peekQuoteBag()
+    if (bag) void writeUserSnapshot(userId, { quotes: serializeQuotes(bag) })
+  }, [binderId, cards, quotes.lines, session?.user.id, state.activeId, state.binders, state.bindersReady, valuesReady])
   const listExtra = useMemo(() => ({ money, loading: quotes.loading }), [money, quotes.loading])
   const shareUrl = binder ? `${WEB_ORIGIN}${binderSharePath(binder.share_slug)}` : ''
 
@@ -163,9 +181,23 @@ export default function FolderScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Pressable>
-        <Text accessibilityRole="header" style={[type.title, styles.name, { color: colors.textPrimary }]} numberOfLines={2}>
+        <Text accessibilityRole="header" style={[type.title, styles.name, { color: colors.textPrimary }]} numberOfLines={1}>
           {binder?.name ?? 'Carpeta'}
         </Text>
+        {binder ? <VisibilitySwitch value={binder.is_public ? 'public' : 'private'} busy={visibilityBusy} onChange={chooseVisibility} /> : null}
+        <HelpButton icon="info" label="Qué ve quien tiene el enlace" onPress={() => setInfoOpen(true)} />
+        {binder?.is_public ? (
+          <>
+            <IconAction
+              icon="link"
+              label="Copiar enlace"
+              onPress={() =>
+                void Clipboard.setStringAsync(shareUrl).then(() => setNotice({ tone: 'ok', text: 'Enlace copiado.' }))
+              }
+            />
+            <IconAction icon="share-outline" label="Compartir" onPress={() => void Share.share({ message: shareUrl, url: shareUrl }).catch(() => undefined)} />
+          </>
+        ) : null}
         <IconAction
           icon="ellipsis-horizontal"
           label="Opciones de la carpeta"
@@ -180,39 +212,23 @@ export default function FolderScreen() {
           }
         />
       </View>
-      {binder ? (
-        <View style={styles.visibility}>
-          <VisibilitySwitch value={binder.is_public ? 'public' : 'private'} busy={visibilityBusy} onChange={chooseVisibility} />
-          <HelpButton icon="info" label="Qué ve quien tiene el enlace" onPress={() => setInfoOpen(true)} />
-          <View style={styles.spacer} />
-          {binder.is_public ? (
-            <>
-              <IconAction
-                icon="link"
-                label="Copiar enlace"
-                onPress={() =>
-                  void Clipboard.setStringAsync(shareUrl).then(() => setNotice({ tone: 'ok', text: 'Enlace copiado.' }))
-                }
-              />
-              <IconAction icon="share-outline" label="Compartir" onPress={() => void Share.share({ message: shareUrl, url: shareUrl }).catch(() => undefined)} />
-            </>
-          ) : null}
-        </View>
-      ) : null}
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
 
-      <View style={styles.kpis}>
-        <Kpi label={`${PRICE_LEVEL_LABEL.mercado} · ${currency}`} value={valuesReady ? money(quotes.totals.intercambio) : '…'} detail={valuesReady && variation ? `${formatPercent(variation.deltaPct)} · ${range}` : null} tone={variation?.deltaMxn} />
-        <Kpi label={PRICE_LEVEL_LABEL.trato} value={valuesReady ? money(quotes.totals.efectivo) : '…'} />
-        <Kpi label="Progreso" value={ready ? plural(unique, 'carta') : '…'} detail={ready ? progressLabel(quotes.totals.quantity, unique).split(' · ')[0]! : null} />
-        <Kpi
-          label="Ganancia vs Costo"
-          value={!valuesReady ? '…' : performance.gainMxn == null ? '—' : withSign(performance.gainMxn, money)}
-          detail={!valuesReady ? null : performance.gainPct == null ? 'Registra lo que pagaste' : `${performance.gainPct > 0 ? '+' : ''}${performance.gainPct}%`}
-          tone={performance.gainMxn ?? undefined}
-        />
+      <View style={styles.heroTotal}>
+        <Text style={[type.display, numeric, { color: colors.textPrimary }]}>{valuesReady ? money(quotes.totals.intercambio) : '…'}</Text>
+        <View style={styles.heroMeta}>
+          {valuesReady && variation ? (
+            <View style={[styles.deltaChip, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSubtle }]}>
+              <Text style={[type.caption, numeric, { color: variation.deltaMxn > 0 ? colors.statusUp : variation.deltaMxn < 0 ? colors.statusDown : colors.textSecondary }]}>
+                {`${formatPercent(variation.deltaPct)} · ${range}`}
+              </Text>
+            </View>
+          ) : null}
+          <Text style={[type.caption, numeric, { color: colors.textSecondary }]}>{ready ? progressLabel(quotes.totals.quantity, unique) : ' '}</Text>
+        </View>
       </View>
       <Segmented
+        compact
         options={[
           { value: 'resumen', label: 'Resumen' },
           { value: 'cartas', label: 'Cartas' },
@@ -227,6 +243,16 @@ export default function FolderScreen() {
       ) : null}
       {tab === 'resumen' ? (
         <View style={styles.summary}>
+          <View style={styles.kpis}>
+            <Kpi label={PRICE_LEVEL_LABEL.trato} value={valuesReady ? money(quotes.totals.efectivo) : '…'} />
+            <Kpi label="Progreso" value={ready ? plural(unique, 'carta') : '…'} detail={ready ? progressLabel(quotes.totals.quantity, unique).split(' · ')[0]! : null} />
+            <Kpi
+              label="Ganancia vs Costo"
+              value={!valuesReady ? '…' : performance.gainMxn == null ? '—' : withSign(performance.gainMxn, money)}
+              detail={!valuesReady ? null : performance.gainPct == null ? 'Registra lo que pagaste' : `${performance.gainPct > 0 ? '+' : ''}${performance.gainPct}%`}
+              tone={performance.gainMxn ?? undefined}
+            />
+          </View>
           <PriceChart
             title="Evolución del portafolio"
             points={view.points}
@@ -237,7 +263,7 @@ export default function FolderScreen() {
             fx={quotes.fx}
             money={money}
             emptyNote="Aún no hay historial suficiente"
-            note={view.points.length >= 2 && view.compared < view.total ? `La variación compara ${view.compared} de ${plural(view.total, 'carta')}: las que tienen precio guardado al inicio y al final del periodo.` : undefined}
+            note={view.points.length >= 2 ? portfolioChartNote(view.compared, records, unique) : undefined}
           />
           <View style={[styles.topCard, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
             <Text style={[type.label, styles.caps, { color: colors.textPrimary }]}>Más valiosas</Text>
@@ -548,12 +574,13 @@ function ActionMenu({ menu, onClose }: { menu: { title: string; items: MenuItem[
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
-  header: { gap: space.md, paddingTop: space.sm },
-  bar: { alignItems: 'center', flexDirection: 'row', gap: space.sm, paddingVertical: space.xs },
-  name: { flex: 1, lineHeight: 28, marginHorizontal: space.sm },
+  header: { gap: space.sm, paddingTop: space.xs },
+  bar: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingVertical: space.xs },
+  name: { flex: 1, lineHeight: 28, minWidth: 72 },
   iconAction: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
-  visibility: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
-  spacer: { flex: 1 },
+  heroTotal: { gap: 4 },
+  heroMeta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  deltaChip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 2 },
   switch: { borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', padding: 2 },
   switchOption: { alignItems: 'center', borderRadius: radius.pill, flexDirection: 'row', gap: 4, minHeight: 28, paddingHorizontal: space.md },
   kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

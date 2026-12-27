@@ -22,7 +22,8 @@ import { marketEnabled } from '@kardexia/shared/account/country'
 import { formatMarketPrice, formatMxn } from '@kardexia/shared/pricing/currency'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Image } from 'expo-image'
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../../auth/AuthProvider'
 import { Sheet } from '../../components/kit'
@@ -268,7 +269,7 @@ function SealedCard({ product }: { product: SealedOffer }) {
   return (
     <Card>
       <View style={styles.row}>
-        {product.imageUrl ? <Image source={{ uri: product.imageUrl }} style={styles.thumb} /> : <SealedPlaceholder />}
+        {product.imageUrl ? <Image source={{ uri: product.imageUrl }} style={styles.thumb} cachePolicy="memory-disk" transition={120} contentFit="cover" /> : <SealedPlaceholder />}
         <View style={{ flex: 1, gap: 4 }}>
           <View style={styles.wrap}>
             <Badge text={product.language} />
@@ -399,7 +400,7 @@ function ListingCard({ listing }: { listing: MarketListing }) {
   return (
     <Card>
       <View style={styles.row}>
-        {thumb ? <Image source={{ uri: thumb }} style={styles.cardThumb} /> : <View style={[styles.cardThumb, styles.placeholder, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}><Ionicons name="image-outline" size={22} color={colors.textSecondary} /></View>}
+        {thumb ? <Image source={{ uri: thumb }} style={styles.cardThumb} cachePolicy="memory-disk" transition={120} contentFit="cover" /> : <View style={[styles.cardThumb, styles.placeholder, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}><Ionicons name="image-outline" size={22} color={colors.textSecondary} /></View>}
         <View style={{ flex: 1, gap: 4 }}>
           <View style={styles.wrap}>
             <Badge text={listing.language} />
@@ -478,7 +479,7 @@ function StoresSection() {
             <Card>
               <View style={styles.storeRow}>
                 {store.photoUrl ? (
-                  <Image source={{ uri: store.photoUrl }} style={styles.storeAvatar} />
+                  <Image source={{ uri: store.photoUrl }} style={styles.storeAvatar} cachePolicy="memory-disk" transition={120} contentFit="cover" />
                 ) : (
                   <View style={[styles.storeAvatar, styles.storeInitial, { backgroundColor: colors.bgSubtle }]}>
                     <Text style={[type.label, { color: colors.textPrimary }]}>{store.name.replace(/^@/, '').slice(0, 1).toUpperCase()}</Text>

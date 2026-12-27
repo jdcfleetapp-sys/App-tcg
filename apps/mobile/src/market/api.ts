@@ -114,7 +114,7 @@ export function mapListing(row: Record<string, unknown>): MarketListing {
 
 function failure(error: { message: string; code?: string }): Error {
   if (error.code === '42501') return new Error('Solo los vendedores verificados pueden publicar o editar publicaciones.')
-  if (error.code === '23514') return new Error('Revisa los datos: alguno no tiene el formato esperado.')
+  if (error.code === '23514') return new Error('Revisa los datos: la carta del catálogo, el nombre y un precio mayor que cero son obligatorios.')
   return new Error(error.message)
 }
 
@@ -132,10 +132,14 @@ export async function listMarketListings(category: ListingCategory, countryCode 
   return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
 }
 
+const LISTING_COLUMNS_PLAIN = LISTING_COLUMNS.replace(',seller:profiles!market_listings_user_id_fkey(store_slug,avatar_url,store_logo_url)', '')
+
 export async function listMyListings(userId: string): Promise<MarketListing[]> {
-  const { data, error } = await supabase.from('market_listings').select(LISTING_COLUMNS).eq('user_id', userId).order('created_at', { ascending: false }).limit(300)
-  if (error) throw failure(error)
-  return (data ?? []).map((row) => mapListing(row as Record<string, unknown>))
+  const joined = await supabase.from('market_listings').select(LISTING_COLUMNS).eq('user_id', userId).order('created_at', { ascending: false }).limit(300)
+  if (!joined.error) return (joined.data ?? []).map((row) => mapListing(row as unknown as Record<string, unknown>))
+  const plain = await supabase.from('market_listings').select(LISTING_COLUMNS_PLAIN).eq('user_id', userId).order('created_at', { ascending: false }).limit(300)
+  if (plain.error) throw failure(plain.error)
+  return (plain.data ?? []).map((row) => mapListing(row as unknown as Record<string, unknown>))
 }
 
 export async function listStoreListings(slug: string): Promise<MarketListing[]> {

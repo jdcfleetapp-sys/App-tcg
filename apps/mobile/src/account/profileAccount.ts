@@ -1,0 +1,135 @@
+import type { MarketListing } from '@kardexia/shared'
+import { loadProAccess } from '@kardexia/shared/account/proAccess'
+import { sellerStoreTotals, type SellerStoreTotals } from '@kardexia/shared/market/sellerStats'
+import { useSyncExternalStore } from 'react'
+import { canPublishListings, getMyProfile, getSellerStatsSummary, isAdminAccount, listMyListings, type MyProfile } from '../market/api'
+import { readUserSnapshot, writeUserSnapshot, type StoreSnapshot } from '../collection/userSnapshot'
+
+export type ProfileAccount = {
+  userId: string | null
+  roleReady: boolean
+  admin: boolean
+  pro: boolean
+  profile: MyProfile | null
+  storeReady: boolean
+  listings: MarketListing[]
+  totals: SellerStoreTotals
+  canPublish: boolean
+  storeError: string | null
+}
+
+const EMPTY_TOTALS: SellerStoreTotals = { views: 0, whatsappClicks: 0, linkClicks: 0, active: 0 }
+
+const EMPTY: ProfileAccount = {
+  userId: null,
+  roleReady: false,
+  admin: false,
+  pro: false,
+  profile: null,
+  storeReady: false,
+  listings: [],
+  totals: EMPTY_TOTALS,
+  canPublish: false,
+  storeError: null,
+}
+
+let state: ProfileAccount = EMPTY
+const listeners = new Set<() => void>()
+let token = 0
+
+function commit(patch: Partial<ProfileAccount>) {
+  state = { ...state, ...patch }
+  for (const listener of listeners) listener()
+}
+
+export function useProfileAccount(): ProfileAccount {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    () => state,
+  )
+}
+
+export function profileAccount(): ProfileAccount {
+  return state
+}
+
+export function clearProfileAccount() {
+  token += 1
+  state = EMPTY
+  for (const listener of listeners) listener()
+}
+
+export function hydrateProfileAccount(userId: string, snapshot: { admin: boolean; pro: boolean; profile: MyProfile | null } | null, store: StoreSnapshot | null) {
+  commit({
+    userId,
+    roleReady: snapshot != null,
+    admin: snapshot?.admin ?? false,
+    pro: snapshot?.pro ?? false,
+    profile: snapshot?.profile ?? null,
+    storeReady: store != null,
+    listings: store?.listings ?? [],
+    totals: store?.totals ?? EMPTY_TOTALS,
+    canPublish: store?.canPublish ?? false,
+    storeError: null,
+  })
+}
+
+async function persist(userId: string) {
+  if (state.userId !== userId) return
+  await writeUserSnapshot(userId, {
+    profile: state.roleReady ? { admin: state.admin, pro: state.pro, profile: state.profile } : null,
+    store: state.storeReady
+      ? { listings: state.listings, totals: state.totals, canPublish: state.canPublish }
+      : null,
+  })
+}
+
+export async function refreshProfileAccount(userId: string): Promise<void> {
+  const mine = ++token
+  if (state.userId !== userId) {
+    const snapshot = await readUserSnapshot(userId)
+    if (mine !== token) return
+    hydrateProfileAccount(userId, snapshot?.profile ?? null, snapshot?.store ?? null)
+  }
+
+  const [profile, admin, pro] = await Promise.all([
+    getMyProfile(userId).catch(() => state.profile),
+    isAdminAccount().catch(() => state.admin),
+    loadProAccess().catch(() => state.pro),
+  ])
+  if (mine !== token) return
+  commit({ userId, roleReady: true, admin, pro, profile: profile ?? null })
+  await persist(userId)
+}
+
+export async function refreshStoreAccount(userId: string): Promise<void> {
+  const mine = token
+  try {
+    const [listings, stats, canPublish] = await Promise.all([
+      listMyListings(userId),
+      getSellerStatsSummary().catch(() => ({})),
+      canPublishListings(),
+    ])
+    if (mine !== token || (state.userId && state.userId !== userId)) return
+    commit({
+      userId,
+      storeReady: true,
+      listings,
+      totals: sellerStoreTotals(stats, listings),
+      canPublish,
+      storeError: null,
+    })
+    await persist(userId)
+  } catch (reason) {
+    if (mine !== token) return
+    commit({
+      storeReady: state.storeReady,
+      storeError: reason instanceof Error ? reason.message : 'No pude cargar tu tienda.',
+    })
+  }
+}

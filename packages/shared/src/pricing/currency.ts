@@ -130,6 +130,28 @@ export function formatMarketPrice(amountMxn: number | null | undefined): string 
   return formatMxn(Math.round(amountMxn))
 }
 
+/**
+ * Totales de carpeta, KPIs y precios de carta: sin centavos desde 20 (`MX$ 4,837`);
+ * bajo 20 se conservan dos decimales (`MX$ 8.41`, `MX$ 0.81`).
+ */
+export function formatPortfolioAmount(
+  amountMxn: number | null | undefined,
+  currency: DisplayCurrency,
+  rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
+): string {
+  if (amountMxn == null || !Number.isFinite(amountMxn)) return '—'
+  const converted = mxnToCurrency(amountMxn, currency, rates)
+  const abs = Math.abs(converted)
+  const sign = converted < 0 && abs > 0 ? '-' : ''
+  if (abs >= 20) {
+    const formatted = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 0 }).format(Math.round(abs))
+    return `${sign}${SYMBOL[currency]} ${formatted}`
+  }
+  const cents = Math.round(abs * 100) / 100
+  const formatted = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents)
+  return `${converted < 0 && cents > 0 ? '-' : ''}${SYMBOL[currency]} ${formatted}`
+}
+
 /** Ganancia o variación: `+MX$ 2.95`, `-MX$ 2.95`, y sin signo si se muestra como cero. */
 export function withSign(amountMxn: number, format: (mxn: number) => string): string {
   const text = format(amountMxn)

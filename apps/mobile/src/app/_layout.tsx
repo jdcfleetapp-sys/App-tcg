@@ -11,10 +11,14 @@ import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ProPaywallProvider } from '../account/proPaywall'
 import { AuthProvider, useAuth } from '../auth/AuthProvider'
-import { clearBinders, refreshBinders } from '../collection/binderStore'
+import { clearProfileAccount } from '../account/profileAccount'
+import { clearBinders } from '../collection/binderStore'
+import { startUserSession } from '../collection/prefetchUser'
+import { clearQuoteMemory } from '../collection/useBinderQuotes'
+import { clearUserSnapshot } from '../collection/userSnapshot'
 import { syncPurchasesUser } from '../lib/purchases'
 import { loadPreferences } from '../prefs/preferences'
 import { bindScanUser, startScanSession } from '../scanner/scanSession'
@@ -29,10 +33,18 @@ function RootStack() {
   const { scheme, colors } = useTheme()
   const { session } = useAuth()
   const userId = session?.user.id ?? null
+  const binderUser = useRef<string | null>(null)
 
   useEffect(() => {
-    if (userId) void refreshBinders()
-    else clearBinders()
+    if (userId) void startUserSession(userId)
+    else {
+      const previous = binderUser.current
+      clearBinders()
+      clearQuoteMemory()
+      clearProfileAccount()
+      if (previous) void clearUserSnapshot(previous)
+    }
+    binderUser.current = userId
     bindScanUser(userId)
     void syncPurchasesUser(userId)
   }, [userId])

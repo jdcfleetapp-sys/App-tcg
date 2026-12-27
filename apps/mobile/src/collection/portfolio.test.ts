@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { paidPerformance, sortBinderLines, sumBinderLines, topBinderLines, type PricedBinderLine } from '../../../../packages/shared/src/collection/binderPricing.ts'
+import { paidPerformance, portfolioChartNote, sortBinderLines, sumBinderLines, topBinderLines, type PricedBinderLine } from '../../../../packages/shared/src/collection/binderPricing.ts'
+import { previewFromLines } from '../../../../packages/shared/src/collection/folderPreviews.ts'
+import { FX_FALLBACK, formatPortfolioAmount } from '../../../../packages/shared/src/pricing/currency.ts'
 import { mexicoDay } from '../../../../packages/shared/src/pricing/mexicoDay.ts'
 import { portfolioHistoryView, priceChange } from '../../../../packages/shared/src/pricing/priceChange.ts'
 
@@ -122,5 +124,40 @@ describe('orden de las cartas de una carpeta', () => {
 
   it('por número dentro de cada expansión, como cifra y no como texto', () => {
     assert.deepEqual(sortBinderLines(lines, 'numero').map((line) => line.numberLabel), ['001/165', '025/165', '205/165', '4/102'])
+  })
+})
+
+describe('total de la lista y del detalle', () => {
+  const priced = [
+    line({ id: 'a', quantity: 2, intercambio: 100.4, efectivo: 85 }),
+    line({ id: 'b', cardId: 'sv3-1', quantity: 1, intercambio: 4636.13, efectivo: 3940 }),
+  ]
+
+  it('la lista y el interior usan la misma suma de portafolio', () => {
+    const preview = previewFromLines(
+      [
+        { id: 'a', binder_id: 'f1', card_id: 'sv3-125', language: 'ES-LATAM', condition: 'NM', variant: 'normal', quantity: 2, price_paid_mxn: null, grading_company: null, grade: null, cert_number: null, graded_value_mxn: null },
+        { id: 'b', binder_id: 'f1', card_id: 'sv3-1', language: 'ES-LATAM', condition: 'NM', variant: 'normal', quantity: 1, price_paid_mxn: null, grading_company: null, grade: null, cert_number: null, graded_value_mxn: null },
+      ],
+      priced,
+      true,
+    )
+    assert.equal(preview.value, sumBinderLines(priced).intercambio)
+    assert.equal(preview.value, 4836.93)
+  })
+
+  it('desde MX$ 20 no hay centavos; bajo 20 se conservan', () => {
+    const money = (value: number) => formatPortfolioAmount(value, 'MXN', FX_FALLBACK)
+    assert.equal(money(4836.53), 'MX$ 4,837')
+    assert.equal(money(4112), 'MX$ 4,112')
+    assert.equal(money(8.41), 'MX$ 8.41')
+    assert.equal(money(0.81), 'MX$ 0.81')
+    assert.equal(money(19.6), 'MX$ 19.60')
+  })
+
+  it('el pie de la gráfica aclara registros cuando no coinciden con las cartas de Progreso', () => {
+    assert.equal(portfolioChartNote(22, 22, 22), undefined)
+    assert.match(portfolioChartNote(20, 23, 22) ?? '', /23 registros \(22 cartas\)/)
+    assert.match(portfolioChartNote(20, 22, 22) ?? '', /20 de 22 cartas/)
   })
 })

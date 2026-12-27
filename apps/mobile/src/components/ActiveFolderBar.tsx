@@ -25,12 +25,11 @@ export function ActiveFolderBar() {
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.bar, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle, opacity: pressed ? 0.75 : 1 }]}
       >
-        <Ionicons name="folder-open-outline" size={15} color={colors.textSecondary} />
-        <Text style={[type.caption, { color: colors.textSecondary }]}>Agregando a</Text>
+        <Text style={[type.caption, { color: colors.textSecondary }]}>Carpeta:</Text>
         <Text style={[type.label, styles.name, { color: colors.textPrimary }]} numberOfLines={1}>
           {active.name}
         </Text>
-        {many ? <Ionicons name="chevron-down" size={14} color={colors.textSecondary} /> : null}
+        <Ionicons name="chevron-down" size={14} color={colors.textSecondary} />
       </Pressable>
       <Sheet visible={open} title="Carpeta activa" onClose={() => setOpen(false)}>
         {binders.map((binder) => {

@@ -12,12 +12,55 @@ type Quotes = { cache: Map<string, CachePrice>; identities: Map<string, CatalogI
 
 const NO_QUOTES: Quotes = { cache: new Map(), identities: new Map(), variants: new Map(), fx: FALLBACK_FX }
 const quotesByIds = new Map<string, Quotes>()
+let quoteBag: Quotes | null = null
+
+export function quoteIdsKey(cards: BinderCardRow[]): string {
+  return [...new Set(cards.map((card) => card.card_id))].sort().join('\n')
+}
+
+export function seedQuoteBag(value: Quotes) {
+  quoteBag = value
+}
+
+export function seedQuotesForCards(cards: BinderCardRow[], value: Quotes) {
+  const ids = quoteIdsKey(cards)
+  if (ids) quotesByIds.set(ids, value)
+  quoteBag = mergeQuotes(quoteBag, value)
+}
+
+export function peekQuoteBag(): Quotes | null {
+  return quoteBag
+}
+
+export function clearQuoteMemory() {
+  quotesByIds.clear()
+  quoteBag = null
+}
+
+function mergeQuotes(current: Quotes | null, incoming: Quotes): Quotes {
+  if (!current) return incoming
+  return {
+    cache: new Map([...current.cache, ...incoming.cache]),
+    identities: new Map([...current.identities, ...incoming.identities]),
+    variants: new Map([...current.variants, ...incoming.variants]),
+    fx: incoming.fx,
+  }
+}
+
+function quotesFor(ids: string): Quotes | undefined {
+  const exact = quotesByIds.get(ids)
+  if (exact) return exact
+  if (!quoteBag || !ids) return undefined
+  const wanted = ids.split('\n')
+  if (wanted.every((id) => quoteBag!.cache.has(id) || quoteBag!.identities.has(id))) return quoteBag
+  return undefined
+}
 
 /** Precio de cada fila de la carpeta, igual que en la web. */
 export function useBinderQuotes(cards: BinderCardRow[]) {
-  const ids = useMemo(() => [...new Set(cards.map((card) => card.card_id))].sort().join('\n'), [cards])
+  const ids = useMemo(() => quoteIdsKey(cards), [cards])
   const [quotes, setQuotes] = useState<{ key: string; value: Quotes } | null>(() => {
-    const cached = ids ? quotesByIds.get(ids) : undefined
+    const cached = ids ? quotesFor(ids) : undefined
     return cached ? { key: ids, value: cached } : null
   })
   const [refreshing, setRefreshing] = useState(false)
@@ -37,6 +80,7 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
       {
         onState: (value) => {
           quotesByIds.set(ids, value)
+          quoteBag = mergeQuotes(quoteBag, value)
           setQuotes({ key: ids, value })
           setError(null)
         },
@@ -52,10 +96,11 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
   }, [ids, variantKey])
 
   // Con otras cartas se siguen viendo los precios ya leídos mientras llegan los nuevos.
-  const value = quotes?.value ?? NO_QUOTES
+  const cached = ids ? quotesFor(ids) : undefined
+  const value = quotes?.key === ids ? quotes.value : (cached ?? quotes?.value ?? NO_QUOTES)
   const lines = useMemo(() => priceBinderCards(cards, value), [cards, value])
   const totals = useMemo(() => sumBinderLines(lines), [lines])
-  const loading = Boolean(ids) && (quotes == null || (quotes.key !== ids && cards.some((card) => !value.cache.has(card.card_id) && !value.identities.has(card.card_id))))
+  const loading = Boolean(ids) && cached == null && (quotes == null || (quotes.key !== ids && cards.some((card) => !value.cache.has(card.card_id) && !value.identities.has(card.card_id))))
   return { lines, totals, loading, refreshing: refreshing && Boolean(ids), error, fx: value.fx, variants: value.variants }
 }
 

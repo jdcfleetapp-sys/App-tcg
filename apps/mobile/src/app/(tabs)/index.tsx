@@ -31,7 +31,7 @@ import { useGridCell } from '../../components/kit'
 import { CurrencyPicker, LanguageCapsule } from '../../components/PreferenceControls'
 import { SetTile } from '../../components/SetTile'
 import { Notice } from '../../components/ui'
-import { usePreferences, useMoney } from '../../prefs/preferences'
+import { usePreferences, usePortfolioMoney } from '../../prefs/preferences'
 import { Chip, Segmented } from '../../scanner/parts'
 import { fonts, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
@@ -64,7 +64,7 @@ function pairs<T>(items: T[]): T[][] {
 export default function ExploreScreen() {
   const { colors } = useTheme()
   const { cardLang } = usePreferences()
-  const money = useMoney()
+  const money = usePortfolioMoney()
   const [mode, setMode] = useState<Mode>('cards')
   const [query, setQuery] = useState('')
   const [term, setTerm] = useState('')
@@ -120,6 +120,7 @@ export default function ExploreScreen() {
         ) : null}
       </View>
       <Segmented
+        compact
         options={[
           { value: 'cards', label: 'Cartas' },
           { value: 'sets', label: 'Expansiones' },
@@ -355,20 +356,22 @@ function CardsView({ header, term, sets, language, money }: ViewProps & { sets: 
       {header}
       <View style={styles.sectionRow}>
         <Text style={[type.label, styles.caps, { color: colors.textSecondary }]}>{searching ? 'Resultados' : 'Destacadas'}</Text>
-        {!searching ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setSeed(freshSeed())}
-            hitSlop={6}
-            style={[styles.shuffle, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSurface }]}
-          >
-            <Ionicons name="shuffle" size={15} color={colors.textPrimary} />
-            <Text style={[type.caption, { color: colors.textPrimary, fontFamily: fonts.semibold }]}>Mezclar</Text>
-          </Pressable>
-        ) : null}
+        <View style={styles.sectionActions}>
+          <ActiveFolderBar />
+          {!searching ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setSeed(freshSeed())}
+              hitSlop={6}
+              style={[styles.shuffle, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSurface }]}
+            >
+              <Ionicons name="shuffle" size={15} color={colors.textPrimary} />
+              <Text style={[type.caption, { color: colors.textPrimary, fontFamily: fonts.semibold }]}>Mezclar</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
       {hitsError && searching ? <Notice tone="error">{hitsError}</Notice> : null}
-      <ActiveFolderBar />
     </View>
   )
 
@@ -521,16 +524,17 @@ function SetsView({ header, term, language, money }: ViewProps) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
-  listHeader: { gap: space.md, paddingTop: space.md },
-  header: { gap: space.md },
+  list: { gap: space.sm, paddingBottom: space.xxl, paddingHorizontal: space.lg },
+  listHeader: { gap: space.sm, paddingTop: space.sm },
+  header: { gap: space.sm },
   titleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'space-between' },
   prefs: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
-  search: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: space.sm, minHeight: 46, paddingHorizontal: space.lg },
-  input: { flex: 1, paddingVertical: space.sm },
-  sectionRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xs },
+  search: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: space.sm, minHeight: 40, paddingHorizontal: space.lg },
+  input: { flex: 1, paddingVertical: 6 },
+  sectionRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm, justifyContent: 'space-between' },
+  sectionActions: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: space.sm, justifyContent: 'flex-end' },
   caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
-  shuffle: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: 6, minHeight: 34, paddingHorizontal: space.md },
+  shuffle: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: 6, minHeight: 32, paddingHorizontal: space.md },
   column: { flexDirection: 'row', gap: space.md },
   cell: { flex: 1 },
   empty: { alignItems: 'center', paddingVertical: space.xxl },

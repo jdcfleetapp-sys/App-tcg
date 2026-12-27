@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { FX_FALLBACK, formatAxisLabels, formatCurrency, formatMxn, formatPercent, withSign } from './currency'
+import { FX_FALLBACK, formatAxisLabels, formatCurrency, formatMxn, formatPercent, formatPortfolioAmount, withSign } from './currency'
 
 const mxn = (value: number) => formatCurrency(value, 'MXN', FX_FALLBACK)
 
@@ -32,6 +32,14 @@ test('bajo MX$ 20 se conservan dos decimales', () => {
   assert.equal(mxn(1.33), 'MX$ 1.33')
   assert.equal(mxn(1.79), 'MX$ 1.79')
   assert.equal(mxn(19), 'MX$ 19')
+})
+
+test('los totales de carpeta redondean desde MX$ 20 y conservan centavos abajo', () => {
+  const money = (value: number) => formatPortfolioAmount(value, 'MXN', FX_FALLBACK)
+  assert.equal(money(4836.53), 'MX$ 4,837')
+  assert.equal(money(4112), 'MX$ 4,112')
+  assert.equal(money(8.41), 'MX$ 8.41')
+  assert.equal(money(0.81), 'MX$ 0.81')
 })
 
 test('porcentaje con un solo formato', () => {

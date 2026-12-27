@@ -3,8 +3,9 @@ import { cardImageList, type CardImageSource } from '@kardexia/shared/catalog/ca
 import { formatPercent } from '@kardexia/shared/pricing/currency'
 import { CHIP_DAYS, isNotableChange, type PriceChange } from '@kardexia/shared/pricing/priceChange'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
+import { Image } from 'expo-image'
 import { useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Path, Rect } from 'react-native-svg'
 import { fonts, numeric, radius, space, type } from '../theme/tokens'
@@ -45,7 +46,9 @@ export function CardArt({
       key={current}
       source={{ uri: current }}
       accessibilityLabel={label}
-      resizeMode="contain"
+      contentFit="contain"
+      cachePolicy="memory-disk"
+      transition={120}
       onError={() => setFailed((value) => new Set(value).add(current))}
       style={[{ backgroundColor: colors.bgSubtle }, style]}
     />

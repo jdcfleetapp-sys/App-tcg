@@ -142,6 +142,19 @@ export function progressLabel(copies: number, cards: number): string {
   return `${copiesLabel(copies)} · ${plural(cards, 'carta')}`
 }
 
+/**
+ * Pie de la gráfica: el denominador coincide con Progreso (`cartas` únicas).
+ * Si hay más filas que cartas, se aclara que son registros o variantes distintas.
+ */
+export function portfolioChartNote(compared: number, records: number, uniqueCards: number): string | undefined {
+  if (compared >= records) return undefined
+  const scope =
+    records !== uniqueCards
+      ? `${records} registros (${plural(uniqueCards, 'carta')})`
+      : plural(uniqueCards, 'carta')
+  return `La variación compara ${compared} de ${scope}: las que tienen precio guardado al inicio y al final del periodo.`
+}
+
 export function copiesLabel(copies: number): string {
   return plural(copies, 'copia')
 }

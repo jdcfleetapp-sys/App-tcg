@@ -17,7 +17,7 @@ import { CardTile, type TileCard } from '../../components/CardTile'
 import { useGridCell } from '../../components/kit'
 import { SetLogo } from '../../components/SetTile'
 import { Notice } from '../../components/ui'
-import { useFxRates, useMoney, usePreferences } from '../../prefs/preferences'
+import { useFxRates, usePortfolioMoney, usePreferences } from '../../prefs/preferences'
 import { Chip } from '../../scanner/parts'
 import { numeric, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
@@ -36,7 +36,7 @@ export default function SetScreen() {
   const { cardLang: language } = usePreferences()
   const [quoteLang, setQuoteLang] = useState<CardLanguage>(language)
   const fx = useFxRates()
-  const money = useMoney()
+  const money = usePortfolioMoney()
   const binder = useBinders()
   const quotes = useBinderQuotes(binder.cards)
   const [set, setSet] = useState<CatalogSet | null>(null)

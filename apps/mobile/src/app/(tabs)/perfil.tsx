@@ -1,33 +1,25 @@
 import { COUNTRY_OPTIONS } from '@kardexia/shared/account/country'
 import { CONDITIONS } from '@kardexia/shared/catalog/conditions'
+import { findPrintedCards } from '@kardexia/shared/catalog/catalogSearch'
+import { getBilingualSets, type CardHit } from '@kardexia/shared/catalog/tcgdex'
 import { DISPLAY_CURRENCIES, formatMarketPrice } from '@kardexia/shared/pricing/currency'
 import { friendlyAuthError } from '@kardexia/shared'
-import { sellerStoreTotals } from '@kardexia/shared/market/sellerStats'
 import type { CardCondition, CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import Ionicons from '@expo/vector-icons/Ionicons'
+import { Image } from 'expo-image'
 import * as Application from 'expo-application'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { usePlan } from '../../account/usePlan'
+import { useProfileAccount, refreshProfileAccount, refreshStoreAccount, type ProfileAccount } from '../../account/profileAccount'
 import { useProPaywall } from '../../account/proPaywall'
 import { proManageKind, proTabButton, proTabDetail, proTabTitle, storeSubscriptionsUrl } from '../../account/proStatus'
 import { useAuth } from '../../auth/AuthProvider'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { Body, Button, Card, Field, Notice, Title } from '../../components/ui'
-import {
-  canPublishListings,
-  createListing,
-  getMyProfile,
-  getSellerStatsSummary,
-  isAdminAccount,
-  listMyListings,
-  renewListing,
-  setListingPaused,
-  updateListingPrice,
-  type MyProfile,
-} from '../../market/api'
+import { createListing, renewListing, setListingPaused, updateListingPrice } from '../../market/api'
+import { LISTING_FORM_HINT, listingFormIssue, parseListingPrice } from '../../market/listingDraft'
 import { setCardLang, setCountry, setCurrency, useCountry, usePreferences } from '../../prefs/preferences'
 import { setThemePreference, themePreference, type ThemePreference } from '../../theme/themePreference'
 import { supabase, supabaseConfigError } from '../../lib/supabase'
@@ -43,6 +35,13 @@ export default function ProfileScreen() {
   const { session, loading } = useAuth()
   const { colors } = useTheme()
   const [section, setSection] = useState<Section>('resumen')
+  const account = useProfileAccount()
+
+  useEffect(() => {
+    if (!session?.user.id) return
+    void refreshProfileAccount(session.user.id)
+    void refreshStoreAccount(session.user.id)
+  }, [session?.user.id])
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
@@ -69,39 +68,32 @@ export default function ProfileScreen() {
       <ScrollView style={styles.bodyScroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {loading ? <Body muted>Revisando tu sesión…</Body> : null}
         {!loading && !session ? <SignInPrompt lead="Entra para guardar carpetas, cambios y publicaciones." /> : null}
-        {session && section === 'resumen' ? <Summary userId={session.user.id} email={session.user.email ?? 'Cuenta sin correo'} /> : null}
-        {session && section === 'tienda' ? <MyStore userId={session.user.id} /> : null}
+        {session && section === 'resumen' ? <Summary email={session.user.email ?? 'Cuenta sin correo'} account={account} /> : null}
+        {session && section === 'tienda' ? <MyStore userId={session.user.id} account={account} /> : null}
         {session && section === 'ajustes' ? <Settings /> : null}
-        {session && section === 'pro' ? <ProSection /> : null}
+        {session && section === 'pro' ? <ProSection account={account} /> : null}
       </ScrollView>
     </SafeAreaView>
   )
 }
 
-function Summary({ userId, email }: { userId: string; email: string }) {
+function Summary({ email, account }: { email: string; account: ProfileAccount }) {
   const router = useRouter()
-  const plan = usePlan()
   const paywall = useProPaywall()
   const { colors } = useTheme()
-  const [profile, setProfile] = useState<MyProfile | null>(null)
-  const [admin, setAdmin] = useState(false)
-
-  useEffect(() => {
-    void getMyProfile(userId).then(setProfile).catch(() => setProfile(null))
-    void isAdminAccount().then(setAdmin)
-  }, [userId])
-
-  const badge = admin ? 'Admin' : plan.pro ? 'PRO' : 'Gratis'
+  const profile = account.profile
+  const admin = account.admin
+  const badge = !account.roleReady ? '' : admin ? 'Admin' : account.pro ? 'PRO' : 'Gratis'
   const displayName = profile?.displayName?.trim() || ''
   const named = Boolean(displayName) && displayName.toLowerCase() !== email.toLowerCase()
   const initial = (named ? displayName : email).slice(0, 1).toUpperCase()
-  const planDetail = admin || plan.pro ? 'Escaneos ilimitados · Escaneo de página · Carpetas ilimitadas' : 'Página de carpeta, 50 lecturas diarias y carpetas ilimitadas.'
+  const planDetail = admin || account.pro ? 'Escaneos ilimitados · Escaneo de página · Carpetas ilimitadas' : 'Página de carpeta, 50 lecturas diarias y carpetas ilimitadas.'
 
   return (
     <>
       <Card>
         <View style={styles.account}>
-          {profile?.avatarUrl ? <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} /> : (
+          {profile?.avatarUrl ? <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} cachePolicy="memory-disk" transition={120} /> : (
             <View style={[styles.avatar, styles.initial, { backgroundColor: colors.bgSubtle }]}>
               <Text style={[type.title, { color: colors.textPrimary }]}>{initial}</Text>
             </View>
@@ -109,9 +101,11 @@ function Summary({ userId, email }: { userId: string; email: string }) {
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={[type.label, { color: colors.textPrimary }]}>{named ? displayName : email}</Text>
             {named ? <Body muted>{email}</Body> : null}
-            <View style={[styles.planBadge, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}>
-              <Text style={[type.caption, { color: colors.accentText }]}>{badge}</Text>
-            </View>
+            {badge ? (
+              <View style={[styles.planBadge, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}>
+                <Text style={[type.caption, { color: colors.accentText }]}>{badge}</Text>
+              </View>
+            ) : null}
           </View>
         </View>
       </Card>
@@ -120,7 +114,7 @@ function Summary({ userId, email }: { userId: string; email: string }) {
         <View style={[styles.sep, { backgroundColor: colors.borderSubtle }]} />
         <AccessRow icon="eye-outline" title="Watchlist" subtitle="Sigue la variación de 30 días" onPress={() => router.push('/watchlist')} />
       </Card>
-      {plan.ready && !plan.pro && !admin ? (
+      {!account.roleReady ? null : !account.pro && !admin ? (
         <Card>
           <Body>Kardexia PRO</Body>
           <Body muted>{planDetail}</Body>
@@ -157,65 +151,74 @@ function AccessRow({ icon, title, subtitle, onPress }: { icon: 'swap-horizontal-
   )
 }
 
-function MyStore({ userId }: { userId: string }) {
+function MyStore({ userId, account }: { userId: string; account: ProfileAccount }) {
   const { colors } = useTheme()
-  const [listings, setListings] = useState<MarketListing[] | null>(null)
-  const [totals, setTotals] = useState({ views: 0, whatsappClicks: 0, linkClicks: 0, active: 0 })
-  const [canPublish, setCanPublish] = useState(false)
-  const [ready, setReady] = useState(false)
+  const listings = account.listings
+  const totals = account.totals
+  const canPublish = account.canPublish
+  const ready = account.storeReady
   const [error, setError] = useState<string | null>(null)
+  const [ok, setOk] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [price, setPrice] = useState('')
   const [language, setLanguage] = useState<CardLanguage>('ES-LATAM')
   const [condition, setCondition] = useState<CardCondition>('NM')
   const [editing, setEditing] = useState<MarketListing | null>(null)
-
-  async function reload() {
-    try {
-      const [mine, stats, publish] = await Promise.all([listMyListings(userId), getSellerStatsSummary().catch(() => ({})), canPublishListings()])
-      setListings(mine)
-      setTotals(sellerStoreTotals(stats, mine))
-      setCanPublish(publish)
-      setReady(true)
-      setError(null)
-    } catch (reason) {
-      setReady(true)
-      setError(reason instanceof Error ? reason.message : 'No pude cargar tu tienda.')
-    }
-  }
+  const [hits, setHits] = useState<CardHit[]>([])
+  const [picked, setPicked] = useState<CardHit | null>(null)
+  const [saving, setSaving] = useState(false)
+  const issue = listingFormIssue(title, price)
+  const formError = error ?? account.storeError
 
   useEffect(() => {
+    const term = title.trim()
+    if (term.length < 2) return
     let live = true
-    void Promise.all([listMyListings(userId), getSellerStatsSummary().catch(() => ({})), canPublishListings()])
-      .then(([mine, stats, publish]) => {
-        if (!live) return
-        setListings(mine)
-        setTotals(sellerStoreTotals(stats, mine))
-        setCanPublish(publish)
-        setReady(true)
-        setError(null)
+    void getBilingualSets()
+      .then((sets) => findPrintedCards(term, sets, language))
+      .then((rows) => {
+        if (live) setHits(rows.slice(0, 6))
       })
-      .catch((reason: unknown) => {
-        if (!live) return
-        setReady(true)
-        setError(reason instanceof Error ? reason.message : 'No pude cargar tu tienda.')
+      .catch(() => {
+        if (live) setHits([])
       })
     return () => {
       live = false
     }
-  }, [userId])
+  }, [title, language])
+
+  async function reload() {
+    await refreshStoreAccount(userId)
+  }
 
   async function saveNew() {
+    setOk(null)
+    const problem = listingFormIssue(title, price)
+    if (problem) {
+      setError(problem)
+      return
+    }
+    if (!picked) {
+      setError('Elige la carta del catálogo para publicar.')
+      return
+    }
+    const priceMxn = parseListingPrice(price)
+    if (priceMxn == null) {
+      setError(LISTING_FORM_HINT)
+      return
+    }
+    setSaving(true)
+    setError(null)
     try {
       await createListing({
         id: Crypto.randomUUID(),
         userId,
         category: 'card',
         title: title.trim(),
-        cardId: null,
-        setName: null,
-        localId: null,
-        officialImageUrl: null,
+        cardId: picked.id,
+        setName: picked.setName,
+        localId: picked.localId,
+        officialImageUrl: picked.imageUrl,
         binderCardId: null,
         language,
         condition,
@@ -226,7 +229,7 @@ function MyStore({ userId }: { userId: string }) {
         sealedType: null,
         packCount: null,
         description: null,
-        priceMxn: Number(price) || null,
+        priceMxn,
         stock: 1,
         purchaseUrl: null,
         photos: [],
@@ -238,14 +241,19 @@ function MyStore({ userId }: { userId: string }) {
       })
       setTitle('')
       setPrice('')
+      setPicked(null)
+      setHits([])
+      setOk('Publicación creada.')
       await reload()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No pude crear la publicación.')
+    } finally {
+      setSaving(false)
     }
   }
 
-  const active = (listings ?? []).filter((listing) => listing.status === 'active')
-  const rest = (listings ?? []).filter((listing) => listing.status !== 'active')
+  const active = listings.filter((listing) => listing.status === 'active')
+  const rest = listings.filter((listing) => listing.status !== 'active')
 
   return (
     <>
@@ -261,23 +269,45 @@ function MyStore({ userId }: { userId: string }) {
           [0, 1, 2, 3].map((item) => <View key={item} style={[styles.stat, styles.statSkeleton, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]} />)
         )}
       </View>
-      {error ? <Notice tone="error">{error}</Notice> : null}
-      {!ready ? <Body muted>Cargando tu tienda…</Body> : null}
+      {formError ? <Notice tone="error">{formError}</Notice> : null}
+      {ok ? <Notice tone="ok">{ok}</Notice> : null}
       {ready && !canPublish ? <Notice tone="info">Publicar requiere una cuenta de vendedor verificado.</Notice> : null}
       {ready && canPublish ? (
         <Card>
-          <Field label="Nueva publicación" value={title} onChangeText={setTitle} placeholder="Nombre de la carta" />
+          <Field
+            label="Nueva publicación"
+            value={title}
+            onChangeText={(value) => {
+              setTitle(value)
+              setPicked(null)
+              setError(null)
+            }}
+            placeholder="Nombre de la carta"
+          />
+          {picked ? <Body muted>{`${picked.name} · ${picked.numberLabel} · ${picked.setName}`}</Body> : null}
+          {title.trim().length >= 2 && hits.length > 0 && !picked
+            ? hits.map((hit) => (
+                <Pressable key={hit.id} accessibilityRole="button" onPress={() => setPicked(hit)} style={styles.hit}>
+                  <Body>{`${hit.name} · ${hit.numberLabel}`}</Body>
+                  <Body muted>{hit.setName}</Body>
+                </Pressable>
+              ))
+            : null}
           <Field label="Precio (MXN)" value={price} onChangeText={setPrice} keyboardType="numeric" />
           <Body muted>Idioma</Body>
           <ChoiceRow options={[['ES-LATAM', 'ES-LATAM'], ['EN', 'EN'], ['JP', 'JP']]} value={language} onChange={(value) => setLanguage(value as CardLanguage)} />
           <Body muted>Condición</Body>
           <ChoiceRow options={CONDITIONS.map((item) => [item, item])} value={condition} onChange={(value) => setCondition(value as CardCondition)} />
-          <Button label="Crear publicación" onPress={() => void saveNew()} disabled={!title.trim()} />
+          <View style={{ opacity: issue ? 0.45 : 1 }}>
+            <Button label="Crear publicación" busy={saving} onPress={() => void saveNew()} />
+          </View>
+          {issue ? <Notice tone="info">{issue}</Notice> : null}
           <Pressable onPress={() => void Linking.openURL('https://kardexia.app')}>
             <Body muted>Fotos, WhatsApp y el resto de la ficha se editan en la web.</Body>
           </Pressable>
         </Card>
       ) : null}
+      {ready && listings.length === 0 ? <Body muted>Todavía no tienes publicaciones.</Body> : null}
       {ready && active.length > 0 ? <Body>Publicaciones activas</Body> : null}
       {active.map((listing) => (
         <Card key={listing.id}>
@@ -302,7 +332,7 @@ function MyStore({ userId }: { userId: string }) {
           <Button
             label="Guardar"
             onPress={() =>
-              void updateListingPrice(editing.id, Number(price) || editing.priceMxn, editing.stock).then(() => {
+              void updateListingPrice(editing.id, parseListingPrice(price) ?? editing.priceMxn, editing.stock).then(() => {
                 setEditing(null)
                 return reload()
               })
@@ -380,19 +410,14 @@ function Settings() {
   )
 }
 
-function ProSection() {
-  const plan = usePlan()
+function ProSection({ account }: { account: ProfileAccount }) {
   const paywall = useProPaywall()
-  const [admin, setAdmin] = useState(false)
+  const admin = account.admin
   const [adminOpen, setAdminOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
-  useEffect(() => {
-    void isAdminAccount().then(setAdmin)
-  }, [])
-
   async function manage() {
-    const kind = proManageKind(admin, plan.pro)
+    const kind = proManageKind(admin, account.pro)
     if (kind === 'admin') {
       setAdminOpen(true)
       setNotice(null)
@@ -413,11 +438,11 @@ function ProSection() {
 
   return (
     <Card>
-      <Body>{proTabTitle(admin, plan.pro)}</Body>
-      <Body muted>{proTabDetail(admin, plan.pro)}</Body>
+      <Body>{account.roleReady ? proTabTitle(admin, account.pro) : 'Kardexia PRO'}</Body>
+      <Body muted>{account.roleReady ? proTabDetail(admin, account.pro) : 'Revisando tu acceso…'}</Body>
       {adminOpen ? <Notice tone="info">Tu acceso de administrador no tiene cobro. Lecturas, Página y carpetas quedan ilimitadas en esta cuenta.</Notice> : null}
       {notice ? <Notice tone="info">{notice}</Notice> : null}
-      <Button label={proTabButton(admin, plan.pro)} onPress={() => void manage()} />
+      <Button label={account.roleReady ? proTabButton(admin, account.pro) : 'Ver Kardexia PRO'} onPress={() => void manage()} />
     </Card>
   )
 }
@@ -456,4 +481,5 @@ const styles = StyleSheet.create({
   access: { alignItems: 'center', flexDirection: 'row', gap: space.md, minHeight: 52 },
   accessIcon: { alignItems: 'center', borderRadius: radius.pill, height: 36, justifyContent: 'center', width: 36 },
   sep: { height: StyleSheet.hairlineWidth },
+  hit: { gap: 2, paddingVertical: 6 },
 })

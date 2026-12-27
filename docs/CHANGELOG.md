@@ -2,6 +2,16 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Caché local, expo-image y pulido de Explorar, Carpetas y Perfil
+
+- **Bloque:** App móvil, `packages/shared` y docs. Stripe Live, billing web, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Carga:** `expo-image` con caché en memoria y disco pinta cartas, portadas y catálogo al instante. El último snapshot de carpetas, precios, plan y Mi tienda se guarda por usuario, se pinta al abrir y se refresca en segundo plano. Al iniciar sesión se precarga mientras Explorar está visible. Al cerrar sesión se borra.
+  - **Explorar:** El precio y el chip de 7 días van en su propia línea; `+` / `- 1 +` queda abajo a la derecha para que `MX$ 1,016` no se corte. Cabecera más compacta: `Cartas | Expansiones`, `Destacadas / Mezclar` y `Carpeta: Principal`.
+  - **Carpetas:** Encabezado limpio con el total grande. Trato, progreso y ganancia pasan a Resumen. Lista e interior usan `sumBinderLines` y el mismo redondeo: sin centavos desde MX$ 20. El pie de la gráfica aclara registros cuando no coinciden con las cartas de Progreso.
+  - **Perfil:** Admin, PRO y Mi tienda viven en el padre: cambiar de pestaña no recarga ni parpadea Admin → PRO. Crear publicación valida nombre y precio, pide la carta del catálogo y muestra el resultado real. Las publicaciones del vendedor se listan debajo del formulario.
+- **Archivos tocados:** `apps/mobile/package.json`, `apps/mobile/package-lock.json`, `apps/mobile/app.json`, `apps/mobile/src/account/{profileAccount.ts,usePlan.ts}`, `apps/mobile/src/collection/{binderStore.ts,prefetchUser.ts,useBinderQuotes.ts,userSnapshot.ts,portfolio.test.ts}`, `apps/mobile/src/app/{_layout.tsx,(tabs)/{index,carpetas,mercado,perfil}.tsx,carpetas/[id].tsx,expansiones/[id].tsx}`, `apps/mobile/src/components/{kit.tsx,CardTile.tsx,SetTile.tsx,ActiveFolderBar.tsx}`, `apps/mobile/src/market/{api.ts,listingDraft.ts,listingDraft.test.ts}`, `apps/mobile/src/prefs/preferences.ts`, `apps/mobile/src/scanner/parts.tsx`, `packages/shared/src/collection/{binderPricing.ts,folderPreviewCache.ts}`, `packages/shared/src/pricing/currency.ts`, `src/lib/currency.test.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — Zona horaria CDMX en gráficas, Agregar solo-EN, Limpiar y pulido web móvil
 
 - **Bloque:** Web, `packages/shared`, app móvil y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. El selector global del header se queda en `ES-LATAM | EN`.
