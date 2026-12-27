@@ -32,10 +32,10 @@ const QUESTIONS: readonly { question: string; answer: ReactNode }[] = [
     question: '¿De dónde salen los precios de las cartas?',
     answer: (
       <>
-        Para cartas sueltas usamos datos diarios de <B>TCGplayer (vía TCGCSV)</B> y <B>Cardmarket</B>, aplicando una
-        referencia híbrida para ES-LATAM. Cada carta muestra tres niveles claros: <B>Mercado (100%)</B>,{' '}
-        <B>Trato / Efectivo (85%)</B> y <B>Tienda (115%)</B>. Para cartas gradeadas (PSA, BGS, CGC, TAG, ACE) consultamos
-        medianas reales de ventas en eBay.
+        Para cartas sueltas combinamos datos diarios de <B>TCGplayer (vía TCGCSV)</B> y <B>Cardmarket</B>, ajustados con
+        referencias reales de venta en México y Latinoamérica para reflejar lo que de verdad se paga en la región. Cada carta
+        muestra tres niveles claros: <B>Mercado (100%)</B>, <B>Trato / Efectivo (85%)</B> y <B>Tienda (115%)</B>. Para cartas
+        gradeadas (PSA, BGS, CGC, TAG, ACE) consultamos medianas reales de ventas en eBay.
       </>
     ),
   },
