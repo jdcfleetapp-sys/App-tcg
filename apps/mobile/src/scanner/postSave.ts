@@ -23,5 +23,5 @@ export const SHOT_TAKEN = { notice: '', lastSaved: null } as const
 /** Nota de `TU FOTO` cuando no llegó el recuadro de la carta. */
 export function photoNote(item: { photoCropped?: boolean; fromPage?: boolean }): string | null {
   if (item.photoCropped !== false) return null
-  return item.fromPage ? 'Foto de la página completa: no llegó el recuadro de esta carta.' : 'Foto completa: no llegó el recuadro de la carta.'
+  return item.fromPage ? 'Foto de la página completa' : 'Foto completa'
 }

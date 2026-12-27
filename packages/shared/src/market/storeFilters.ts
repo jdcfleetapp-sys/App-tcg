@@ -22,7 +22,8 @@ function stateKey(state: string): string {
 
 export function storeStateOptions(stores: StoreSummary[]): [string, string][] {
   const found = new Map<string, { name: string; count: number }>()
-  for (const { state } of stores) {
+  for (const { state, listings } of stores) {
+    if (listings === 0) continue
     const key = stateKey(state)
     if (!key) continue
     const current = found.get(key)
@@ -41,6 +42,7 @@ export function hasStoreFilter(filter: StoreFilter): boolean {
 }
 
 function matches(store: StoreSummary, filter: StoreFilter): boolean {
+  if (store.listings === 0) return false
   if (filter.state !== 'all' && stateKey(store.state) !== stateKey(filter.state)) return false
   if (filter.delivery === 'shipping' && !store.ships) return false
   if (filter.delivery === 'personal' && !store.meetsInPerson) return false

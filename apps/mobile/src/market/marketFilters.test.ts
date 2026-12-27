@@ -60,6 +60,17 @@ describe('filtros de Mercado', () => {
       ['norte'],
     )
   })
+
+  it('oculta tiendas con 0 publicaciones activas', () => {
+    const stores: StoreSummary[] = [
+      { sellerId: '1', slug: 'norte', name: 'Norte', photoUrl: null, city: 'Monterrey', state: 'Nuevo León', ships: true, meetsInPerson: false, listings: 2, lastListingAt: null },
+      { sellerId: '2', slug: 'vacia', name: 'Vacía', photoUrl: null, city: 'CDMX', state: 'Ciudad de México', ships: false, meetsInPerson: true, listings: 0, lastListingAt: null },
+    ]
+    assert.deepEqual(
+      visibleStores(stores, { query: '', state: 'all', delivery: 'all', active: false }, 'name').map((store) => store.slug),
+      ['norte'],
+    )
+  })
 })
 
 describe('totales de tienda', () => {

@@ -30,13 +30,18 @@ describe('visibleStores', () => {
   it('busca por nombre, ciudad o estado sin acentos ni mayúsculas', () => {
     expect(names({ query: 'dragon' })).toEqual(['Dragón TCG'])
     expect(names({ query: 'LEON' })).toEqual(['beta Store'])
-    expect(names({ query: 'querétaro' })).toEqual(['Ámbar Cartas', 'Zona Holo'])
-    expect(names({ query: '  holo   rio ' })).toEqual(['Zona Holo'])
+    expect(names({ query: 'querétaro' })).toEqual(['Ámbar Cartas'])
+    expect(names({ query: '  holo   rio ' })).toEqual([])
   })
 
   it('filtra por estado con o sin acento', () => {
-    expect(names({ state: 'queretaro' })).toEqual(['Ámbar Cartas', 'Zona Holo'])
-    expect(names({ state: 'Querétaro' })).toEqual(['Ámbar Cartas', 'Zona Holo'])
+    expect(names({ state: 'queretaro' })).toEqual(['Ámbar Cartas'])
+    expect(names({ state: 'Querétaro' })).toEqual(['Ámbar Cartas'])
+  })
+
+  it('oculta las tiendas sin publicaciones activas', () => {
+    expect(names()).toEqual(['Ámbar Cartas', 'beta Store', 'Dragón TCG'])
+    expect(names({ active: true })).toEqual(['Ámbar Cartas', 'beta Store', 'Dragón TCG'])
   })
 
   it('combina filtros y queda vacío si nadie coincide', () => {
@@ -47,9 +52,9 @@ describe('visibleStores', () => {
   })
 
   it('ordena por publicaciones, por la más reciente y de la A a la Z', () => {
-    expect(names({}, 'listings')).toEqual(['Ámbar Cartas', 'beta Store', 'Dragón TCG', 'Zona Holo'])
-    expect(names({}, 'recent')).toEqual(['beta Store', 'Dragón TCG', 'Ámbar Cartas', 'Zona Holo'])
-    expect(names({}, 'name')).toEqual(['Ámbar Cartas', 'beta Store', 'Dragón TCG', 'Zona Holo'])
+    expect(names({}, 'listings')).toEqual(['Ámbar Cartas', 'beta Store', 'Dragón TCG'])
+    expect(names({}, 'recent')).toEqual(['beta Store', 'Dragón TCG', 'Ámbar Cartas'])
+    expect(names({}, 'name')).toEqual(['Ámbar Cartas', 'beta Store', 'Dragón TCG'])
   })
 })
 
@@ -58,7 +63,7 @@ describe('opciones y filtros activos', () => {
     expect(storeStateOptions(STORES)).toEqual([
       ['all', 'Todos los estados'],
       ['guanajuato', 'Guanajuato (1)'],
-      ['queretaro', 'Querétaro (2)'],
+      ['queretaro', 'Querétaro (1)'],
       ['yucatan', 'Yucatán (1)'],
     ])
   })

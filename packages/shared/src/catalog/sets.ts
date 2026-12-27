@@ -1177,8 +1177,14 @@ async function loadCachedFeatured(
       if (typeof row.card_id !== 'string' || !row.card_id.trim()) continue
       const japanese = row.card_id.startsWith('ja:')
       if (language === 'JP' ? !japanese : japanese) continue
-      const imageUrl = usableImageUrl(row.image_url)
-      if (!imageUrl) continue
+      const cachedImage = usableImageUrl(row.image_url)
+      if (!cachedImage) continue
+      const imageUrl =
+        language === 'EN' && /assets\.tcgdex\.net\/(?:es-mx|es)\//i.test(cachedImage)
+          ? cachedImage.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es)\//, '://assets.tcgdex.net/en/')
+          : language !== 'EN' && /assets\.tcgdex\.net\/en\//i.test(cachedImage)
+            ? cachedImage.replace(/:\/\/assets\.tcgdex\.net\/en\//, '://assets.tcgdex.net/es/')
+            : cachedImage
       const quoteLang = japanese ? language : await quoteLanguageForSet(setIdFromCard(row.card_id), language)
       if (quoteLang === 'ES-LATAM' && !(cacheNumber(row.latam_mxn) != null && (cacheNumber(row.latam_mxn) ?? 0) > 0)) continue
       if (quoteLang === 'EN' && !(cacheNumber(row.base_en_mxn) != null && (cacheNumber(row.base_en_mxn) ?? 0) > 0) && !(cacheNumber(row.tcg_usd) != null && (cacheNumber(row.tcg_usd) ?? 0) > 0)) {

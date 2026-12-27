@@ -208,7 +208,9 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
       {rows == null ? <p className="py-4 text-sm text-muted">Cargando mercado…</p> : null}
       {rows && visible.length === 0 && !error ? (
         <p className="py-4 text-sm text-muted">
-          {rows.length === 0 && !filter ? 'Todavía no hay cartas publicadas.' : 'No hay publicaciones con esos filtros.'}
+          {rows.length === 0 && !filter && !query.trim() && condition === 'all' && language === 'all' && activeStore === 'all'
+            ? 'Todavía no hay cartas publicadas.'
+            : 'No hay publicaciones con esos filtros.'}
         </p>
       ) : null}
       <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

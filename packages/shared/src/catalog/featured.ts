@@ -27,8 +27,31 @@ export function featuredNumber(card: Pick<FeaturedCard, 'id' | 'localId' | 'numb
   return total && !card.numberLabel.includes('/') ? printedNumber(card.localId, total, setId) : card.numberLabel
 }
 
+function assetLang(url: string | null | undefined): 'en' | 'es' | null {
+  if (!url) return null
+  if (/assets\.tcgdex\.net\/en\//i.test(url)) return 'en'
+  if (/assets\.tcgdex\.net\/(?:es-mx|es)\//i.test(url)) return 'es'
+  return null
+}
+
+function swapAssetLang(url: string, lang: 'en' | 'es'): string {
+  return url.replace(/:\/\/assets\.tcgdex\.net\/(?:es-mx|es|en|ja)\//, `://assets.tcgdex.net/${lang}/`)
+}
+
+/** Separa el arte ES y EN aunque la caché solo haya guardado una URL. */
+export function featuredArt(card: Pick<FeaturedCard, 'imageUrl' | 'imageFallbackUrl'>): { imageEs: string | null; imageEn: string | null } {
+  const primary = card.imageUrl
+  const fallback = card.imageFallbackUrl
+  const imageEs =
+    assetLang(primary) === 'es' ? primary : assetLang(fallback) === 'es' ? fallback : primary ? swapAssetLang(primary, 'es') : null
+  const imageEn =
+    assetLang(primary) === 'en' ? primary : assetLang(fallback) === 'en' ? fallback : primary ? swapAssetLang(primary, 'en') : null
+  return { imageEs, imageEn }
+}
+
 /** Destacada como resultado de búsqueda, para cotizarla contra su expansión. */
 export function featuredHit(card: FeaturedCard): CardHit {
+  const art = featuredArt(card)
   return {
     id: card.id,
     name: card.name,
@@ -43,8 +66,8 @@ export function featuredHit(card: FeaturedCard): CardHit {
     setNameEn: null,
     imageUrl: card.imageUrl,
     imageFallbackUrl: card.imageFallbackUrl,
-    imageEs: card.imageUrl,
-    imageEn: card.imageFallbackUrl,
+    imageEs: art.imageEs,
+    imageEn: art.imageEn,
   }
 }
 

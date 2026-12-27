@@ -30,7 +30,9 @@ export function CardArt({
 }) {
   const { colors } = useTheme()
   const urls = [...cardImageList(card, language, size), ...extra.filter(Boolean)]
-  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
+  const artKey = `${language}:${urls[0] ?? ''}`
+  const [failedState, setFailedState] = useState<{ key: string; failed: ReadonlySet<string> }>({ key: artKey, failed: new Set() })
+  const failed = failedState.key === artKey ? failedState.failed : new Set<string>()
   const current = urls.find((url) => !failed.has(url))
   if (!current) {
     return (
@@ -49,7 +51,12 @@ export function CardArt({
       contentFit="contain"
       cachePolicy="memory-disk"
       transition={120}
-      onError={() => setFailed((value) => new Set(value).add(current))}
+      onError={() =>
+        setFailedState((value) => ({
+          key: artKey,
+          failed: new Set(value.key === artKey ? value.failed : []).add(current),
+        }))
+      }
       style={[{ backgroundColor: colors.bgSubtle }, style]}
     />
   )

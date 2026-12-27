@@ -189,7 +189,7 @@ function SealedSection({ country }: { country: string }) {
     <View style={styles.section}>
       <SearchBar query={query} onQuery={setQuery} count={count} onFilters={() => setFiltersOpen(true)} />
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {rows == null ? <Body muted>Cargando producto cerrado…</Body> : null}
+      {rows == null ? <SealedSkeleton /> : null}
       {rows && visible.length === 0 && !error ? <Body muted>No hay productos con esos filtros.</Body> : null}
       <ScrollView contentContainerStyle={styles.list}>
         {visible.map((product) => (
@@ -338,13 +338,16 @@ function CardsSection({ country }: { country: string }) {
     [rows, store, condition, language, place, query],
   )
   const count = activeFilterCount([store, condition, language, place.state, place.delivery])
+  const filtered = Boolean(query.trim()) || count > 0
 
   return (
     <View style={styles.section}>
       <SearchBar query={query} onQuery={setQuery} count={count} onFilters={() => setFiltersOpen(true)} />
       {error ? <Notice tone="error">{error}</Notice> : null}
       {rows == null ? <Body muted>Cargando cartas…</Body> : null}
-      {rows && visible.length === 0 && !error ? <Body muted>No hay publicaciones con esos filtros.</Body> : null}
+      {rows && visible.length === 0 && !error ? (
+        <Body muted>{filtered ? 'No hay publicaciones con esos filtros.' : 'Todavía no hay cartas publicadas.'}</Body>
+      ) : null}
       <ScrollView contentContainerStyle={styles.list}>
         {visible.map((listing) => (
           <ListingCard key={listing.id} listing={listing} />
@@ -473,6 +476,9 @@ function StoresSection() {
       />
       {error ? <Notice tone="error">{error}</Notice> : null}
       {rows == null ? <StoreSkeleton /> : null}
+      {rows && visible.length === 0 && !error ? (
+        <Body muted>{rows.every((store) => store.listings === 0) ? 'Todavía no hay tiendas publicadas.' : 'No hay tiendas con esos filtros.'}</Body>
+      ) : null}
       <ScrollView contentContainerStyle={styles.list}>
         {visible.map((store) => (
           <Pressable key={store.sellerId} onPress={() => void openStore(store)}>
@@ -556,6 +562,7 @@ function StoreModal({ store, listings, onClose }: { store: StoreSummary | null; 
             ) : null}
           </View>
           {listings == null ? <Body muted>Cargando publicaciones…</Body> : null}
+          {listings && listings.length === 0 ? <Body muted>Esta tienda no tiene publicaciones activas por ahora.</Body> : null}
           {(listings ?? []).map((listing) => (
             <ListingCard key={listing.id} listing={listing} />
           ))}
@@ -574,6 +581,24 @@ function StoreSkeleton() {
           <View style={[styles.storeAvatar, { backgroundColor: colors.bgSubtle }]} />
           <View style={{ flex: 1, gap: space.sm }}>
             <View style={[styles.skeletonLine, { backgroundColor: colors.bgSubtle, width: '62%' }]} />
+            <View style={[styles.skeletonLine, { backgroundColor: colors.bgSubtle, width: '44%' }]} />
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+function SealedSkeleton() {
+  const { colors } = useTheme()
+  return (
+    <View style={styles.list}>
+      {[0, 1, 2].map((item) => (
+        <View key={item} style={[styles.skeletonCard, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+          <View style={[styles.thumb, { backgroundColor: colors.bgSubtle }]} />
+          <View style={{ flex: 1, gap: space.sm }}>
+            <View style={[styles.skeletonLine, { backgroundColor: colors.bgSubtle, width: '38%' }]} />
+            <View style={[styles.skeletonLine, { backgroundColor: colors.bgSubtle, width: '72%' }]} />
             <View style={[styles.skeletonLine, { backgroundColor: colors.bgSubtle, width: '44%' }]} />
           </View>
         </View>

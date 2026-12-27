@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { exactNameFirst, findPrintedCards } from '@kardexia/shared/catalog/catalogSearch'
 import { lastFeatured, readFeatured, readHits, writeFeatured, writeHits } from '@kardexia/shared/catalog/exploreCache'
-import { featuredHit, featuredNumber, repriceFeatured, uniqueFeatured, withoutZeroPrice } from '@kardexia/shared/catalog/featured'
+import { featuredArt, featuredHit, featuredNumber, repriceFeatured, uniqueFeatured, withoutZeroPrice } from '@kardexia/shared/catalog/featured'
 import { loadSearchQuotes } from '@kardexia/shared/catalog/searchQuotes'
 import { setOwnership, setProgress } from '@kardexia/shared/catalog/setOwnership'
 import {
@@ -10,6 +10,7 @@ import {
   listSetSeries,
   loadFeaturedCards,
   readPreviousExploreBatch,
+  setIdFromCard,
   subscribeSetCatalog,
   writeExploreBatch,
   type CatalogSet,
@@ -328,7 +329,7 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
           id: hit.id,
           name: translateCardName(quote?.label || hit.name, language),
           numberLabel: hit.numberLabel,
-          setName: hit.setName,
+          setName: language === 'EN' ? hit.setNameEn || hit.setName : hit.setNameEs || hit.setName,
           imageUrl: hit.imageUrl,
           imageFallbackUrl: hit.imageMarket || hit.imageFallbackUrl,
           imageEs: hit.imageEs,
@@ -340,19 +341,23 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
         }
       })
     }
-    return withoutZeroPrice(featured).map((card) => ({
-      id: card.id,
-      name: translateCardName(card.name, language),
-      numberLabel: featuredNumber(card, officialTotals),
-      setName: card.setName,
-      imageUrl: card.imageUrl,
-      imageFallbackUrl: card.imageFallbackUrl,
-      imageEs: card.imageUrl,
-      imageEn: card.imageFallbackUrl,
-      priceMxn: card.priceMxn,
-      variantId: card.variantId,
-    }))
-  }, [featured, language, officialTotals, quoted, rows, searching])
+    return withoutZeroPrice(featured).map((card) => {
+      const art = featuredArt(card)
+      const set = sets.find((item) => item.id === setIdFromCard(card.id))
+      return {
+        id: card.id,
+        name: translateCardName(card.name, language),
+        numberLabel: featuredNumber(card, officialTotals),
+        setName: language === 'EN' ? set?.nameEn || card.setName : set?.nameEs || card.setName,
+        imageUrl: language === 'EN' ? art.imageEn || card.imageUrl : art.imageEs || card.imageUrl,
+        imageFallbackUrl: language === 'EN' ? art.imageEs || card.imageFallbackUrl : art.imageEn || card.imageFallbackUrl,
+        imageEs: art.imageEs,
+        imageEn: art.imageEn,
+        priceMxn: card.priceMxn,
+        variantId: card.variantId,
+      }
+    })
+  }, [featured, language, officialTotals, quoted, rows, searching, sets])
 
   const deltaIds = tiles.map((tile) => tile.id).join(',')
   useEffect(() => {

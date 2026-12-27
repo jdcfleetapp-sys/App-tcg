@@ -12,8 +12,10 @@ import {
 import { inferSealedLanguage } from '@kardexia/shared/market/sealedLanguage'
 import type { CardCondition, CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { readAllRows } from '@kardexia/shared/lib/readAllRows'
+import * as Crypto from 'expo-crypto'
 import { normalizeSupabaseUrl } from '../lib/publicEnv'
 import { supabase } from '../lib/supabase'
+import { compressAvatar } from './listingPhotos'
 
 export const MARKET_AVAILABILITY = 'Disponible actualmente solo en México (MXN)'
 export const FREE_ACTIVE_LISTING_LIMIT = 15
@@ -305,6 +307,7 @@ export async function getSellerStatsSummary(): Promise<Record<string, unknown>> 
 export type MyProfile = {
   displayName: string | null
   avatarUrl: string | null
+  personalAvatarUrl: string | null
   isVerifiedSeller: boolean
   storeSlug: string | null
 }
@@ -317,12 +320,47 @@ export async function getMyProfile(userId: string): Promise<MyProfile> {
     .maybeSingle()
   if (error) throw new Error(error.message)
   const row = (data ?? {}) as Record<string, unknown>
+  const personalAvatarUrl = trustedHttps(row.avatar_url)
   return {
     displayName: asText(row.display_name),
-    avatarUrl: trustedHttps(row.store_logo_url) ?? trustedHttps(row.avatar_url),
+    avatarUrl: trustedHttps(row.store_logo_url) ?? personalAvatarUrl,
+    personalAvatarUrl,
     isVerifiedSeller: row.is_verified_seller === true,
     storeSlug: asText(row.store_slug),
   }
+}
+
+export async function saveDisplayName(userId: string, name: string | null): Promise<void> {
+  const { error } = await supabase.from('profiles').update({ display_name: name }).eq('id', userId)
+  if (error) throw new Error(error.message)
+}
+
+export async function saveAvatarUrl(userId: string, url: string | null): Promise<void> {
+  const { error } = await supabase.from('profiles').update({ avatar_url: url }).eq('id', userId)
+  if (error) throw new Error(error.message)
+}
+
+export async function getStoreWhatsapp(userId: string): Promise<string> {
+  const { data, error } = await supabase.from('seller_applications').select('contact_whatsapp').eq('user_id', userId).maybeSingle()
+  if (error) throw new Error(error.message)
+  return asText((data as Record<string, unknown> | null)?.contact_whatsapp) ?? ''
+}
+
+export async function saveStoreWhatsapp(userId: string, whatsapp: string): Promise<void> {
+  const { error } = await supabase.from('seller_applications').update({ contact_whatsapp: whatsapp.trim() }).eq('user_id', userId)
+  if (error) throw new Error(error.message)
+}
+
+export async function uploadAvatar(userId: string, uri: string): Promise<string> {
+  const webp = await compressAvatar(uri)
+  const path = `${userId}/${Crypto.randomUUID()}.webp`
+  const bucket = supabase.storage.from('avatars')
+  const response = await fetch(webp)
+  const { error } = await bucket.upload(path, await response.arrayBuffer(), { contentType: 'image/webp', cacheControl: '31536000', upsert: false })
+  if (error) throw new Error('No pude subir la foto. Intenta otra vez.')
+  const url = bucket.getPublicUrl(path).data.publicUrl
+  await saveAvatarUrl(userId, url)
+  return url
 }
 
 export async function isAdminAccount(): Promise<boolean> {

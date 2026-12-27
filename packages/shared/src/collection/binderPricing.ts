@@ -146,6 +146,18 @@ export function progressLabel(copies: number, cards: number): string {
  * Pie de la gráfica: el denominador coincide con Progreso (`cartas` únicas).
  * Si hay más filas que cartas, se aclara que son registros o variantes distintas.
  */
+export function portfolioChartBase(compared: number, records: number): string | undefined {
+  if (compared >= records) return undefined
+  return `Base comparable: ${compared} de ${records} registros`
+}
+
+export function paidCardsNote(lines: Pick<PricedBinderLine, 'cardId' | 'pricePaid'>[]): string | undefined {
+  const unique = new Set(lines.map((line) => line.cardId)).size
+  const withCost = new Set(lines.filter((line) => positivePrice(line.pricePaid) != null).map((line) => line.cardId)).size
+  if (withCost === 0 || withCost >= unique) return undefined
+  return withCost === 1 ? 'En 1 carta con costo' : `En ${withCost} cartas con costo`
+}
+
 export function portfolioChartNote(compared: number, records: number, uniqueCards: number): string | undefined {
   if (compared >= records) return undefined
   const scope =

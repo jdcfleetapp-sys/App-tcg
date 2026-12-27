@@ -25,10 +25,11 @@ type Props = {
   money: (mxn: number | null | undefined) => string
   emptyNote: string
   note?: string
+  subtitle?: string
 }
 
 /** Historial con los rangos 1M 3M 6M 1A. La variación sale de los mismos puntos que se dibujan. */
-export function PriceChart({ title, points, status, range, onRange, currency, fx, money, emptyNote, note }: Props) {
+export function PriceChart({ title, points, status, range, onRange, currency, fx, money, emptyNote, note, subtitle }: Props) {
   const { colors } = useTheme()
   const enough = uniqueHistoryDays(points) >= 2
   const change = status === 'ready' && enough ? priceChange(points) : null
@@ -38,6 +39,7 @@ export function PriceChart({ title, points, status, range, onRange, currency, fx
       <View style={styles.head}>
         <View style={styles.headText}>
           <Text style={[type.label, styles.caps, { color: colors.textPrimary }]}>{title}</Text>
+          {subtitle ? <Text style={[type.caption, { color: colors.textSecondary }]}>{subtitle}</Text> : null}
           {change ? (
             <Text style={[type.label, numeric, { color: change.deltaMxn > 0 ? colors.statusUp : change.deltaMxn < 0 ? colors.statusDown : colors.textSecondary }]}>
               {`${withSign(change.deltaMxn, (mxn) => money(mxn))} · ${formatPercent(change.deltaPct)}`}

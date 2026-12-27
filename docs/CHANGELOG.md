@@ -2,6 +2,16 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-27 — Mi tienda completa, perfil editable, selectores de Ajustes, tiendas vacías y fixes de Explorar
+
+- **Bloque:** App móvil, web y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Mercado:** el directorio de tiendas oculta las que tienen 0 publicaciones activas. Una tienda abierta sin catálogo muestra «Esta tienda no tiene publicaciones activas por ahora.» En Cartas, la lista vacía sin filtros dice «Todavía no hay cartas publicadas.» En Sellado móvil, la carga usa tarjetas skeleton.
+  - **Mi tienda:** Nueva publicación en móvil cubre Carta y Sellado, catálogo, idioma, condición, variante o gradeo, precio, stock, WhatsApp de la tienda, enlace y foto de cámara o galería en `listing-photos`. La validación queda en un solo aviso dentro del formulario.
+  - **Perfil:** la tarjeta de Resumen abre Mi perfil para nombre y foto. En Ajustes, Moneda y País son filas con selector; Términos y Privacidad llevan separador y chevron.
+  - **Explorar, Carpetas y Escanear:** el idioma EN usa arte y nombre de expansión en inglés, con respaldo solo si no hay scan. La gráfica de la carpeta aclara la base comparable y las cartas con costo. El detalle de escaneo ya no muestra el recuadro técnico, un doble spinner ni el flash de Sin precio / Normal. Las cartas originales quedan entre las alternativas antes que las reimpresiones.
+- **Archivos:** `packages/shared/src/market/storeFilters.ts`, `packages/shared/src/catalog/featured.ts`, `packages/shared/src/catalog/sets.ts`, `packages/shared/src/collection/binderPricing.ts`, `packages/shared/src/scanner/matchScan.ts`, `src/features/market/storeFilters.ts`, `src/features/market/storeFilters.test.ts`, `src/features/market/StoresPanel.tsx`, `src/features/market/MarketPanel.tsx`, `apps/mobile/src/app/(tabs)/mercado.tsx`, `apps/mobile/src/app/(tabs)/perfil.tsx`, `apps/mobile/src/app/(tabs)/index.tsx`, `apps/mobile/src/app/(tabs)/escanear.tsx`, `apps/mobile/src/app/mi-perfil.tsx`, `apps/mobile/src/app/_layout.tsx`, `apps/mobile/src/app/carpetas/[id].tsx`, `apps/mobile/src/market/NewListingForm.tsx`, `apps/mobile/src/market/listingDraft.ts`, `apps/mobile/src/market/listingPhotos.ts`, `apps/mobile/src/market/api.ts`, `apps/mobile/src/account/profileAccount.ts`, `apps/mobile/src/account/displayName.ts`, `apps/mobile/src/prefs/settingsRows.ts`, `apps/mobile/src/components/kit.tsx`, `apps/mobile/src/components/PriceChart.tsx`, `apps/mobile/src/scanner/ScanDetail.tsx`, `apps/mobile/src/scanner/postSave.ts`, pruebas de tiendas, selectores, portafolio y nota de foto, `docs/CHANGELOG.md`.
+
 ## 2026-12-27 — Sign in with Apple, logos oficiales, eliminar cuenta y fixes de búsqueda, idioma y ficha
 
 - **Bloque:** App móvil, web y docs. Stripe Live, webhooks/funciones de billing, `scan-card`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. La Edge Function `delete-account` ya existía y no se reescribe.

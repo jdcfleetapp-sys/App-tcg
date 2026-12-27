@@ -29,7 +29,7 @@ describe('después de guardar el lote', () => {
   it('avisa en TU FOTO solo cuando no hubo recuadro', () => {
     assert.equal(photoNote({ photoCropped: true }), null)
     assert.equal(photoNote({}), null)
-    assert.match(photoNote({ photoCropped: false }) ?? '', /Foto completa/)
-    assert.match(photoNote({ photoCropped: false, fromPage: true }) ?? '', /página completa/)
+    assert.equal(photoNote({ photoCropped: false }), 'Foto completa')
+    assert.equal(photoNote({ photoCropped: false, fromPage: true }), 'Foto de la página completa')
   })
 })

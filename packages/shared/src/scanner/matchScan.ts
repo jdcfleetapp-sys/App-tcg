@@ -342,8 +342,8 @@ export function finishMatch(
   const ordered = dedupeHits([
     ...(selected ? [selected] : []),
     ...otherHalf,
-    ...anniversary,
     ...originals,
+    ...anniversary,
     ...pool,
   ]).slice(0, 12)
   return { selected, confidence, candidates: placeFirst(selected, ordered) }

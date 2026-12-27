@@ -64,6 +64,11 @@ export function clearProfileAccount() {
   for (const listener of listeners) listener()
 }
 
+export function patchProfileAccount(profile: MyProfile) {
+  commit({ profile })
+  if (state.userId) void persist(state.userId)
+}
+
 export function hydrateProfileAccount(userId: string, snapshot: { admin: boolean; pro: boolean; profile: MyProfile | null } | null, store: StoreSnapshot | null) {
   commit({
     userId,

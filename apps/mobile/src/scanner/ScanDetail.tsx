@@ -33,7 +33,7 @@ export function ScanDetail({ item, fx, onClose }: { item: ScanItem | null; fx: F
       <SafeAreaView edges={['top', 'left', 'right']} style={[styles.sheet, { backgroundColor: colors.bgBase }]}>
         {item && searching ? (
           <ScanSearch
-            initialQuery={item.read?.name || selectedHit(item)?.name || ''}
+            initialQuery={scanSearchQuery(item)}
             language={item.language}
             onBack={() => setSearching(false)}
             onPick={(hit) => {
@@ -57,6 +57,7 @@ function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; 
   const number = printedNumber(item.read, hit)
   const quote = itemQuote(item, fx)
   const market = quote?.intercambio ?? item.priceMxn
+  const pricePending = item.priceMxn == null && item.variants.length === 1 && item.variants[0]?.id === 'normal' && item.variants[0]?.priceMxn == null
   const muted = { color: colors.textSecondary }
   const note = photoNote(item)
   return (
@@ -103,19 +104,21 @@ function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; 
         {item.selectedId ? (
           <>
             <View style={[styles.prices, { borderColor: colors.borderSubtle }]}>
-              <Level label={PRICE_LEVEL_LABEL.mercado} value={market} />
-              <Level label={PRICE_LEVEL_LABEL.trato} value={quote?.efectivo ?? null} />
+              <Level label={PRICE_LEVEL_LABEL.mercado} value={market} pending={pricePending} />
+              <Level label={PRICE_LEVEL_LABEL.trato} value={quote?.efectivo ?? null} pending={pricePending} />
             </View>
             <Choice label="Idioma">
               {LANGUAGES.map((language) => (
                 <Chip key={language} label={language} active={item.language === language} onPress={() => void changeItem(item.id, { language })} />
               ))}
             </Choice>
-            <Choice label="Variante">
-              {item.variants.map((variant) => (
-                <Chip key={variant.id} label={variant.label} active={item.variant === variant.id} onPress={() => void changeItem(item.id, { variant: variant.id })} />
-              ))}
-            </Choice>
+            {pricePending ? null : (
+              <Choice label="Variante">
+                {item.variants.map((variant) => (
+                  <Chip key={variant.id} label={variant.label} active={item.variant === variant.id} onPress={() => void changeItem(item.id, { variant: variant.id })} />
+                ))}
+              </Choice>
+            )}
             <Choice label="Condición">
               {CONDITIONS.map((condition) => (
                 <Chip key={condition} label={condition} active={item.condition === condition} onPress={() => void changeItem(item.id, { condition })} />
@@ -145,12 +148,21 @@ function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; 
   )
 }
 
-function Level({ label, value }: { label: string; value: number | null }) {
+function scanSearchQuery(item: ScanItem): string {
+  const name = item.read?.name || selectedHit(item)?.name || ''
+  const number = item.read?.number
+  const total = item.read?.totalInSet
+  if (name && number && total) return `${name} ${number}/${total}`
+  if (name && number) return `${name} ${number}`
+  return name
+}
+
+function Level({ label, value, pending = false }: { label: string; value: number | null; pending?: boolean }) {
   const { colors } = useTheme()
   return (
     <View style={styles.level}>
       <Text style={[type.caption, { color: colors.textSecondary }]}>{label}</Text>
-      <Text style={[type.title, numeric, { color: colors.textPrimary }]}>{value == null ? 'Sin precio' : formatMxn(value)}</Text>
+      <Text style={[type.title, numeric, { color: colors.textPrimary }]}>{pending ? '…' : value == null ? 'Sin precio' : formatMxn(value)}</Text>
     </View>
   )
 }

@@ -1,16 +1,12 @@
 import { COUNTRY_OPTIONS } from '@kardexia/shared/account/country'
-import { CONDITIONS } from '@kardexia/shared/catalog/conditions'
-import { findPrintedCards } from '@kardexia/shared/catalog/catalogSearch'
-import { getBilingualSets, type CardHit } from '@kardexia/shared/catalog/tcgdex'
 import { DISPLAY_CURRENCIES, formatMarketPrice } from '@kardexia/shared/pricing/currency'
 import { friendlyAuthError } from '@kardexia/shared'
-import type { CardCondition, CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Image } from 'expo-image'
 import * as Application from 'expo-application'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useProfileAccount, refreshProfileAccount, refreshStoreAccount, type ProfileAccount } from '../../account/profileAccount'
 import { useProPaywall } from '../../account/proPaywall'
@@ -19,16 +15,17 @@ import { useAuth } from '../../auth/AuthProvider'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { DeleteAccount } from '../../components/DeleteAccount'
 import { Body, Button, Card, Field, Notice, Title } from '../../components/ui'
-import { createListing, renewListing, setListingPaused, updateListingPrice } from '../../market/api'
-import { LISTING_FORM_HINT, listingFormIssue, parseListingPrice } from '../../market/listingDraft'
+import { renewListing, setListingPaused, updateListingPrice } from '../../market/api'
+import { parseListingPrice } from '../../market/listingDraft'
+import { NewListingForm } from '../../market/NewListingForm'
 import { setCardLang, setCountry, setCurrency, useCountry, usePreferences } from '../../prefs/preferences'
+import { countryLabel } from '../../prefs/settingsRows'
 import { setThemePreference, themePreference, type ThemePreference } from '../../theme/themePreference'
 import { supabase, supabaseConfigError } from '../../lib/supabase'
 import { Segmented } from '../../scanner/parts'
-import { numeric, radius, space, type } from '../../theme/tokens'
+import { fonts, numeric, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
 import type { MarketListing } from '@kardexia/shared'
-import * as Crypto from 'expo-crypto'
 
 type Section = 'resumen' | 'tienda' | 'ajustes' | 'pro'
 
@@ -92,24 +89,27 @@ function Summary({ email, account }: { email: string; account: ProfileAccount })
 
   return (
     <>
-      <Card>
-        <View style={styles.account}>
-          {profile?.avatarUrl ? <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} cachePolicy="memory-disk" transition={120} /> : (
-            <View style={[styles.avatar, styles.initial, { backgroundColor: colors.bgSubtle }]}>
-              <Text style={[type.title, { color: colors.textPrimary }]}>{initial}</Text>
-            </View>
-          )}
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={[type.label, { color: colors.textPrimary }]}>{named ? displayName : email}</Text>
-            {named ? <Body muted>{email}</Body> : null}
-            {badge ? (
-              <View style={[styles.planBadge, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}>
-                <Text style={[type.caption, { color: colors.accentText }]}>{badge}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Mi perfil" onPress={() => router.push('/mi-perfil')}>
+        <Card>
+          <View style={styles.account}>
+            {profile?.avatarUrl ? <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} cachePolicy="memory-disk" transition={120} /> : (
+              <View style={[styles.avatar, styles.initial, { backgroundColor: colors.bgSubtle }]}>
+                <Text style={[type.title, { color: colors.textPrimary }]}>{initial}</Text>
               </View>
-            ) : null}
+            )}
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={[type.label, { color: colors.textPrimary }]}>{named ? displayName : email}</Text>
+              {named ? <Body muted>{email}</Body> : null}
+              {badge ? (
+                <View style={[styles.planBadge, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}>
+                  <Text style={[type.caption, { color: colors.accentText }]}>{badge}</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={[type.title, { color: colors.textSecondary }]}>›</Text>
           </View>
-        </View>
-      </Card>
+        </Card>
+      </Pressable>
       <Card>
         <AccessRow icon="swap-horizontal-outline" title="Cambios" subtitle="Arma un trato y compara Mercado y efectivo" onPress={() => router.push('/cambios')} />
         <View style={[styles.sep, { backgroundColor: colors.borderSubtle }]} />
@@ -158,99 +158,11 @@ function MyStore({ userId, account }: { userId: string; account: ProfileAccount 
   const totals = account.totals
   const canPublish = account.canPublish
   const ready = account.storeReady
-  const [error, setError] = useState<string | null>(null)
-  const [ok, setOk] = useState<string | null>(null)
-  const [title, setTitle] = useState('')
   const [price, setPrice] = useState('')
-  const [language, setLanguage] = useState<CardLanguage>('ES-LATAM')
-  const [condition, setCondition] = useState<CardCondition>('NM')
   const [editing, setEditing] = useState<MarketListing | null>(null)
-  const [hits, setHits] = useState<CardHit[]>([])
-  const [picked, setPicked] = useState<CardHit | null>(null)
-  const [saving, setSaving] = useState(false)
-  const issue = listingFormIssue(title, price)
-  const formError = error ?? account.storeError
-
-  useEffect(() => {
-    const term = title.trim()
-    if (term.length < 2) return
-    let live = true
-    void getBilingualSets()
-      .then((sets) => findPrintedCards(term, sets, language))
-      .then((rows) => {
-        if (live) setHits(rows.slice(0, 6))
-      })
-      .catch(() => {
-        if (live) setHits([])
-      })
-    return () => {
-      live = false
-    }
-  }, [title, language])
 
   async function reload() {
     await refreshStoreAccount(userId)
-  }
-
-  async function saveNew() {
-    setOk(null)
-    const problem = listingFormIssue(title, price)
-    if (problem) {
-      setError(problem)
-      return
-    }
-    if (!picked) {
-      setError('Elige la carta del catálogo para publicar.')
-      return
-    }
-    const priceMxn = parseListingPrice(price)
-    if (priceMxn == null) {
-      setError(LISTING_FORM_HINT)
-      return
-    }
-    setSaving(true)
-    setError(null)
-    try {
-      await createListing({
-        id: Crypto.randomUUID(),
-        userId,
-        category: 'card',
-        title: title.trim(),
-        cardId: picked.id,
-        setName: picked.setName,
-        localId: picked.localId,
-        officialImageUrl: picked.imageUrl,
-        binderCardId: null,
-        language,
-        condition,
-        variant: 'normal',
-        isGraded: false,
-        gradingCompany: null,
-        grade: null,
-        sealedType: null,
-        packCount: null,
-        description: null,
-        priceMxn,
-        stock: 1,
-        purchaseUrl: null,
-        photos: [],
-        state: null,
-        city: null,
-        deliveryPersonal: true,
-        deliveryShipping: true,
-        deliveryPickup: false,
-      })
-      setTitle('')
-      setPrice('')
-      setPicked(null)
-      setHits([])
-      setOk('Publicación creada.')
-      await reload()
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No pude crear la publicación.')
-    } finally {
-      setSaving(false)
-    }
   }
 
   const active = listings.filter((listing) => listing.status === 'active')
@@ -270,44 +182,9 @@ function MyStore({ userId, account }: { userId: string; account: ProfileAccount 
           [0, 1, 2, 3].map((item) => <View key={item} style={[styles.stat, styles.statSkeleton, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]} />)
         )}
       </View>
-      {formError ? <Notice tone="error">{formError}</Notice> : null}
-      {ok ? <Notice tone="ok">{ok}</Notice> : null}
+      {account.storeError ? <Notice tone="error">{account.storeError}</Notice> : null}
       {ready && !canPublish ? <Notice tone="info">Publicar requiere una cuenta de vendedor verificado.</Notice> : null}
-      {ready && canPublish ? (
-        <Card>
-          <Field
-            label="Nueva publicación"
-            value={title}
-            onChangeText={(value) => {
-              setTitle(value)
-              setPicked(null)
-              setError(null)
-            }}
-            placeholder="Nombre de la carta"
-          />
-          {picked ? <Body muted>{`${picked.name} · ${picked.numberLabel} · ${picked.setName}`}</Body> : null}
-          {title.trim().length >= 2 && hits.length > 0 && !picked
-            ? hits.map((hit) => (
-                <Pressable key={hit.id} accessibilityRole="button" onPress={() => setPicked(hit)} style={styles.hit}>
-                  <Body>{`${hit.name} · ${hit.numberLabel}`}</Body>
-                  <Body muted>{hit.setName}</Body>
-                </Pressable>
-              ))
-            : null}
-          <Field label="Precio (MXN)" value={price} onChangeText={setPrice} keyboardType="numeric" />
-          <Body muted>Idioma</Body>
-          <ChoiceRow options={[['ES-LATAM', 'ES-LATAM'], ['EN', 'EN'], ['JP', 'JP']]} value={language} onChange={(value) => setLanguage(value as CardLanguage)} />
-          <Body muted>Condición</Body>
-          <ChoiceRow options={CONDITIONS.map((item) => [item, item])} value={condition} onChange={(value) => setCondition(value as CardCondition)} />
-          <View style={{ opacity: issue ? 0.45 : 1 }}>
-            <Button label="Crear publicación" busy={saving} onPress={() => void saveNew()} />
-          </View>
-          {issue ? <Notice tone="info">{issue}</Notice> : null}
-          <Pressable onPress={() => void Linking.openURL('https://kardexia.app')}>
-            <Body muted>Fotos, WhatsApp y el resto de la ficha se editan en la web.</Body>
-          </Pressable>
-        </Card>
-      ) : null}
+      {ready && canPublish ? <NewListingForm userId={userId} onCreated={reload} /> : null}
       {ready && listings.length === 0 ? <Body muted>Todavía no tienes publicaciones.</Body> : null}
       {ready && active.length > 0 ? <Body>Publicaciones activas</Body> : null}
       {active.map((listing) => (
@@ -357,11 +234,13 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 function Settings() {
   const router = useRouter()
+  const { colors } = useTheme()
   const prefs = usePreferences()
   const country = useCountry()
   const [theme, setTheme] = useState<ThemePreference>(themePreference())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [picker, setPicker] = useState<'currency' | 'country' | null>(null)
 
   async function signOut() {
     setBusy(true)
@@ -373,8 +252,8 @@ function Settings() {
   return (
     <>
       <Card>
-        <Body>Tema</Body>
-        <ChoiceRow
+        <CompactChoice
+          label="Tema"
           options={[
             ['system', 'Sistema'],
             ['light', 'Claro'],
@@ -387,8 +266,8 @@ function Settings() {
             setThemePreference(next)
           }}
         />
-        <Body>Idioma de la carta</Body>
-        <ChoiceRow
+        <CompactChoice
+          label="Idioma de la carta"
           options={[
             ['ES-LATAM', 'ES-LATAM'],
             ['EN', 'EN'],
@@ -396,19 +275,40 @@ function Settings() {
           value={prefs.cardLang}
           onChange={(value) => setCardLang(value as 'ES-LATAM' | 'EN')}
         />
-        <Body>Moneda</Body>
-        <ChoiceRow options={DISPLAY_CURRENCIES.map((code) => [code, code])} value={prefs.currency} onChange={(value) => setCurrency(value as typeof prefs.currency)} />
-        <Body>País</Body>
-        <ChoiceRow options={COUNTRY_OPTIONS.map((item) => [item.code, item.label])} value={country} onChange={setCountry} />
+        <SelectorRow label="Moneda" value={prefs.currency} onPress={() => setPicker('currency')} />
+        <SelectorRow label="País" value={countryLabel(country)} onPress={() => setPicker('country')} />
       </Card>
       <Card>
-        <Pressable onPress={() => void Linking.openURL('https://kardexia.app/terminos')}><Body>Términos</Body></Pressable>
-        <Pressable onPress={() => void Linking.openURL('https://kardexia.app/privacidad')}><Body>Privacidad</Body></Pressable>
+        <LinkRow label="Términos" onPress={() => void Linking.openURL('https://kardexia.app/terminos')} />
+        <View style={[styles.sep, { backgroundColor: colors.borderSubtle }]} />
+        <LinkRow label="Privacidad" onPress={() => void Linking.openURL('https://kardexia.app/privacidad')} />
         <Body muted>{`Versión ${Application.nativeApplicationVersion ?? '0.1.0'}`}</Body>
         {error ? <Notice tone="error">{error}</Notice> : null}
         <Button label="Cerrar sesión" variant="ghost" busy={busy} onPress={() => void signOut()} />
       </Card>
       <DeleteAccount onDeleted={() => router.replace('/acceso')} />
+      <OptionSheet
+        visible={picker === 'currency'}
+        title="Moneda"
+        options={DISPLAY_CURRENCIES.map((code) => [code, code])}
+        value={prefs.currency}
+        onPick={(value) => {
+          setCurrency(value as typeof prefs.currency)
+          setPicker(null)
+        }}
+        onClose={() => setPicker(null)}
+      />
+      <OptionSheet
+        visible={picker === 'country'}
+        title="País"
+        options={COUNTRY_OPTIONS.map((item) => [item.code, item.label])}
+        value={country}
+        onPick={(value) => {
+          setCountry(value)
+          setPicker(null)
+        }}
+        onClose={() => setPicker(null)}
+      />
     </>
   )
 }
@@ -450,16 +350,95 @@ function ProSection({ account }: { account: ProfileAccount }) {
   )
 }
 
-function ChoiceRow({ options, value, onChange }: { options: (readonly [string, string])[] | [string, string][]; value: string; onChange: (value: string) => void }) {
+function CompactChoice({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: [string, string][]
+  value: string
+  onChange: (value: string) => void
+}) {
   const { colors } = useTheme()
   return (
-    <View style={styles.tabs}>
-      {options.map(([id, label]) => (
-        <Pressable key={id} onPress={() => onChange(id)} style={[styles.tab, { backgroundColor: id === value ? colors.accentBg : colors.bgSubtle }]}>
-          <Text style={[type.caption, { color: id === value ? colors.accentFg : colors.textPrimary }]}>{label}</Text>
-        </Pressable>
-      ))}
+    <View style={styles.compactRow}>
+      <Text style={[type.label, styles.compactLabel, { color: colors.textPrimary }]} numberOfLines={1}>
+        {label}
+      </Text>
+      <View style={styles.compactChoices}>
+        {options.map(([id, name]) => {
+          const active = id === value
+          return (
+            <Pressable key={id} onPress={() => onChange(id)} style={[styles.compactTab, { backgroundColor: active ? colors.accentBg : colors.bgSubtle }]}>
+              <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary }]} numberOfLines={1}>
+                {name}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </View>
     </View>
+  )
+}
+
+function SelectorRow({ label, value, onPress }: { label: string; value: string; onPress: () => void }) {
+  const { colors } = useTheme()
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} onPress={onPress} style={styles.selector}>
+      <Text style={[type.label, { color: colors.textPrimary }]}>{label}</Text>
+      <View style={styles.selectorValue}>
+        <Text style={[type.body, { color: colors.textSecondary }]}>{value}</Text>
+        <Text style={[type.title, { color: colors.textSecondary }]}>›</Text>
+      </View>
+    </Pressable>
+  )
+}
+
+function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
+  const { colors } = useTheme()
+  return (
+    <Pressable accessibilityRole="link" onPress={onPress} style={styles.selector}>
+      <Text style={[type.label, { color: colors.textPrimary }]}>{label}</Text>
+      <Text style={[type.title, { color: colors.textSecondary }]}>›</Text>
+    </Pressable>
+  )
+}
+
+function OptionSheet({
+  visible,
+  title,
+  options,
+  value,
+  onPick,
+  onClose,
+}: {
+  visible: boolean
+  title: string
+  options: [string, string][]
+  value: string
+  onPick: (value: string) => void
+  onClose: () => void
+}) {
+  const { colors } = useTheme()
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable accessibilityLabel="Cerrar" style={styles.sheetBackdrop} onPress={onClose}>
+        <Pressable style={[styles.sheet, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]} onPress={() => undefined}>
+          <Text style={[type.label, { color: colors.textSecondary }]}>{title}</Text>
+          {options.map(([id, name]) => {
+            const active = id === value
+            return (
+              <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => onPick(id)} style={styles.sheetItem}>
+                <Text style={[type.body, { color: colors.textPrimary, fontFamily: active ? fonts.bold : fonts.body }]}>{name}</Text>
+                {active ? <Ionicons name="checkmark" size={18} color={colors.accentText} /> : null}
+              </Pressable>
+            )
+          })}
+        </Pressable>
+      </Pressable>
+    </Modal>
   )
 }
 
@@ -468,8 +447,15 @@ const styles = StyleSheet.create({
   header: { flexGrow: 0, gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
   bodyScroll: { flex: 1 },
   body: { flexGrow: 1, gap: space.lg, justifyContent: 'flex-start', padding: space.lg, paddingBottom: space.xxl },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  tab: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm },
+  compactRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm, minHeight: 44 },
+  compactLabel: { flexShrink: 0 },
+  compactChoices: { flex: 1, flexDirection: 'row', flexWrap: 'nowrap', gap: 6, justifyContent: 'flex-end' },
+  compactTab: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 },
+  selector: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 },
+  selectorValue: { alignItems: 'center', flexDirection: 'row', gap: 6 },
+  sheetBackdrop: { backgroundColor: 'rgba(0,0,0,0.45)', flex: 1, justifyContent: 'flex-end' },
+  sheet: { borderTopLeftRadius: radius.container, borderTopRightRadius: radius.container, borderWidth: 1, gap: space.sm, padding: space.lg, paddingBottom: space.xxl },
+  sheetItem: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 },
   segmentScroll: { flexGrow: 0 },
   segmentWrap: { flexGrow: 0 },
   segmentInner: { minWidth: '100%' },

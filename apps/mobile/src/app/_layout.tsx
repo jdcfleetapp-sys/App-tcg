@@ -71,6 +71,7 @@ function RootStack() {
         <Stack.Screen name="carpetas/[id]" />
         <Stack.Screen name="cambios" />
         <Stack.Screen name="watchlist" />
+        <Stack.Screen name="mi-perfil" />
         <Stack.Screen name="auth-callback" />
         <Stack.Screen name="restablecer-contrasena" />
         {/* Con sesión abierta, la pantalla de acceso regresa a las pestañas. */}

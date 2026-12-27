@@ -90,7 +90,7 @@ export function StoresPanel({ revision }: { revision: number }) {
       {error ? <p className="mt-3 text-sm text-alert">{error}</p> : null}
       {rows == null ? <p className="py-4 text-sm text-muted">Cargando tiendas…</p> : null}
       {rows && visible.length === 0 && !error ? (
-        <p className="py-4 text-sm text-muted">{rows.length === 0 ? 'Todavía no hay tiendas publicadas.' : 'No hay tiendas con esos filtros.'}</p>
+        <p className="py-4 text-sm text-muted">{rows.every((store) => store.listings === 0) ? 'Todavía no hay tiendas publicadas.' : 'No hay tiendas con esos filtros.'}</p>
       ) : null}
       <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {visible.map((store) => (

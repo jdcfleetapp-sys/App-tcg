@@ -2,7 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { binderSharePath, visibilityNote } from '@kardexia/shared/collection/binderShare'
 import {
   gradedNotice,
+  paidCardsNote,
   paidPerformance,
+  portfolioChartBase,
   portfolioChartNote,
   progressLabel,
   sortBinderLines,
@@ -249,7 +251,13 @@ export default function FolderScreen() {
             <Kpi
               label="Ganancia vs Costo"
               value={!valuesReady ? '…' : performance.gainMxn == null ? '—' : withSign(performance.gainMxn, money)}
-              detail={!valuesReady ? null : performance.gainPct == null ? 'Registra lo que pagaste' : `${performance.gainPct > 0 ? '+' : ''}${performance.gainPct}%`}
+              detail={
+                !valuesReady
+                  ? null
+                  : performance.gainPct == null
+                    ? 'Registra lo que pagaste'
+                    : [ `${performance.gainPct > 0 ? '+' : ''}${performance.gainPct}%`, paidCardsNote(quotes.lines) ].filter(Boolean).join(' · ')
+              }
               tone={performance.gainMxn ?? undefined}
             />
           </View>
@@ -263,6 +271,7 @@ export default function FolderScreen() {
             fx={quotes.fx}
             money={money}
             emptyNote="Aún no hay historial suficiente"
+            subtitle={view.points.length >= 2 ? portfolioChartBase(view.compared, records) : undefined}
             note={view.points.length >= 2 ? portfolioChartNote(view.compared, records, unique) : undefined}
           />
           <View style={[styles.topCard, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>

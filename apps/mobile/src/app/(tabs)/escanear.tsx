@@ -112,6 +112,7 @@ function Scanner() {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, allowsEditing: false })
       const asset = result.canceled ? null : result.assets[0]
+      setPicking(false)
       if (asset?.uri) read(asset.uri)
     } catch {
       setNotice('No pude abrir Galería. Revisa el permiso de fotos en Ajustes.')

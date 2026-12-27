@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { paidPerformance, portfolioChartNote, sortBinderLines, sumBinderLines, topBinderLines, type PricedBinderLine } from '../../../../packages/shared/src/collection/binderPricing.ts'
+import { paidCardsNote, paidPerformance, portfolioChartBase, portfolioChartNote, sortBinderLines, sumBinderLines, topBinderLines, type PricedBinderLine } from '../../../../packages/shared/src/collection/binderPricing.ts'
 import { previewFromLines } from '../../../../packages/shared/src/collection/folderPreviews.ts'
 import { FX_FALLBACK, formatPortfolioAmount } from '../../../../packages/shared/src/pricing/currency.ts'
 import { mexicoDay } from '../../../../packages/shared/src/pricing/mexicoDay.ts'
@@ -159,5 +159,8 @@ describe('total de la lista y del detalle', () => {
     assert.equal(portfolioChartNote(22, 22, 22), undefined)
     assert.match(portfolioChartNote(20, 23, 22) ?? '', /23 registros \(22 cartas\)/)
     assert.match(portfolioChartNote(20, 22, 22) ?? '', /20 de 22 cartas/)
+    assert.equal(portfolioChartBase(20, 23), 'Base comparable: 20 de 23 registros')
+    assert.equal(portfolioChartBase(22, 22), undefined)
+    assert.equal(paidCardsNote([line({ cardId: 'a', pricePaid: 10 }), line({ cardId: 'b', pricePaid: null })]), 'En 1 carta con costo')
   })
 })
