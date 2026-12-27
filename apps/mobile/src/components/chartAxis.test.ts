@@ -14,8 +14,9 @@ describe('eje Y de las gráficas', () => {
     assert.deepEqual(formatAxisLabels([3_420_000], 'COP'), ['CO$ 3.4M'])
   })
 
-  it('con valores a menos de una unidad, conserva los centavos para no repetir etiquetas', () => {
-    assert.deepEqual(formatAxisLabels([0.5, 0.4, 0.3], 'USD'), ['US$ 0.5', 'US$ 0.4', 'US$ 0.3'])
+  it('bajo 20 lleva dos decimales y una etiqueta repetida queda vacía', () => {
+    assert.deepEqual(formatAxisLabels([0.5, 0.4, 0.3], 'USD'), ['US$ 0.50', 'US$ 0.40', 'US$ 0.30'])
+    assert.deepEqual(formatAxisLabels([41.2, 41.1, 40.4], 'MXN'), ['MX$ 41', '', 'MX$ 40'])
   })
 
   it('el margen izquierdo crece con la etiqueta más larga y no la recorta', () => {

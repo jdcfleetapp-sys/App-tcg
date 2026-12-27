@@ -145,7 +145,7 @@ export function Panel({ title, action, children, style }: { title: string; actio
 }
 
 /** Fila de opciones en píldora. */
-export function Choices<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T | null; onChange: (value: T) => void; label?: string }) {
+export function Choices<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string; dimmed?: boolean }[]; value: T | null; onChange: (value: T) => void; label?: string }) {
   const { colors } = useTheme()
   return (
     <View style={styles.choiceBlock}>
@@ -160,7 +160,7 @@ export function Choices<T extends string>({ options, value, onChange, label }: {
               accessibilityState={{ checked: active }}
               onPress={() => onChange(option.value)}
               hitSlop={4}
-              style={[styles.choice, { borderColor: active ? colors.accentBg : colors.borderSubtle, backgroundColor: active ? colors.accentBg : colors.bgSubtle }]}
+              style={[styles.choice, { borderColor: active ? colors.accentBg : colors.borderSubtle, backgroundColor: active ? colors.accentBg : colors.bgSubtle, opacity: option.dimmed && !active ? 0.5 : 1 }]}
             >
               <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary, fontFamily: active ? fonts.bold : fonts.medium }]}>{option.label}</Text>
             </Pressable>

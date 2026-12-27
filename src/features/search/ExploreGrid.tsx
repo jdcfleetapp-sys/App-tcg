@@ -13,13 +13,14 @@ import { isJapaneseCardId } from '../../lib/cardLanguage'
 import { exploreLanguageBadge } from '@kardexia/shared/catalog/exploreLanguage'
 import type { PriceDelta } from '../../services/priceHistory'
 import { variantLabel } from '../../services/cardVariants'
-import { cardImageFromTcgcsv, hasSpanishCard, loadSetCardImages, setIdFromCard } from '../../services/sets'
+import { hasSpanishCard } from '../../services/sets'
 import { resolveCardImageCandidates } from '../../lib/cardImages'
 import { collectorLabel } from '../../lib/collectorNumber'
 import { QuantityStepper } from '../binders/BinderBody'
 import { CardImage } from './CardImage'
 import type { CardPreview } from './cardPreview'
 import { PriceDeltaPill } from './PriceDeltaPill'
+import { useMarketImages } from './useMarketImages'
 
 const PAGE_SIZE = 24
 
@@ -60,9 +61,7 @@ export function ExploreGrid({
   onShown?: (ids: string) => void
 }) {
   const [visible, setVisible] = useState(PAGE_SIZE)
-  const [marketImages, setMarketImages] = useState<Map<string, string>>(new Map())
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set())
-  const [settledIds, setSettledIds] = useState<Set<string>>(new Set())
   const [spanishById, setSpanishById] = useState<Map<string, boolean>>(new Map())
   const sentinel = useRef<HTMLDivElement>(null)
   const previousIds = useRef<string[]>([])
@@ -82,6 +81,8 @@ export function ExploreGrid({
   shownRef.current = shown
   const shownKey = shown.map((card) => card.id).join(',')
   const more = visible < uniqueCards.length
+  // Solo busca fotos de respaldo para las cartas en pantalla, no para todo el lote.
+  const { images: marketImages, settled: settledIds, reset: resetImages } = useMarketImages(shown)
 
   useEffect(() => {
     onShown?.(shownKey)
@@ -113,69 +114,8 @@ export function ExploreGrid({
     if (before.length > 0 && before.length <= ids.length && before.every((id, index) => ids[index] === id)) return
     setVisible(PAGE_SIZE)
     setFailedImages(new Set())
-    setSettledIds(new Set())
-  }, [sourceKey])
-
-  // Solo busca fotos de respaldo para las cartas en pantalla, no para todo el lote.
-  useEffect(() => {
-    const pending = shownRef.current.filter((card) => !settledIds.has(card.id))
-    if (pending.length === 0) return
-    const settle = () =>
-      setSettledIds((current) => {
-        const next = new Set(current)
-        for (const card of pending) next.add(card.id)
-        return next
-      })
-    const missing = pending.filter((card) => card.setId || card.id.includes('-'))
-    if (missing.length === 0) {
-      settle()
-      return
-    }
-    let active = true
-    const bySet = new Map<string, ExploreCard[]>()
-    for (const card of missing) {
-      const setId = card.setId || setIdFromCard(card.id)
-      if (!setId) continue
-      const key = `${isJapaneseCardId(card.id) ? 'jp' : 'western'}:${setId}`
-      const list = bySet.get(key) ?? []
-      list.push(card)
-      bySet.set(key, list)
-    }
-    void Promise.all(
-      [...bySet.entries()].map(async ([key, setCards]) => {
-        const japanese = key.startsWith('jp:')
-        const setId = key.slice(key.indexOf(':') + 1)
-        const maps = await loadSetCardImages(setId, setCards[0]?.setNameEn || setCards[0]?.setName || '', japanese ? 'jp' : 'western')
-        const found = new Map<string, string>()
-        for (const card of setCards) {
-          const url = cardImageFromTcgcsv(
-            {
-              localId: card.localId || card.numberLabel.split('/')[0] || card.id,
-              name: card.name,
-              nameEn: card.nameEn || card.name,
-              numberLabel: card.numberLabel,
-            },
-            maps,
-          )
-          if (url) found.set(card.id, url)
-        }
-        return found
-      }),
-    ).then((groups) => {
-      if (!active) return
-      setMarketImages((current) => {
-        const next = new Map(current)
-        for (const group of groups) {
-          for (const [id, url] of group) next.set(id, url)
-        }
-        return next
-      })
-      settle()
-    })
-    return () => {
-      active = false
-    }
-  }, [shownKey, settledIds])
+    resetImages()
+  }, [resetImages, sourceKey])
 
   useEffect(() => {
     const node = sentinel.current
@@ -248,6 +188,7 @@ export function ExploreGrid({
                 <span className="block overflow-hidden">
                   <CardImage
                     key={`${card.id}-${imageLang}`}
+                    framed
                     priority={index < 6}
                     src={imageUrl}
                     fallbackSrc={fallback}
@@ -256,7 +197,7 @@ export function ExploreGrid({
                     imageMarket={marketUrl}
                     name={card.name}
                     number={number}
-                    className="aspect-[2.5/3.5] w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+                    className="aspect-[5/7] w-full transition-transform duration-300 ease-out group-hover:scale-[1.03]"
                     onExhausted={
                       settledIds.has(card.id) ? () => setFailedImages((current) => new Set(current).add(card.id)) : undefined
                     }

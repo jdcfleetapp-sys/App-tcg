@@ -7,7 +7,7 @@ export function CardGridSkeleton({ count = 12 }: { count?: number }) {
     >
       {Array.from({ length: count }, (_, index) => (
         <li key={index} className="overflow-hidden rounded-xl border border-line bg-surface">
-          <div className="aspect-[2.5/3.5] animate-pulse bg-subtle" />
+          <div className="aspect-[5/7] animate-pulse bg-subtle" />
           <div className="space-y-2 p-3">
             <div className="h-4 w-4/5 animate-pulse rounded bg-line" />
             <div className="h-3 w-1/3 animate-pulse rounded bg-line" />

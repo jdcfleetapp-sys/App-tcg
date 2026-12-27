@@ -42,6 +42,13 @@ export function nearestIndex(ratio: number, count: number): number {
   return Math.round(Math.min(1, Math.max(0, ratio)) * Math.max(count - 1, 0))
 }
 
+/** Hacia dónde se abre la etiqueta flotante de un punto: en el último 30 % va a la izquierda para no salirse. */
+export function tooltipSide(x: number, width: number): 'left' | 'center' | 'right' {
+  const ratio = width > 0 ? x / width : 0.5
+  if (ratio >= 0.7) return 'left'
+  return ratio <= 0.3 ? 'right' : 'center'
+}
+
 /** Valores del eje Y: máximo, medio y mínimo. Se conocen antes del margen, que depende de sus etiquetas. */
 export function tickValues(values: number[]): [number, number, number] {
   const min = Math.min(...values)

@@ -27,9 +27,3 @@ export function sheetLanguageNotice(input: {
   if (input.sheetLang === 'EN') return 'Viendo precio EN'
   return null
 }
-
-export function sheetPriceSourceNote(sheetLang: CardLanguage, source: string): string {
-  if (sheetLang === 'EN') return `Viendo precio EN · ${source}`
-  if (sheetLang === 'ES-LATAM') return source
-  return source
-}

@@ -99,23 +99,26 @@ function formatAmount(amount: number, currency: DisplayCurrency): string {
   return `${amount < 0 && cents > 0 ? '-' : ''}${SYMBOL[currency]} ${formatted}`
 }
 
-/**
- * Etiquetas del eje Y de una gráfica, con montos ya en `currency`. Sin centavos (`MX$ 8,698`) salvo que los
- * valores estén a menos de una unidad entre sí; desde seis cifras, compactas (`MX$ 125k`, `CO$ 1.2M`).
- */
-export function formatAxisLabels(values: number[], currency: DisplayCurrency): string[] {
-  const sorted = [...values].sort((a, b) => a - b)
-  const step = sorted.slice(1).reduce((least, value, index) => Math.min(least, value - sorted[index]!), Infinity)
-  const digits = Number.isFinite(step) && step > 0 && step < 1 ? 2 : 0
-  return values.map((value) => axisLabel(value, currency, digits))
+/** Regla única de centavos en precios, variaciones, ejes y etiquetas: dos decimales bajo 20, ninguno desde 20. */
+function priceDigits(amount: number): 0 | 2 {
+  return Math.round(Math.abs(amount) * 100) / 100 >= 20 ? 0 : 2
 }
 
-function axisLabel(amount: number, currency: DisplayCurrency, digits: number): string {
+/**
+ * Etiquetas del eje Y de una gráfica, con montos ya en `currency` y la misma regla de centavos que los precios.
+ * Desde seis cifras van compactas (`MX$ 125k`, `CO$ 1.2M`). Una etiqueta repetida queda vacía.
+ */
+export function formatAxisLabels(values: number[], currency: DisplayCurrency): string[] {
+  return values.map((value) => axisLabel(value, currency)).map((label, index, all) => (all.indexOf(label) === index ? label : ''))
+}
+
+function axisLabel(amount: number, currency: DisplayCurrency): string {
   const abs = Math.abs(amount)
-  const number = (value: number, fraction: number) =>
-    new Intl.NumberFormat('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: fraction }).format(value)
+  const digits = amount === 0 ? 0 : priceDigits(amount)
+  const number = (value: number, fraction: number, least = 0) =>
+    new Intl.NumberFormat('es-MX', { minimumFractionDigits: least, maximumFractionDigits: fraction }).format(value)
   const text =
-    abs >= 1e6 ? `${number(abs / 1e6, abs >= 1e8 ? 0 : 1)}M` : abs >= 1e5 ? `${number(Math.round(abs / 1e3), 0)}k` : number(abs, digits)
+    abs >= 1e6 ? `${number(abs / 1e6, abs >= 1e8 ? 0 : 1)}M` : abs >= 1e5 ? `${number(Math.round(abs / 1e3), 0)}k` : number(abs, digits, digits)
   return `${amount < 0 && /[1-9]/.test(text) ? '-' : ''}${SYMBOL[currency]} ${text}`
 }
 
@@ -143,7 +146,7 @@ export function formatPortfolioAmount(
   const converted = mxnToCurrency(amountMxn, currency, rates)
   const abs = Math.abs(converted)
   const sign = converted < 0 && abs > 0 ? '-' : ''
-  if (abs >= 20) {
+  if (priceDigits(abs) === 0) {
     const formatted = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 0 }).format(Math.round(abs))
     return `${sign}${SYMBOL[currency]} ${formatted}`
   }

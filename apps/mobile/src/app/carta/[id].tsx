@@ -2,6 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import {
   cardImageForLanguage,
   gradedEmptyText,
+  gradedMissing,
+  gradedOverviewText,
   gradedSourceText,
   priceSourceLabel,
   setCaption,
@@ -20,7 +22,7 @@ import { hasSpanishCard, setIdFromCard } from '@kardexia/shared/catalog/sets'
 import { getCardDetail, hasCardPlay, loadCardPlay, type CardDetail, type CardPlay } from '@kardexia/shared/catalog/tcgdex'
 import { preferredVariant, resolveVariantId, variantLabel } from '@kardexia/shared/pricing/cardVariants'
 import { formatPercent } from '@kardexia/shared/pricing/currency'
-import { loadGradedPrice, type GradedPriceResult } from '@kardexia/shared/pricing/gradedPrices'
+import { loadGradedAvailability, loadGradedPrice, type GradedAvailability, type GradedPriceResult } from '@kardexia/shared/pricing/gradedPrices'
 import { priceChange, type HistoryRange, type PriceHistoryPoint } from '@kardexia/shared/pricing/priceChange'
 import { LATAM_CEILING, LATAM_FLOOR, type CardCondition, type CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { loadCardPriceHistory } from '@kardexia/shared/pricing/priceHistory'
@@ -78,6 +80,7 @@ export default function CardScreen() {
   const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(null)
   const [grade, setGrade] = useState<string | null>(null)
   const [graded, setGraded] = useState<{ key: string; result: GradedPriceResult } | null>(null)
+  const [availability, setAvailability] = useState<{ id: string; value: GradedAvailability } | null>(null)
   const [history, setHistory] = useState<{ key: string; points: PriceHistoryPoint[]; status: Status } | null>(null)
   const [range, setRange] = useState<HistoryRange>('3M')
   const [play, setPlay] = useState<{ key: string; play: CardPlay | null } | null>(null)
@@ -163,6 +166,24 @@ export default function CardScreen() {
       active = false
     }
   }, [detail, grade, gradedKey, gradingCompany, signedIn])
+
+  // Tras la primera consulta de una carta se relee qué certificadoras tienen precio.
+  const known = availability?.id === cardId ? availability.value : null
+  const gradedChecked = known?.checked === true
+  useEffect(() => {
+    if (gradedChecked) return
+    let active = true
+    loadGradedAvailability(cardId)
+      .then((value) => {
+        if (active && value) setAvailability({ id: cardId, value })
+      })
+      .catch(() => {
+        // Sin este dato las certificadoras se muestran todas iguales.
+      })
+    return () => {
+      active = false
+    }
+  }, [cardId, graded, gradedChecked])
 
   const selected = sheetVariant(detail, variantId)
   const activeVariant = selected?.id ?? variantId
@@ -355,7 +376,7 @@ export default function CardScreen() {
 
         <Panel title="Gradeadas">
           <Choices
-            options={[{ value: 'raw', label: 'Raw' }, ...GRADING_COMPANIES.map((company) => ({ value: company, label: company }))]}
+            options={[{ value: 'raw', label: 'Raw' }, ...GRADING_COMPANIES.map((company) => ({ value: company, label: company, dimmed: gradedMissing(known, company) }))]}
             value={gradingCompany ?? 'raw'}
             onChange={(value) => {
               if (value === 'raw') {
@@ -368,9 +389,14 @@ export default function CardScreen() {
               setGradingCompany(company)
             }}
           />
+          {!gradingCompany && gradedOverviewText(known) ? (
+            <Text style={[type.caption, { color: colors.textSecondary }]}>{gradedOverviewText(known)}</Text>
+          ) : null}
           {gradingCompany ? <Choices label="Grado" options={gradesFor(gradingCompany).map((item) => ({ value: item, label: item }))} value={grade} onChange={setGrade} /> : null}
           {gradingCompany && grade ? (
-            !signedIn ? (
+            !signedIn && gradedMissing(known, gradingCompany) ? (
+              <Text style={[type.caption, { color: colors.textSecondary }]}>{gradedEmptyText(null, gradingCompany, grade, known)}</Text>
+            ) : !signedIn ? (
               <Pressable accessibilityRole="button" onPress={() => router.push('/acceso')}>
                 <Text style={[type.label, { color: colors.accentText }]}>Inicia sesión para ver ventas de este grado</Text>
               </Pressable>
@@ -382,7 +408,7 @@ export default function CardScreen() {
                 <Text style={[type.caption, numeric, { color: colors.textSecondary }]}>{gradedSourceText(gradedResult.sampleCount, language)}</Text>
               </View>
             ) : (
-              <Text style={[type.caption, { color: colors.textSecondary }]}>{gradedEmptyText(gradedResult)}</Text>
+              <Text style={[type.caption, { color: colors.textSecondary }]}>{gradedEmptyText(gradedResult, gradingCompany, grade, known)}</Text>
             )
           ) : null}
         </Panel>

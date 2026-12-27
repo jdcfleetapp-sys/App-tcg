@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { amountInCurrency, type DisplayCurrency } from '../../engine/priceEngine'
-import { currencyToMxn, type FxRates } from '../../services/fx'
-import { formatPercent, withSign } from '../../lib/currency'
+import type { FxRates } from '../../services/fx'
+import { formatAxisLabels, formatPercent, withSign } from '../../lib/currency'
 import { formatHistoryDay, HISTORY_RANGES, historyCoverageNote, priceChange, uniqueHistoryDays, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
-import { lineChart, nearestIndex } from '@kardexia/shared/pricing/chartGeometry'
+import { axisPadLeft, lineChart, nearestIndex, tickValues, tooltipSide } from '@kardexia/shared/pricing/chartGeometry'
 
 export function PriceHistoryCard({
   points,
@@ -69,7 +69,7 @@ export function PriceHistoryCard({
         <p className="mt-4 font-display text-3xl leading-none font-bold text-paper tabular-nums">{format(currentMxn)}</p>
       ) : null}
       {!summary && status === 'ready' && enough ? <HistoryDelta points={points} format={format} /> : null}
-      {status === 'loading' ? <div className={`mt-4 animate-pulse rounded-xl bg-line ${summary ? 'min-h-44 flex-1' : 'h-44'}`} /> : null}
+      {status === 'loading' ? <ChartSkeleton fill={summary} /> : null}
       {status === 'error' ? <p className="mt-4 text-sm text-muted">No pude leer el historial.</p> : null}
       {status === 'ready' && !enough ? (
         <div className={`mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center ${summary ? 'grid min-h-44 flex-1 place-items-center' : ''}`}>
@@ -106,7 +106,33 @@ function HistoryDelta({
   )
 }
 
+/** Mismo alto que la variación y la gráfica, para que nada se mueva al llegar los datos. */
+function ChartSkeleton({ fill }: { fill: boolean }) {
+  return (
+    <div role="status" aria-label="Cargando historial" className={`animate-pulse motion-reduce:animate-none ${fill ? 'mt-3 flex min-h-48 flex-1 flex-col' : 'mt-2'}`}>
+      {fill ? null : <div className="h-5 w-32 rounded-md bg-line" />}
+      <svg viewBox="0 0 360 188" preserveAspectRatio="none" className={`block w-full ${fill ? 'min-h-0 flex-1' : 'mt-3 h-48'}`} aria-hidden="true">
+        {[16, 90, 164].map((y) => (
+          <g key={y}>
+            <rect x="0" y={y - 4} width="44" height="8" rx="4" className="fill-line" />
+            <line x1="56" x2="348" y1={y} y2={y} className="stroke-line" strokeDasharray="3 5" />
+          </g>
+        ))}
+        <path
+          d="M 56 128 C 92 128, 92 96, 129 96 C 165 96, 165 112, 202 112 C 238 112, 238 60, 275 60 C 311 60, 311 74, 348 74"
+          fill="none"
+          className="stroke-muted"
+          strokeOpacity="0.45"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  )
+}
+
 const CHART_HEIGHT = 188
+const AXIS_FONT = 9
 
 function PriceChart({
   points,
@@ -140,10 +166,12 @@ function PriceChart({
     observer.observe(node)
     return () => observer.disconnect()
   }, [fill])
-  const pad = { left: 78, right: 12, top: 16, bottom: 24 }
   const values = points.map((point) => amountInCurrency(point.mxn, currency, fx) ?? point.mxn)
+  const labels = formatAxisLabels(tickValues(values), currency)
+  const pad = { left: axisPadLeft(labels, AXIS_FONT, 12), right: 12, top: 16, bottom: 24 }
   const { coords, line, area, ticks } = lineChart(points, values, width, height, pad)
   const active = hover == null ? null : coords[hover]
+  const side = active ? tooltipSide(active.x, width) : 'center'
   const gradientId = `portfolio-fill-${points[0]?.recordedAt ?? 'chart'}`
 
   function move(clientX: number, bounds: DOMRect) {
@@ -168,10 +196,9 @@ function PriceChart({
             <stop offset="100%" stopColor="#A3E635" stopOpacity="0" />
           </linearGradient>
         </defs>
-        {ticks.map(({ value: tick, y }) => {
-          const mxn = currencyToMxn(tick, currency, fx)
+        {ticks.map(({ y }, index) => {
           return (
-            <g key={tick}>
+            <g key={index}>
               <line
                 x1={pad.left}
                 x2={width - pad.right}
@@ -182,7 +209,7 @@ function PriceChart({
                 strokeOpacity="0.7"
               />
               <text x={pad.left - 6} y={y + 3} textAnchor="end" className="fill-muted text-[9px] tabular-nums">
-                {format(mxn)}
+                {labels[index]}
               </text>
             </g>
           )
@@ -205,10 +232,10 @@ function PriceChart({
       </svg>
       {active ? (
         <div
-          className="pointer-events-none absolute top-0 z-10 rounded-lg border border-line bg-subtle px-2 py-1 text-paper shadow-sm"
+          className="pointer-events-none absolute top-0 z-10 whitespace-nowrap rounded-lg border border-line bg-subtle px-2 py-1 text-paper shadow-sm"
           style={{
-            left: `${Math.min(86, Math.max(14, (active.x / width) * 100))}%`,
-            transform: 'translateX(-50%)',
+            left: `${(active.x / width) * 100}%`,
+            transform: side === 'left' ? 'translateX(calc(-100% - 10px))' : side === 'right' ? 'translateX(10px)' : 'translateX(-50%)',
           }}
         >
           <p className="font-sans text-[10px] text-muted">{fullDate(active.point.recordedAt)}</p>

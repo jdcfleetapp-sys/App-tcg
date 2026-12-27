@@ -18,6 +18,7 @@ export function CardImage({
   compact = false,
   priority = false,
   placeholder = false,
+  framed = false,
   onExhausted,
 }: {
   src: string | null
@@ -35,6 +36,8 @@ export function CardImage({
   priority?: boolean
   /** Mientras carga: en grande, la miniatura que ya está en pantalla; si no, la silueta de una carta. */
   placeholder?: boolean
+  /** Reserva el espacio con un fondo suave: la imagen aparece dentro al cargar y el marco nunca cambia de tamaño. */
+  framed?: boolean
   onExhausted?: () => void
 }) {
   const base =
@@ -74,6 +77,29 @@ export function CardImage({
           ) : null}
         </div>
       </div>
+    )
+  }
+
+  if (framed) {
+    const ready = loaded === current
+    return (
+      <span className={`relative block overflow-hidden bg-subtle ${className}`}>
+        {ready ? null : <span aria-hidden className="absolute inset-0 animate-pulse bg-line/60 motion-reduce:animate-none" />}
+        <img
+          key={current}
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : undefined}
+          decoding="async"
+          src={current}
+          alt={name}
+          className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-200 ${ready ? 'opacity-100' : 'opacity-0'}`}
+          onLoad={() => {
+            setLoaded(current)
+            confirmBroken(failed)
+          }}
+          onError={() => setFailed((value) => new Set(value).add(current))}
+        />
+      </span>
     )
   }
 

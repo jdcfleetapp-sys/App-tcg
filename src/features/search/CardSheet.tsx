@@ -3,7 +3,7 @@ import { plural } from '../../lib/plural'
 import { rarityLabel } from '../../lib/rarity'
 import type { Session } from '@supabase/supabase-js'
 import { Bookmark } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
 import { PriceGuideModal } from '../../components/PriceGuideModal'
 import { PRICE_LEVEL_LABEL } from '../../lib/priceLevels'
@@ -26,7 +26,7 @@ import { formatPercent, formatPortfolioAmount } from '../../lib/currency'
 import { preferredVariant, resolveVariantId, variantLabel } from '../../services/cardVariants'
 import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import { getCardMarketSummary, type MarketSummary } from '../../services/market'
-import { loadGradedPrice, type GradedPriceResult } from '../../services/gradedPrices'
+import { loadGradedAvailability, loadGradedPrice, type GradedAvailability, type GradedPriceResult } from '../../services/gradedPrices'
 import { loadCardPriceHistory } from '../../services/priceHistory'
 import { priceChange, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
 import { isJapaneseCardId } from '../../lib/cardLanguage'
@@ -40,14 +40,15 @@ import { QuantityStepper } from '../binders/BinderBody'
 import { AddToBinderDialog } from '../binders'
 import { useMarketIntent } from '../market'
 import { useTrade } from '../trade'
-import { cardAssetUrl } from './cardAssets'
 import { energyTypes, formatCardEffectText, stageLabel } from './formatCardEffectText'
 import {
-  cardImageForLanguage,
   gradedEmptyText,
+  gradedMissing,
+  gradedOverviewText,
   gradedSourceText,
   priceSourceLabel,
   setCaption,
+  sheetArt,
   sheetHistory,
   sheetQuote,
   sheetStack,
@@ -114,6 +115,7 @@ export function CardSheet({
   const [grade, setGrade] = useState<string | null>(null)
   const [gradedQuote, setGradedQuote] = useState<GradedPriceResult | null>(null)
   const [gradedPending, setGradedPending] = useState(false)
+  const [graded, setGraded] = useState<GradedAvailability | null>(null)
   const signedIn = session != null
   const [binderOpen, setBinderOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -123,12 +125,16 @@ export function CardSheet({
   const closePriceGuide = useCallback(() => setPriceGuideOpen(false), [])
   const [market, setMarket] = useState<MarketSummary | null>(null)
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
-  const [historyPoints, setHistoryPoints] = useState<PriceHistoryPoint[] | null>(null)
-  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [history, setHistory] = useState<{ key: string; points: PriceHistoryPoint[]; status: 'ready' | 'error' } | null>(null)
   const [range, setRange] = useState<HistoryRange>('3M')
   const [watched, setWatched] = useState(false)
   const [watchPending, setWatchPending] = useState(false)
   const [play, setPlay] = useState<CardPlay | null>(null)
+
+  // La lista de atrás puede estar a media página: la ficha siempre abre desde arriba.
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [cardId])
 
   useEffect(() => {
     let active = true
@@ -235,26 +241,26 @@ export function CardSheet({
     }
   }, [cardId, language])
 
+  // Cada serie queda con su carta, variante e idioma: mientras llega la nueva no se dibuja la anterior.
+  const historyKey = `${cardId}:${variantId}:${language}`
+  const historyReady = spanishReady && (detail != null || error != null)
   useEffect(() => {
-    if (!detail && !error) return
+    if (!historyReady) return
     let active = true
-    setHistoryStatus('loading')
     const isBase = (preferredVariant(detail?.variants ?? [])?.id ?? 'normal') === variantId
     void loadCardPriceHistory(cardId, variantId, language, isBase)
       .then((rows) => {
         if (!active) return
-        setHistoryPoints(rows)
-        setHistoryStatus('ready')
+        setHistory({ key: historyKey, points: rows, status: 'ready' })
       })
       .catch(() => {
         if (!active) return
-        setHistoryPoints([])
-        setHistoryStatus('error')
+        setHistory({ key: historyKey, points: [], status: 'error' })
       })
     return () => {
       active = false
     }
-  }, [cardId, detail, error, language, variantId])
+  }, [cardId, detail, historyKey, historyReady, language, variantId])
 
   useEffect(() => {
     if (!session) {
@@ -301,6 +307,23 @@ export function CardSheet({
     }
   }, [detail, gradingCompany, grade, signedIn])
 
+  // Tras la primera consulta de una carta se relee qué certificadoras tienen precio.
+  const gradedChecked = graded?.checked === true
+  useEffect(() => {
+    if (gradedChecked) return
+    let active = true
+    void loadGradedAvailability(cardId)
+      .then((next) => {
+        if (active && next) setGraded(next)
+      })
+      .catch(() => {
+        // Sin este dato las certificadoras se muestran todas iguales.
+      })
+    return () => {
+      active = false
+    }
+  }, [cardId, gradedChecked, gradedQuote])
+
   const selected = sheetVariant(detail, variantId)
   const activeVariant = selected?.id ?? variantId
   const money = (mxn: number | null | undefined) => formatPortfolioAmount(mxn, prefs.currency, fx)
@@ -316,10 +339,7 @@ export function CardSheet({
   const enQuote = quoteFor('EN')
   const esQuote = quoteFor('ES-LATAM')
   const caption = detail ? setCaption(language, detail) : null
-  const previewImage = preview?.imageUrl || preview?.imageFallbackUrl || ''
-  const sheetImage = detail ? cardImageForLanguage(detail, language) : { src: previewImage, fallback: preview?.imageFallbackUrl ?? null }
-  const lowImage = cardAssetUrl(previewImage || sheetImage.src, 'low') || previewImage || sheetImage.src || ''
-  const highImage = cardAssetUrl(sheetImage.src || previewImage, 'high') || sheetImage.src || previewImage
+  const art = sheetArt(detail, preview, language)
   const setLabel =
     caption?.primary ||
     (language === 'JP' && preview?.setName
@@ -331,6 +351,9 @@ export function CardSheet({
     language === 'EN' || language === 'JP' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
   const rarityName = rarityLabel(rarityText, language === 'JP' ? prefs.cardLang : language)
   const pending = !spanishReady || (!detail && !error)
+  // Hasta que llega la carta solo se nombra la variante que se tocó, nunca `Normal` por omisión.
+  const openedVariant = preview?.variantId ?? initialVariant ?? null
+  const shownVariant = detail || error ? activeVariant : openedVariant
   const saveLanguage: CardLanguage = japaneseCard ? 'JP' : spanishReady && !spanishAvailable ? 'EN' : language
   const addBlocked = savingCopy || !binder.cardsReady
   const addBlockedReason = savingCopy ? 'Guardando…' : !binder.cardsReady ? 'Cargando tu carpeta…' : null
@@ -339,7 +362,9 @@ export function CardSheet({
     : (preview?.priceMxn ?? null)
   // El historial es de cartas NM: con otra condición se lleva a la misma escala antes de compararlo con el precio de hoy.
   const nmMxn = condition === 'NM' || !detail ? null : quoteFor(language, 'NM')?.intercambio
-  const historyView = sheetHistory(historyPoints ?? [], range, headlineMxn, nmMxn)
+  const shownHistory = history?.key === historyKey && historyReady ? history : null
+  const historyStatus = shownHistory?.status ?? 'loading'
+  const historyView = sheetHistory(shownHistory?.points ?? [], range, headlineMxn, nmMxn)
   const change = historyStatus === 'ready' ? priceChange(historyView) : null
   const setId = setIdFromCard(detail?.id || preview?.id || cardId)
   const stack = sheetStack(binder.cards, {
@@ -493,7 +518,7 @@ export function CardSheet({
             <p className="mt-2 text-sm text-muted">
               <span className="font-sans tabular-nums">{numberLabel}</span>
               {rarityName ? ` · ${rarityName}` : pending ? ' · …' : ''}
-              {` · ${variantLabel(activeVariant)}`}
+              {shownVariant ? ` · ${variantLabel(shownVariant)}` : <Bone className="ml-2 inline-block! h-3 w-10 align-middle" />}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -523,14 +548,13 @@ export function CardSheet({
         </header>
 
         <div className="order-2 lg:col-span-4">
-          {lowImage || highImage ? (
+          {art.high.length > 0 ? (
             <HoloCard
               key={`${cardId}-${language}`}
-              src={highImage || lowImage}
-              lowSrc={lowImage || null}
-              fallbackSrc={cardAssetUrl(sheetImage.fallback, 'high') || sheetImage.fallback}
+              sources={art.high}
+              lowSources={art.low}
               alt={title}
-              variant={activeVariant}
+              variant={shownVariant ?? undefined}
               rarity={rarityText ?? undefined}
               className="mx-auto aspect-[2.5/3.5] w-full max-w-[360px] overflow-hidden rounded-2xl shadow-[0_12px_32px_rgba(0,0,0,0.16)]"
             />
@@ -588,14 +612,7 @@ export function CardSheet({
                     </button>
                   ))}
                 </div>
-                {sheetLanguageNotice({ userLang: prefs.cardLang, sheetLang: language, spanishAvailable }) ? (
-                  <p className="mt-2 text-xs text-muted">
-                    {sheetLanguageNotice({ userLang: prefs.cardLang, sheetLang: language, spanishAvailable })}
-                    {language === 'EN' && detail ? ` · ${priceSourceLabel(detail, variantId, language)}` : ''}
-                  </p>
-                ) : language === 'ES-LATAM' && detail ? (
-                  <p className="mt-2 text-xs text-muted">{priceSourceLabel(detail, variantId, language)}</p>
-                ) : null}
+                <p className="mt-2 min-h-4 text-xs text-muted">{detail ? priceSourceLabel(detail, variantId, language) : null}</p>
               </Field>
             )}
             {pending ? (
@@ -767,12 +784,17 @@ export function CardSheet({
                     setGradingCompany(company)
                     setGrade((current) => (gradingCompany === company && current ? current : gradesFor(company)[0] ?? '10'))
                   }}
-                  className={`rounded-full border px-2.5 py-1 font-sans text-[11px] ${choiceClass(gradingCompany === company)}`}
+                  className={`rounded-full border px-2.5 py-1 font-sans text-[11px] ${choiceClass(gradingCompany === company)} ${
+                    gradingCompany !== company && gradedMissing(graded, company) ? 'opacity-50' : ''
+                  }`}
                 >
                   {company}
                 </button>
               ))}
             </div>
+            {!gradingCompany && gradedOverviewText(graded) ? (
+              <p className="mt-3 text-xs text-muted">{gradedOverviewText(graded)}</p>
+            ) : null}
             {gradingCompany ? (
               <label className="mt-3 block text-xs text-muted">
                 Grado
@@ -791,7 +813,9 @@ export function CardSheet({
               </label>
             ) : null}
             {gradingCompany && grade ? (
-              !signedIn ? (
+              !signedIn && gradedMissing(graded, gradingCompany) ? (
+                <p className="mt-3 text-xs text-muted">{gradedEmptyText(null, gradingCompany, grade, graded)}</p>
+              ) : !signedIn ? (
                 <button type="button" onClick={onSignIn} className="mt-3 min-h-10 text-left text-sm text-accent-text hover:underline">
                   Inicia sesión para ver ventas de este grado
                 </button>
@@ -808,7 +832,7 @@ export function CardSheet({
                 </div>
               ) : (
                 <p className="mt-3 text-xs text-muted">
-                  {gradedEmptyText(gradedQuote)}
+                  {gradedEmptyText(gradedQuote, gradingCompany, grade, graded)}
                 </p>
               )
             ) : null}
@@ -871,9 +895,7 @@ export function CardSheet({
               <Detail label="Variante">{pending ? <Bone className="h-4 w-20" /> : variantLabel(activeVariant)}</Detail>
               <Detail label="Fuente de precio">
                 {detail
-                  ? language === 'EN' && prefs.cardLang === 'ES-LATAM'
-                    ? `Viendo precio EN · ${priceSourceLabel(detail, variantId, language)}`
-                    : priceSourceLabel(detail, variantId, language)
+                  ? priceSourceLabel(detail, variantId, language)
                   : <Bone className="h-4 w-16" />}
               </Detail>
             </dl>

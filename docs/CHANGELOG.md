@@ -2,6 +2,20 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Miniaturas del buscador, ficha, gráfica, aviso de versión y gradeadas
+
+- **Bloque:** Web, `packages/shared`, app móvil y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Buscador:** Las sugerencias usan la misma imagen y los mismos respaldos que la cuadrícula (`useMarketImages`: ES → EN → TCGplayer). Sin foto queda una silueta de carta, nunca un ícono de imagen rota.
+  - **Cuadrícula:** Cada carta reserva su marco `5 / 7` con fondo suave mientras baja la imagen.
+  - **Scroll:** `/carta/:cardId` abre siempre desde arriba. Al cerrarla, la lista vuelve a donde estaba.
+  - **Precio por idioma:** Bajo las cajas va solo la fuente del idioma activo, en una línea de alto fijo. ES-LATAM dice `TCGplayer + Cardmarket` solo si el precio usó los dos. Cambiar de idioma cambia también el arte, en miniatura y en grande.
+  - **Variante:** Hasta que llega la carta se muestra la variante que se tocó o un bloque gris, nunca `Normal` por omisión.
+  - **Gráfica:** Precio, variación, eje Y y etiqueta flotante comparten una regla: centavos solo bajo 20. En el eje, una etiqueta repetida queda vacía. La etiqueta flotante no se parte y en el último 30 % se abre a la izquierda. El historial espera al idioma de la carta, así la variación sale en el primer render; mientras tanto hay un esqueleto del mismo alto.
+  - **Aviso de versión:** Más pequeño, abajo a la derecha y con `✕`. Al cerrarlo vuelve a salir a los 30 minutos.
+  - **Gradeadas (web y móvil):** La ficha lee `graded_prices_cache` (lectura pública, sin gastar consultas). Las certificadoras sin precio se atenúan; si no hay ninguna lo dice bajo los botones. Una carta que nadie ha consultado invita a elegir certificadora, sin afirmar que falten precios. Un fallo de red ya no se presenta como falta de precio.
+- **Archivos tocados:** `src/App.tsx`, `src/components/{HoloCard,UpdateNotice}.tsx`, `src/features/search/{CardGridSkeleton,CardImage,CardSheet,ExploreGrid,PriceHistoryCard,SearchPanel}.tsx`, `src/features/search/{useMarketImages,cardSheet.test}.ts`, `src/lib/currency.test.ts`, `packages/shared/src/catalog/{cardSheet,exploreLanguage}.ts`, `packages/shared/src/pricing/{chartGeometry,currency,gradedPrices}.ts`, `apps/mobile/src/app/carta/[id].tsx`, `apps/mobile/src/components/{kit.tsx,chartAxis.test.ts}`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — Landing: entradas suaves al hacer scroll y preguntas frecuentes
 
 - **Bloque:** Web y docs. `package.json`, `package-lock.json`, `supabase/`, `packages/shared/`, `apps/mobile/`, `vercel.json` y billing no se tocan.

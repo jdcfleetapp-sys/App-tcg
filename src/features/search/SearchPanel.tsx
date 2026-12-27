@@ -15,6 +15,7 @@ import { getBilingualSets, type BilingualSet, type CardHit } from '../../service
 import { CompactFolderSelect } from '../binders/ActiveBinderBar'
 import { CardGridSkeleton } from './CardGridSkeleton'
 import { CardImage } from './CardImage'
+import { useMarketImages } from './useMarketImages'
 import { ExploreGrid, type ExploreCard } from './ExploreGrid'
 import { lastFeatured, readFeatured, readHits, writeFeatured, writeHits } from './exploreCache'
 import type { CardPreview } from './cardPreview'
@@ -377,6 +378,7 @@ export function SearchPanel({
   const showingResults = query.trim().length >= 2 && query.trim() === committed.trim()
   const suggestReady = suggestQuery === query.trim()
   const suggestionRows = suggestReady ? suggestions : []
+  const { images: suggestImages } = useMarketImages(suggestionRows)
   const menuItems = inputsEmpty ? recent : suggestionRows
   const showRecent = menuOpen && inputsEmpty && recent.length > 0
   const showSuggest = menuOpen && !inputsEmpty && query.trim().length >= 2
@@ -535,7 +537,7 @@ export function SearchPanel({
       id: hit.id,
       name: quote?.label || hit.name,
       imageUrl: hit.imageUrl,
-      imageFallbackUrl: hit.imageMarket || hit.imageFallbackUrl,
+      imageFallbackUrl: suggestImages.get(hit.id) || hit.imageMarket || hit.imageFallbackUrl,
       setName: hit.setName,
       numberLabel: hit.numberLabel,
       rarity: quote?.rarity ?? null,
@@ -697,13 +699,16 @@ export function SearchPanel({
                           className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-subtle ${activeIndex === index ? 'bg-subtle' : ''}`}
                         >
                           <CardImage
+                            key={`${hit.id}-${imageLang}`}
+                            framed
+                            compact
                             src={hit.imageUrl}
-                            fallbackSrc={hit.imageMarket || hit.imageFallbackUrl}
-                            imageMarket={hit.imageMarket}
+                            fallbackSrc={hit.imageFallbackUrl}
+                            imageMarket={suggestImages.get(hit.id) ?? hit.imageMarket}
                             lang={imageLang}
                             name={name}
                             number={hit.numberLabel}
-                            className="h-12 w-9 shrink-0 rounded object-cover"
+                            className="aspect-[5/7] w-9 shrink-0 rounded"
                           />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5">

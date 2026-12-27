@@ -5,9 +5,10 @@ import { preferredVariant, resolveVariantId, type CardVariantPrice } from '../pr
 import type { BinderCardRow } from '../types/binders.ts'
 import { sameSlab, type GradingCompany } from './grading.ts'
 import type { FxRates } from '../pricing/fx.ts'
-import type { GradedPriceResult } from '../pricing/gradedPrices.ts'
+import type { GradedAvailability, GradedPriceResult } from '../pricing/gradedPrices.ts'
 import { cardHistoryView, type HistoryRange, type PriceHistoryPoint } from '../pricing/priceChange.ts'
 import { calculateCardPrices, type CardCondition, type CardLanguage, type PriceQuote } from '../pricing/priceEngine.ts'
+import { cardImageList, isTcgplayerImage } from './cardImages.ts'
 import { setIdFromCard } from './sets.ts'
 import type { CardDetail } from './tcgdex.ts'
 
@@ -101,17 +102,57 @@ export function sheetStack(
   )
 }
 
-/** Lo que dice `Gradeadas` cuando eBay no da precio: el límite diario o que no hay referencia. */
-export function gradedEmptyText(result: GradedPriceResult | null): string {
-  return result?.reason === 'daily_limit'
-    ? 'Llegaste al límite de consultas de hoy. Mañana puedes buscar más grados.'
-    : 'Sin referencia automática para este grado. Puedes registrarla en tu carpeta.'
+export const NO_GRADED_PRICES = 'Sin precios de referencia en gradeadas para esta carta.'
+
+/** Verdadero si ya se consultó la carta y esa certificadora (o ninguna, sin `company`) tiene precio. */
+export function gradedMissing(availability: GradedAvailability | null, company?: GradingCompany): boolean {
+  if (!availability?.checked) return false
+  if (company) return !availability.grades[company]?.length
+  return Object.values(availability.grades).every((grades) => !grades?.length)
+}
+
+/** Nota bajo las certificadoras con `Raw` activo. Sin consulta previa no se afirma que falten precios. */
+export function gradedOverviewText(availability: GradedAvailability | null): string | null {
+  if (!availability) return null
+  if (gradedMissing(availability)) return NO_GRADED_PRICES
+  return availability.checked ? null : 'Elige una certificadora para buscar su precio de referencia.'
+}
+
+/** Lo que dice `Gradeadas` cuando el grado elegido no tiene precio: nunca se queda vacío ni muestra el de Raw. */
+export function gradedEmptyText(
+  result: GradedPriceResult | null,
+  company: GradingCompany,
+  grade: string,
+  availability: GradedAvailability | null,
+): string {
+  if (result?.reason === 'daily_limit') return 'Llegaste al límite de consultas de hoy. Mañana puedes buscar más grados.'
+  if (result && !result.available) return 'No pude consultar las gradeadas en este momento. Intenta más tarde.'
+  const others = (availability?.grades[company] ?? []).filter((item) => item !== grade)
+  if (others.length > 0) return `Sin precio registrado en ${company} ${grade} para esta carta. Sí hay en ${company} ${others.join(', ')}.`
+  return `Sin precio registrado en ${company} para esta carta.`
 }
 
 /** «Ref. ventas eBay (EN · 4 ventas)». En ES-LATAM aclara que las ventas son de la edición en inglés. */
 export function gradedSourceText(sampleCount: number, language: CardLanguage): string {
   const sales = `${sampleCount} ${sampleCount === 1 ? 'venta' : 'ventas'}`
   return language === 'ES-LATAM' ? `Ref. ventas eBay (EN · ${sales})` : `Ref. ventas eBay (${sales})`
+}
+
+/**
+ * URLs del arte de la ficha en el idioma elegido, de la mejor a la de respaldo. Mientras carga el detalle usa la
+ * foto con la que se abrió; la de TCGplayer sirve si la edición no tiene escaneo.
+ */
+export function sheetArt(
+  detail: Pick<CardDetail, 'imageUrl' | 'imageFallbackUrl'> | null,
+  preview: { imageUrl?: string | null; imageFallbackUrl?: string | null } | null,
+  language: CardLanguage,
+): { low: string[]; high: string[] } {
+  const source = {
+    imageUrl: detail?.imageUrl ?? preview?.imageUrl,
+    imageFallbackUrl: detail?.imageFallbackUrl ?? preview?.imageFallbackUrl,
+    imageMarket: [preview?.imageFallbackUrl, preview?.imageUrl].find(isTcgplayerImage) ?? null,
+  }
+  return { low: cardImageList(source, language, 'grid'), high: cardImageList(source, language, 'high') }
 }
 
 /** Arte de la carta en el idioma elegido, con la otra edición como respaldo. */

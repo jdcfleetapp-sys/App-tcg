@@ -8,7 +8,7 @@ import {
   Store,
   type LucideIcon,
 } from 'lucide-react'
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AuthDialogProvider, useAuthDialog } from './context/authDialog'
 import { PreferencesProvider, usePreferences } from './context/PreferencesContext'
 import { COUNTRY_OPTIONS } from './lib/geo'
@@ -166,6 +166,7 @@ function AppShell() {
   const [cardId, setCardId] = useState<string | null>(() => cardIdFromPath())
   const [cardPreview, setCardPreview] = useState<CardPreview | null>(() => previewFromLocation())
   const [cardLanguage, setCardLanguage] = useState<CardLanguage | null>(() => cardQueryFromSearch().lang)
+  const returnScroll = useRef<{ path: string; top: number } | null>(null)
   const [cardVariant, setCardVariant] = useState<string | null>(() => cardQueryFromSearch().variant)
   const [openToken, setOpenToken] = useState(0)
   const [ownProfile, setOwnProfile] = useState<MyProfile | null>(null)
@@ -309,6 +310,16 @@ function AppShell() {
     return () => window.removeEventListener('popstate', syncRoute)
   }, [])
 
+  // La ficha abre desde arriba; al cerrarla, la lista vuelve a donde estaba.
+  useLayoutEffect(() => {
+    if (cardId) return
+    const saved = returnScroll.current
+    returnScroll.current = null
+    if (saved && saved.path === window.location.pathname + window.location.search) {
+      window.scrollTo({ top: saved.top, behavior: 'instant' })
+    }
+  }, [cardId])
+
   // La sección abierta queda en la dirección, sin sumar pasos al historial: se conserva al recargar y al volver con Atrás.
   useEffect(() => {
     const { pathname, search, hash } = window.location
@@ -329,6 +340,7 @@ function AppShell() {
   }
 
   function openCard(id: string, language: CardLanguage | null, preview?: CardPreview | null) {
+    if (!cardIdFromPath()) returnScroll.current = { path: window.location.pathname + window.location.search, top: window.scrollY }
     const next = preview ?? readCardPreview(id)
     if (preview) rememberCardPreview(preview)
     const lang = language ?? next?.language ?? cardLang
@@ -366,6 +378,7 @@ function AppShell() {
   }
 
   function leaveCard() {
+    returnScroll.current = null
     if (cardIdFromPath() || history.state?.kardexia === 'card') {
       const from = typeof history.state?.from === 'string' ? history.state.from : pathForTab(tab)
       history.replaceState({ kardexia: tab }, '', from.startsWith('/carta/') ? pathForTab(tab) : from)

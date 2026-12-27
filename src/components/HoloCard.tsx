@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { confirmBroken, isBroken } from '../lib/brokenImages'
 import '../styles/holo-card.css'
 
 export type HoloEffect = 'reverse' | 'normal' | 'prism' | 'holo'
@@ -63,18 +64,6 @@ function reducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-function nextHoloSrc(current: string, fallbackSrc?: string | null): string | null {
-  if (/\/high\.webp(?:\?|$)/i.test(current)) return current.replace(/\/high\.webp/i, '/high.png')
-  if (/tcgplayer-cdn\.tcgplayer\.com/i.test(current) && /_in_1000x1000\.jpg/i.test(current)) {
-    return current.replace(/_in_1000x1000\.jpg/i, '_200w.jpg')
-  }
-  if (/tcgplayer-cdn\.tcgplayer\.com/i.test(current) && /_400w\.jpg/i.test(current)) {
-    return current.replace(/_400w\.jpg/i, '_200w.jpg')
-  }
-  if (fallbackSrc && current !== fallbackSrc) return fallbackSrc
-  return null
-}
-
 function paint(element: HTMLDivElement, clientX: number, clientY: number, active: boolean) {
   const rect = element.getBoundingClientRect()
   const width = rect.width || 1
@@ -103,17 +92,17 @@ function reset(element: HTMLDivElement) {
 }
 
 export function HoloCard({
-  src,
-  lowSrc,
-  fallbackSrc,
+  sources,
+  lowSources,
   alt,
   variant,
   rarity,
   className,
 }: {
-  src: string
-  lowSrc?: string | null
-  fallbackSrc?: string | null
+  /** Versión grande, de la mejor a la de respaldo. */
+  sources: string[]
+  /** Miniatura que se ve mientras carga la grande. */
+  lowSources: string[]
   alt: string
   variant?: string
   rarity?: string
@@ -123,15 +112,12 @@ export function HoloCard({
   const frame = useRef(0)
   const point = useRef({ x: 0, y: 0 })
   const effect = resolveEffectType(variant, rarity)
-  const instantSrc = lowSrc || src
-  const highSrc = src && instantSrc && src !== instantSrc ? src : ''
-  const [highReady, setHighReady] = useState(false)
-  const [highFailed, setHighFailed] = useState(false)
-
-  useEffect(() => {
-    setHighReady(false)
-    setHighFailed(false)
-  }, [highSrc, instantSrc])
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
+  const [readyHigh, setReadyHigh] = useState<string | null>(null)
+  const usable = (url: string) => !failed.has(url) && !isBroken(url)
+  const high = sources.find(usable)
+  const low = lowSources.find(usable) ?? high
+  const fail = (url: string) => setFailed((value) => new Set(value).add(url))
 
   function track(clientX: number, clientY: number) {
     point.current = { x: clientX, y: clientY }
@@ -178,39 +164,34 @@ export function HoloCard({
           leave()
         }}
       >
-        {instantSrc ? (
+        {low ? (
           <img
-            src={instantSrc}
+            key={low}
+            src={low}
             alt={alt}
             draggable={false}
             decoding="async"
-            onError={(event) => {
-              const next = nextHoloSrc(event.currentTarget.src, fallbackSrc)
-              if (!next || event.currentTarget.src === next) return
-              event.currentTarget.src = next
-            }}
+            onLoad={() => confirmBroken(failed)}
+            onError={() => fail(low)}
           />
         ) : (
           <div className="holo-fallback">
             <p className="font-display text-sm tracking-wide uppercase">{alt}</p>
           </div>
         )}
-        {highSrc && !highFailed ? (
+        {high && high !== low ? (
           <img
-            className={`holo-high${highReady ? ' is-ready' : ''}`}
-            src={highSrc}
+            key={high}
+            className={`holo-high${readyHigh === high ? ' is-ready' : ''}`}
+            src={high}
             alt=""
             draggable={false}
             decoding="async"
-            onLoad={() => setHighReady(true)}
-            onError={(event) => {
-              const next = nextHoloSrc(event.currentTarget.src, fallbackSrc)
-              if (next && event.currentTarget.src !== next) {
-                event.currentTarget.src = next
-                return
-              }
-              setHighFailed(true)
+            onLoad={() => {
+              setReadyHigh(high)
+              confirmBroken(failed)
             }}
+            onError={() => fail(high)}
           />
         ) : null}
         <div className={`holo-layer holo-${effect}`} />
