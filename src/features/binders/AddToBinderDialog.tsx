@@ -28,6 +28,7 @@ export function AddToBinderDialog({
   variants,
   rarity,
   initialLanguage,
+  spanishAvailable = true,
   initialCondition,
   initialVariant,
   initialGradingCompany = null,
@@ -43,6 +44,7 @@ export function AddToBinderDialog({
   variants: CardVariantPrice[]
   rarity: string
   initialLanguage: CardLanguage
+  spanishAvailable?: boolean
   initialCondition: CardCondition
   initialVariant: string
   initialGradingCompany?: GradingCompany | null
@@ -141,7 +143,7 @@ export function AddToBinderDialog({
       await addBinderCard({
         binderId: targetId,
         cardId,
-        language,
+        language: initialLanguage === 'JP' ? 'JP' : spanishAvailable ? language : 'EN',
         condition,
         variant: variant || 'normal',
         quantity: count,
@@ -230,8 +232,8 @@ export function AddToBinderDialog({
             )}
 
             <p className="mt-4 font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Idioma</p>
-            <div className="mt-2 grid grid-cols-2 gap-px bg-line">
-              {(initialLanguage === 'JP' ? (['JP'] as const) : (['ES-LATAM', 'EN'] as const)).map((item) => (
+            <div className={`mt-2 grid gap-px bg-line ${initialLanguage === 'JP' || !spanishAvailable ? 'grid-cols-1' : 'grid-cols-2'}`}>
+              {(initialLanguage === 'JP' ? (['JP'] as const) : spanishAvailable ? (['ES-LATAM', 'EN'] as const) : (['EN'] as const)).map((item) => (
                 <button
                   key={item}
                   type="button"

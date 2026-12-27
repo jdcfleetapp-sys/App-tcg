@@ -7,6 +7,7 @@ import { getFxRates } from './fx.ts'
 import { isSheetPrice } from '../catalog/tcgdex.ts'
 import { quoteLanguageForCard } from '../catalog/sets.ts'
 import { CHIP_DAYS, isNotableChange, type PortfolioSeries, type PriceChange, type PriceHistoryPoint } from './priceChange.ts'
+import { mexicoDay } from './mexicoDay.ts'
 
 const deltaMemory = new Map<string, Map<string, PriceDelta>>()
 const quoteMemory = new Map<string, Map<string, CachedQuote>>()
@@ -42,14 +43,13 @@ async function readHistory(
   variant: string,
   language: CardLanguage,
 ): Promise<PriceHistoryPoint[]> {
-  const since = new Date()
-  since.setUTCDate(since.getUTCDate() - 370)
+  const since = daysAgo(370)
   const { data, error } = await supabase
     .from('card_price_history')
     .select('recorded_at, base_en_mxn, latam_mxn')
     .eq('card_id', cardId)
     .eq('variant', variant)
-    .gte('recorded_at', since.toISOString().slice(0, 10))
+    .gte('recorded_at', since)
     .order('recorded_at', { ascending: true })
     .abortSignal(AbortSignal.timeout(9000))
   if (error) throw new Error(error.message)
@@ -158,9 +158,10 @@ function seriesOf(line: Omit<HistoryLine, 'quantity'>, grouped: Map<string, Seri
 }
 
 function daysAgo(days: number): string {
-  const date = new Date()
-  date.setUTCDate(date.getUTCDate() - days)
-  return date.toISOString().slice(0, 10)
+  const today = mexicoDay()
+  const cutoff = new Date(`${today}T12:00:00Z`)
+  cutoff.setUTCDate(cutoff.getUTCDate() - days)
+  return cutoff.toISOString().slice(0, 10)
 }
 
 function lineMonthChange(

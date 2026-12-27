@@ -44,8 +44,14 @@ import { listBinderCards } from '../../services/binders'
 import { loadMonthDeltas, loadPortfolioSeries, loadPriceDeltas, orderTopGainers } from '../../services/priceHistory'
 import { isNotableChange, portfolioHistoryView, priceChange } from '../../lib/priceChange'
 import { refreshMissingBinderPrices, withStoredEuro, type BinderQuoteState } from './binderPricing'
+import { mexicoDay } from '../../lib/mexicoDay'
 
-const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
+const day = (ago: number) => {
+  const today = mexicoDay()
+  const cutoff = new Date(`${today}T12:00:00Z`)
+  cutoff.setUTCDate(cutoff.getUTCDate() - ago)
+  return cutoff.toISOString().slice(0, 10)
+}
 const point = (cardId: string, ago: number, en: number, latam: number): Row => ({
   card_id: cardId,
   variant: 'normal',

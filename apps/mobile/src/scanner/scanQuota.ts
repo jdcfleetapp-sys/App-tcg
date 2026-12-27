@@ -1,4 +1,7 @@
 import { safeGetItem, safeSetItem } from '../../../../packages/shared/src/lib/storage.ts'
+import { mexicoDay } from '../../../../packages/shared/src/pricing/mexicoDay.ts'
+
+export { mexicoDay }
 
 const KEY = 'kardexia.scanRemaining.v1'
 let quotaUser = ''
@@ -11,16 +14,6 @@ export function bindScanQuota(userId: string | null) {
 function storeKey(): string {
   return quotaUser ? `${KEY}.${quotaUser}` : KEY
 }
-const MEXICO_OFFSET_MS = 6 * 60 * 60 * 1000
-
-/**
- * Día de los topes del servidor (`mexico_day()`): la Ciudad de México está en UTC-6 todo el año desde 2022,
- * así que el día cambia a las 06:00 UTC.
- */
-export function mexicoDay(now: number): string {
-  return new Date(now - MEXICO_OFFSET_MS).toISOString().slice(0, 10)
-}
-
 /** Lo último que dijo `scan-card`, solo si es de hoy: al cambiar el día el conteo ya no vale. */
 export function readRemaining(now: number): number | null {
   try {

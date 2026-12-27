@@ -12,7 +12,7 @@ const USAGE_STEPS: { title: string; text: string }[] = [
   },
   {
     title: 'Elige el nivel de trato',
-    text: 'El porcentaje aplica a todo el lado: Mercado (100 %), Trato / Efectivo (85 %), Venta a tienda (80 %, lo que te paga una tienda) y Liquidación / Lote (70 %). Ejemplo: una carta de Mercado MX$ 100 vale MX$ 85 en trato, MX$ 80 si se la vendes a una tienda y MX$ 70 en liquidación.',
+    text: 'El porcentaje aplica a todo el lado: Precio en tienda (115 %), Mercado (100 %), Trato / Efectivo (85 %), Venta a tienda (80 %) y Liquidación / Lote (70 %). Ejemplo: una carta de Mercado MX$ 100 vale MX$ 115 en tienda, MX$ 85 en trato, MX$ 80 si se la vendes a una tienda y MX$ 70 en liquidación.',
   },
   {
     title: 'Balancea la diferencia',
@@ -24,7 +24,7 @@ const USAGE_STEPS: { title: string; text: string }[] = [
   },
   {
     title: 'Empieza otro',
-    text: '“Limpiar” vacía las cartas y el efectivo de ambos lados.',
+    text: '“Limpiar” vacía las cartas, el efectivo, el buscador y deja el porcentaje en Mercado (100 %).',
   },
 ]
 

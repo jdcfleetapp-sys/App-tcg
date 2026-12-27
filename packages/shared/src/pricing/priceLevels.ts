@@ -18,6 +18,7 @@ export const PRICE_LEVEL_LABEL = {
 
 /** Nivel al que equivale el porcentaje de un lado del cambio. Los demás porcentajes no tienen nombre. */
 export function levelOfPercent(percent: number): string | null {
+  if (percent === Math.round(STORE_SHARE * 100)) return PRICE_LEVEL_LABEL.tienda
   if (percent === 100) return PRICE_LEVEL_LABEL.mercado
   if (percent === Math.round(CASH_SHARE * 100)) return PRICE_LEVEL_LABEL.trato
   if (percent === 80) return PRICE_LEVEL_LABEL.venta

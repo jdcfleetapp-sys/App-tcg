@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-26 — Zona horaria CDMX en gráficas, Agregar solo-EN, Limpiar y pulido web móvil
+
+- **Bloque:** Web, `packages/shared`, app móvil y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan. El selector global del header se queda en `ES-LATAM | EN`.
+- **Resumen:**
+  - **Gráficas:** El día de hoy y las etiquetas del eje X usan `America/Mexico_City`. Después de las 18:00 CST la última fecha de Historial 3M es el día local, no el de UTC.
+  - **Ficha:** En una carta solo EN, `Agregar a carpeta` queda activo con sesión y guarda la variante EN. Si no se puede pulsar, el motivo aparece debajo.
+  - **Cambios:** `Limpiar` restablece el porcentaje a `100 %`. El selector nombra los cinco niveles y deja la etiqueta visible, también en `115 %` y `80 %`. La Guía de Cambios usa los mismos nombres.
+  - **Escáner web:** `Página` lleva un chip `PRO` compacto. La explicación de una línea sale al tocarlo o cuando una cuenta Gratis pulsa `Página`.
+  - **Web móvil y Mercado:** Más padding inferior con el área segura para que `ESCANEAR` no tape el pie. Placeholders cortos. El formato de pesos queda en `MX$ 1,401`. Sin reseñas no se muestra `Sin calificaciones aún`. PRO no presenta la verificación de vendedor como beneficio automático.
+- **Archivos tocados:** `packages/shared/src/pricing/{mexicoDay.ts,priceChange.ts,priceHistory.ts,priceLevels.ts,priceGuide.ts}`, `packages/shared/src/index.ts`, `src/lib/{mexicoDay.ts,priceChangeDay.test.ts,currency.test.ts}`, `src/features/search/{CardSheet.tsx,PriceHistoryCard.tsx,priceLevels.test.ts}`, `src/features/binders/{AddToBinderDialog.tsx,portfolioChange.test.ts,priceReads.test.ts}`, `src/features/trade/TradePanel.tsx`, `src/features/scanner/ScannerPanel.tsx`, `src/features/market/{StoresPanel.tsx,MarketPanel.tsx,SealedRadarPanel.tsx,StoreReviews.tsx}`, `src/features/subscription/SubscriptionPanel.tsx`, `src/components/ConditionGuideModal.tsx`, `src/features/legal/AppFooter.tsx`, `src/App.tsx`, `apps/mobile/src/app/{carta/[id].tsx,cambios.tsx}`, `apps/mobile/src/components/PriceChart.tsx`, `apps/mobile/src/collection/portfolio.test.ts`, `apps/mobile/src/scanner/scanQuota.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-26 — Auditoría visual y lógica: Cambios, precios, gráficas y Mercado
 
 - **Bloque:** Web, `packages/shared` y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

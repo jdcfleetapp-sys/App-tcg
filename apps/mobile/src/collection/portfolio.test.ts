@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { paidPerformance, sortBinderLines, sumBinderLines, topBinderLines, type PricedBinderLine } from '../../../../packages/shared/src/collection/binderPricing.ts'
+import { mexicoDay } from '../../../../packages/shared/src/pricing/mexicoDay.ts'
 import { portfolioHistoryView, priceChange } from '../../../../packages/shared/src/pricing/priceChange.ts'
 
 function daysAgo(days: number): string {
-  const date = new Date()
-  date.setUTCDate(date.getUTCDate() - days)
-  return date.toISOString().slice(0, 10)
+  const today = mexicoDay()
+  const cutoff = new Date(`${today}T12:00:00Z`)
+  cutoff.setUTCDate(cutoff.getUTCDate() - days)
+  return cutoff.toISOString().slice(0, 10)
 }
 
 function line(patch: Partial<PricedBinderLine>): PricedBinderLine {

@@ -15,6 +15,7 @@ import { collectorLabel } from '@kardexia/shared/catalog/collectorNumber'
 import { CONDITIONS } from '@kardexia/shared/catalog/conditions'
 import { GRADING_COMPANIES, gradesFor, type GradingCompany } from '@kardexia/shared/catalog/grading'
 import { rarityLabel } from '@kardexia/shared/catalog/rarity'
+import { isJapaneseCardId } from '@kardexia/shared/catalog/cardLanguage'
 import { hasSpanishCard, setIdFromCard } from '@kardexia/shared/catalog/sets'
 import { getCardDetail, hasCardPlay, loadCardPlay, type CardDetail, type CardPlay } from '@kardexia/shared/catalog/tcgdex'
 import { preferredVariant, resolveVariantId, variantLabel } from '@kardexia/shared/pricing/cardVariants'
@@ -175,13 +176,16 @@ export default function CardScreen() {
   const numberLabel = collectorLabel(detail?.numberLabel) || collectorLabel(detail?.localId) || previewNumber || '—'
   const rarityName = rarityLabel(detail?.rarity, language)
   const pending = !spanishKnown || (!detail && !error)
+  const saveLanguage: CardLanguage = isJapaneseCardId(cardId) ? 'JP' : spanishKnown && !spanishAvailable ? 'EN' : language
+  const addBlocked = saving || !binder.cardsReady
+  const addBlockedReason = saving ? 'Guardando…' : !binder.cardsReady ? 'Cargando tu carpeta…' : null
   const headlineMxn = detail ? (quote?.intercambio ?? null) : Number.isFinite(previewPrice) ? previewPrice : null
   const nmMxn = condition === 'NM' || !detail ? null : quoteFor(language, 'NM')?.intercambio
   const historyReady = history?.key === historyKey ? history : null
   const historyView = sheetHistory(historyReady?.points ?? [], range, headlineMxn, nmMxn)
   const historyStatus: Status = historyReady?.status ?? 'loading'
   const change = historyStatus === 'ready' ? priceChange(historyView) : null
-  const stack = sheetStack(binder.cards, { cardId, language, condition, variant: activeVariant, variants: detail?.variants ?? [], gradingCompany, grade })
+  const stack = sheetStack(binder.cards, { cardId, language: saveLanguage, condition, variant: activeVariant, variants: detail?.variants ?? [], gradingCompany, grade })
   const gradedResult = graded?.key === gradedKey ? graded.result : null
   const shownPlay = play?.key === playKey ? play.play : null
 
@@ -198,7 +202,9 @@ export default function CardScreen() {
         return
       }
       if (next < 1) return
-      const saved = await addCopy({ cardId, language, condition, variant: activeVariant, quantity: next, gradingCompany, grade })
+      const spanish = isJapaneseCardId(cardId) ? false : spanishKnown ? spanishAvailable : await hasSpanishCard(cardId)
+      const languageToSave: CardLanguage = isJapaneseCardId(cardId) ? 'JP' : spanish ? language : 'EN'
+      const saved = await addCopy({ cardId, language: languageToSave, condition, variant: activeVariant, quantity: next, gradingCompany, grade })
       setNotice({ tone: 'ok', text: `Sumada a ${saved.name}.` })
     } catch (reason) {
       setNotice({ tone: 'error', text: reason instanceof Error && reason.message ? reason.message : 'No pude actualizar la carpeta.' })
@@ -404,17 +410,19 @@ export default function CardScreen() {
                 ) : (
                   <Pressable
                     accessibilityRole="button"
-                    disabled={saving || pending}
+                    disabled={addBlocked}
                     onPress={() => void setQuantity(1)}
-                    style={({ pressed }) => [styles.addButton, { backgroundColor: colors.accentBg, opacity: saving || pending ? 0.6 : pressed ? 0.85 : 1 }]}
+                    style={({ pressed }) => [styles.addButton, { backgroundColor: colors.accentBg, opacity: addBlocked ? 0.6 : pressed ? 0.85 : 1 }]}
                   >
                     {saving ? <ActivityIndicator color={colors.accentFg} /> : <Text style={[type.label, { color: colors.accentFg }]}>+ Agregar a carpeta</Text>}
                   </Pressable>
                 )}
                 <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]}>
-                  {[language, condition, variantLabel(activeVariant), gradingCompany && grade ? `${gradingCompany} ${grade}` : null].filter(Boolean).join(' · ')}
+                  {[saveLanguage, condition, variantLabel(activeVariant), gradingCompany && grade ? `${gradingCompany} ${grade}` : null].filter(Boolean).join(' · ')}
                 </Text>
               </View>
+              {addBlockedReason ? <Text style={[type.caption, { color: colors.textSecondary }]}>{addBlockedReason}</Text> : null}
+              {binder.error ? <Text style={[type.caption, { color: colors.statusDown }]}>{binder.error}</Text> : null}
             </>
           ) : (
             <Pressable accessibilityRole="button" onPress={() => router.push('/acceso')}>

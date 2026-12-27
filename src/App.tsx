@@ -488,7 +488,7 @@ function AppShell() {
         </div>
       ) : null}
 
-      <main className="mx-auto w-full max-w-[1440px] px-4 pb-40 sm:px-6 md:pb-10 lg:px-8">
+      <main className="mx-auto w-full max-w-[1440px] px-4 pb-[calc(8.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-10 lg:px-8">
         {shareSlug ? (
           <Suspense fallback={<PanelLoading label="Cargando carpeta…" />}>
             <PublicBinder slug={shareSlug} />
@@ -650,7 +650,7 @@ function AppShell() {
         </Suspense>
       ) : null}
       {!shareSlug && tab === 'escanear' && cardId ? (
-        <div className="fixed inset-0 z-[80] overflow-y-auto bg-ink pb-36">
+        <div className="fixed inset-0 z-[80] overflow-y-auto bg-ink pb-[calc(8.5rem+env(safe-area-inset-bottom))]">
           <CardSheet
             key={`${cardId}:${openToken}`}
             cardId={cardId}

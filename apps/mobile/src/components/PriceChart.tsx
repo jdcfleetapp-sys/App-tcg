@@ -1,7 +1,7 @@
 import { axisPadLeft, lineChart, nearestIndex, tickValues } from '@kardexia/shared/pricing/chartGeometry'
 import { formatAxisLabels, formatPercent, withSign } from '@kardexia/shared/pricing/currency'
 import type { FxRates } from '@kardexia/shared/pricing/fx'
-import { HISTORY_RANGES, historyCoverageNote, priceChange, uniqueHistoryDays, type HistoryRange, type PriceHistoryPoint } from '@kardexia/shared/pricing/priceChange'
+import { formatHistoryDay, HISTORY_RANGES, historyCoverageNote, priceChange, uniqueHistoryDays, type HistoryRange, type PriceHistoryPoint } from '@kardexia/shared/pricing/priceChange'
 import { amountInCurrency, type DisplayCurrency } from '@kardexia/shared/pricing/priceEngine'
 import { useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
@@ -153,15 +153,14 @@ function Chart({ points, currency, fx, money }: { points: PriceHistoryPoint[]; c
 }
 
 function shortDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(date)
+  return formatHistoryDay(value)
 }
 
 function fullDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return value
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12))
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date)
 }
 
 const styles = StyleSheet.create({

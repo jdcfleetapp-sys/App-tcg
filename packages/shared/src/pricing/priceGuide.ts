@@ -19,10 +19,10 @@ export const PRICE_GUIDE = {
   conditions: CONDITIONS.map((condition) => ({ condition, share: percentText(CONDITION_MULTIPLIER[condition]) })),
   levelsTitle: 'Niveles',
   levels: [
+    { name: PRICE_LEVEL_LABEL.tienda, text: 'Referencia de venta al público en tienda.' },
     { name: PRICE_LEVEL_LABEL.mercado, text: 'Referencia base y cambio parejo, 1 a 1.' },
     { name: PRICE_LEVEL_LABEL.trato, text: 'Lo habitual al negociar directo o pagar en efectivo.' },
-    { name: PRICE_LEVEL_LABEL.tienda, text: 'A cuánto vende una tienda esa carta en vitrina.' },
-    { name: PRICE_LEVEL_LABEL.venta, text: 'Lo que te paga una tienda al comprarte la carta.' },
+    { name: PRICE_LEVEL_LABEL.venta, text: 'Lo que suele pagar una tienda al comprarte la carta.' },
     { name: PRICE_LEVEL_LABEL.liquidacion, text: 'Precio de lote o liquidación rápida.' },
   ],
   graded: {

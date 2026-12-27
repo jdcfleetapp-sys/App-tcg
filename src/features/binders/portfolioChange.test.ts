@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { mexicoDay } from '../../lib/mexicoDay'
 import { cardHistoryView, portfolioHistoryView, priceChange } from '../../lib/priceChange'
 
-const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
+const day = (ago: number) => {
+  const today = mexicoDay()
+  const cutoff = new Date(`${today}T12:00:00Z`)
+  cutoff.setUTCDate(cutoff.getUTCDate() - ago)
+  return cutoff.toISOString().slice(0, 10)
+}
 const line = (prices: [ago: number, mxn: number][], quantity = 1) => ({ quantity, points: prices.map(([ago, mxn]) => ({ recordedAt: day(ago), mxn })) })
 
 describe('variación de una carpeta', () => {

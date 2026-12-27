@@ -58,8 +58,8 @@ export function StoresPanel({ revision }: { revision: number }) {
         <FilterBar
           query={filter.query}
           onQuery={(query) => setFilter({ ...active, query })}
-          placeholder="Buscar tienda, ciudad o estado..."
-          label="Buscar tienda, ciudad o estado"
+          placeholder="Buscar tienda o ciudad"
+          label="Buscar tienda o ciudad"
           count={activeFilterCount([active.state, active.delivery], [active.active])}
           primary={<FilterSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={setSort} />}
         >

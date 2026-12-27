@@ -330,6 +330,9 @@ export function CardSheet({
     language === 'EN' || language === 'JP' ? preview?.rarity || detail?.rarity || null : detail?.rarity || preview?.rarity || null
   const rarityName = rarityLabel(rarityText, language === 'JP' ? prefs.cardLang : language)
   const pending = !spanishReady || (!detail && !error)
+  const saveLanguage: CardLanguage = japaneseCard ? 'JP' : spanishReady && !spanishAvailable ? 'EN' : language
+  const addBlocked = savingCopy || !binder.cardsReady
+  const addBlockedReason = savingCopy ? 'Guardando…' : !binder.cardsReady ? 'Cargando tu carpeta…' : null
   const headlineMxn = detail
     ? (quote?.intercambio ?? (selected ? null : (preview?.priceMxn ?? null)))
     : (preview?.priceMxn ?? null)
@@ -340,7 +343,7 @@ export function CardSheet({
   const setId = setIdFromCard(detail?.id || preview?.id || cardId)
   const stack = sheetStack(binder.cards, {
     cardId,
-    language,
+    language: saveLanguage,
     condition,
     variant: activeVariant,
     variants: detail?.variants ?? [],
@@ -380,9 +383,11 @@ export function CardSheet({
         return
       }
       if (!stack) {
+        const spanish = japaneseCard ? false : spanishReady ? spanishAvailable : await hasSpanishCard(cardId)
+        const languageToSave: CardLanguage = japaneseCard ? 'JP' : spanish ? language : 'EN'
         const saved = await addToActiveBinder({
           cardId,
-          language,
+          language: languageToSave,
           condition,
           variant: activeVariant,
           quantity: next,
@@ -676,13 +681,15 @@ export function CardSheet({
                   ) : (
                     <button
                       type="button"
-                      disabled={savingCopy || pending}
+                      disabled={addBlocked}
                       onClick={() => void setQuantity(1)}
                       className="rounded-full border border-line bg-subtle px-3 py-1.5 text-sm text-paper hover:bg-subtle-hover disabled:opacity-60"
                     >
                       + Agregar a carpeta
                     </button>
                   )}
+                  {addBlockedReason ? <p className="mt-2 text-xs text-muted">{addBlockedReason}</p> : null}
+                  {binder.error ? <p className="mt-2 text-xs text-alert">{binder.error}</p> : null}
                 </div>
                 <button
                   type="button"
@@ -892,7 +899,8 @@ export function CardSheet({
           cardName={title}
           variants={detail.variants}
           rarity={detail.rarity}
-          initialLanguage={language}
+          initialLanguage={saveLanguage}
+          spanishAvailable={spanishAvailable}
           initialCondition={condition}
           initialVariant={activeVariant}
           initialGradingCompany={gradingCompany}

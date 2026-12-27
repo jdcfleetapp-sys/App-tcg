@@ -15,7 +15,7 @@ import { getFxRates, peekFxRates, type FxRates } from '../../services/fx'
 import type { CardHit } from '../../services/tcgdex'
 import { CardImage } from '../search/CardImage'
 import type { CardPreview } from '../search/cardPreview'
-import { FREE_DAILY_SCANS, PRO_DAILY_SCANS, PRO_PAGE_CARDS } from '../../services/subscription'
+import { FREE_DAILY_SCANS, PRO_DAILY_SCANS } from '../../services/subscription'
 import { SUBSCRIPTION_PATH } from '../subscription/checkoutReturn'
 import { useSubscription } from '../subscription/useSubscription'
 import { applyContinuousFocus, applyResolution, applyTorch, readCameraCaps, refocusTrack, videoSize } from './camera'
@@ -983,15 +983,14 @@ export function ScannerPanel({
         ) : null}
         {offerPro ? (
           <p className="mb-2 text-center text-xs text-white/90" role="status">
-            Escanea hasta {PRO_PAGE_CARDS} cartas en una foto con{' '}
+            Escanea hasta 9 cartas a la vez con{' '}
             <a href={SUBSCRIPTION_PATH} className="text-lime underline">
               Kardexia PRO
             </a>
-            .
           </p>
         ) : null}
         {pro || page || (planReady && canBuy) ? (
-          <div role="group" aria-label="Qué escanear" className="mx-auto mb-3 flex w-fit flex-col items-center gap-1">
+          <div role="group" aria-label="Qué escanear" className="mx-auto mb-3 flex w-fit items-center gap-1">
           <div className="flex w-fit rounded-full bg-white/10 p-1 text-xs">
             {(['card', 'page'] as const).map((option) => (
               <button
@@ -1001,12 +1000,20 @@ export function ScannerPanel({
                 aria-pressed={page === (option === 'page')}
                 className={`rounded-full px-3 py-1.5 ${page === (option === 'page') ? 'bg-white text-black' : 'text-white/80'}`}
               >
-                {option === 'card' ? '1 carta' : pro || !planReady ? 'Página' : 'Página · PRO'}
+                {option === 'card' ? '1 carta' : 'Página'}
               </button>
             ))}
           </div>
           {!pro && planReady ? (
-            <p className="max-w-[16rem] text-center text-[11px] text-white/70">El chip PRO en Página indica que ese modo es de Kardexia PRO.</p>
+            <button
+              type="button"
+              aria-label="Kardexia PRO"
+              title="Escanea hasta 9 cartas a la vez con Kardexia PRO"
+              onClick={() => setOfferPro(true)}
+              className="rounded-full bg-lime px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-accent-fg"
+            >
+              PRO
+            </button>
           ) : null}
           </div>
         ) : null}

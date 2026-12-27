@@ -31,7 +31,7 @@ const PLAN_ROWS: readonly { label: string; hint?: string; free: string | boolean
   { label: 'Precios de gradeadas', hint: 'Consultas al día', free: String(FREE_DAILY_GRADED), pro: String(PRO_DAILY_GRADED) },
   {
     label: 'Publicaciones activas',
-    hint: 'Vendedores verificados',
+    hint: 'Requiere cuenta de vendedor',
     free: String(FREE_ACTIVE_LISTING_LIMIT),
     pro: String(PRO_LISTING_LIMIT),
   },

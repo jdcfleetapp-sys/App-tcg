@@ -24,7 +24,7 @@ import { TradeSources } from './TradeSources'
 import { resolveTradeLineImages } from './tradeImages'
 import { peso, tradeSideTotal } from './tradeTotals'
 
-const PRESETS = [100, 85, 80, 70] as const
+const PRESETS = [115, 100, 85, 80, 70] as const
 
 function suggestDraftName(give: TradeLine[], receive: TradeLine[]): string {
   const lead = give[0]?.name || receive[0]?.name
@@ -48,6 +48,7 @@ export function TradePanel({ session }: { session: Session }) {
   const [fx, setFx] = useState<FxRates>(() => peekFxRates())
   const [notice, setNotice] = useState<string | null>(null)
   const [searchClear, setSearchClear] = useState(0)
+  const [percentEpoch, setPercentEpoch] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -112,6 +113,7 @@ export function TradePanel({ session }: { session: Session }) {
   function clearCalculator() {
     trade.clear()
     setSearchClear((current) => current + 1)
+    setPercentEpoch((current) => current + 1)
     // Lo siguiente es un intercambio nuevo: cerrarlo no debe borrar el borrador que estaba cargado.
     setActiveDraftId(null)
     setDraftOpen(false)
@@ -227,6 +229,7 @@ export function TradePanel({ session }: { session: Session }) {
               fx={fx}
               onCash={(value) => trade.setCash('give', value)}
               onAdd={() => pointSearchAt('give')}
+              percentEpoch={percentEpoch}
               onPercent={(value) => trade.setPercent('give', value)}
               onQuantity={(key, quantity) => trade.setQuantity('give', key, quantity)}
               onCondition={(key, condition) => trade.setCondition('give', key, condition)}
@@ -251,6 +254,7 @@ export function TradePanel({ session }: { session: Session }) {
               fx={fx}
               onCash={(value) => trade.setCash('receive', value)}
               onAdd={() => pointSearchAt('receive')}
+              percentEpoch={percentEpoch}
               onPercent={(value) => trade.setPercent('receive', value)}
               onQuantity={(key, quantity) => trade.setQuantity('receive', key, quantity)}
               onCondition={(key, condition) => trade.setCondition('receive', key, condition)}
@@ -490,6 +494,7 @@ function TradeColumn({
   active,
   lines,
   percent,
+  percentEpoch,
   cashMxn,
   total,
   currency,
@@ -507,6 +512,7 @@ function TradeColumn({
   active: boolean
   lines: TradeLine[]
   percent: number
+  percentEpoch: number
   cashMxn: number
   total: number
   currency: DisplayCurrency
@@ -540,7 +546,7 @@ function TradeColumn({
         {active ? <p className="text-[11px] text-muted">Recibe cartas</p> : null}
       </div>
       <SideCashField cashMxn={cashMxn} currency={currency} fx={fx} onChange={onCash} />
-      <PercentPicker value={percent} onChange={onPercent} />
+      <PercentPicker key={percentEpoch} value={percent} onChange={onPercent} />
       {lines.length === 0 ? <p className="px-3 py-4 text-sm text-muted">Sin cartas.</p> : null}
       <ul className="divide-y divide-line">
         {lines.map((line) => (
@@ -708,9 +714,8 @@ function PercentPicker({ value, onChange }: { value: number; onChange: (value: n
           }}
           className="w-16 border border-line bg-raised px-2 py-1 font-sans text-[12px] text-paper outline-none"
         />
-      ) : level ? (
-        <span className="ml-1 text-[11px] whitespace-nowrap text-muted">{level}</span>
       ) : null}
+      {level ? <span className="ml-1 text-[11px] whitespace-nowrap text-muted">{level}</span> : null}
     </div>
   )
 }

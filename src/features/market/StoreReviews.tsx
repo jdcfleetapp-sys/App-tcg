@@ -117,11 +117,11 @@ export function StoreReviews({
   )
 }
 
-/** `★ 4.8 (12 reseñas)` o el motivo por el que no hay promedio. */
+/** `★ 4.8 (12 reseñas)`. Sin promedio no se muestra nada. */
 export function RatingSummary({ state }: { state: ReputationState }) {
   if (state === 'loading') return <span className="text-xs text-muted">Cargando…</span>
   if (state === 'error') return <span className="text-xs text-muted">No pude cargar las calificaciones.</span>
-  if (state.average == null) return <span className="text-xs text-muted">Sin calificaciones aún</span>
+  if (state.average == null) return null
   return (
     <span className="text-sm text-paper tabular-nums">
       <span aria-hidden="true" className="text-accent-text">

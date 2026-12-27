@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { amountInCurrency, type DisplayCurrency } from '../../engine/priceEngine'
 import { currencyToMxn, type FxRates } from '../../services/fx'
 import { formatPercent, withSign } from '../../lib/currency'
-import { HISTORY_RANGES, historyCoverageNote, priceChange, uniqueHistoryDays, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
+import { formatHistoryDay, HISTORY_RANGES, historyCoverageNote, priceChange, uniqueHistoryDays, type HistoryRange, type PriceHistoryPoint } from '../../lib/priceChange'
 import { lineChart, nearestIndex } from '@kardexia/shared/pricing/chartGeometry'
 
 export function PriceHistoryCard({
@@ -220,13 +220,12 @@ function PriceChart({
 }
 
 function shortDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(date)
+  return formatHistoryDay(value)
 }
 
 function fullDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return value
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12))
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date)
 }

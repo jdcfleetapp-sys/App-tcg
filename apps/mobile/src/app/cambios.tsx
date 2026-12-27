@@ -128,6 +128,8 @@ export default function TradeScreen() {
             clearTrade()
             setQuery('')
             setHits([])
+            setLanguage(prefs.cardLang)
+            setCondition('NM')
           }}
           hitSlop={8}
         >

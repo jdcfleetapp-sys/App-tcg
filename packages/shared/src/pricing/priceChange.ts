@@ -1,3 +1,5 @@
+import { mexicoDay } from './mexicoDay.ts'
+
 /** Variación de precio. Encabezados y gráficas la calculan aquí, con los mismos puntos, para que nunca difieran. */
 export type PriceHistoryPoint = {
   recordedAt: string
@@ -26,9 +28,10 @@ export const HISTORY_RANGES = [
 
 export type HistoryRange = (typeof HISTORY_RANGES)[number]['id']
 
-export function rangeStart(range: HistoryRange): string {
+export function rangeStart(range: HistoryRange, now: number | Date = Date.now()): string {
   const days = HISTORY_RANGES.find((item) => item.id === range)?.days ?? 92
-  const cutoff = new Date()
+  const today = mexicoDay(now)
+  const cutoff = new Date(`${today}T12:00:00Z`)
   cutoff.setUTCDate(cutoff.getUTCDate() - days)
   return cutoff.toISOString().slice(0, 10)
 }
@@ -39,16 +42,17 @@ export function uniqueHistoryDays(points: PriceHistoryPoint[]): number {
 }
 
 export function formatHistoryDay(value: string): string {
-  const date = new Date(`${value}T00:00:00`)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(date)
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return value
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12))
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(date)
 }
 
 /** Si el rango pedido empieza antes que el primer dato, avisa desde cuándo hay historial. */
-export function historyCoverageNote(points: PriceHistoryPoint[], range: HistoryRange): string | null {
+export function historyCoverageNote(points: PriceHistoryPoint[], range: HistoryRange, now: number | Date = Date.now()): string | null {
   if (uniqueHistoryDays(points) < 2) return null
   const first = points[0]?.recordedAt
-  if (!first || first <= rangeStart(range)) return null
+  if (!first || first <= rangeStart(range, now)) return null
   return `Historial disponible desde el ${formatHistoryDay(first)}`
 }
 
@@ -61,11 +65,16 @@ export function priceChange(points: PriceHistoryPoint[]): PriceChange | null {
 }
 
 /** Historial de una carta en ese rango, con el precio de hoy como último punto. */
-export function cardHistoryView(points: PriceHistoryPoint[], range: HistoryRange, currentMxn: number | null): PriceHistoryPoint[] {
-  const start = rangeStart(range)
-  const shown = points.filter((point) => point.recordedAt >= start)
+export function cardHistoryView(
+  points: PriceHistoryPoint[],
+  range: HistoryRange,
+  currentMxn: number | null,
+  now: number | Date = Date.now(),
+): PriceHistoryPoint[] {
+  const today = mexicoDay(now)
+  const start = rangeStart(range, now)
+  const shown = points.filter((point) => point.recordedAt >= start && point.recordedAt <= today)
   if (currentMxn == null || !Number.isFinite(currentMxn)) return shown
-  const today = new Date().toISOString().slice(0, 10)
   const last = shown[shown.length - 1]
   if (last && last.recordedAt > today) return shown
   return [...shown.filter((point) => point.recordedAt !== today), { recordedAt: today, mxn: currentMxn }]
@@ -89,10 +98,13 @@ export type PortfolioView = {
  * hacía pasar por ganancia el alta de una carta. El periodo empieza el primer día en que al menos la mitad de las
  * cartas con historial ya tenía precio; en un día sin registro vale el último anterior.
  */
-export function portfolioHistoryView(series: PortfolioSeries[], range: HistoryRange): PortfolioView {
-  const start = rangeStart(range)
+export function portfolioHistoryView(series: PortfolioSeries[], range: HistoryRange, now: number | Date = Date.now()): PortfolioView {
+  const today = mexicoDay(now)
+  const start = rangeStart(range, now)
   const recorded = series.filter((line) => line.points.length > 0)
-  const days = [...new Set(recorded.flatMap((line) => line.points.map((point) => point.recordedAt)))].filter((day) => day >= start).sort()
+  const days = [...new Set(recorded.flatMap((line) => line.points.map((point) => point.recordedAt)))]
+    .filter((day) => day >= start && day <= today)
+    .sort()
   const first = days.find((day) => recorded.filter((line) => line.points[0]!.recordedAt <= day).length * 2 >= recorded.length)
   const empty = { points: [], compared: 0, total: series.length }
   if (!first) return empty

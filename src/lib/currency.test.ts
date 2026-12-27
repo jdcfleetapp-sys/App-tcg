@@ -23,6 +23,7 @@ test('un cambio pequeño no se lee como cero, y un cero no lleva signo', () => {
 
 test('los enteros siguen sin decimales', () => {
   assert.equal(mxn(283), 'MX$ 283')
+  assert.equal(mxn(1401), 'MX$ 1,401')
   assert.equal(formatCurrency(20, 'COP', FX_FALLBACK), 'CO$ 3,420')
 })
 
