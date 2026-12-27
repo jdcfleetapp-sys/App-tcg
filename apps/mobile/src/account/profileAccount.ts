@@ -36,6 +36,7 @@ const EMPTY: ProfileAccount = {
 let state: ProfileAccount = EMPTY
 const listeners = new Set<() => void>()
 let token = 0
+let storeToken = 0
 
 function commit(patch: Partial<ProfileAccount>) {
   state = { ...state, ...patch }
@@ -60,6 +61,7 @@ export function profileAccount(): ProfileAccount {
 
 export function clearProfileAccount() {
   token += 1
+  storeToken += 1
   state = EMPTY
   for (const listener of listeners) listener()
 }
@@ -113,14 +115,14 @@ export async function refreshProfileAccount(userId: string): Promise<void> {
 }
 
 export async function refreshStoreAccount(userId: string): Promise<void> {
-  const mine = token
+  const mine = ++storeToken
   try {
     const [listings, stats, canPublish] = await Promise.all([
       listMyListings(userId),
       getSellerStatsSummary().catch(() => ({})),
       canPublishListings(),
     ])
-    if (mine !== token || (state.userId && state.userId !== userId)) return
+    if (mine !== storeToken || (state.userId && state.userId !== userId)) return
     commit({
       userId,
       storeReady: true,
@@ -131,7 +133,7 @@ export async function refreshStoreAccount(userId: string): Promise<void> {
     })
     await persist(userId)
   } catch (reason) {
-    if (mine !== token) return
+    if (mine !== storeToken) return
     commit({
       storeReady: state.storeReady,
       storeError: reason instanceof Error ? reason.message : 'No pude cargar tu tienda.',

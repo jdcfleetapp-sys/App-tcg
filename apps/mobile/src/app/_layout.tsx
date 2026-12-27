@@ -69,7 +69,7 @@ function RootStack() {
         />
         <Stack.Screen name="expansiones/[id]" />
         <Stack.Screen name="carpetas/[id]" />
-        <Stack.Screen name="cambios" />
+        <Stack.Screen name="perfil" />
         <Stack.Screen name="watchlist" />
         <Stack.Screen name="mi-perfil" />
         <Stack.Screen name="auth-callback" />

@@ -136,6 +136,7 @@ export async function listMarketListings(category: ListingCategory, countryCode 
 
 const LISTING_COLUMNS_PLAIN = LISTING_COLUMNS.replace(',seller:profiles!market_listings_user_id_fkey(store_slug,avatar_url,store_logo_url)', '')
 
+/** Publicaciones del vendedor: activas, pausadas, vencidas y vendidas. */
 export async function listMyListings(userId: string): Promise<MarketListing[]> {
   const joined = await supabase.from('market_listings').select(LISTING_COLUMNS).eq('user_id', userId).order('created_at', { ascending: false }).limit(300)
   if (!joined.error) return (joined.data ?? []).map((row) => mapListing(row as unknown as Record<string, unknown>))
@@ -198,6 +199,16 @@ export async function updateListingPrice(id: string, priceMxn: number | null, st
 
 export async function setListingPaused(id: string, paused: boolean): Promise<void> {
   const { error } = await supabase.from('market_listings').update({ status: paused ? 'paused' : 'active' }).eq('id', id)
+  if (error) throw failure(error)
+}
+
+export async function deleteListing(listing: MarketListing): Promise<void> {
+  const paths = listing.photos.flatMap((photo) => [photo.fullPath, photo.thumbPath]).filter(Boolean)
+  if (paths.length > 0) {
+    const removed = await supabase.storage.from('listing-photos').remove(paths)
+    if (removed.error) throw new Error('No pude borrar las fotos. Intenta otra vez.')
+  }
+  const { error } = await supabase.from('market_listings').delete().eq('id', listing.id)
   if (error) throw failure(error)
 }
 
@@ -341,9 +352,18 @@ export async function saveAvatarUrl(userId: string, url: string | null): Promise
 }
 
 export async function getStoreWhatsapp(userId: string): Promise<string> {
-  const { data, error } = await supabase.from('seller_applications').select('contact_whatsapp').eq('user_id', userId).maybeSingle()
+  const contact = await getStoreContact(userId)
+  return contact.whatsapp
+}
+
+export async function getStoreContact(userId: string): Promise<{ whatsapp: string; website: string }> {
+  const { data, error } = await supabase.from('seller_applications').select('contact_whatsapp,website_url').eq('user_id', userId).maybeSingle()
   if (error) throw new Error(error.message)
-  return asText((data as Record<string, unknown> | null)?.contact_whatsapp) ?? ''
+  const row = data as Record<string, unknown> | null
+  return {
+    whatsapp: asText(row?.contact_whatsapp) ?? '',
+    website: asText(row?.website_url) ?? '',
+  }
 }
 
 export async function saveStoreWhatsapp(userId: string, whatsapp: string): Promise<void> {

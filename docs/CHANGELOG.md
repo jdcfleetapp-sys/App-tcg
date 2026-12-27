@@ -2,6 +2,15 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-27 — Pestaña Cambios, avatar de Perfil, precarga de WhatsApp y pulido de Mi tienda
+
+- **Bloque:** App móvil, `packages/shared` y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `supabase/functions/*`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Navegación:** la barra inferior queda en Explorar, Carpetas, Escanear, Cambios y Mercado. Perfil se abre desde el avatar circular del encabezado y vuelve con `← Volver`.
+  - **Mi tienda:** Nueva publicación precarga el WhatsApp y el enlace de la tienda, con la nota «Precargado de tu tienda». Si la tienda no tenía número, se guarda el usado al publicar. `Sin gradear | Gradeada` es un selector de cápsulas y las certificadoras incluyen ACE. Se listan publicaciones activas y pausadas, con Pausar, Activar y Eliminar. El teclado no tapa WhatsApp ni el enlace, y Carta y Precio quedan marcados como obligatorios.
+  - **Mi perfil y Mercado:** Mi perfil usa `← Volver`, muestra el correo en solo lectura y atenúa Guardar si no hay cambios. Cartas carga con skeleton y, sin publicaciones ni tiendas, se ocultan Buscar y Filtros. Un título sellado con español e inglés se etiqueta `Mixto EN/ES`.
+- **Archivos:** `apps/mobile/src/app/(tabs)/{_layout,index,carpetas,cambios,mercado}.tsx`, `apps/mobile/src/app/{_layout,perfil,mi-perfil}.tsx`, `apps/mobile/src/components/ProfileAvatar.tsx`, `apps/mobile/src/market/{NewListingForm,api,storeContact,storeContact.test,sealedLanguage.test}.ts`, `apps/mobile/src/account/profileAccount.ts`, `packages/shared/src/market/sealedLanguage.ts`, `src/lib/sealedLanguage.test.ts`, `supabase/migrations/037_listing_ace_grading.sql`, `docs/CHANGELOG.md`.
+
 ## 2026-12-27 — Mi tienda completa, perfil editable, selectores de Ajustes, tiendas vacías y fixes de Explorar
 
 - **Bloque:** App móvil, web y docs. Stripe Live, webhooks/funciones de billing, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

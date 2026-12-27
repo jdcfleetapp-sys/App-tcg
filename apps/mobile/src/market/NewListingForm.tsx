@@ -9,19 +9,20 @@ import { Image } from 'expo-image'
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Body, Button, Card, Field, Notice } from '../components/ui'
-import { createListing, getStoreWhatsapp, saveStoreWhatsapp } from './api'
+import { createListing, getStoreContact, saveStoreWhatsapp } from './api'
 import { listingDraftIssue, MOBILE_SEALED_TYPES, parseListingPrice, parseListingStock, readPurchaseUrl } from './listingDraft'
 import { uploadListingPhoto } from './listingPhotos'
+import { prefillStoreContact, shouldSaveStoreWhatsapp } from './storeContact'
 import { radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 
-const GRADERS = ['PSA', 'BGS', 'CGC', 'TAG', 'SGC', 'Otra'] as const
+const GRADERS = ['PSA', 'BGS', 'CGC', 'TAG', 'SGC', 'ACE', 'Otra'] as const
 const GRADES = ['10 Black Label', '10', '9.5', '9', '8.5', '8', '7', '6', '5', '4', '3', '2', '1'] as const
 const PHOTOS_MAX = 4
 
 type PhotoDraft = { key: string; uri: string }
 
-export function NewListingForm({ userId, onCreated }: { userId: string; onCreated: () => Promise<void> }) {
+export function NewListingForm({ userId, onCreated, onFieldFocus }: { userId: string; onCreated: () => Promise<void>; onFieldFocus?: () => void }) {
   const [category, setCategory] = useState<'card' | 'sealed'>('card')
   const [title, setTitle] = useState('')
   const [price, setPrice] = useState('')
@@ -35,6 +36,7 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
   const [sealedType, setSealedType] = useState<(typeof MOBILE_SEALED_TYPES)[number][0]>('ETB')
   const [whatsapp, setWhatsapp] = useState('')
   const [savedWhatsapp, setSavedWhatsapp] = useState('')
+  const [whatsappFromStore, setWhatsappFromStore] = useState(false)
   const [purchaseUrl, setPurchaseUrl] = useState('')
   const [hits, setHits] = useState<CardHit[]>([])
   const [picked, setPicked] = useState<CardHit | null>(null)
@@ -44,10 +46,13 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
   const [ok, setOk] = useState<string | null>(null)
 
   useEffect(() => {
-    void getStoreWhatsapp(userId)
-      .then((value) => {
-        setWhatsapp(value)
-        setSavedWhatsapp(value)
+    void getStoreContact(userId)
+      .then((contact) => {
+        const filled = prefillStoreContact(contact)
+        setWhatsapp(filled.whatsapp)
+        setSavedWhatsapp(filled.whatsapp)
+        setWhatsappFromStore(filled.whatsappFromStore)
+        setPurchaseUrl((current) => current || filled.purchaseUrl)
       })
       .catch(() => undefined)
   }, [userId])
@@ -125,8 +130,10 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
     setIssue(null)
     const listingId = Crypto.randomUUID()
     try {
-      if (whatsapp.trim() && whatsapp.trim() !== savedWhatsapp) {
+      if (shouldSaveStoreWhatsapp(savedWhatsapp, whatsapp)) {
         await saveStoreWhatsapp(userId, whatsapp).catch(() => undefined)
+        setSavedWhatsapp(whatsapp.trim())
+        setWhatsappFromStore(true)
       }
       const uploaded: ListingPhotoAsset[] = []
       for (const photo of photos) uploaded.push(await uploadListingPhoto(photo.uri, userId, listingId))
@@ -166,7 +173,6 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
       setPicked(null)
       setHits([])
       setPhotos([])
-      setPurchaseUrl('')
       setVariant('')
       setGraded(false)
       setOk('Publicación creada.')
@@ -185,7 +191,7 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
       {category === 'card' ? (
         <>
           <Field
-            label="Carta"
+            label="Carta *"
             value={title}
             onChangeText={(value) => {
               setTitle(value)
@@ -214,9 +220,14 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
             : null}
           <Body muted>Idioma</Body>
           <ChoiceRow options={[['ES-LATAM', 'ES-LATAM'], ['EN', 'EN'], ['JP', 'JP']]} value={language} onChange={(value) => setLanguage(value as CardLanguage)} />
-          <Pressable onPress={() => setGraded((value) => !value)}>
-            <Body>{graded ? 'Gradeada' : 'Sin gradear'}</Body>
-          </Pressable>
+          <ChoiceRow
+            options={[
+              ['raw', 'Sin gradear'],
+              ['graded', 'Gradeada'],
+            ]}
+            value={graded ? 'graded' : 'raw'}
+            onChange={(value) => setGraded(value === 'graded')}
+          />
           {graded ? (
             <>
               <Body muted>Compañía</Body>
@@ -234,17 +245,28 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
         </>
       ) : (
         <>
-          <Field label="Título del producto" value={title} onChangeText={setTitle} placeholder="ETB 151" />
+          <Field label="Título del producto *" value={title} onChangeText={setTitle} placeholder="ETB 151" />
           <Body muted>Tipo de sellado</Body>
           <ChoiceRow options={MOBILE_SEALED_TYPES.map(([id, label]) => [id, label])} value={sealedType} onChange={(value) => setSealedType(value as typeof sealedType)} />
           <Body muted>Idioma</Body>
           <ChoiceRow options={[['ES-LATAM', 'ES-LATAM'], ['EN', 'EN'], ['JP', 'JP']]} value={language} onChange={(value) => setLanguage(value as CardLanguage)} />
         </>
       )}
-      <Field label="Precio (MXN)" value={price} onChangeText={setPrice} keyboardType="numeric" />
+      <Field label="Precio (MXN) *" value={price} onChangeText={setPrice} keyboardType="numeric" />
       <Field label="Stock" value={stock} onChangeText={setStock} keyboardType="numeric" />
-      <Field label="WhatsApp" value={whatsapp} onChangeText={setWhatsapp} keyboardType="phone-pad" placeholder="WhatsApp de la tienda" />
-      <Field label="Enlace de contacto" value={purchaseUrl} onChangeText={setPurchaseUrl} placeholder="tutienda.com/producto" autoCapitalize="none" />
+      <Field
+        label="WhatsApp"
+        value={whatsapp}
+        onChangeText={(value) => {
+          setWhatsapp(value)
+          setWhatsappFromStore(false)
+        }}
+        onFocus={onFieldFocus}
+        keyboardType="phone-pad"
+        placeholder="WhatsApp de la tienda"
+      />
+      {whatsappFromStore && whatsapp.trim() === savedWhatsapp.trim() ? <Body muted>Precargado de tu tienda</Body> : null}
+      <Field label="Enlace de contacto" value={purchaseUrl} onChangeText={setPurchaseUrl} onFocus={onFieldFocus} placeholder="tutienda.com/producto" autoCapitalize="none" />
       <Body muted>{`Fotos (${photos.length}/${PHOTOS_MAX})`}</Body>
       <View style={styles.photos}>
         {photos.map((photo) => (

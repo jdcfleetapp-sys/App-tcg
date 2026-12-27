@@ -15,15 +15,16 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { useAuth } from '../auth/AuthProvider'
-import { useBinders } from '../collection/binderStore'
-import { Sheet } from '../components/kit'
-import { SignInPrompt } from '../components/SignInPrompt'
-import { Body, Button, Card, Screen, Title } from '../components/ui'
-import { usePreferences } from '../prefs/preferences'
-import { addTradeLine, clearTrade, removeTradeLine, setTradeQuantity, useTrade, type TradeLine, type TradeSide } from '../trade/tradeStore'
-import { numeric, radius, space, type } from '../theme/tokens'
-import { useTheme } from '../theme/useTheme'
+import { useAuth } from '../../auth/AuthProvider'
+import { useBinders } from '../../collection/binderStore'
+import { Sheet } from '../../components/kit'
+import { ProfileAvatar } from '../../components/ProfileAvatar'
+import { SignInPrompt } from '../../components/SignInPrompt'
+import { Body, Button, Card, Screen, Title } from '../../components/ui'
+import { usePreferences } from '../../prefs/preferences'
+import { addTradeLine, clearTrade, removeTradeLine, setTradeQuantity, useTrade, type TradeLine, type TradeSide } from '../../trade/tradeStore'
+import { numeric, radius, space, type } from '../../theme/tokens'
+import { useTheme } from '../../theme/useTheme'
 
 type FolderPick = { cardId: string; name: string; language: CardLanguage; condition: CardCondition; variant: string; intercambio: number | null }
 
@@ -107,7 +108,10 @@ export default function TradeScreen() {
   if (!session) {
     return (
       <Screen>
-        <Title>Cambios</Title>
+        <View style={styles.bar}>
+          <Title>Cambios</Title>
+          <ProfileAvatar />
+        </View>
         <SignInPrompt lead="Entra para armar tus cambios." />
       </Screen>
     )
@@ -116,9 +120,6 @@ export default function TradeScreen() {
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => router.back()} style={styles.back}>
-          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
-        </Pressable>
         <Text accessibilityRole="header" style={[type.title, styles.barTitle, { color: colors.textPrimary }]}>
           Cambios
         </Text>
@@ -135,6 +136,7 @@ export default function TradeScreen() {
         >
           <Text style={[type.label, { color: colors.accentText }]}>Limpiar</Text>
         </Pressable>
+        <ProfileAvatar />
       </View>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <View style={[styles.balance, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>

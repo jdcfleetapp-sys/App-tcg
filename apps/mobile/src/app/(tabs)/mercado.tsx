@@ -27,6 +27,7 @@ import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, Vie
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../../auth/AuthProvider'
 import { Sheet } from '../../components/kit'
+import { ProfileAvatar } from '../../components/ProfileAvatar'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { Body, Button, Card, Notice, Screen, Title } from '../../components/ui'
 import { listMarketListings, listSealedProducts, listStoreListings, listStores, MARKET_AVAILABILITY, trackListingEvent } from '../../market/api'
@@ -56,7 +57,7 @@ export default function MarketScreen() {
   if (loading) {
     return (
       <Screen>
-        <Title>Mercado</Title>
+        <MarketHeader />
         <Body muted>Revisando tu sesión…</Body>
       </Screen>
     )
@@ -64,7 +65,7 @@ export default function MarketScreen() {
   if (!session) {
     return (
       <Screen>
-        <Title lead="Compra y vende cartas con tiendas y coleccionistas de México.">Mercado</Title>
+        <MarketHeader lead="Compra y vende cartas con tiendas y coleccionistas de México." />
         <SignInPrompt lead="Entra para ver Mercado." />
       </Screen>
     )
@@ -72,7 +73,7 @@ export default function MarketScreen() {
 
   return (
     <Screen scroll={false}>
-      <Title lead={marketEnabled(country) ? MARKET_AVAILABILITY : undefined}>Mercado</Title>
+      <MarketHeader lead={marketEnabled(country) ? MARKET_AVAILABILITY : undefined} />
       <Segmented
         options={[
           { value: 'sealed', label: 'Sellado' },
@@ -87,6 +88,17 @@ export default function MarketScreen() {
       {section === 'cards' ? <CardsSection country={country} /> : null}
       {section === 'stores' ? <StoresSection /> : null}
     </Screen>
+  )
+}
+
+function MarketHeader({ lead }: { lead?: string }) {
+  return (
+    <View style={styles.marketHead}>
+      <View style={{ flex: 1 }}>
+        <Title lead={lead}>Mercado</Title>
+      </View>
+      <ProfileAvatar />
+    </View>
   )
 }
 
@@ -340,11 +352,13 @@ function CardsSection({ country }: { country: string }) {
   const count = activeFilterCount([store, condition, language, place.state, place.delivery])
   const filtered = Boolean(query.trim()) || count > 0
 
+  const showSearch = rows == null || rows.length > 0 || filtered
+
   return (
     <View style={styles.section}>
-      <SearchBar query={query} onQuery={setQuery} count={count} onFilters={() => setFiltersOpen(true)} />
+      {showSearch ? <SearchBar query={query} onQuery={setQuery} count={count} onFilters={() => setFiltersOpen(true)} /> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {rows == null ? <Body muted>Cargando cartas…</Body> : null}
+      {rows == null ? <SealedSkeleton /> : null}
       {rows && visible.length === 0 && !error ? (
         <Body muted>{filtered ? 'No hay publicaciones con esos filtros.' : 'Todavía no hay cartas publicadas.'}</Body>
       ) : null}
@@ -454,6 +468,9 @@ function StoresSection() {
   const states = useMemo(() => storeStateOptions(rows ?? []), [rows])
   const visible = useMemo(() => visibleStores(rows ?? [], filter, 'listings'), [rows, filter])
   const count = activeFilterCount([filter.state, filter.delivery], [filter.active])
+  const catalog = visibleStores(rows ?? [], NO_STORE_FILTER, 'listings')
+  const filtered = Boolean(filter.query.trim()) || count > 0
+  const showSearch = rows == null || catalog.length > 0 || filtered
 
   async function openStore(store: StoreSummary) {
     setDetail(store)
@@ -467,13 +484,15 @@ function StoresSection() {
 
   return (
     <View style={styles.section}>
-      <SearchBar
-        query={filter.query}
-        onQuery={(query) => setFilter({ ...filter, query })}
-        count={count}
-        onFilters={() => setFiltersOpen(true)}
-        showFilters={(rows?.length ?? 0) > 1}
-      />
+      {showSearch ? (
+        <SearchBar
+          query={filter.query}
+          onQuery={(query) => setFilter({ ...filter, query })}
+          count={count}
+          onFilters={() => setFiltersOpen(true)}
+          showFilters={(rows?.length ?? 0) > 1}
+        />
+      ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {rows == null ? <StoreSkeleton /> : null}
       {rows && visible.length === 0 && !error ? (
@@ -617,6 +636,7 @@ function Badge({ text, hot = false }: { text: string; hot?: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  marketHead: { alignItems: 'flex-start', flexDirection: 'row', gap: space.sm },
   section: { flex: 1, gap: space.md },
   searchRow: { flexDirection: 'row', gap: space.sm },
   search: { borderRadius: radius.card, borderWidth: 1, flex: 1, minHeight: 44, paddingHorizontal: space.md },

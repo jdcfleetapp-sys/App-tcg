@@ -16,6 +16,7 @@ import { cardsSnapshot, refreshBinders, useBinders } from '../../collection/bind
 import { persistFolderMemory } from '../../collection/userSnapshot'
 import { FolderForm } from '../../components/FolderForm'
 import { useGridCell } from '../../components/kit'
+import { ProfileAvatar } from '../../components/ProfileAvatar'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { Notice } from '../../components/ui'
 import { usePortfolioMoney } from '../../prefs/preferences'
@@ -80,9 +81,12 @@ export default function BindersScreen() {
   if (!session) {
     return (
       <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, styles.pad, { backgroundColor: colors.bgBase }]}>
-        <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary }]}>
-          Carpetas
-        </Text>
+        <View style={styles.titleRow}>
+          <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary, flex: 1 }]}>
+            Carpetas
+          </Text>
+          <ProfileAvatar />
+        </View>
         <SignInPrompt lead="Inicia sesión para ver tus carpetas." />
       </SafeAreaView>
     )
@@ -112,9 +116,12 @@ export default function BindersScreen() {
         }
         ListHeaderComponent={
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary }]}>
-              Carpetas
-            </Text>
+            <View style={styles.titleRow}>
+              <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary, flex: 1 }]}>
+                Carpetas
+              </Text>
+              <ProfileAvatar />
+            </View>
             <Text style={[type.body, { color: colors.textSecondary }]}>Tu colección, valuada en tiempo real.</Text>
             {binders.error ? <Notice tone="error">{binders.error}</Notice> : null}
             {binders.bindersReady && !canCreate ? (
@@ -270,6 +277,7 @@ const styles = StyleSheet.create({
   pad: { gap: space.lg, paddingHorizontal: space.lg, paddingTop: space.md },
   list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   header: { gap: space.sm, paddingBottom: space.sm, paddingTop: space.md },
+  titleRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
   column: { gap: space.md },
   folder: { borderRadius: radius.card, borderWidth: 1, gap: 4, overflow: 'hidden', padding: space.sm },
   preview: { alignItems: 'center', borderRadius: 8, justifyContent: 'center', marginBottom: space.xs, overflow: 'hidden' },

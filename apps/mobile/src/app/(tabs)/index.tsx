@@ -30,6 +30,7 @@ import { ActiveFolderBar } from '../../components/ActiveFolderBar'
 import { CardTile, type TileCard } from '../../components/CardTile'
 import { useGridCell } from '../../components/kit'
 import { CurrencyPicker, LanguageCapsule } from '../../components/PreferenceControls'
+import { ProfileAvatar } from '../../components/ProfileAvatar'
 import { SetTile } from '../../components/SetTile'
 import { isCanceledSearch, searchFailureMessage } from '../../catalog/searchStatus'
 import { Button, Notice } from '../../components/ui'
@@ -106,6 +107,7 @@ export default function ExploreScreen() {
         <View style={styles.prefs}>
           <LanguageCapsule language={cardLang} />
           <CurrencyPicker />
+          <ProfileAvatar />
         </View>
       </View>
       <View style={[styles.search, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>

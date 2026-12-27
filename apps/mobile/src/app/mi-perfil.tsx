@@ -26,6 +26,7 @@ export default function MyProfileScreen() {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const avatar = profile?.personalAvatarUrl || profile?.avatarUrl
   const initial = (shownName.trim() || email).slice(0, 1).toUpperCase()
+  const dirty = shownName.trim() !== (profile?.displayName ?? '').trim()
 
   async function saveName() {
     if (!session?.user.id) return
@@ -76,7 +77,7 @@ export default function MyProfileScreen() {
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
       <View style={styles.bar}>
         <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={() => router.back()} hitSlop={10}>
-          <Text style={[type.label, { color: colors.accentText }]}>Volver</Text>
+          <Text style={[type.label, { color: colors.accentText }]}>← Volver</Text>
         </Pressable>
         <Title>Mi perfil</Title>
       </View>
@@ -93,9 +94,12 @@ export default function MyProfileScreen() {
             <Body muted>{photoBusy ? 'Guardando…' : 'Cambiar foto'}</Body>
           </Pressable>
           <Field label="Nombre visible" value={shownName} onChangeText={setName} placeholder="Cómo quieres aparecer" />
-          <Body muted>{email}</Body>
+          <Body muted>Correo</Body>
+          <Body>{email}</Body>
           {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-          <Button label="Guardar" busy={busy} onPress={() => void saveName()} />
+          <View pointerEvents={dirty ? 'auto' : 'none'} style={{ opacity: dirty ? 1 : 0.45 }}>
+            <Button label="Guardar" busy={busy} onPress={() => void saveName()} />
+          </View>
         </Card>
       </View>
     </SafeAreaView>

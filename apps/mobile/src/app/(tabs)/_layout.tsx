@@ -5,13 +5,13 @@ import { useTheme } from '../../theme/useTheme'
 
 type IconName = ComponentProps<typeof Ionicons>['name']
 
-/** Mismo orden y nombres que la barra de la web. */
+/** Cinco pestañas. Perfil se abre desde el avatar del encabezado. */
 const TABS: { name: string; title: string; icon: IconName }[] = [
   { name: 'index', title: 'Explorar', icon: 'search' },
   { name: 'carpetas', title: 'Carpetas', icon: 'folder-open-outline' },
   { name: 'escanear', title: 'Escanear', icon: 'scan-outline' },
+  { name: 'cambios', title: 'Cambios', icon: 'swap-horizontal-outline' },
   { name: 'mercado', title: 'Mercado', icon: 'storefront-outline' },
-  { name: 'perfil', title: 'Perfil', icon: 'person-circle-outline' },
 ]
 
 export default function TabLayout() {
