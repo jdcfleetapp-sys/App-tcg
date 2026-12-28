@@ -1,4 +1,5 @@
 import type { CardHit } from '../types/cards.ts'
+import { artFit, catalogArt, type ArtFit, type ArtTraits } from './artClass.ts'
 
 /**
  * Lo que se ve en una carta aunque el número salga borroso: borde, mecánica, estilo de arte, PS, energía y
@@ -8,7 +9,7 @@ export type BorderColor = 'silver' | 'yellow' | 'gold' | 'other'
 export type CardMechanic = 'standard' | 'ex' | 'EX' | 'V' | 'VMAX' | 'VSTAR' | 'GX' | 'Mega' | 'Trainer' | 'Energy'
 export type ArtStyle = 'standard' | 'full_art' | 'illustration' | 'gold'
 
-export type VisualTraits = {
+export type VisualTraits = ArtTraits & {
   borderColor?: BorderColor | null
   cardMechanic?: CardMechanic | null
   artStyle?: ArtStyle | null
@@ -72,8 +73,11 @@ export function borderOfSet(setId: string): 'silver' | 'yellow' | null {
   return YELLOW_SETS.test(setId) ? 'yellow' : null
 }
 
-export function artOfCard(facts: Pick<CardFacts, 'rarity'>, localId: string, official: number | null): ArtStyle | null {
+export function artOfCard(facts: Pick<CardFacts, 'rarity'>, localId: string, official: number | null, setId = ''): ArtStyle | null {
   const text = plain(facts.rarity)
+  // La rareza de una TG, una GG o un Alternate Art (`Holo Rare VMAX`, `Ultra Rare`) no dice que es una escena.
+  const known = catalogArt(setId, localId, facts.rarity)
+  if (known === 'gallery' || known === 'alternate') return 'illustration'
   if (text.includes('illustration')) return 'illustration'
   if (/hyper|secret|gold|rainbow|crown/.test(text)) return 'gold'
   if (/ultra|full art|futuristic/.test(text)) return 'full_art'
@@ -93,8 +97,11 @@ export type Verdict = {
   /** `near`: es una versión especial, pero no la que se leyó (Full Art por Illustration Rare). */
   art: boolean | 'near' | null
   border: boolean | null
+  /** Cómo encaja la versión que se ve (`art_style`) con la del catálogo. Null si alguna no se sabe. */
+  fit: ArtFit | null
 }
 
+const FIT: Record<ArtFit, number> = { exact: 20, near: 10, clash: -60 }
 const POINTS = { hp: 16, attack: 40, art: 12, artNear: 6, border: 6, type: 4 }
 const PENALTY: Record<Conflict, number> = { hp: 60, mechanic: 80, border: 50, art: 20, type: 12 }
 const MISSEEN_BORDER = 10
@@ -127,13 +134,16 @@ export function judgeCard(read: TraitRead, hit: CardHit, facts: CardFacts, offic
     else conflicts.push('hp')
   }
 
-  const style = artOfCard(facts, hit.localId, official)
+  const style = artOfCard(facts, hit.localId, official, hit.setId)
   let art: Verdict['art'] = null
   if (read.artStyle && style) {
     art = read.artStyle === style || ((read.artStyle === 'standard') === (style === 'standard') && 'near')
-    if (art) score += art === true ? POINTS.art : POINTS.artNear
-    else conflicts.push('art')
+    if (!art) conflicts.push('art')
   }
+  // Dos especiales del mismo Pokémon solo se separan por su versión; sin ella cuenta el estilo general.
+  const fit = artFit(read, catalogArt(hit.setId, hit.localId, facts.rarity))
+  if (fit) score += FIT[fit]
+  else if (art) score += art === true ? POINTS.art : POINTS.artNear
 
   // Un Full Art no tiene marco: ahí el color del borde no dice la época.
   const border = borderOfSet(hit.setId)
@@ -158,7 +168,7 @@ export function judgeCard(read: TraitRead, hit: CardHit, facts: CardFacts, offic
     if (attack) score += POINTS.attack
   }
   for (const conflict of conflicts) score -= conflict === 'border' && textProves({ hp, attack }) ? MISSEEN_BORDER : PENALTY[conflict]
-  return { score, conflicts, hp, attack, art, border: sameBorder }
+  return { score, conflicts, hp, attack, art, border: sameBorder, fit }
 }
 
 const ENERGIES: Record<string, string[]> = {

@@ -8,6 +8,8 @@ import { quoteVariant } from '../pricing/quoteVariant.ts'
 import type { CardHit } from '../types/cards.ts'
 import type { ScanItem, VariantChoice } from '../types/scanBatch.ts'
 import { joinSuffix, normalizeScanLanguage, readStamp, type ScanRead } from './matchScan.ts'
+import { cleanArtClass, styleOfClass } from './artClass.ts'
+import { readPrintedNumber } from './printedNumber.ts'
 import { cleanArtStyle, cleanBorder, cleanMechanic } from './traits.ts'
 
 /** Una carta de una foto de página: `box` es `[ymin, xmin, ymax, xmax]` de 0 a 1000, si vino. */
@@ -147,7 +149,7 @@ export type ScanBody = {
   game?: string
   name?: string
   number?: string | null
-  totalInSet?: number | null
+  totalInSet?: number | string | null
   setCode?: string | null
   hp?: number | null
   firstAttack?: string | null
@@ -156,6 +158,11 @@ export type ScanBody = {
   borderColor?: string | null
   cardMechanic?: string | null
   artStyle?: string | null
+  art_style?: string | null
+  dominant_palette?: string | null
+  has_scene_background?: boolean | null
+  has_trainer_character?: boolean | null
+  numberConfidence?: string | null
   cardsVisible?: number | null
   box?: unknown
   bbox?: unknown
@@ -175,21 +182,28 @@ export function toScanRead(body: ScanBody): ScanRead {
   const stamp = readStamp(body?.stampDigits, body?.stamp ?? body?.specialStamp, body?.stampConfidence)
   const stampUnsure = stamp == null && readStamp(null, body?.stamp ?? body?.specialStamp, null) != null
   const game = String(body?.game ?? '').toLowerCase().includes('pokemon') ? 'pokemon' : 'other'
+  const printed = readPrintedNumber(body?.number, body?.totalInSet)
+  const artClass = cleanArtClass(body?.art_style)
   return {
     game,
-    ...joinSuffix(typeof body?.name === 'string' ? body.name.trim() : '', cleanNumber(body?.number)),
-    totalInSet: positiveInt(body?.totalInSet),
-    setCode: cleanSetCode(body?.setCode),
+    ...joinSuffix(typeof body?.name === 'string' ? body.name.trim() : '', printed.number),
+    totalInSet: printed.totalInSet,
+    setCode: cleanSetCode(body?.setCode) ?? printed.setCode,
     hp: positiveInt(body?.hp),
     firstAttack: cleanLabel(body?.firstAttack),
     visualRarity: cleanLabel(body?.visualRarity),
     energyType: cleanLabel(body?.energyType),
     borderColor: cleanBorder(body?.borderColor),
     cardMechanic: cleanMechanic(body?.cardMechanic),
-    artStyle: cleanArtStyle(body?.artStyle),
+    artStyle: cleanArtStyle(body?.artStyle) ?? styleOfClass(artClass),
+    artClass,
+    dominantPalette: cleanLabel(body?.dominant_palette)?.toLowerCase() ?? null,
+    hasSceneBackground: typeof body?.has_scene_background === 'boolean' ? body.has_scene_background : null,
+    hasTrainerCharacter: typeof body?.has_trainer_character === 'boolean' ? body.has_trainer_character : null,
     stamp,
     stampUnsure,
     unsure: isLow(body?.confidence),
+    numberUnsure: isLow(body?.numberConfidence),
     language: normalizeScanLanguage(body?.language),
     languageUnsure: isLow(body?.languageConfidence),
     nameJa: typeof body?.nameJa === 'string' && body.nameJa.trim() ? body.nameJa.trim() : null,
@@ -200,15 +214,6 @@ export function toScanRead(body: ScanBody): ScanRead {
 
 function isLow(value: unknown): boolean {
   return typeof value === 'string' && value.trim().toLowerCase() === 'low'
-}
-
-function cleanNumber(value: unknown): string | null {
-  if (value == null) return null
-  const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value : ''
-  const head = raw.trim().replace(/^#/, '').split('/')[0]?.trim() ?? ''
-  if (!head || /^(null|none|n\/a)$/i.test(head)) return null
-  if (/^\d+$/.test(head)) return String(Number(head))
-  return head
 }
 
 function cleanSetCode(value: unknown): string | null {

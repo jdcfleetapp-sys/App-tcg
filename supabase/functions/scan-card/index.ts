@@ -1,6 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { printedLanguage } from './language.ts'
-import { cleanTraits, type Traits } from './traits.ts'
+import { readPrintedNumber } from './number.ts'
+import { ART_CLASSES, cleanTraits, PALETTES, type Traits } from './traits.ts'
 import { authUser, BodyTooLarge, discardingBody, isPro, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, settingLimit, type AuthUser, type Service } from '../_shared/guard.ts'
 
 const MODELS = ['gemini-3.5-flash-lite']
@@ -32,10 +33,16 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
+const ORIENTATION = [
+  'Las cartas pueden venir giradas 90°, 180° o 270°, y cada una distinto. Ubica primero el nombre y los PS (arriba de la carta) y lee todo como si estuviera derecha.',
+  'El número está en la esquina inferior izquierda DE LA CARTA, no de la foto: si la carta está girada, esa esquina queda en otro lado. Búscalo ahí aunque sea tinta plateada, blanca o negra sobre un fondo oscuro o metálico, junto a la marca de regulación (una letra) y al código de expansión, que puede ir en una pastilla de color.',
+]
+
 const CARD_HEAD = [
-  'La primera imagen es la carta completa, recortada al marco.',
+  'La primera imagen es la carta completa, recortada al marco, o la foto entera si es horizontal. Si se ven varias, lee la más centrada.',
+  ...ORIENTATION,
   'Si llega una segunda imagen, es el 50% inferior izquierdo del marco, con un margen para no depender del borde. Ahí están el número (171/086) y el código de set, aunque la carta no llene todo el marco.',
-  'Lee number, totalInSet y setCode en esa segunda imagen. No inventes dígitos a partir de la carta completa.',
+  'Con la carta derecha, lee number, totalInSet y setCode en esa segunda imagen. Si la carta está girada o no hay segunda imagen, léelos en la primera. No inventes dígitos.',
   'Si el número está borroso, cortado o con poco contraste, number es null. No completes cifras.',
   'Cuando number sea null, completa igual hp, firstAttack y visualRarity: sirven de respaldo para identificar la carta.',
 ]
@@ -44,8 +51,10 @@ const FIELD_RULES = [
   'La carta puede ser de una expansión más nueva que las que conoces. Nunca completes el número, el total ni el código de memoria por el nombre del Pokémon: copia los dígitos que se ven en esta foto o deja null.',
   'name: nombre impreso, sin el número. Si la carta está en inglés o español, copia ese nombre. Si no se lee, cadena vacía.',
   'El nombre incluye su terminación si la lleva: "Mew VMAX", "Zacian V", "Mew ex". "V", "VMAX" o "ex" nunca son el number.',
-  'number: parte izquierda de la barra. En 171/086 es "171". null si no es seguro.',
-  'totalInSet: parte derecha de la barra, entero, o null. Copia los dígitos impresos: nunca lo completes a partir del sello, del set que crees que es ni de otra carta.',
+  'number: parte izquierda de la barra. En 171/086 es "171". Si lleva letras son parte del número y se copian: en TG19/TG30 es "TG19", en GG35/GG70 es "GG35", en SV001/SV122 es "SV001"; las promos llevan solo su código, como SWSH301, SM210 o MEP081. null si no es seguro.',
+  'La marca de regulación (una letra suelta: D, E, F, G, H, I) y el código de expansión no son parte del número: en "CRLA 100/086" number es "100", totalInSet es 86 y setCode es "CRLA".',
+  'numberConfidence: "high" solo si distinguiste cada dígito del número. "low" si alguno pudo ser otro (5 o 6, 1 o 7, 3 u 8) por brillo, tamaño o poco contraste. null si number es null.',
+  'totalInSet: parte derecha de la barra, entero, o null. En TG19/TG30 es 30. Copia los dígitos impresos: nunca lo completes a partir del sello, del set que crees que es ni de otra carta.',
   'setCode: código corto impreso con claridad, o null. No lo deduzcas del sello ni del diseño: si no lees las letras, es null.',
   'hp: puntos de vida impresos arriba a la derecha, entero, o null.',
   'hpLabel: las dos letras impresas junto a los puntos de vida, copiadas tal cual: "PS" en las cartas en español, "HP" en las cartas en inglés. Míralas en cada carta; no las supongas. null si no se leen.',
@@ -53,7 +62,10 @@ const FIELD_RULES = [
   'energyType: tipo de energía de la carta, en inglés (Grass, Fire, Water, Lightning, Psychic, Fighting, Darkness, Metal, Dragon, Fairy, Colorless), o null.',
   'borderColor: color de la franja más externa de la carta, la que la rodea por los cuatro lados hasta el corte: "silver" (gris o plateado, cartas de 2023 en adelante), "yellow" (amarillo brillante y parejo, cartas anteriores), "gold" (dorado) u "other". Mira solo esa franja, no lo que hay dentro: el fondo verde o amarillento de una carta de tipo Planta, el fondo de una de tipo Rayo y la mica no son el borde. Una luz cálida o el reflejo de un foco amarillean el gris: si toda la foto se ve cálida, compáralo con algo blanco. Si no lo distingues con claridad, null; nunca elijas "yellow" por descarte.',
   'cardMechanic: "ex" (minúsculas), "EX" (mayúsculas), "V", "VMAX", "VSTAR", "GX", "Mega" (Mega Evolución), "Trainer", "Energy" o "standard" si es un Pokémon sin nada de eso. Solo lo que lleva impreso el nombre. null si no se lee.',
-  'artStyle: "standard" si la ilustración está en su recuadro o si se ven el marco y las cajas de texto normales, aunque sea un ex o V cuyo dibujo se sale un poco. "full_art" si el Pokémon cubre toda la carta sobre un fondo liso o texturizado. "illustration" si una escena dibujada cubre toda la carta. "gold" si toda la carta es dorada. null si dudas.',
+  'art_style: qué versión de la carta es, por lo que se ve y no por el número. "regular" si la ilustración está en su recuadro o se ven el marco y las cajas de texto normales, aunque sea un ex, V o VMAX cuyo dibujo se sale un poco. "full_art_plain_bg" si el Pokémon cubre toda la carta sobre un fondo liso, monocromático o de líneas de energía, sin lugar ni paisaje. "rainbow_rare" si toda la carta, Pokémon incluido, lleva degradado arcoíris metálico. "gold_secret" si es dorada. "alt_art_scene" si una escena con lugar, clima o paisaje cubre una carta V, VMAX, VSTAR, GX o ex (Lugia V en una tormenta sobre el mar). "trainer_gallery" si el número empieza con TG o GG, o si el Pokémon comparte la escena con un personaje humano. "illustration_rare" si una escena cubre la carta de un Pokémon con marco plateado, de 2023 en adelante. "shiny" si es la versión variocolor sobre fondo casi blanco. null si dudas.',
+  'dominant_palette: "dark" (negro, rojo oscuro, azul noche), "light", "rainbow" (arcoíris metálico), "gold" o "colorful". null si dudas.',
+  'has_scene_background: true si detrás del Pokémon hay un lugar (mar, ciudad, cielo con nubes, interior); false si el fondo es liso o solo energía.',
+  'has_trainer_character: true si en la ilustración aparece una persona; false si no.',
   'visualRarity: rareza que se ve (Full Art, Special Illustration Rare, Hyper Rare, Illustration Rare, Ultra Rare, Rare, Common) o cadena vacía.',
 ]
 
@@ -91,14 +103,15 @@ const PROMPT = [...CARD_HEAD, ...FIELD_RULES, CARD_COUNT, CARD_STAMP, ...DETAIL_
 
 const PAGE_PROMPT = [
   'La imagen es una página de carpeta o varias cartas sobre una mesa, vistas de frente.',
+  ...ORIENTATION,
   `Devuelve {"cards": [...]} con un objeto por cada carta visible, máximo ${MAX_PAGE_CARDS}, de izquierda a derecha y de arriba a abajo.`,
   'Ignora los espacios vacíos, los reversos y las cartas cortadas por el borde de la foto. Si hay dos copias de la misma carta, devuelve las dos.',
-  'box: posición de esa carta como [ymin, xmin, ymax, xmax], enteros de 0 a 1000 relativos a la imagen.',
+  'box: posición de esa carta como [ymin, xmin, ymax, xmax], enteros de 0 a 1000 relativos a la imagen tal como llega, sin girarla.',
   'Lee cada carta por separado, solo con lo que se ve dentro de su propio box. No copies datos de una carta a otra ni deduzcas el nombre, el número o el set por las cartas vecinas, aunque la página parezca ir en orden.',
   'Si dos cartas tienen arte distinto, no son la misma carta: no repitas el nombre ni el número de la anterior. Repite una carta solo si en ese box lees su propio nombre y su propio número.',
   'Si el brillo no deja leer el nombre, name es cadena vacía; si no deja leer el número, number, totalInSet y setCode son null. Devuelve igual esa carta con su box y confidence "low". Es mejor un campo vacío que un dato copiado o adivinado.',
   'Las micas brillan y el texto es pequeño. Si el número está borroso, cortado o tapado por un reflejo, number es null. No completes cifras.',
-  'En cada carta completa hp, firstAttack, energyType, borderColor, cardMechanic y artStyle con lo que ves en ella, tengas o no el número: son grandes y la identifican aunque el número no se lea.',
+  'En cada carta completa hp, firstAttack, energyType, borderColor, cardMechanic, art_style, dominant_palette, has_scene_background y has_trainer_character con lo que ves en ella, tengas o no el número: son grandes y la identifican aunque el número no se lea.',
   'Cada carta lleva estos campos:',
   ...FIELD_RULES,
   'confidence: "high" solo si viste con claridad cada dígito del número y el nombre de esa carta. "low" si alguno está tapado, borroso o lo dedujiste.',
@@ -124,7 +137,11 @@ const RESPONSE_SCHEMA = {
     energyType: { type: 'STRING', nullable: true },
     borderColor: { type: 'STRING', nullable: true },
     cardMechanic: { type: 'STRING', nullable: true },
-    artStyle: { type: 'STRING', nullable: true },
+    numberConfidence: { type: 'STRING', nullable: true },
+    art_style: { type: 'STRING', enum: ART_CLASSES, nullable: true },
+    dominant_palette: { type: 'STRING', enum: PALETTES, nullable: true },
+    has_scene_background: { type: 'BOOLEAN', nullable: true },
+    has_trainer_character: { type: 'BOOLEAN', nullable: true },
     stamp: { type: 'STRING', nullable: true },
     stampDigits: { type: 'STRING', nullable: true },
     stampConfidence: { type: 'STRING', nullable: true },
@@ -251,7 +268,7 @@ Deno.serve(discardingBody(async (req) => {
       return json({ cards, unlimited, remaining })
     }
     const images = cornerImage ? [cardImage, cornerImage] : [cardImage]
-    const payload = await askGemini(key, service, { prompt: PROMPT, schema: CARD_SCHEMA, maxOutputTokens: 700, images })
+    const payload = await askGemini(key, service, { prompt: PROMPT, schema: CARD_SCHEMA, maxOutputTokens: 900, images })
     const text = extractText(payload)
     const parsed = parseScan(text)
     console.error('scan-card extracted', JSON.stringify(parsed ?? { raw: text.slice(0, 500) }))
@@ -406,6 +423,8 @@ type Stamp = '30th' | '30th-c' | '25th' | '25th-c' | '1st_edition'
 type Scan = Traits & {
   name: string
   number: string | null
+  /** `low`: algún dígito pudo ser otro; la app ofrece también la carta de al lado. */
+  numberConfidence: 'high' | 'low' | null
   totalInSet: number | null
   setCode: string | null
   hp: number | null
@@ -456,9 +475,9 @@ function readSummary(card: PageScan): string {
     card.stamp ?? '-',
     `${card.hp ?? '?'} ${card.hpLabel?.slice(0, 4) ?? '(sin etiqueta)'}`,
     card.firstAttack ?? '-',
-    [card.borderColor, card.cardMechanic, card.artStyle].map((item) => item ?? '?').join('/'),
+    [card.borderColor, card.cardMechanic, card.art_style, card.dominant_palette].map((item) => item ?? '?').join('/'),
     `${card.language ?? '-'} ${card.languageConfidence ?? ''}`.trim(),
-    card.confidence ?? '-',
+    `${card.confidence ?? '-'} n:${card.numberConfidence ?? '-'}`,
   ].join(' | ')
 }
 
@@ -470,9 +489,9 @@ function cleanBox(value: unknown): number[] | null {
 function readScan(value: Record<string, unknown>, keepUnreadable = false): Scan | null {
   const game = normalizeGame(typeof value.game === 'string' ? value.game : '')
   const name = typeof value.name === 'string' ? value.name.trim() : ''
-  const number = cleanNumber(value.number ?? value.localId)
-  const totalInSet = cleanInt(value.totalInSet)
-  const setCode = cleanSetCode(value.setCode)
+  const { number, totalInSet, setCode: printedCode } = readPrintedNumber(value.number ?? value.localId, value.totalInSet)
+  const numberConfidence = number ? cleanLevel(value.numberConfidence) : null
+  const setCode = cleanSetCode(value.setCode) ?? printedCode
   const hp = cleanInt(value.hp)
   const firstAttack = cleanText(value.firstAttack)
   const visualRarity = cleanText(value.visualRarity)
@@ -482,7 +501,7 @@ function readScan(value: Record<string, unknown>, keepUnreadable = false): Scan 
   const language = normalizeLanguage(value.language)
   const nameJa = cleanText(value.nameJa)
   if (game === 'pokemon' && !name && !number && !nameJa && !keepUnreadable) return null
-  return { name, number, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language, nameJa, ...cleanTraits(value) }
+  return { name, number, numberConfidence, totalInSet, setCode, hp, firstAttack, visualRarity, stamp, stampDigits, stampConfidence, game, language, nameJa, ...cleanTraits(value) }
 }
 
 function cleanConfidence(value: unknown, stamp: string | null, stampDigits: string | null): 'high' | 'low' | null {
@@ -581,17 +600,6 @@ function cleanText(value: unknown): string | null {
   const text = value.trim()
   if (!text || /^(null|none|n\/a|unknown|unk|desconocido)$/i.test(text)) return null
   return text
-}
-
-function cleanNumber(value: unknown): string | null {
-  if (value == null) return null
-  const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value : ''
-  const trimmed = raw.trim()
-  if (!trimmed || /^(null|none|n\/a|unknown|unk|desconocido)$/i.test(trimmed)) return null
-  const head = trimmed.replace(/^#/, '').split('/')[0]?.trim() ?? ''
-  if (!head || head === '?') return null
-  if (/^\d+$/.test(head)) return String(Number(head))
-  return head
 }
 
 function cleanSetCode(value: unknown): string | null {

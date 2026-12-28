@@ -24,6 +24,8 @@ export type ScanRead = VisualTraits & {
   setIds?: string[]
   /** Gemini avisó que no leyó bien esta carta. Solo se confirma si el catálogo respalda nombre, número y denominador. */
   unsure?: boolean
+  /** Algún dígito del número se vio borroso: puede ser el de la carta de al lado (185 por 186). */
+  numberUnsure?: boolean
   /** Se ve un sello de aniversario, pero no se distingue cuál. */
   stampUnsure?: boolean
   /** Número descartado: con ese nombre no existe en ninguna expansión de ese total. Solo sirve para desempatar. */
@@ -172,7 +174,7 @@ export function attackElsewhere(own: Verdict, others: JudgedHit[]): boolean {
 export function traitsProve(scan: ScanRead, best: JudgedHit, namesakes: JudgedHit[]): boolean {
   if (scan.repeated || scan.stampUnsure || !best.loaded || !hasExactName(scan.name, best.hit)) return false
   const { verdict } = best
-  if (verdict.conflicts.length > 0) return false
+  if (verdict.conflicts.length > 0 || verdict.fit === 'clash') return false
   // Un `ex` normal ya llena casi todo el cuadro y se confunde con su Full Art, que vale mucho más. Leer un arte
   // especial basta para proponerla, no para darla por buena sin su número.
   const special = scan.artStyle != null && scan.artStyle !== 'standard'
@@ -375,7 +377,11 @@ function collectorNumber(value: string): string {
   const head = value.trim().replace(/^#/, '').split('/')[0]?.trim() ?? ''
   if (!head) return ''
   if (/^\d+$/.test(head)) return String(Number(head))
-  return head.toLowerCase()
+  const printed = /^([a-z]+)0*(\d+)$/i.exec(head)
+  if (!printed) return head.toLowerCase()
+  // `MEP081` y `SVP056` están en el catálogo solo con la cifra; `TG05` y `SWSH020`, con su prefijo.
+  const prefix = printed[1]!.toLowerCase()
+  return prefix === 'mep' || prefix === 'svp' ? printed[2]! : `${prefix}${printed[2]}`
 }
 
 export function dedupeHits(hits: CardHit[]): CardHit[] {

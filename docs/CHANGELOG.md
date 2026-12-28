@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-28 — Escáner: cartas giradas, prefijos TG/GG y desempate por versión del arte
+
+- **Bloque:** `scan-card`, emparejamiento en `packages/shared` (lo usan web y móvil), app móvil y docs. Stripe Live, webhooks, `delete-account`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Causa:** el catálogo da la misma rareza a Lugia V `185` y `186`, así que un dígito mal leído se confirmaba. En Corviknight VMAX, la Rainbow `171/163` sumaba puntos por arte especial y `TG19` no.
+  - **`scan-card`:** lee cartas giradas, busca el número en la esquina de la carta y no de la foto, y devuelve `art_style`, `dominant_palette`, `has_scene_background`, `has_trainer_character` y `numberConfidence`. `artStyle` se conserva para las versiones instaladas.
+  - **Números:** `TG19`, `GG35`, `SV001`, `SWSH301`, `SM210` y `MEP081` conservan su prefijo. En `CRLA 100/086`, `CRLA` pasa a ser el código de expansión.
+  - **Desempate:** una escena o una paleta oscura descuenta contra Rainbow, Gold y Full Art de fondo liso. Los Alternate Art de Sol y Luna y Espada y Escudo salen de una lista tomada de TCGplayer. Si otra versión a un dígito explica mejor la foto, o el dígito es dudoso, la carta queda en `Revisar` con ambas al principio.
+  - **Fotos en móvil:** `Página` manda de 2048 a 1600 px y nunca baja de calidad 0.85. En `1 carta`, una foto horizontal va entera, porque el recorte vertical partía las cartas giradas. La orientación EXIF ya se aplicaba al abrir la foto; se revisó y no cambia.
+- **Archivos:** `supabase/functions/scan-card/{index,number,number.test,traits,traits.test}.ts`, `packages/shared/src/scanner/{alternateArts,artClass,matchPipeline,matchScan,printedNumber,scanClient,traits}.ts`, `src/features/scanner/artVariants.test.ts`, `apps/mobile/src/scanner/{imagePlan,imagePlan.test,imagePrep}.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-27 — Cierre final pre-lanzamiento de la app móvil v1.0.0
 
 - **Bloque:** Solo app móvil y docs. Stripe Live, `supabase/functions/*`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` de la raíz no se tocan.

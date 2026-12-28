@@ -1,6 +1,7 @@
 import { ImageManipulator, SaveFormat, type ImageRef } from 'expo-image-manipulator'
 import { sizeProblem } from '@kardexia/shared/scanner/photoGeometry'
 import {
+  CARD_LONG_SIDE,
   CARD_MAX_CHARS,
   CARD_QUALITY,
   cardPlan,
@@ -19,7 +20,8 @@ export type PageShot = { pageBase64: string; size: string; photoUri: string; ima
 
 /**
  * Abre la foto ya derecha: al decodificarla se aplica la orientación EXIF y al guardarla de nuevo ya no la
- * lleva. Se lee reducida para no llenar la memoria con una foto de 12 MP.
+ * lleva. Todo lo demás usa el ancho y el alto de esta imagen, nunca los que reportan la cámara o la galería, que en
+ * Android pueden venir sin girar. El límite es cuadrado para que dé igual la orientación. Se lee reducida para no llenar la memoria con una foto de 12 MP.
  */
 async function openPhoto(uri: string): Promise<ImageRef> {
   const image = await ImageManipulator.manipulate(uri, { maxWidth: DECODE_LONG_SIDE, maxHeight: DECODE_LONG_SIDE }).renderAsync()
@@ -31,16 +33,23 @@ async function openPhoto(uri: string): Promise<ImageRef> {
 export async function prepareCard(uri: string): Promise<CardShot> {
   const photo = await openPhoto(uri)
   const plan = cardPlan(photo)
-  const card = await ImageManipulator.manipulate(photo).crop(plan.crop).resize(plan.card).renderAsync()
-  const corner = await ImageManipulator.manipulate(card).crop(plan.corner.crop).resize(plan.corner.size).renderAsync()
+  let card = await ImageManipulator.manipulate(photo).crop(plan.crop).resize(plan.card).renderAsync()
+  const corner = plan.corner ? await ImageManipulator.manipulate(card).crop(plan.corner.crop).resize(plan.corner.size).renderAsync() : null
   const full = await ImageManipulator.manipulate(photo).resize(fitLongSide(photo, CROP_LONG_SIDE)).renderAsync()
-  const [cardFile, cornerFile, fullFile] = await Promise.all([
-    card.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY, base64: true }),
-    corner.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY, base64: true }),
+  const saveCard = () => card.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY, base64: true })
+  const [firstFile, cornerFile, fullFile] = await Promise.all([
+    saveCard(),
+    corner?.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY, base64: true }),
     full.saveAsync({ format: SaveFormat.JPEG, compress: CARD_QUALITY }),
   ])
+  let cardFile = firstFile
+  // La foto horizontal entera puede pasar del tope: se reduce antes que rechazarla.
+  if (!plan.corner && (cardFile.base64?.length ?? 0) > CARD_MAX_CHARS) {
+    card = await ImageManipulator.manipulate(photo).resize(fitLongSide(photo, CARD_LONG_SIDE)).renderAsync()
+    cardFile = await saveCard()
+  }
   if (!cardFile.base64 || (cardFile.base64.length > CARD_MAX_CHARS)) throw new Error('La foto pesa demasiado. Inténtalo otra vez.')
-  return { cardBase64: cardFile.base64, cornerBase64: cornerFile.base64 ?? '', photoUri: fullFile.uri, card }
+  return { cardBase64: cardFile.base64, cornerBase64: cornerFile?.base64 ?? '', photoUri: fullFile.uri, card }
 }
 
 /** `1 carta`: la carta según el recuadro de `scan-card` sobre la imagen enviada. Null si no vino o no sirve. */

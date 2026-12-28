@@ -29,10 +29,11 @@ describe('cardPlan', () => {
     assert.equal(plan.card.width, Math.round(CARD_LONG_SIDE * CARD_RATIO))
   })
 
-  it('en una foto horizontal recorta a lo alto, centrada', () => {
+  it('una foto horizontal va entera: la carta puede estar girada 90°', () => {
     const plan = cardPlan({ width: 4032, height: 3024 })
-    assert.equal(plan.crop.height, 3024)
-    assert.equal(plan.crop.originX, Math.round((4032 - 3024 * CARD_RATIO) / 2))
+    assert.deepEqual(plan.crop, { originX: 0, originY: 0, width: 4032, height: 3024 })
+    assert.deepEqual(plan.card, { width: 1600, height: 1200 })
+    assert.equal(plan.corner, null)
   })
 
   it('en una foto muy alta recorta a lo ancho, centrada', () => {
@@ -48,6 +49,7 @@ describe('cardPlan', () => {
 
   it('la esquina del número queda dentro de la carta reducida', () => {
     const { card, corner } = cardPlan({ width: 3024, height: 4032 })
+    if (!corner) throw new Error('sin esquina')
     assert.ok(corner.crop.originX + corner.crop.width <= card.width)
     assert.ok(corner.crop.originY + corner.crop.height <= card.height)
     assert.equal(Math.max(corner.size.width, corner.size.height), 512)
@@ -69,12 +71,28 @@ describe('pageCardCrop', () => {
 })
 
 describe('página', () => {
-  it('manda 1800 a 2048 px con calidad 0.82 a 0.88, primero el tamaño', () => {
+  it('manda 1600 a 2048 px con calidad 0.85 o más y solo reduce el tamaño', () => {
     for (const attempt of PAGE_ATTEMPTS) {
-      assert.ok(attempt.longSide >= 1800 && attempt.longSide <= 2048)
-      assert.ok(attempt.quality >= 0.82 && attempt.quality <= 0.88)
+      assert.ok(attempt.longSide >= 1600 && attempt.longSide <= 2048)
+      assert.ok(attempt.quality >= 0.85)
     }
     assert.equal(PAGE_ATTEMPTS[0]!.longSide, 2048)
     assert.equal(sizeLabel({ width: 2048, height: 1536 }), '2048x1536')
+  })
+
+  it('girada o no, conserva la foto completa y no intercambia ancho y alto', () => {
+    // Medidas de la imagen ya derecha, no las que trae el archivo antes de aplicar EXIF.
+    assert.deepEqual(fitLongSide({ width: 1920, height: 2560 }, 2048), { width: 1536, height: 2048 })
+    assert.deepEqual(fitLongSide({ width: 2560, height: 1920 }, 2048), { width: 2048, height: 1536 })
+  })
+
+  it('el box de una carta acostada se mapea sobre la imagen enviada', () => {
+    const page = { width: 1536, height: 2048 }
+    const plan = pageCardCrop([0, 100, 300, 900], page)
+    if (!plan) throw new Error('sin recorte')
+    assert.ok(plan.crop.width > plan.crop.height)
+    assert.equal(plan.crop.originY, 0)
+    assert.ok(plan.crop.originX + plan.crop.width <= page.width)
+    assert.ok(plan.crop.height >= Math.round(0.3 * page.height))
   })
 })

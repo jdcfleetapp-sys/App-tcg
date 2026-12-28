@@ -4,16 +4,18 @@ import { CARD_RATIO, centerRegion, cornerRegion } from '../../../../packages/sha
 /** Lado largo de la foto en `1 carta`, como en la web. */
 export const CARD_LONG_SIDE = 1280
 export const CARD_QUALITY = 0.85
+/** Una foto horizontal va entera: con este lado, una carta derecha al centro conserva casi el mismo tamaño. */
+export const WIDE_LONG_SIDE = 1600
 /** Una carta de la página, solo para verla en pantalla. */
 export const CROP_LONG_SIDE = 960
 /**
- * En una página cada número mide pocos píxeles: se manda grande y, si pesa demasiado, primero se reduce el
- * tamaño y después la calidad, porque el JPEG muy comprimido borra los números.
+ * En una página cada número mide pocos píxeles: se manda grande y, si pesa demasiado, solo se reduce el
+ * tamaño. Nunca baja de 1600 px ni de 0.85, porque el JPEG muy comprimido borra los números.
  */
 export const PAGE_ATTEMPTS: readonly { longSide: number; quality: number }[] = [
   { longSide: 2048, quality: 0.88 },
   { longSide: 1800, quality: 0.85 },
-  { longSide: 1800, quality: 0.82 },
+  { longSide: 1600, quality: 0.85 },
 ]
 /** Lo que acepta `scan-card` en base64: 1,500,000 caracteres por carta y el doble por página. */
 export const CARD_MAX_CHARS = 1_500_000
@@ -45,9 +47,13 @@ export function toCrop(region: Region, image: Size): CropRect {
 
 /**
  * `1 carta`: el rectángulo con forma de carta al centro de la foto, con el alto de la web (1280 como mucho),
- * y la esquina del número sobre esa carta ya reducida.
+ * y la esquina del número sobre esa carta ya reducida. En una foto horizontal la carta puede estar girada 90°: el
+ * recorte vertical la partiría, así que va la foto entera y sin esquina, porque no se sabe dónde está el número.
  */
-export function cardPlan(photo: Size): { crop: CropRect; card: Size; corner: { crop: CropRect; size: Size } } {
+export function cardPlan(photo: Size): { crop: CropRect; card: Size; corner: { crop: CropRect; size: Size } | null } {
+  if (photo.width > photo.height) {
+    return { crop: { originX: 0, originY: 0, width: photo.width, height: photo.height }, card: fitLongSide(photo, WIDE_LONG_SIDE), corner: null }
+  }
   const crop = toCrop(centerRegion(photo.width, photo.height), photo)
   const height = Math.max(1, Math.min(CARD_LONG_SIDE, crop.height))
   const card = { width: Math.max(1, Math.round(height * CARD_RATIO)), height }

@@ -38,6 +38,7 @@ import {
   type ScanMatch,
   type ScanRead,
 } from './matchScan.ts'
+import { catalogArt, nearNumber } from './artClass.ts'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.ts'
 import { resolveCardImageCandidates } from '../catalog/cardImages.ts'
 import { isJapaneseCardId } from '../catalog/cardLanguage.ts'
@@ -71,7 +72,7 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
     scan = { ...scan, guessedNumber: scan.number, number: null, totalInSet: null, setCode: null, unsure: true }
   }
   const [numbered, thirtieth, twentyFifth, thirtiethMain] = await Promise.all([
-    scan.number ? searchCards(scan.name ? `${scan.name} ${scan.number}` : scan.number).catch(() => []) : Promise.resolve([]),
+    scan.number ? searchCards(searchText(scan.name, scan.number)).catch(() => []) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_30TH_SETS) : Promise.resolve([]),
     scan.name ? loadSetNameHits(scan.name, CLASSIC_25TH_SETS) : Promise.resolve([]),
     scan.name && stamped ? loadStampedHits(scan.name) : Promise.resolve([]),
@@ -79,6 +80,12 @@ export async function matchScan(scan: ScanRead): Promise<ScanMatch> {
   const match = await decideMatch(scan, { numbered, byName, thirtieth, twentyFifth, thirtiethMain }, true)
   const setIds = [...new Set([...byName, ...thirtiethMain].filter((hit) => hasExactName(scan.name, hit)).map((hit) => hit.setId))]
   return { ...(await remember(scan, match)), read: scan, setIds }
+}
+
+/** El catálogo guarda `MEP081` y `SVP056` solo con la cifra. */
+function searchText(name: string, number: string): string {
+  const local = number.replace(/^(?:MEP|SVP)(?=\d)/i, '')
+  return name ? `${name} ${local}` : local
 }
 
 /** El nombre con su terminación (`Mew` y VMAX) o, si el lector falló una letra (`Vespiqueen`), el del catálogo. */
@@ -219,6 +226,8 @@ export async function decideMatch(
     const named = dedupeHits([...exact, ...byName, ...anniversary]).filter((hit) => sameName(scan.name, hit))
     const namesakes = named.filter((hit) => hasExactName(scan.name, hit))
     if (clear) {
+      const variant = await checkVariant(scan, clear, namesakes)
+      if (variant) return { ...finish(variant[0]!, 'review', [...variant, ...pool], [], []), printed }
       let rivals = await judgeHits(scan, dedupeHits([clear, ...namesakes.filter((hit) => hit.setId === clear.setId)]))
       const own = rivals.find(({ hit }) => hit.id === clear.id)!
       // Un número inventado puede existir: `Cacturne 6/198` es real, pero el ataque leído era de la de otro set.
@@ -231,6 +240,7 @@ export async function decideMatch(
     } else {
       let ranked = await judgeHits(scan, namesakes)
       const twins = ranked
+      const numberTwins = (hit: CardHit) => ranked.filter((item) => isTwin(hit, item.hit) && !isRuledOut(item.verdict)).map((item) => item.hit)
       if (!ranked.some(({ verdict }) => !isRuledOut(verdict))) {
         const loose = named.filter((hit) => !namesakes.includes(hit))
         ranked = [...ranked, ...(await judgeHits(scan, loose.slice(0, MAX_HINTED)))].sort((left, right) => right.verdict.score - left.verdict.score)
@@ -244,7 +254,7 @@ export async function decideMatch(
         const agreed = best.verdict.conflicts.length === 0 && !attackElsewhere(best.verdict, twins)
         const sure = (agreed && confidenceOf(best.hit) === 'high') || traitsProve(scan, best, twins)
         const hits = ranked.map(({ hit }) => hit)
-        return { ...finish(best.hit, sure ? 'high' : 'review', [...hits.slice(0, 7), ...anniversary.slice(0, 3), ...hits, ...pool], [], []), printed }
+        return { ...finish(best.hit, sure ? 'high' : 'review', [...numberTwins(best.hit), ...hits.slice(0, 7), ...anniversary.slice(0, 3), ...hits, ...pool], [], []), printed }
       }
     }
   }
@@ -270,6 +280,38 @@ export async function decideMatch(
   const hinted = await rankByHints(pool, scan)
   const ranked = dedupeHits([...printed, ...hinted])
   return { ...finish(ranked[0] ?? null, 'review', ranked, anniversary, exact), printed }
+}
+
+const isTwin = (hit: CardHit, other: CardHit) => other.id !== hit.id && other.setId === hit.setId && nearNumber(other.localId, hit.localId)
+const FIT_RANK = { exact: 3, near: 2, clash: 0 } as const
+
+/**
+ * El número leído existe, pero otra versión del mismo Pokémon explica mejor lo que se ve. Devuelve ambas, primero
+ * la propuesta, y la carta queda por revisar; null si no hay duda. Solo se cambia de carta si la otra está a un
+ * dígito y se ve una escena (Lugia V 186 leída como 185), o si el propio número era dudoso.
+ */
+async function checkVariant(scan: ScanRead, clear: CardHit, namesakes: CardHit[]): Promise<CardHit[] | null> {
+  const doubtful = scan.numberUnsure === true || scan.unsure === true
+  if (!scan.artClass && !scan.dominantPalette && !doubtful) return null
+  const judged = await judgeHits(scan, [clear, ...namesakes.filter((hit) => isTwin(clear, hit))])
+  const own = judged.find(({ hit }) => hit.id === clear.id)!.verdict
+  const twins = judged.filter(({ hit, verdict }) => hit.id !== clear.id && !isRuledOut(verdict))
+  const twinHits = twins.map(({ hit }) => hit)
+  const rank = (verdict: JudgedHit['verdict']) => (verdict.fit ? FIT_RANK[verdict.fit] : 1)
+  const better = twins.find(({ verdict }) => rank(verdict) > Math.max(1, rank(own)))
+  if (own.fit === 'clash' && better) {
+    const scene = scan.artClass === 'alt_art_scene' || scan.artClass === 'trainer_gallery' || scan.artClass === 'illustration_rare'
+    const rest = twinHits.filter((hit) => hit !== better.hit)
+    return scene || doubtful ? [better.hit, clear, ...rest] : [clear, better.hit, ...rest]
+  }
+  if (own.fit === 'clash' && (doubtful || catalogArt(clear.setId, clear.localId, (await loadFacts(clear.id)).rarity) === 'metal')) {
+    const others = (await judgeHits(scan, namesakes)).filter(({ hit, verdict }) => hit.id !== clear.id && rank(verdict) > 1 && !isRuledOut(verdict))
+    const other = others[0]?.hit
+    if (other) return doubtful ? [other, clear, ...twinHits] : [clear, other, ...twinHits]
+  }
+  // Sin una versión mejor, la duda solo importa si hay una carta a un dígito de esta.
+  if (twinHits.length > 0 && (better || doubtful)) return [clear, ...twinHits]
+  return null
 }
 
 /** Lo impreso es de una carta regular, pero el ataque leído es de una del aniversario del sello y no de ella. */
