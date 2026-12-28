@@ -1045,6 +1045,8 @@ export type FeaturedCard = {
   rarity: string | null
   /** Variante del precio mostrado; null si la fuente no la dice. */
   variantId?: string | null
+  /** El precio ya es el de la ficha; sin esto es uno guardado que puede ser de otro día. */
+  priceReady?: boolean
 }
 
 const FEATURED_SET_COUNT = 15

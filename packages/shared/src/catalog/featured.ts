@@ -77,8 +77,15 @@ export function repriceFeatured(cards: FeaturedCard[], quotes: Map<string, Cache
     const quote = quotes.get(card.id)
     if (quote?.priceMxn == null) return card
     const variantId = quote.variantId ?? card.variantId
-    return quote.priceMxn === card.priceMxn && variantId === card.variantId ? card : { ...card, priceMxn: quote.priceMxn, variantId }
+    const priceReady = card.priceReady || quote.current
+    if (quote.priceMxn === card.priceMxn && variantId === card.variantId && priceReady === card.priceReady) return card
+    return { ...card, priceMxn: quote.priceMxn, variantId, ...(priceReady ? { priceReady } : {}) }
   })
+}
+
+/** Esas cartas ya terminaron de cotizarse: su precio se muestra aunque la fuente no haya respondido. */
+export function settleFeatured(cards: FeaturedCard[], ids: ReadonlySet<string>): FeaturedCard[] {
+  return cards.map((card) => (ids.has(card.id) && !card.priceReady ? { ...card, priceReady: true } : card))
 }
 
 /** Expansión de la carta por su id (`sv3-25`, `ja:sv3-25`). */

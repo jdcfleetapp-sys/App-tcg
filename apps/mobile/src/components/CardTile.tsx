@@ -64,9 +64,14 @@ export const CardTile = memo(function CardTile({ card, language, delta, money, o
           <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={1}>
             {card.name}
           </Text>
-          <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-            {[card.numberLabel, card.setName, exploreLanguageBadge({ cardId: card.id, userLang: language, cardLang: language, imageEs: card.imageEs, imageEn: card.imageEn, spanishAvailable })].filter(Boolean).join(' · ')}
-          </Text>
+          <View style={styles.meta}>
+            <Text style={[type.caption, styles.metaText, { color: colors.textSecondary }]} numberOfLines={1} ellipsizeMode="tail">
+              {[card.numberLabel, card.setName].filter(Boolean).join(' · ')}
+            </Text>
+            <Text style={[type.caption, styles.badge, { borderColor: colors.borderSubtle, color: colors.textSecondary }]} numberOfLines={1}>
+              {exploreLanguageBadge({ cardId: card.id, userLang: language, cardLang: language, imageEs: card.imageEs, imageEn: card.imageEn, spanishAvailable })}
+            </Text>
+          </View>
         </View>
       </Pressable>
       <View style={styles.foot}>
@@ -151,6 +156,9 @@ const styles = StyleSheet.create({
   press: { gap: space.sm, padding: space.sm },
   art: { aspectRatio: 0.716, borderRadius: 8, width: '100%' },
   text: { gap: 2 },
+  meta: { alignItems: 'center', flexDirection: 'row', gap: 6 },
+  metaText: { flexShrink: 1, minWidth: 0 },
+  badge: { borderRadius: 4, borderWidth: 1, flexShrink: 0, fontSize: 10, lineHeight: 14, paddingHorizontal: 4 },
   foot: { gap: 6, paddingBottom: space.sm, paddingHorizontal: space.sm },
   priceRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, width: '100%' },
   price: { flexGrow: 1, flexShrink: 0 },

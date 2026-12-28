@@ -2,6 +2,21 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-28 — Escáner: arte completo contra regular, recortes repetidos y pulido final v1.0.0
+
+- **Bloque:** `scan-card`, emparejamiento y búsqueda en `packages/shared` (los usan web y móvil), app móvil y docs. Stripe Live, webhooks, `delete-account`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Causa:** el lector inventó números con confianza alta (`Aurorus 92/208`, `Armarouge 38/84`, `Forest of Vitality 199/208`) y la carta regular perdía menos puntos por el arte que la especial.
+  - **Arte completo:** si se ve arte completo, la regular queda detrás de las versiones especiales. `Aurorus` propone `092/088`, `Armarouge` `086/084` y `Forest of Vitality` `109/088`.
+  - **`Revisar` obligatorio:** cuando el arte contradice a la carta elegida, cuando hay varios artes del mismo nombre sin número exacto y cuando el denominador leído no es de esa carta. También al ajustar la página por expansión.
+  - **`scan-card`:** decide primero si la carta tiene recuadro de arte (`has_art_frame`), también en Estadios y Entrenadores, y acepta `full_art`, `special_illustration_rare` y `hyper_rare`. El código pegado al idioma (`PBLN`) se reconoce.
+  - **`Página`:** dos recortes con IoU de 0.55 o más son la misma carta y queda el más confiable. Las copias en bolsillos distintos se conservan. La posición se anota en el log.
+  - **Búsqueda manual:** `86/84` y `086/084` dan lo mismo. Si el número no es de esa carta (`Armarouge 38/84`), salen las de ese nombre en vez de una lista vacía.
+  - **`Explorar`:** en EN no aparece el set en español al abrir; el precio sale cuando ya es el de la ficha; el idioma va en su propia etiqueta y no se corta.
+  - **Ficha y `Carpetas`:** la ficha muestra la expansión solo en el idioma activo. La portada de cada carpeta usa el arte del idioma de la copia, y la ficha abre en ese idioma.
+  - **Escáner móvil y acceso:** `COINCIDENCIA` muestra al instante la miniatura de `Revisar lote`, el indicador de `Analizando...` tiene su margen, e `Iniciar sesión` queda apagado sin correo o contraseña.
+- **Archivos:** `supabase/functions/scan-card/{boxes,boxes.test,index,traits,traits.test}.ts`, `packages/shared/src/scanner/{artClass,matchPipeline,matchScan,pageConsensus,traits}.ts`, `packages/shared/src/catalog/{catalogSearch,featured,searchQuotes,sets}.ts`, `packages/shared/src/auth/accessMode.ts`, `src/features/scanner/{artVariants,matchScan}.test.ts`, `src/features/search/catalogSearch.test.ts`, `apps/mobile/src/app/{(tabs)/index,(tabs)/carpetas,acceso,carpetas/[id],carta/[id]}.tsx`, `apps/mobile/src/auth/accessMode.test.ts`, `apps/mobile/src/components/{CardTile,kit}.tsx`, `apps/mobile/src/scanner/{ScanDetail,ScanSearch,parts}.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-28 — Escáner: cartas giradas, prefijos TG/GG y desempate por versión del arte
 
 - **Bloque:** `scan-card`, emparejamiento en `packages/shared` (lo usan web y móvil), app móvil y docs. Stripe Live, webhooks, `delete-account`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

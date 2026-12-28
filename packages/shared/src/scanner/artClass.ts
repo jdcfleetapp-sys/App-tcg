@@ -32,8 +32,16 @@ const STYLE_OF: Record<ArtClass, ArtStyle | null> = {
   shiny: null,
 }
 
+/** Nombres de rareza con los que el lector también describe esas mismas versiones. Igual que en `scan-card/traits.ts`. */
+const ALIASES: Record<string, ArtClass> = {
+  full_art: 'full_art_plain_bg',
+  special_illustration_rare: 'illustration_rare',
+  hyper_rare: 'gold_secret',
+}
+
 export function cleanArtClass(value: unknown): ArtClass | null {
-  const text = String(value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const raw = String(value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const text = Object.prototype.hasOwnProperty.call(ALIASES, raw) ? ALIASES[raw]! : raw
   return Object.prototype.hasOwnProperty.call(STYLE_OF, text) ? (text as ArtClass) : null
 }
 
@@ -63,9 +71,11 @@ export function catalogArt(setId: string, localId: string, rarity: string): Cata
 /** `clash`: lo que se ve no puede ser esa carta (una escena oscura contra una Rainbow). */
 export type ArtFit = 'exact' | 'near' | 'clash'
 
-export function artFit(read: ArtTraits, card: CatalogArt | null): ArtFit | null {
+/** Con `trainer`, la carta es un Entrenador o un Estadio: su Full Art ya es una escena y las clases se confunden. */
+export function artFit(read: ArtTraits, card: CatalogArt | null, trainer = false): ArtFit | null {
   const seen = read.artClass
   if (!card) return null
+  if (trainer && seen && seen !== 'regular' && (card === 'plain' || card === 'illustration')) return 'near'
   const metal = seen === 'rainbow_rare' || seen === 'gold_secret'
   if (card === 'metal' && !metal && seen !== 'regular' && read.dominantPalette === 'dark') return 'clash'
   if (!seen || seen === 'regular') return null
@@ -76,7 +86,8 @@ export function artFit(read: ArtTraits, card: CatalogArt | null): ArtFit | null 
   if (seen === 'full_art_plain_bg') {
     // Un fondo liso con escena se contradice: no decide.
     if (read.hasSceneBackground) return null
-    return card === 'plain' ? 'exact' : scene ? 'clash' : 'near'
+    // Una Illustration Rare también cubre toda la carta: el lector vio lisa la de Armarouge.
+    return card === 'plain' ? 'exact' : card === 'illustration' ? 'near' : scene ? 'clash' : 'near'
   }
   if (!scene) return 'clash'
   if (seen === 'trainer_gallery' || read.hasTrainerCharacter) return card === 'gallery' ? 'exact' : 'near'

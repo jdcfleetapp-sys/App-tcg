@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   accessFormError,
+  accessFormFilled,
   accessModeFrom,
   ACCESS_TABS,
   signUpOutcome,
@@ -55,5 +56,15 @@ describe('resultado de crear la cuenta', () => {
     assert.equal(signUpOutcome({ session: {}, user: { identities: [{}] } }), 'signed-in')
     assert.equal(signUpOutcome({ session: null, user: { identities: [{}] } }), 'confirm-email')
     assert.equal(signUpOutcome({ session: null, user: { identities: [] } }), 'already-registered')
+  })
+})
+
+describe('botón de enviar', () => {
+  it('queda apagado mientras falte el correo o la contraseña', () => {
+    assert.equal(accessFormFilled('signin', '', 'secreta1'), false)
+    assert.equal(accessFormFilled('signin', '   ', 'secreta1'), false)
+    assert.equal(accessFormFilled('signin', 'tu@correo.com', ''), false)
+    assert.equal(accessFormFilled('signin', 'tu@correo.com', 'secreta1'), true)
+    assert.equal(accessFormFilled('recover', 'tu@correo.com', ''), true)
   })
 })

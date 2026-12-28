@@ -54,7 +54,7 @@ import {
   type TcgcsvCardImages,
 } from '../catalog/sets.ts'
 import { getBilingualSets, searchCards, searchJapaneseCards, type CardHit } from '../catalog/tcgdex.ts'
-import { editDistance, isRuledOut, judgeCard, loadFacts, nameWithMechanic, type CardFacts } from './facts.ts'
+import { editDistance, FRAMED_CARD_PENALTY, isRuledOut, judgeCard, loadFacts, nameWithMechanic, type CardFacts } from './facts.ts'
 
 export * from './matchScan.ts'
 
@@ -215,6 +215,8 @@ export async function decideMatch(
   const confidenceOf = (hit: CardHit | null): ScanMatch['confidence'] => {
     if (!hit || doubtful || contradicted.includes(hit) || !sameName(scan.name, hit)) return 'review'
     if (scan.stampUnsure && !isAnniversarySet(hit.setId)) return 'review'
+    // Se leyó un denominador y no es de esta carta: `81/208` no confirma la promo MEP081.
+    if (scan.totalInSet && exact.includes(hit) && !printed.includes(hit) && !isAnniversarySet(hit.setId)) return 'review'
     // Nombre, número y denominador se confirman entre sí en el catálogo: pesan más que la duda de Gemini.
     if (hit === clear && (!scan.unsure || scan.totalInSet)) return 'high'
     if (scan.unsure) return 'review'
@@ -246,8 +248,15 @@ export async function decideMatch(
         ranked = [...ranked, ...(await judgeHits(scan, loose.slice(0, MAX_HINTED)))].sort((left, right) => right.verdict.score - left.verdict.score)
       }
       // Un número leído pesa más que un rasgo suelto, pero no salva a una carta que se ve distinta.
-      const weight = ({ hit, verdict }: JudgedHit) =>
-        verdict.score + (printed.includes(hit) ? 70 : exact.includes(hit) && !contradicted.includes(hit) ? 45 : 0) - (isClassicSet(hit.setId) ? 5 : 0)
+      const sureNumber = !scan.unsure && !scan.numberUnsure
+      const weight = ({ hit, verdict }: JudgedHit) => {
+        // Con el denominador mal leído, el número todavía vale si PS y ataque también son de esa carta.
+        const numbered = exact.includes(hit) && (!contradicted.includes(hit) || (verdict.hp === true && verdict.attack === true))
+        const number = printed.includes(hit) ? 70 : numbered ? 45 : 0
+        // Un número leído con claridad pesa más que el arte: un `ex` regular también llena casi todo el cuadro.
+        const framed = number > 0 && sureNumber && verdict.framed ? FRAMED_CARD_PENALTY : 0
+        return verdict.score + number + framed - (isClassicSet(hit.setId) ? 5 : 0)
+      }
       ranked = [...ranked].sort((left, right) => weight(right) - weight(left))
       const best = ranked[0]
       if (best) {
@@ -309,6 +318,11 @@ async function checkVariant(scan: ScanRead, clear: CardHit, namesakes: CardHit[]
     const other = others[0]?.hit
     if (other) return doubtful ? [other, clear, ...twinHits] : [clear, other, ...twinHits]
   }
+  // Se ve arte completo y ese número dudoso es de la regular: primero sus versiones especiales.
+  if (own.framed && doubtful) {
+    const specials = (await judgeHits(scan, namesakes)).filter(({ verdict }) => verdict.art && !isRuledOut(verdict)).map(({ hit }) => hit)
+    if (specials.length > 0) return [specials[0]!, clear, ...specials.slice(1), ...twinHits]
+  }
   // Sin una versión mejor, la duda solo importa si hay una carta a un dígito de esta.
   if (twinHits.length > 0 && (better || doubtful)) return [clear, ...twinHits]
   return null
@@ -337,7 +351,7 @@ async function matchPrintedSet(
   if (hits.length === 0 || (!scan.totalInSet && !scan.setCode && !scan.setIds?.length)) return { printed: [], contradicted: [], clear: null }
   const [sets, codes] = await Promise.all([
     getBilingualSets().catch(() => []),
-    scan.setCode && hits.length > 1 ? Promise.all(hits.map((hit) => loadSetAbbreviation(hit.setId))) : Promise.resolve([]),
+    scan.setCode ? Promise.all(hits.map((hit) => loadSetAbbreviation(hit.setId))) : Promise.resolve([]),
   ])
   const byId = new Map(sets.map((set) => [set.id, set]))
   const scored = hits.map((hit, index) => {

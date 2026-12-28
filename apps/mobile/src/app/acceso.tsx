@@ -1,6 +1,7 @@
 import { friendlyAuthError, MIN_PASSWORD } from '@kardexia/shared'
 import {
   accessFormError,
+  accessFormFilled,
   accessModeFrom,
   ACCESS_TABS,
   ACCOUNT_EXISTS,
@@ -155,6 +156,7 @@ export default function AccessScreen() {
 
   const needsPassword = mode !== 'recover'
   const blocked = busy || Boolean(supabaseConfigError)
+  const incomplete = !accessFormFilled(mode, email, password)
   const appleInk = blocked ? colors.textSecondary : scheme === 'dark' ? '#000000' : '#FFFFFF'
 
   return (
@@ -205,7 +207,7 @@ export default function AccessScreen() {
             <Button
               label={loadingEmail ? 'Espera…' : mode === 'recover' && notice ? 'Enviar otra vez' : COPY[mode].submit}
               busy={loadingEmail}
-              disabled={blocked}
+              disabled={blocked || incomplete}
               onPress={() => void submit()}
             />
             {mode === 'recover' ? null : (

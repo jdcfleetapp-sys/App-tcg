@@ -39,6 +39,11 @@ export function accessFormError(mode: AccessMode, email: string, password: strin
   return null
 }
 
+/** Ya hay algo escrito en cada campo del formulario; si es válido lo dice `accessFormError` al enviar. */
+export function accessFormFilled(mode: AccessMode, email: string, password: string): boolean {
+  return email.trim() !== '' && (mode === 'recover' || password !== '')
+}
+
 export type SignUpOutcome = 'signed-in' | 'confirm-email' | 'already-registered'
 
 /**

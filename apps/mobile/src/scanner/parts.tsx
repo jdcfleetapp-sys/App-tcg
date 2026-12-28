@@ -4,7 +4,7 @@ import type { CardHit } from '@kardexia/shared/catalog/tcgdex'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { Image } from 'expo-image'
 import { useState, type ComponentProps } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ImageStyle, type StyleProp } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 import { scanArtUrls } from './scanArt'
@@ -154,6 +154,22 @@ export function CardPicture({
   )
 }
 
+/**
+ * La coincidencia en grande. Debajo va la misma miniatura de `Revisar lote`, que ya está en caché y sale al instante;
+ * encima se carga la versión nítida. Mientras no haya ninguna se ve el hueco de la carta, nunca un cuadro negro.
+ */
+export function MatchPicture({ hit, language, label, style }: { hit: CardHit | null; language: CardLanguage; label: string; style: StyleProp<ViewStyle> }) {
+  const { colors } = useTheme()
+  const sharp = hit ? scanArtUrls(cardImageList(hit, language, 'high'), language)[0] : undefined
+  return (
+    <View style={[style, styles.match, { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}>
+      <Ionicons name="image-outline" size={28} color={colors.textSecondary} style={styles.matchIcon} />
+      <CardPicture hit={hit} language={language} label={label} style={styles.matchLayer} />
+      {sharp ? <Image key={sharp} source={{ uri: sharp }} accessible={false} contentFit="cover" cachePolicy="memory-disk" transition={120} style={StyleSheet.absoluteFill} /> : null}
+    </View>
+  )
+}
+
 /** Píldora de abajo: lo que se analiza y lo que ya hay en el lote. */
 export function ProgressPill({ progress, batch }: { progress: string; batch: string }) {
   const { colors } = useTheme()
@@ -190,19 +206,21 @@ const styles = StyleSheet.create({
   blank: { alignItems: 'center', borderWidth: 1, justifyContent: 'center', padding: space.xs },
   badge: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2 },
   iconButton: { alignItems: 'center', borderRadius: radius.pill, height: 48, justifyContent: 'center', width: 48 },
+  match: { alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center', overflow: 'hidden' },
+  matchIcon: { opacity: 0.4 },
+  matchLayer: { backgroundColor: 'transparent', bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
   pill: {
     alignItems: 'center',
     alignSelf: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: 'row',
-    gap: space.sm,
+    gap: space.md,
     maxWidth: '100%',
     overflow: 'visible',
-    paddingLeft: space.lg,
-    paddingRight: space.md,
+    paddingHorizontal: space.xl,
     paddingVertical: space.sm,
   },
-  spinnerWrap: { alignItems: 'center', flexShrink: 0, height: 22, justifyContent: 'center', width: 22 },
+  spinnerWrap: { alignItems: 'center', flexShrink: 0, height: 24, justifyContent: 'center', width: 24 },
   pillText: { flexShrink: 1 },
 })

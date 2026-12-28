@@ -175,10 +175,9 @@ export function traitsProve(scan: ScanRead, best: JudgedHit, namesakes: JudgedHi
   if (scan.repeated || scan.stampUnsure || !best.loaded || !hasExactName(scan.name, best.hit)) return false
   const { verdict } = best
   if (verdict.conflicts.length > 0 || verdict.fit === 'clash') return false
-  // Un `ex` normal ya llena casi todo el cuadro y se confunde con su Full Art, que vale mucho más. Leer un arte
-  // especial basta para proponerla, no para darla por buena sin su número.
-  const special = scan.artStyle != null && scan.artStyle !== 'standard'
-  const possible = ({ verdict: other }: JudgedHit) => other.conflicts.every((conflict) => conflict === 'art' && special)
+  // La regular y su Illustration Rare comparten PS y ataques, y el lector a veces ve una donde está la otra
+  // (Aurorus 092 leída como regular). Sin el número, el arte basta para proponerla, no para darla por buena.
+  const possible = ({ verdict: other }: JudgedHit) => other.conflicts.every((conflict) => conflict === 'art')
   const rivals = namesakes.filter(
     (item) => item.hit.id !== best.hit.id && possible(item) && !(verdict.attack === true && item.verdict.attack === false && item.loaded),
   )
@@ -238,9 +237,9 @@ export function codeScore(
 ): number {
   if (!scanned) return 0
   const code = scanned.toLowerCase()
-  // El idioma va pegado al código en la carta: `MEW EN` puede leerse como `MEWEN`.
+  // El idioma va pegado al código en la carta: `MEW EN` puede leerse como `MEWEN` o `MEWN`.
   const short = abbreviation?.split(':')[0]?.toLowerCase()
-  if (short && (code === short || code === `${short}en` || code === `${short}es`)) return SET_CODE
+  if (short && code.startsWith(short) && /^(?:|en?|es?|n|la)$/.test(code.slice(short.length))) return SET_CODE
   const id = setId.toLowerCase()
   if (code === id || `${code}p` === id) return SET_CODE
   return names.some((name) => name && normalizeCardName(name) === code) ? SET_CODE : 0

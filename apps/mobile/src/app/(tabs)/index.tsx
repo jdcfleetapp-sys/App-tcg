@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { exactNameFirst, findPrintedCards } from '@kardexia/shared/catalog/catalogSearch'
 import { lastFeatured, readFeatured, readHits, writeFeatured, writeHits } from '@kardexia/shared/catalog/exploreCache'
-import { featuredArt, featuredHit, featuredNumber, repriceFeatured, uniqueFeatured, withoutZeroPrice } from '@kardexia/shared/catalog/featured'
+import { featuredArt, featuredHit, featuredNumber, repriceFeatured, settleFeatured, uniqueFeatured, withoutZeroPrice } from '@kardexia/shared/catalog/featured'
 import { loadSearchQuotes } from '@kardexia/shared/catalog/searchQuotes'
 import { setOwnership, setProgress } from '@kardexia/shared/catalog/setOwnership'
 import {
@@ -165,7 +165,7 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
   const hitsKey = `western:${language}:${term.toLowerCase()}`
   const [found, setFound] = useState<{ key: string; rows: CardHit[]; error: string | null } | null>(null)
   const [retryTick, setRetryTick] = useState(0)
-  const [quotes, setQuotes] = useState<{ key: string; map: Map<string, CachedQuote>; pending: boolean } | null>(null)
+  const [quotes, setQuotes] = useState<{ key: string; map: Map<string, CachedQuote> } | null>(null)
   const [deltas, setDeltas] = useState<Map<string, PriceDelta>>(new Map())
   const [shownIds, setShownIds] = useState('')
   const cell = useGridCell()
@@ -195,7 +195,8 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
           const prices = new Map((current?.key === key ? current.cards : []).map((card) => [card.id, card]))
           const cards = unique.map((card) => {
             const shown = prices.get(card.id)
-            return shown?.priceMxn == null ? card : { ...card, priceMxn: shown.priceMxn, variantId: shown.variantId }
+            if (shown?.priceMxn == null) return shown?.priceReady ? { ...card, priceReady: true } : card
+            return { ...card, priceMxn: shown.priceMxn, variantId: shown.variantId, priceReady: shown.priceReady }
           })
           return { key, cards, status: 'ready' }
         })
@@ -221,6 +222,15 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
     if (pending.length === 0) return
     for (const card of pending) asked.add(card.id)
     const batch = pending.map(featuredHit)
+    const batchIds = new Set(batch.map((hit) => hit.id))
+    // Con o sin respuesta, al terminar se muestra el precio: nunca se queda en `…`.
+    const settle = () => {
+      if (lot.current.key !== lotKey) return
+      setLoaded((current) => {
+        const base = current?.key === lotKey ? current.cards : (readFeatured(language, seed)?.cards ?? [])
+        return { key: lotKey, cards: settleFeatured(base, batchIds), status: 'ready' }
+      })
+    }
     loadSearchQuotes(
       batch,
       language,
@@ -234,12 +244,14 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
       { sheetPrices: true },
     )
       .then((next) => {
+        settle()
         const entry = readFeatured(language, seed)
         if (!entry) return
-        writeFeatured({ ...entry, quoted: [...new Set([...entry.quoted, ...batch.map((hit) => hit.id)])], cards: repriceFeatured(entry.cards, next) })
+        writeFeatured({ ...entry, quoted: [...new Set([...entry.quoted, ...batch.map((hit) => hit.id)])], cards: settleFeatured(repriceFeatured(entry.cards, next), batchIds) })
       })
       .catch(() => {
         for (const hit of batch) asked.delete(hit.id)
+        settle()
       })
   }, [shownIds, featured, lotKey, language, seed, searching])
 
@@ -287,39 +299,42 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
     const pending = rows.filter((hit) => wanted.has(hit.id) && !searchAsked.current.asked.has(hit.id))
     if (pending.length === 0) return
     for (const hit of pending) searchAsked.current.asked.add(hit.id)
-    let active = true
+    // Al desplazarse cambian las visibles, pero lo ya pedido se conserva: solo se descarta si cambió la búsqueda.
+    const same = () => searchAsked.current.key === hitsKey
+    const settled = (map: Map<string, CachedQuote>) =>
+      new Map(pending.map((hit) => [hit.id, { ...(map.get(hit.id) ?? { priceMxn: null, rarity: null }), current: true }]))
     loadSearchQuotes(pending, language, (map) => {
-      if (!active) return
+      if (!same()) return
       setQuotes((current) => {
         const base = current?.key === hitsKey ? current.map : new Map<string, CachedQuote>()
         const next = new Map(base)
         for (const [id, quote] of map) next.set(id, quote)
-        return { key: hitsKey, map: next, pending: true }
+        return { key: hitsKey, map: next }
       })
-    })
+    }, { sheetPrices: true })
       .then((map) => {
-        if (!active) return
+        if (!same()) return
         setQuotes((current) => {
           const base = current?.key === hitsKey ? current.map : new Map<string, CachedQuote>()
           const next = new Map(base)
-          for (const [id, quote] of map) next.set(id, quote)
-          return { key: hitsKey, map: next, pending: false }
+          for (const [id, quote] of settled(map)) next.set(id, quote)
+          return { key: hitsKey, map: next }
         })
       })
       .catch(() => {
+        if (!same()) return
         for (const hit of pending) searchAsked.current.asked.delete(hit.id)
-        if (active) setQuotes((current) => (current?.key === hitsKey ? { ...current, pending: false } : current))
+        setQuotes((current) => {
+          const base = current?.key === hitsKey ? current.map : new Map<string, CachedQuote>()
+          return { key: hitsKey, map: new Map([...base, ...settled(base)]) }
+        })
       })
-    return () => {
-      active = false
-    }
   }, [rows, language, searching, shownIds, hitsKey])
 
   const officialTotals = useMemo(() => new Map(sets.map((set) => [set.id, set.officialCount ?? set.cardCount])), [sets])
   const tiles: TileCard[] = useMemo(() => {
     if (searching) {
       const map = quoted?.map ?? new Map<string, CachedQuote>()
-      const pending = quoted ? quoted.pending : true
       return (rows ?? []).map((hit) => {
         const quote = map.get(hit.id)
         return {
@@ -334,7 +349,8 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
           imageMarket: hit.imageMarket ?? null,
           priceMxn: quote?.priceMxn ?? null,
           variantId: quote?.variantId,
-          pricePending: pending && quote?.priceMxn == null,
+          // El precio guardado puede ser de otro día: sale cuando ya es el mismo de la ficha.
+          pricePending: !quote?.current,
         }
       })
     }
@@ -345,13 +361,15 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
         id: card.id,
         name: translateCardName(card.name, language),
         numberLabel: featuredNumber(card, officialTotals),
-        setName: language === 'EN' ? set?.nameEn || card.setName : set?.nameEs || card.setName,
+        // El nombre guardado viene en español: en EN se espera al catálogo en vez de cambiarlo a la vista.
+        setName: language === 'EN' ? set?.nameEn || (sets.length > 0 ? card.setName : '') : set?.nameEs || card.setName,
         imageUrl: language === 'EN' ? art.imageEn || card.imageUrl : art.imageEs || card.imageUrl,
         imageFallbackUrl: language === 'EN' ? art.imageEs || card.imageFallbackUrl : art.imageEn || card.imageFallbackUrl,
         imageEs: art.imageEs,
         imageEn: art.imageEn,
         priceMxn: card.priceMxn,
         variantId: card.variantId,
+        pricePending: !card.priceReady,
       }
     })
   }, [featured, language, officialTotals, quoted, rows, searching, sets])
@@ -384,7 +402,7 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
         name: card.name,
         numberLabel: card.numberLabel,
         setName: card.setName,
-        price: card.priceMxn == null ? '' : String(card.priceMxn),
+        price: card.priceMxn == null || card.pricePending ? '' : String(card.priceMxn),
         imageUrl: card.imageUrl ?? '',
         imageFallbackUrl: card.imageFallbackUrl ?? '',
         imageEs: card.imageEs ?? '',

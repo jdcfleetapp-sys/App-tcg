@@ -59,6 +59,8 @@ export default function CardScreen() {
     imageFallbackUrl?: string
     imageEs?: string
     imageEn?: string
+    /** Idioma de la copia, si se abrió desde una carpeta. */
+    language?: string
   }>()
   const cardId = String(params.id ?? '')
   const openedVariant = params.variant ? String(params.variant) : null
@@ -79,7 +81,7 @@ export default function CardScreen() {
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const [watch, setWatch] = useState<{ id: string; on: boolean } | null>(null)
   const [watchBusy, setWatchBusy] = useState(false)
-  const [chosenLanguage, setLanguage] = useState<CardLanguage | null>(null)
+  const [chosenLanguage, setLanguage] = useState<CardLanguage | null>(params.language === 'EN' || params.language === 'ES-LATAM' ? params.language : null)
   const [spanish, setSpanish] = useState<{ id: string; ok: boolean } | null>(null)
   const [condition, setCondition] = useState<CardCondition>('NM')
   const [variantId, setVariantId] = useState(openedVariant ?? 'normal')
@@ -234,7 +236,7 @@ export default function CardScreen() {
   const enQuote = quoteFor('EN')
   const esQuote = quoteFor('ES-LATAM')
   const title = detail ? sheetTitle(detail, language, previewName) : translateCardName(previewName || 'Carta', language)
-  const caption = detail ? setCaption(language, detail) : previewSet ? { primary: previewSet, secondary: null } : null
+  const caption = detail ? setCaption(language, detail) : previewSet ? { primary: previewSet } : null
   const image = detail ? cardImageForLanguage(detail, language) : previewImage ? { src: String(previewImage), fallback: params.imageFallbackUrl ? String(params.imageFallbackUrl) : null } : null
   const numberLabel = collectorLabel(detail?.numberLabel) || collectorLabel(detail?.localId) || previewNumber || '—'
   const rarityName = rarityLabel(detail?.rarity, language)
@@ -337,7 +339,6 @@ export default function CardScreen() {
           {caption ? (
             <Pressable accessibilityRole="link" onPress={goToSet} hitSlop={6}>
               <Text style={[type.label, { color: colors.accentText }]}>{caption.primary}</Text>
-              {caption.secondary ? <Text style={[type.caption, { color: colors.textSecondary }]}>{caption.secondary}</Text> : null}
             </Pressable>
           ) : null}
           <View style={styles.headline}>

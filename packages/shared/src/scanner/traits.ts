@@ -99,12 +99,16 @@ export type Verdict = {
   border: boolean | null
   /** Cómo encaja la versión que se ve (`art_style`) con la del catálogo. Null si alguna no se sabe. */
   fit: ArtFit | null
+  /** Se ve arte completo y la del catálogo es la regular, con su recuadro. */
+  framed: boolean
 }
 
 const FIT: Record<ArtFit, number> = { exact: 20, near: 10, clash: -60 }
 const POINTS = { hp: 16, attack: 40, art: 12, artNear: 6, border: 6, type: 4 }
 const PENALTY: Record<Conflict, number> = { hp: 60, mechanic: 80, border: 50, art: 20, type: 12 }
 const MISSEEN_BORDER = 10
+/** Se ve arte completo y la carta del catálogo es la regular: queda detrás de cualquier versión especial. */
+export const FRAMED_CARD_PENALTY = 50
 /** Estas contradicciones dicen que es otra carta. Un estilo de arte o una energía mal vistos solo piden revisar. */
 const HARD: Conflict[] = ['hp', 'mechanic', 'border']
 
@@ -141,7 +145,7 @@ export function judgeCard(read: TraitRead, hit: CardHit, facts: CardFacts, offic
     if (!art) conflicts.push('art')
   }
   // Dos especiales del mismo Pokémon solo se separan por su versión; sin ella cuenta el estilo general.
-  const fit = artFit(read, catalogArt(hit.setId, hit.localId, facts.rarity))
+  const fit = artFit(read, catalogArt(hit.setId, hit.localId, facts.rarity), !pokemon)
   if (fit) score += FIT[fit]
   else if (art) score += art === true ? POINTS.art : POINTS.artNear
 
@@ -168,7 +172,9 @@ export function judgeCard(read: TraitRead, hit: CardHit, facts: CardFacts, offic
     if (attack) score += POINTS.attack
   }
   for (const conflict of conflicts) score -= conflict === 'border' && textProves({ hp, attack }) ? MISSEEN_BORDER : PENALTY[conflict]
-  return { score, conflicts, hp, attack, art, border: sameBorder, fit }
+  const regular = style === 'standard' && conflicts.includes('art')
+  if (regular) score -= FRAMED_CARD_PENALTY
+  return { score, conflicts, hp, attack, art, border: sameBorder, fit, framed: regular }
 }
 
 const ENERGIES: Record<string, string[]> = {

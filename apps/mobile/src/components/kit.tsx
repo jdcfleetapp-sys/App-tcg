@@ -20,6 +20,7 @@ export function CardArt({
   label,
   style,
   extra = [],
+  fit = 'contain',
 }: {
   card: CardImageSource
   language: CardLanguage
@@ -28,6 +29,7 @@ export function CardArt({
   style: StyleProp<ImageStyle>
   /** Más URLs al final, p. ej. la foto del escaneo. */
   extra?: string[]
+  fit?: 'contain' | 'cover'
 }) {
   const { colors } = useTheme()
   const urls = [...cardImageList(card, language, size), ...extra.filter(Boolean)]
@@ -49,7 +51,7 @@ export function CardArt({
       key={current}
       source={{ uri: current }}
       accessibilityLabel={label}
-      contentFit="contain"
+      contentFit={fit}
       cachePolicy="memory-disk"
       transition={120}
       onError={() =>

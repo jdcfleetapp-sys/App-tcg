@@ -1,7 +1,8 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import { dropRepeatedBoxes } from './boxes.ts'
 import { printedLanguage } from './language.ts'
 import { readPrintedNumber } from './number.ts'
-import { ART_CLASSES, cleanTraits, PALETTES, type Traits } from './traits.ts'
+import { ART_ANSWERS, cleanTraits, PALETTES, type Traits } from './traits.ts'
 import { authUser, BodyTooLarge, discardingBody, isPro, limitFrom, readJsonLimited, reserveQuota, serviceHeaders, settingLimit, type AuthUser, type Service } from '../_shared/guard.ts'
 
 const MODELS = ['gemini-3.5-flash-lite']
@@ -62,7 +63,8 @@ const FIELD_RULES = [
   'energyType: tipo de energía de la carta, en inglés (Grass, Fire, Water, Lightning, Psychic, Fighting, Darkness, Metal, Dragon, Fairy, Colorless), o null.',
   'borderColor: color de la franja más externa de la carta, la que la rodea por los cuatro lados hasta el corte: "silver" (gris o plateado, cartas de 2023 en adelante), "yellow" (amarillo brillante y parejo, cartas anteriores), "gold" (dorado) u "other". Mira solo esa franja, no lo que hay dentro: el fondo verde o amarillento de una carta de tipo Planta, el fondo de una de tipo Rayo y la mica no son el borde. Una luz cálida o el reflejo de un foco amarillean el gris: si toda la foto se ve cálida, compáralo con algo blanco. Si no lo distingues con claridad, null; nunca elijas "yellow" por descarte.',
   'cardMechanic: "ex" (minúsculas), "EX" (mayúsculas), "V", "VMAX", "VSTAR", "GX", "Mega" (Mega Evolución), "Trainer", "Energy" o "standard" si es un Pokémon sin nada de eso. Solo lo que lleva impreso el nombre. null si no se lee.',
-  'art_style: qué versión de la carta es, por lo que se ve y no por el número. "regular" si la ilustración está en su recuadro o se ven el marco y las cajas de texto normales, aunque sea un ex, V o VMAX cuyo dibujo se sale un poco. "full_art_plain_bg" si el Pokémon cubre toda la carta sobre un fondo liso, monocromático o de líneas de energía, sin lugar ni paisaje. "rainbow_rare" si toda la carta, Pokémon incluido, lleva degradado arcoíris metálico. "gold_secret" si es dorada. "alt_art_scene" si una escena con lugar, clima o paisaje cubre una carta V, VMAX, VSTAR, GX o ex (Lugia V en una tormenta sobre el mar). "trainer_gallery" si el número empieza con TG o GG, o si el Pokémon comparte la escena con un personaje humano. "illustration_rare" si una escena cubre la carta de un Pokémon con marco plateado, de 2023 en adelante. "shiny" si es la versión variocolor sobre fondo casi blanco. null si dudas.',
+  'has_art_frame: decídelo antes que art_style. true si la ilustración termina en un recuadro y debajo sigue un panel de color liso con los ataques o el texto (carta regular). false si la ilustración ocupa toda la carta y los ataques o el texto van impresos encima del dibujo (arte completo). Sirve igual para Pokémon, Entrenadores y Estadios. null si no se distingue.',
+  'art_style: qué versión de la carta es, por lo que se ve y no por el número. Si has_art_frame es false en un Pokémon sin ex, V ni GX, o en un Entrenador, nunca es "regular". "regular" si la ilustración está en su recuadro o se ven el marco y las cajas de texto normales, aunque sea un ex, V o VMAX cuyo dibujo se sale un poco. "full_art_plain_bg" si el Pokémon cubre toda la carta sobre un fondo liso, monocromático o de líneas de energía, sin lugar ni paisaje. "rainbow_rare" si toda la carta, Pokémon incluido, lleva degradado arcoíris metálico. "gold_secret" si es dorada. "alt_art_scene" si una escena con lugar, clima o paisaje cubre una carta V, VMAX, VSTAR, GX o ex (Lugia V en una tormenta sobre el mar). "trainer_gallery" si el número empieza con TG o GG, o si el Pokémon comparte la escena con un personaje humano. "illustration_rare" si una escena cubre la carta de un Pokémon con marco plateado, de 2023 en adelante; "special_illustration_rare" si además es un ex o un Partidario. "full_art" si es un Entrenador o Estadio cuyo dibujo cubre toda la carta. "hyper_rare" si es toda dorada, de 2023 en adelante. "shiny" si es la versión variocolor sobre fondo casi blanco. null si dudas.',
   'dominant_palette: "dark" (negro, rojo oscuro, azul noche), "light", "rainbow" (arcoíris metálico), "gold" o "colorful". null si dudas.',
   'has_scene_background: true si detrás del Pokémon hay un lugar (mar, ciudad, cielo con nubes, interior); false si el fondo es liso o solo energía.',
   'has_trainer_character: true si en la ilustración aparece una persona; false si no.',
@@ -111,7 +113,7 @@ const PAGE_PROMPT = [
   'Si dos cartas tienen arte distinto, no son la misma carta: no repitas el nombre ni el número de la anterior. Repite una carta solo si en ese box lees su propio nombre y su propio número.',
   'Si el brillo no deja leer el nombre, name es cadena vacía; si no deja leer el número, number, totalInSet y setCode son null. Devuelve igual esa carta con su box y confidence "low". Es mejor un campo vacío que un dato copiado o adivinado.',
   'Las micas brillan y el texto es pequeño. Si el número está borroso, cortado o tapado por un reflejo, number es null. No completes cifras.',
-  'En cada carta completa hp, firstAttack, energyType, borderColor, cardMechanic, art_style, dominant_palette, has_scene_background y has_trainer_character con lo que ves en ella, tengas o no el número: son grandes y la identifican aunque el número no se lea.',
+  'En cada carta completa hp, firstAttack, energyType, borderColor, cardMechanic, has_art_frame, art_style, dominant_palette, has_scene_background y has_trainer_character con lo que ves en ella, tengas o no el número: son grandes y la identifican aunque el número no se lea.',
   'Cada carta lleva estos campos:',
   ...FIELD_RULES,
   'confidence: "high" solo si viste con claridad cada dígito del número y el nombre de esa carta. "low" si alguno está tapado, borroso o lo dedujiste.',
@@ -138,7 +140,8 @@ const RESPONSE_SCHEMA = {
     borderColor: { type: 'STRING', nullable: true },
     cardMechanic: { type: 'STRING', nullable: true },
     numberConfidence: { type: 'STRING', nullable: true },
-    art_style: { type: 'STRING', enum: ART_CLASSES, nullable: true },
+    has_art_frame: { type: 'BOOLEAN', nullable: true },
+    art_style: { type: 'STRING', enum: ART_ANSWERS, nullable: true },
     dominant_palette: { type: 'STRING', enum: PALETTES, nullable: true },
     has_scene_background: { type: 'BOOLEAN', nullable: true },
     has_trainer_character: { type: 'BOOLEAN', nullable: true },
@@ -452,18 +455,17 @@ type PageScan = Scan & { box: number[] | null; confidence: 'high' | 'low' | null
 function parsePage(text: string): PageScan[] {
   const cards = parseJsonObject(text)?.cards
   if (!Array.isArray(cards)) return []
-  return cards
-    .flatMap((card: unknown) => {
-      if (!card || typeof card !== 'object') return []
-      const value = card as Record<string, unknown>
-      const box = cleanBox(value.box)
-      const scan = readScan(value, box != null)
-      if (!scan) return []
-      const { language, certain } = printedLanguage({ language: scan.language, text: value.languageText, name: scan.name, hpLabel: value.hpLabel })
-      const languageConfidence = certain == null ? cleanLevel(value.languageConfidence) : certain ? 'high' : 'low'
-      return [{ ...scan, language, box, confidence: cleanLevel(value.confidence), languageConfidence, hpLabel: cleanText(value.hpLabel) }]
-    })
-    .slice(0, MAX_PAGE_CARDS)
+  const read = cards.flatMap((card: unknown) => {
+    if (!card || typeof card !== 'object') return []
+    const value = card as Record<string, unknown>
+    const box = cleanBox(value.box)
+    const scan = readScan(value, box != null)
+    if (!scan) return []
+    const { language, certain } = printedLanguage({ language: scan.language, text: value.languageText, name: scan.name, hpLabel: value.hpLabel })
+    const languageConfidence = certain == null ? cleanLevel(value.languageConfidence) : certain ? 'high' : 'low'
+    return [{ ...scan, language, box, confidence: cleanLevel(value.confidence), languageConfidence, hpLabel: cleanText(value.hpLabel) }]
+  })
+  return dropRepeatedBoxes(read).slice(0, MAX_PAGE_CARDS)
 }
 
 /** Una línea por carta en los logs: permite saber por qué una quedó en `Revisar`. */
@@ -478,6 +480,7 @@ function readSummary(card: PageScan): string {
     [card.borderColor, card.cardMechanic, card.art_style, card.dominant_palette].map((item) => item ?? '?').join('/'),
     `${card.language ?? '-'} ${card.languageConfidence ?? ''}`.trim(),
     `${card.confidence ?? '-'} n:${card.numberConfidence ?? '-'}`,
+    card.box?.join(',') ?? 'sin posición',
   ].join(' | ')
 }
 

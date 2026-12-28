@@ -59,16 +59,21 @@ export async function findPrintedCards(query: string, sets: BilingualSet[], lang
   if (printed) {
     const [, name = '', number = '', total = ''] = printed
     const ofTotal = sets.filter((set) => set.officialCount === Number(total) || set.cardCount === Number(total))
-    if (!name) {
+    const byNumber = async () => {
       const inSets = async (group: BilingualSet[]) =>
         (await Promise.all(group.slice(0, MAX_SETS_BY_TOTAL).map((set) => cardsByNumber(set, number, language)))).flat()
       // El denominador impreso es el oficial; el que suma las secretas solo vale si ninguna carta lo lleva.
       const official = await inSets(ofTotal.filter((set) => set.officialCount === Number(total)))
       return official.length > 0 ? official : inSets(ofTotal)
     }
-    const hits = (await fetchCardHits(name, sets, 'western', language)).filter((hit) => sameCollectorNumber(hit.localId, number))
+    if (!name) return byNumber()
+    const named = await fetchCardHits(name, sets, 'western', language)
+    const hits = named.filter((hit) => sameCollectorNumber(hit.localId, number))
     const inTotal = (hit: CardHit) => ofTotal.some((set) => set.id === hit.setId)
-    return [...hits.filter(inTotal), ...hits.filter((hit) => !inTotal(hit))]
+    // Un número o un nombre mal leídos no dejan la búsqueda vacía: quedan las de ese nombre o la de ese número.
+    if (hits.length === 0 && named.length === 0) return byNumber()
+    const rows = hits.length > 0 ? hits : named
+    return [...rows.filter(inTotal), ...rows.filter((hit) => !inTotal(hit))]
   }
   const resolved = resolveSearch(text, sets)
   const number = NUMBER_ONLY.exec(resolved.name)?.[1]

@@ -23,6 +23,19 @@ describe('buscar una carta como viene impresa', () => {
     expect(await ids('004/102')).toEqual(await ids('4/102'))
   })
 
+  it('sin ceros a la izquierda encuentra la misma carta', async () => {
+    expect(await ids('86/84')).toContain('me05-086')
+    expect(await ids('86/84')).toEqual(await ids('086/084'))
+    expect(await ids('12/84')).toContain('me05-012')
+    expect((await ids('Armarouge 86/84'))[0]).toBe('me05-086')
+  })
+
+  it('un número que no es de esa carta deja ver las de ese nombre, primero las de ese total', async () => {
+    const found = await ids('Armarouge 38/84')
+    expect(found.slice(0, 2).sort()).toEqual(['me05-012', 'me05-086'])
+    expect(await ids('Armaruje 86/84')).toContain('me05-086')
+  })
+
   it('en inglés muestra el nombre y el set en inglés', async () => {
     const [hit] = await findPrintedCards('151 205', await getBilingualSets(), 'EN')
     expect(hit).toMatchObject({ name: 'Mew ex', setName: '151', numberLabel: '205/165' })

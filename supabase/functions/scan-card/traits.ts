@@ -23,12 +23,31 @@ const STYLE_OF: Record<ArtClass, Traits['artStyle']> = {
   illustration_rare: 'illustration',
   shiny: null,
 }
-export const ART_CLASSES = Object.keys(STYLE_OF) as ArtClass[]
+const ART_CLASSES = Object.keys(STYLE_OF) as ArtClass[]
+/** Nombres de rareza que el lector también usa, con la clase que conocen las apps instaladas. */
+const ALIASES: Record<string, ArtClass> = {
+  full_art: 'full_art_plain_bg',
+  special_illustration_rare: 'illustration_rare',
+  hyper_rare: 'gold_secret',
+}
+/** Lo que puede responder el lector. */
+export const ART_ANSWERS = [...ART_CLASSES, ...Object.keys(ALIASES)]
 export const PALETTES = ['dark', 'light', 'rainbow', 'gold', 'colorful'] as const
 
 const BORDERS = ['silver', 'yellow', 'gold', 'other'] as const
 const MECHANICS = ['standard', 'ex', 'EX', 'V', 'VMAX', 'VSTAR', 'GX', 'Mega', 'Trainer', 'Energy'] as const
 const ART_STYLES = ['standard', 'full_art', 'illustration', 'gold'] as const
+
+/**
+ * Un Pokémon común o un Entrenador sin recuadro de arte no puede ser la carta regular, aunque el lector la llame así
+ * (Aurorus 092). Un ex, V o GX regular ya llena casi todo el cuadro: ahí manda `art_style`.
+ */
+function artOf(answer: string, frame: unknown, mechanic: Traits['cardMechanic']): ArtClass | null {
+  const known = ART_CLASSES.find((item) => item === answer) ?? ALIASES[answer] ?? null
+  if (frame !== false || known !== 'regular') return known
+  if (mechanic === 'standard') return 'illustration_rare'
+  return mechanic === 'Trainer' ? 'full_art_plain_bg' : known
+}
 
 /** Un valor fuera de la lista vale null: es mejor no saber que descartar la carta correcta. */
 export function cleanTraits(value: Record<string, unknown>): Traits {
@@ -36,13 +55,13 @@ export function cleanTraits(value: Record<string, unknown>): Traits {
   const lower = (item: unknown) => text(item).toLowerCase().replace(/[\s-]+/g, '_')
   const energy = text(value.energyType)
   const mechanic = text(value.cardMechanic)
-  const artClass = ART_CLASSES.find((item) => item === lower(value.art_style)) ?? null
+  // `ex` y `EX` son mecánicas distintas: primero tal cual.
+  const cardMechanic = MECHANICS.find((item) => item === mechanic) ?? MECHANICS.find((item) => item.toLowerCase() === mechanic.toLowerCase()) ?? null
+  const artClass = artOf(lower(value.art_style), value.has_art_frame, cardMechanic)
   return {
     energyType: /^[\p{L} ]{3,20}$/u.test(energy) && !/^(null|none|unknown)$/i.test(energy) ? energy : null,
     borderColor: BORDERS.find((item) => item === lower(value.borderColor)) ?? null,
-    // `ex` y `EX` son mecánicas distintas: primero tal cual.
-    cardMechanic:
-      MECHANICS.find((item) => item === mechanic) ?? MECHANICS.find((item) => item.toLowerCase() === mechanic.toLowerCase()) ?? null,
+    cardMechanic,
     artStyle: ART_STYLES.find((item) => item === lower(value.artStyle)) ?? (artClass && STYLE_OF[artClass]),
     art_style: artClass,
     dominant_palette: PALETTES.find((item) => item === lower(value.dominant_palette)) ?? null,

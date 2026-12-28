@@ -434,9 +434,9 @@ describe('rasgos visuales de cada carta', () => {
     expect((await matchScan(scan('Mew', { cardMechanic: 'standard', borderColor: 'silver' }))).selected?.nameEn).toBe('Mew')
   })
 
-  it('el arte separa la regular de la Full Art; sin número, la especial pide revisar', async () => {
+  it('el arte separa la regular de la Full Art; sin número, las dos piden revisar', async () => {
     const malamar = { number: '66', totalInSet: 193, hp: 320, firstAttack: 'Psychic Marionette', borderColor: 'silver', cardMechanic: 'Mega' } as const
-    expect(await result('Mega Malamar EX', { ...malamar, artStyle: 'standard' })).toBe('me06-069 high')
+    expect(await result('Mega Malamar EX', { ...malamar, artStyle: 'standard' })).toBe('me06-069 review')
     expect(await result('Mega Malamar ex', { ...malamar, artStyle: 'full_art' })).toBe('me06-123 review')
     expect(await result('Mega Malamar ex', { ...malamar, artStyle: null })).toMatch(/ review$/)
     // Con su número real no hay duda, salvo que el arte lo contradiga.

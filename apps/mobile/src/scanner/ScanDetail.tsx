@@ -13,7 +13,7 @@ import { Button, CloseLink, KeyboardSpace } from '../components/ui'
 import { usePortfolioMoney } from '../prefs/preferences'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
-import { CardPicture, Chip, ReviewBadge } from './parts'
+import { CardPicture, Chip, MatchPicture, ReviewBadge } from './parts'
 import { photoNote } from './postSave'
 import { ScanSearch } from './ScanSearch'
 import { changeItem, chooseCandidate } from './scanSession'
@@ -89,7 +89,7 @@ function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; 
             {note && item.previewUrl ? <Text style={[type.caption, styles.note, muted]}>{note}</Text> : null}
           </View>
           <View style={styles.figure}>
-            <CardPicture hit={hit} language={item.language} size="high" label={name} style={styles.art} />
+            <MatchPicture hit={hit} language={item.language} label={name} style={styles.art} />
             <Text style={[type.caption, styles.caption, muted]}>COINCIDENCIA</Text>
           </View>
         </View>
@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
   caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
   pair: { flexDirection: 'row', gap: space.md },
   figure: { flex: 1, gap: space.xs },
-  art: { aspectRatio: 2.5 / 3.5, borderRadius: radius.card, width: '100%' },
+  art: { aspectRatio: 5 / 7, borderRadius: radius.card, width: '100%' },
   blank: { alignItems: 'center', borderStyle: 'dashed', borderWidth: 1, justifyContent: 'center' },
   caption: { letterSpacing: 0.8, textAlign: 'center' },
   note: { fontSize: 11, lineHeight: 14, textAlign: 'center' },

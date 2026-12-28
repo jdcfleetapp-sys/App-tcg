@@ -28,3 +28,18 @@ test('art_style llena también el estilo general que leen las versiones anterior
   assert.equal(cleanTraits({ art_style: 'rainbow_rare' }).artStyle, 'gold')
   assert.equal(cleanTraits({ art_style: 'otra' }).artStyle, null)
 })
+
+test('las rarezas de arte completo se traducen a una clase conocida', () => {
+  assert.equal(cleanTraits({ art_style: 'special_illustration_rare' }).art_style, 'illustration_rare')
+  assert.equal(cleanTraits({ art_style: 'full_art' }).artStyle, 'full_art')
+  assert.equal(cleanTraits({ art_style: 'hyper_rare' }).artStyle, 'gold')
+})
+
+test('sin recuadro de arte, una carta común o un Estadio no se leen como regulares', () => {
+  const seen = (cardMechanic: string, has_art_frame: boolean | null) => cleanTraits({ cardMechanic, has_art_frame, art_style: 'regular' }).artStyle
+  assert.equal(seen('standard', false), 'illustration')
+  assert.equal(seen('Trainer', false), 'full_art')
+  assert.equal(seen('ex', false), 'standard')
+  assert.equal(seen('standard', true), 'standard')
+  assert.equal(seen('standard', null), 'standard')
+})

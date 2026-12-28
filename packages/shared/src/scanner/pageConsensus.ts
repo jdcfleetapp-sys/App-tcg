@@ -327,11 +327,13 @@ async function moveToPageSet(cards: PageCard[]): Promise<(ScanMatch | null)[]> {
     return read.number ? hits.find((hit) => !isClassicSet(hit.setId) && sameCollectorNumber(hit.localId, read.number ?? '')) : undefined
   }
 
-  function settle(ranked: CardHit[], read: ScanRead, match: ScanMatch): Promise<ScanMatch> {
+  async function settle(ranked: CardHit[], read: ScanRead, match: ScanMatch): Promise<ScanMatch> {
     const best = ranked[0]!
+    // El arte que se ve es de otra versión: aunque el número sea de esta, pide revisar.
+    const otherArt = (await judgeHits(read, [best]))[0]!.verdict.conflicts.includes('art')
     const sameNumber = numberedHit([best], read) != null
     const totalAgrees = read.totalInSet ? totalIn(read, best.setId) > 0 : !read.unsure
-    const certain = sameNumber && totalAgrees && !read.stampUnsure && !read.repeated
+    const certain = sameNumber && totalAgrees && !read.stampUnsure && !read.repeated && !otherArt
     return hydrateMatch({
       selected: best,
       confidence: certain ? 'high' : 'review',

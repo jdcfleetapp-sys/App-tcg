@@ -131,3 +131,55 @@ describe('clase de arte', () => {
     expect(nearNumber('19', 'TG19')).toBe(false)
   })
 })
+
+describe('arte completo contra la regular', () => {
+  const AURORUS: ScanBody = { name: 'Aurorus', hp: 170, firstAttack: 'Tundra Wall', borderColor: 'silver', cardMechanic: 'standard', numberConfidence: 'high', confidence: 'high' }
+  const ARMAROUGE: ScanBody = { name: 'Armarouge', hp: 140, firstAttack: 'Flame Legion', borderColor: 'silver', cardMechanic: 'standard', numberConfidence: 'high', confidence: 'high' }
+  const FOREST: ScanBody = { name: 'Forest of Vitality', cardMechanic: 'Trainer', borderColor: 'silver', confidence: 'high', numberConfidence: 'high' }
+
+  it('Aurorus 092 leída como regular y con el total equivocado propone la Illustration Rare y pide revisar', async () => {
+    const match = await matchScan(card({ ...AURORUS, number: '92', totalInSet: 208, setCode: 'POR', art_style: 'regular' }))
+    expect(match.selected?.id).toBe('me03-092')
+    expect(match.confidence).toBe('review')
+  })
+
+  it('Armarouge 086 con el número mal leído propone la Illustration Rare antes que la 012', async () => {
+    for (const art_style of ['full_art_plain_bg', 'illustration_rare', 'special_illustration_rare', 'full_art']) {
+      const match = await matchScan(card({ ...ARMAROUGE, number: '38', totalInSet: 84, setCode: 'PBLN', art_style }))
+      expect(ids(match).slice(0, 2), art_style).toEqual(['me05-086', 'me05-012'])
+      expect(match.confidence, art_style).toBe('review')
+    }
+  })
+
+  it('el Estadio Forest of Vitality en arte completo no cae en la regular', async () => {
+    const match = await matchScan(card({ ...FOREST, number: '199', totalInSet: 208, setCode: 'POR', art_style: 'illustration_rare' }))
+    expect(match.selected?.id).toBe('me03-109')
+    expect(match.confidence).toBe('review')
+  })
+
+  it('con el número de la regular leído claro, el arte completo pide revisar y ofrece la especial', async () => {
+    const aurorus = await matchScan(card({ ...AURORUS, number: '24', totalInSet: 88, art_style: 'illustration_rare' }))
+    expect(aurorus.confidence).toBe('review')
+    expect(ids(aurorus).slice(0, 2).sort()).toEqual(['me03-024', 'me03-092'])
+    const armarouge = await matchScan(card({ ...ARMAROUGE, number: '12', totalInSet: 84, art_style: 'full_art_plain_bg' }))
+    expect(armarouge.confidence).toBe('review')
+    expect(ids(armarouge).slice(0, 2).sort()).toEqual(['me05-012', 'me05-086'])
+  })
+
+  it('al revés, el número de la especial con arte regular también pide revisar', async () => {
+    const match = await matchScan(card({ ...AURORUS, number: '92', totalInSet: 88, art_style: 'regular' }))
+    expect(match.selected?.id).toBe('me03-092')
+    expect(match.confidence).toBe('review')
+  })
+
+  it('sin número, dos artes del mismo nombre piden revisar', async () => {
+    expect((await matchScan(card({ ...AURORUS, number: null, art_style: 'regular' }))).confidence).toBe('review')
+  })
+
+  it('cuando número y arte coinciden, se confirma', async () => {
+    const regular = await matchScan(card({ ...AURORUS, number: '24', totalInSet: 88, art_style: 'regular' }))
+    expect([regular.selected?.id, regular.confidence]).toEqual(['me03-024', 'high'])
+    const special = await matchScan(card({ ...AURORUS, number: '92', totalInSet: 88, art_style: 'illustration_rare' }))
+    expect([special.selected?.id, special.confidence]).toEqual(['me03-092', 'high'])
+  })
+})

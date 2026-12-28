@@ -308,6 +308,7 @@ export default function FolderScreen() {
                         setName: line.setName,
                         price: line.intercambio == null ? '' : String(line.intercambio),
                         imageUrl: line.imageUrl ?? '',
+                        language: line.language,
                       },
                     })
                   }
@@ -491,6 +492,7 @@ function LineTile({ line, money, loading, onMenu, onQuantity }: { line: PricedBi
               setName: line.setName,
               price: line.intercambio == null ? '' : String(line.intercambio),
               imageUrl: line.imageUrl ?? '',
+              language: line.language,
             },
           })
         }

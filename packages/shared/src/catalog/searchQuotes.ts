@@ -11,6 +11,7 @@ import { getBilingualSets, getCardVariantPrices, getEuropeanPrices, type CardHit
 const API_BATCH = 6
 const API_CONCURRENCY = 3
 const EURO_CONCURRENCY = 6
+const SET_CONCURRENCY = 4
 
 function asSetCard(hit: CardHit): SetCard {
   return {
@@ -104,7 +105,7 @@ export async function loadSearchQuotes(
       if (prices) european.set(hit.id, prices)
     })
   }
-  for (const [setId, setHits] of bySet) {
+  await mapPool([...bySet], SET_CONCURRENCY, async ([setId, setHits]) => {
     const setNameEn = (language === 'JP' ? null : englishNames.get(setId)) || setHits.find((hit) => hit.setNameEn)?.setNameEn || setHits[0]?.setName || ''
     try {
       const japanese = language === 'JP' || setHits.some((hit) => isJapaneseCardId(hit.id))
@@ -129,7 +130,7 @@ export async function loadSearchQuotes(
           const priceMxn = quoteFromUsd(sheet.tcgUsd, sheet.cmEur, euro.rarity, langOf(hit.id), fx)
           if (priceMxn != null) {
             const rarity = match?.rarity?.trim() || previous?.rarity || euro.rarity || null
-            quotes.set(hit.id, { priceMxn, rarity, label, tcgUsd: sheet.tcgUsd, cmEur: sheet.cmEur, variantId: sheet.id })
+            quotes.set(hit.id, { priceMxn, rarity, label, tcgUsd: sheet.tcgUsd, cmEur: sheet.cmEur, variantId: sheet.id, current: true })
             continue
           }
         }
@@ -153,7 +154,7 @@ export async function loadSearchQuotes(
     } catch {
       // El lote por carta cubre lo que el set no pudo cotizar.
     }
-  }
+  })
 
   const stillMissing = hits.filter((hit) => quotes.get(hit.id)?.priceMxn == null)
   for (let start = 0; start < stillMissing.length; start += API_BATCH) {

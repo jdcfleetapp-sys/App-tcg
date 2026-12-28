@@ -91,7 +91,7 @@ export function ScanSearch({
     let active = true
     loadSearchQuotes(candidates, searchLanguage, (map) => {
       if (active) setQuotes({ key: visibleKey, map, done: false })
-    })
+    }, { sheetPrices: true })
       .then((map) => {
         if (active) setQuotes({ key: visibleKey, map, done: true })
       })
@@ -165,7 +165,7 @@ export function ScanSearch({
               <Text style={[type.caption, numeric, { color: colors.textSecondary }]}>{collectorLabel(hit.numberLabel) || hit.numberLabel}</Text>
             </View>
             <Text style={[type.label, numeric, { color: colors.textPrimary }]}>
-              {priced?.map.get(hit.id)?.priceMxn != null ? money(priced.map.get(hit.id)!.priceMxn) : priced?.done ? '—' : '…'}
+              {priceText(priced?.map.get(hit.id), priced?.done === true, money)}
             </Text>
           </Pressable>
         )}
@@ -175,6 +175,12 @@ export function ScanSearch({
       />
     </View>
   )
+}
+
+/** `…` hasta tener el precio de la ficha: el guardado puede ser de otro día. */
+function priceText(quote: CachedQuote | undefined, done: boolean, money: (mxn: number) => string): string {
+  if (!done && !quote?.current) return '…'
+  return quote?.priceMxn == null ? '—' : money(quote.priceMxn)
 }
 
 const styles = StyleSheet.create({

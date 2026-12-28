@@ -7,7 +7,6 @@ import { loadFolderPreviews, mergeFolderPreviews } from '@kardexia/shared/collec
 import { PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Image } from 'expo-image'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../../account/usePlan'
@@ -15,7 +14,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import { cardsSnapshot, refreshBinders, useBinders } from '../../collection/binderStore'
 import { persistFolderMemory } from '../../collection/userSnapshot'
 import { FolderForm } from '../../components/FolderForm'
-import { useGridCell } from '../../components/kit'
+import { CardArt, useGridCell } from '../../components/kit'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { TabHeader } from '../../components/TabHeader'
 import { LoadError, Notice, TextLink } from '../../components/ui'
@@ -160,10 +159,12 @@ export default function BindersScreen() {
   )
 }
 
-function CoverImage({ uri, label, width, height }: { uri: string; label: string; width: number; height: number }) {
+/** La foto en el idioma de esa copia; si no existe, `CardArt` prueba las demás. */
+function CoverImage({ thumb, width, height }: { thumb: FolderPreview['thumbs'][number]; width: number; height: number }) {
+  const language = thumb.language === 'EN' || thumb.language === 'JP' ? thumb.language : 'ES-LATAM'
   return (
     <View style={{ height, overflow: 'hidden', width }}>
-      <Image source={{ uri }} contentFit="cover" cachePolicy="memory-disk" transition={120} accessibilityLabel={label} style={{ height, width }} />
+      <CardArt card={{ imageUrl: thumb.imageUrl }} language={language} size="high" fit="cover" label={thumb.name} style={{ height, width }} />
     </View>
   )
 }
@@ -185,7 +186,7 @@ function FolderCover({ thumbs, size }: { thumbs: FolderPreview['thumbs']; size: 
   if (shown.length === 1) {
     return (
       <View style={frame}>
-        <CoverImage uri={shown[0]!.imageUrl!} label={shown[0]!.name} width={size} height={height} />
+        <CoverImage thumb={shown[0]!} width={size} height={height} />
       </View>
     )
   }
@@ -193,7 +194,7 @@ function FolderCover({ thumbs, size }: { thumbs: FolderPreview['thumbs']; size: 
     return (
       <View style={[frame, styles.previewRow]}>
         {shown.map((thumb) => (
-          <CoverImage key={thumb.cardId} uri={thumb.imageUrl!} label={thumb.name} width={halfW} height={height} />
+          <CoverImage key={thumb.cardId} thumb={thumb} width={halfW} height={height} />
         ))}
       </View>
     )
@@ -203,17 +204,17 @@ function FolderCover({ thumbs, size }: { thumbs: FolderPreview['thumbs']; size: 
       <View style={frame}>
         <View style={[styles.previewTop, { height: halfH, width: size }]}>
           {shown.slice(0, 2).map((thumb) => (
-            <CoverImage key={thumb.cardId} uri={thumb.imageUrl!} label={thumb.name} width={halfW} height={halfH} />
+            <CoverImage key={thumb.cardId} thumb={thumb} width={halfW} height={halfH} />
           ))}
         </View>
-        <CoverImage uri={shown[2]!.imageUrl!} label={shown[2]!.name} width={size} height={halfH} />
+        <CoverImage thumb={shown[2]!} width={size} height={halfH} />
       </View>
     )
   }
   return (
     <View style={[frame, styles.previewGrid]}>
       {shown.map((thumb) => (
-        <CoverImage key={thumb.cardId} uri={thumb.imageUrl!} label={thumb.name} width={halfW} height={halfH} />
+        <CoverImage key={thumb.cardId} thumb={thumb} width={halfW} height={halfH} />
       ))}
     </View>
   )
