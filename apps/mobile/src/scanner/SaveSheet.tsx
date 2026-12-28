@@ -1,11 +1,11 @@
 import { createBinder, FREE_BINDER_LIMIT, listMyBinders, type BinderRow } from '@kardexia/shared/collection/binders'
 import { plural } from '@kardexia/shared/text/plural'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../account/usePlan'
 import { useProPaywall } from '../account/proPaywall'
-import { refreshBinders, reloadBinder } from '../collection/binderStore'
+import { binderState, refreshBinders, reloadBinder } from '../collection/binderStore'
 import { Button, CloseLink, Field, KeyboardSpace, LoadError, Notice, SHEET_SCROLL } from '../components/ui'
 import { radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
@@ -14,15 +14,21 @@ import { saveBatchTo } from './scanSession'
 
 /**
  * Elegir carpeta, o crear una dentro del límite del plan, y guardar ahí las cartas listas. Se monta solo
- * mientras está abierta: cada vez empieza sin errores y con las carpetas al día.
+ * mientras está abierta: empieza con las carpetas que la app ya tiene y las pone al día por detrás.
  */
 export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClose: () => void; onSaved: () => void }) {
   const frozenCopies = useState(copies)[0]
   const { colors } = useTheme()
   const plan = usePlan()
   const paywall = useProPaywall()
-  const [binders, setBinders] = useState<BinderRow[] | null>(null)
-  const [binderId, setBinderId] = useState('')
+  const [binders, setBinders] = useState<BinderRow[] | null>(() => {
+    const known = binderState().binders
+    return known.length > 0 ? known : null
+  })
+  const [binderId, setBinderId] = useState(() => binders?.[0]?.id ?? '')
+  /** Creadas aquí: una lectura que ya iba en camino no las trae. */
+  const createdHere = useRef<BinderRow[]>([])
+  const hadBinders = useRef(binders != null)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -35,13 +41,15 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
   useEffect(() => {
     let active = true
     listMyBinders()
-      .then((rows) => {
+      .then((fresh) => {
         if (!active) return
+        const rows = [...createdHere.current.filter((mine) => !fresh.some((row) => row.id === mine.id)), ...fresh]
         setBinders(rows)
         setBinderId((current) => (rows.some((row) => row.id === current) ? current : (rows[0]?.id ?? '')))
       })
       .catch((reason: unknown) => {
-        if (active) setLoadError(friendlyError(reason, 'No pude cargar tus carpetas.'))
+        // Con las carpetas ya en pantalla se puede guardar igual.
+        if (active && !hadBinders.current) setLoadError(friendlyError(reason, 'No pude cargar tus carpetas.'))
       })
     return () => {
       active = false
@@ -57,6 +65,7 @@ export function SaveSheet({ copies, onClose, onSaved }: { copies: number; onClos
     setError('')
     try {
       const created = await createBinder(name)
+      createdHere.current = [created, ...createdHere.current]
       setBinders((rows) => [created, ...(rows ?? [])])
       setBinderId(created.id)
       setName('')

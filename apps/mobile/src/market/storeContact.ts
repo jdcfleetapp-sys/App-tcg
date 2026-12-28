@@ -1,3 +1,31 @@
+/** Contacto guardado de la tienda. Sin `registered` no hay datos de tienda aprobados y la base no tiene dónde guardarlo. */
+export type StoreContact = { whatsapp: string; website: string; registered: boolean }
+
+/** El número como lo acepta la base: de 10 a 15 dígitos, sin espacios ni signos. */
+export function whatsappDigits(value: string): string | null {
+  const digits = value.replace(/\D/g, '')
+  return digits.length >= 10 && digits.length <= 15 ? digits : null
+}
+
+/** Los datos de tienda tal como están, con otro WhatsApp: `update_seller_details` reemplaza la ficha completa. */
+export function storeDetailsWithWhatsapp(row: Record<string, unknown>, whatsapp: string) {
+  return {
+    seller_type: row.seller_type,
+    store_name: row.store_name,
+    whatsapp,
+    city: row.city,
+    state: row.state,
+    address: row.address,
+    ships: row.ships === true,
+    meets_in_person: row.meets_in_person === true,
+    facebook_url: row.facebook_url,
+    instagram_url: row.instagram_url,
+    website_url: row.website_url,
+    photo_paths: Array.isArray(row.photo_paths) ? row.photo_paths : [],
+    about: row.about,
+  }
+}
+
 /** Precarga de WhatsApp y enlace de la tienda para Nueva publicación. */
 export function prefillStoreContact(store: { whatsapp?: string | null; website?: string | null }): {
   whatsapp: string

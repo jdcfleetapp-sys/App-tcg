@@ -11,10 +11,10 @@ import { Image } from 'expo-image'
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Body, Button, Card, Field, Notice } from '../components/ui'
-import { createListing, getStoreContact, saveStoreWhatsapp } from './api'
+import { createListing, saveStoreWhatsapp } from './api'
 import { listingDraftIssue, MOBILE_SEALED_TYPES, parseListingPrice, parseListingStock, readPurchaseUrl } from './listingDraft'
 import { uploadListingPhoto } from './listingPhotos'
-import { prefillStoreContact, shouldSaveStoreWhatsapp } from './storeContact'
+import { prefillStoreContact, shouldSaveStoreWhatsapp, whatsappDigits, type StoreContact } from './storeContact'
 import { radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 
@@ -24,7 +24,8 @@ const PHOTOS_MAX = 4
 
 type PhotoDraft = { key: string; uri: string }
 
-export function NewListingForm({ userId, onCreated }: { userId: string; onCreated: () => Promise<void> }) {
+export function NewListingForm({ userId, contact, onCreated }: { userId: string; contact: StoreContact | null; onCreated: () => Promise<void> }) {
+  const store = prefillStoreContact(contact ?? {})
   const [category, setCategory] = useState<'card' | 'sealed'>('card')
   const [title, setTitle] = useState('')
   const [price, setPrice] = useState('')
@@ -36,28 +37,18 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
   const [grader, setGrader] = useState<(typeof GRADERS)[number]>('PSA')
   const [grade, setGrade] = useState<(typeof GRADES)[number]>('10')
   const [sealedType, setSealedType] = useState<(typeof MOBILE_SEALED_TYPES)[number][0]>('ETB')
-  const [whatsapp, setWhatsapp] = useState('')
-  const [savedWhatsapp, setSavedWhatsapp] = useState('')
-  const [whatsappFromStore, setWhatsappFromStore] = useState(false)
-  const [purchaseUrl, setPurchaseUrl] = useState('')
+  // `null` = sin tocar: muestra lo guardado en la tienda, también si llega con el formulario ya abierto.
+  const [typedWhatsapp, setTypedWhatsapp] = useState<string | null>(null)
+  const [typedUrl, setTypedUrl] = useState<string | null>(null)
+  const whatsapp = typedWhatsapp ?? store.whatsapp
+  const purchaseUrl = typedUrl ?? store.purchaseUrl
+  const storeMissing = contact != null && !contact.registered
   const [hits, setHits] = useState<CardHit[]>([])
   const [picked, setPicked] = useState<CardHit | null>(null)
   const [photos, setPhotos] = useState<PhotoDraft[]>([])
   const [saving, setSaving] = useState(false)
   const [issue, setIssue] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
-
-  useEffect(() => {
-    void getStoreContact(userId)
-      .then((contact) => {
-        const filled = prefillStoreContact(contact)
-        setWhatsapp(filled.whatsapp)
-        setSavedWhatsapp(filled.whatsapp)
-        setWhatsappFromStore(filled.whatsappFromStore)
-        setPurchaseUrl((current) => current || filled.purchaseUrl)
-      })
-      .catch(() => undefined)
-  }, [userId])
 
   useEffect(() => {
     if (category !== 'card') return
@@ -128,15 +119,18 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
       setIssue(problem ?? 'Revisa precio, stock y enlace.')
       return
     }
+    const newWhatsapp = !storeMissing && shouldSaveStoreWhatsapp(store.whatsapp, whatsapp)
+    const digits = whatsappDigits(whatsapp)
+    if (newWhatsapp && !digits) {
+      setIssue('El WhatsApp lleva de 10 a 15 dígitos, con lada.')
+      return
+    }
     setSaving(true)
     setIssue(null)
     const listingId = Crypto.randomUUID()
     try {
-      if (shouldSaveStoreWhatsapp(savedWhatsapp, whatsapp)) {
-        await saveStoreWhatsapp(userId, whatsapp).catch(() => undefined)
-        setSavedWhatsapp(whatsapp.trim())
-        setWhatsappFromStore(true)
-      }
+      // Va antes: la base copia a la publicación el número guardado en la tienda.
+      if (newWhatsapp && digits) await saveStoreWhatsapp(userId, digits)
       const uploaded: ListingPhotoAsset[] = []
       for (const photo of photos) uploaded.push(await uploadListingPhoto(photo.uri, userId, listingId))
       const cardTitle = picked?.name || title.trim()
@@ -179,6 +173,7 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
       setGraded(false)
       setOk('Publicación creada.')
       await onCreated()
+      setTypedWhatsapp(null)
     } catch (reason) {
       setIssue(friendlyError(reason, 'No pude crear la publicación.'))
     } finally {
@@ -259,15 +254,14 @@ export function NewListingForm({ userId, onCreated }: { userId: string; onCreate
       <Field
         label="WhatsApp"
         value={whatsapp}
-        onChangeText={(value) => {
-          setWhatsapp(value)
-          setWhatsappFromStore(false)
-        }}
+        onChangeText={setTypedWhatsapp}
+        editable={!storeMissing}
         keyboardType="phone-pad"
-        placeholder="WhatsApp de la tienda"
+        placeholder={storeMissing ? 'Sin WhatsApp guardado' : 'WhatsApp de la tienda'}
       />
-      {whatsappFromStore && whatsapp.trim() === savedWhatsapp.trim() ? <Body muted>Precargado de tu tienda</Body> : null}
-      <Field label="Enlace de contacto" value={purchaseUrl} onChangeText={setPurchaseUrl} placeholder="tutienda.com/producto" autoCapitalize="none" />
+      {store.whatsappFromStore && whatsapp.trim() === store.whatsapp ? <Body muted>Precargado de tu tienda</Body> : null}
+      {storeMissing ? <Body muted>Tu cuenta aún no tiene datos de tienda. Agrégalos en kardexia.app, en Perfil, y tu WhatsApp saldrá aquí. Mientras tanto, publica con un enlace de contacto.</Body> : null}
+      <Field label="Enlace de contacto" value={purchaseUrl} onChangeText={setTypedUrl} placeholder="tutienda.com/producto" autoCapitalize="none" />
       <Body muted>{`Fotos (${photos.length}/${PHOTOS_MAX})`}</Body>
       <View style={styles.photos}>
         {photos.map((photo) => (

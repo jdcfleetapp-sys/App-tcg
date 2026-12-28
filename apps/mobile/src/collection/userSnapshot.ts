@@ -8,6 +8,7 @@ import type { FxRates } from '@kardexia/shared/pricing/fx'
 import type { MarketListing } from '@kardexia/shared'
 import type { SellerStoreTotals } from '@kardexia/shared/market/sellerStats'
 import type { MyProfile } from '../market/api'
+import type { StoreContact } from '../market/storeContact'
 
 const PREFIX = 'kx:user-snapshot:'
 
@@ -22,6 +23,7 @@ export type StoreSnapshot = {
   listings: MarketListing[]
   totals: SellerStoreTotals
   canPublish: boolean
+  contact?: StoreContact | null
 }
 
 export type ProfileSnapshot = {

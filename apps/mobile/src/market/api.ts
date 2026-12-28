@@ -16,6 +16,7 @@ import * as Crypto from 'expo-crypto'
 import { normalizeSupabaseUrl } from '../lib/publicEnv'
 import { supabase } from '../lib/supabase'
 import { compressAvatar } from './listingPhotos'
+import { storeDetailsWithWhatsapp, type StoreContact } from './storeContact'
 
 export const MARKET_AVAILABILITY = 'Solo disponible en México (MXN)'
 export const FREE_ACTIVE_LISTING_LIMIT = 15
@@ -352,24 +353,29 @@ export async function saveAvatarUrl(userId: string, url: string | null): Promise
   if (error) throw new Error(error.message)
 }
 
-export async function getStoreWhatsapp(userId: string): Promise<string> {
-  const contact = await getStoreContact(userId)
-  return contact.whatsapp
-}
-
-export async function getStoreContact(userId: string): Promise<{ whatsapp: string; website: string }> {
-  const { data, error } = await supabase.from('seller_applications').select('contact_whatsapp,website_url').eq('user_id', userId).maybeSingle()
+export async function getStoreContact(userId: string): Promise<StoreContact> {
+  const { data, error } = await supabase.from('seller_applications').select('status,contact_whatsapp,website_url').eq('user_id', userId).maybeSingle()
   if (error) throw new Error(error.message)
   const row = data as Record<string, unknown> | null
   return {
     whatsapp: asText(row?.contact_whatsapp) ?? '',
     website: asText(row?.website_url) ?? '',
+    registered: row?.status === 'approved',
   }
 }
 
-export async function saveStoreWhatsapp(userId: string, whatsapp: string): Promise<void> {
-  const { error } = await supabase.from('seller_applications').update({ contact_whatsapp: whatsapp.trim() }).eq('user_id', userId)
+/** La tabla es de solo lectura para la app: se guarda con la misma función que `Datos de tienda` en la web. */
+export async function saveStoreWhatsapp(userId: string, digits: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('seller_applications')
+    .select('seller_type,store_name,city,state,address,ships,meets_in_person,facebook_url,instagram_url,website_url,photo_paths,about')
+    .eq('user_id', userId)
+    .eq('status', 'approved')
+    .maybeSingle()
   if (error) throw new Error(error.message)
+  if (!data) throw new Error('Tu cuenta todavía no tiene datos de tienda.')
+  const saved = await supabase.rpc('update_seller_details', { p_data: storeDetailsWithWhatsapp(data as Record<string, unknown>, digits) })
+  if (saved.error) throw new Error(saved.error.message)
 }
 
 export async function uploadAvatar(userId: string, uri: string): Promise<string> {

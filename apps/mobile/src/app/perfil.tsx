@@ -214,7 +214,7 @@ function MyStore({ userId, account }: { userId: string; account: ProfileAccount 
       </View>
       {account.storeError ? <LoadError message={account.storeError} onRetry={() => void reload()} /> : null}
       {ready && !account.storeError && !canPublish ? <Notice tone="info">Publicar requiere una cuenta de vendedor verificado.</Notice> : null}
-      {ready && canPublish ? <NewListingForm userId={userId} onCreated={reload} /> : null}
+      {ready && canPublish ? <NewListingForm userId={userId} contact={account.contact} onCreated={reload} /> : null}
       {ready && !account.storeError && listings.length === 0 ? <EmptyState icon="pricetag-outline" title="Todavía no tienes publicaciones" /> : null}
       {ready && listings.length > 0 ? <Body>Tus publicaciones</Body> : null}
       {listings.map((listing) => (
@@ -391,7 +391,7 @@ function Settings() {
         <LinkRow label="Términos" onPress={() => link.open('https://kardexia.app/terminos')} />
         <View style={[styles.sep, { backgroundColor: colors.borderSubtle }]} />
         <LinkRow label="Privacidad" onPress={() => link.open('https://kardexia.app/privacidad')} />
-        <Body muted>{`Versión ${Application.nativeApplicationVersion ?? '0.1.0'}`}</Body>
+        <Body muted>{`Versión ${Application.nativeApplicationVersion ?? '1.0.0'}`}</Body>
         {error || link.error ? <Notice tone="error">{(error ?? link.error)!}</Notice> : null}
         <Button label="Cerrar sesión" variant="ghost" busy={busy} onPress={() => void signOut()} />
       </Card>

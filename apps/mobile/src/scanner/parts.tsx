@@ -2,10 +2,12 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { cardImageList } from '@kardexia/shared/catalog/cardImages'
 import type { CardHit } from '@kardexia/shared/catalog/tcgdex'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
+import { Image } from 'expo-image'
 import { useState, type ComponentProps } from 'react'
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ImageStyle, type StyleProp } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ImageStyle, type StyleProp } from 'react-native'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
+import { scanArtUrls } from './scanArt'
 
 type IconName = ComponentProps<typeof Ionicons>['name']
 
@@ -119,8 +121,11 @@ export function CardPicture({
   style: StyleProp<ImageStyle>
 }) {
   const { colors } = useTheme()
-  const urls = [...(hit ? cardImageList(hit, language, size) : []), ...(photoUri ? [photoUri] : [])]
-  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
+  const urls = [...(hit ? scanArtUrls(cardImageList(hit, language, size), language) : []), ...(photoUri ? [photoUri] : [])]
+  // Un fallo de red solo cuenta para esa carta en ese idioma: al volver a elegirlo se prueba otra vez desde el principio.
+  const artKey = `${language}:${urls[0] ?? ''}`
+  const [failedState, setFailedState] = useState<{ key: string; failed: ReadonlySet<string> }>({ key: artKey, failed: new Set() })
+  const failed = failedState.key === artKey ? failedState.failed : new Set<string>()
   const current = urls.find((url) => !failed.has(url))
   if (!current) {
     return (
@@ -136,8 +141,14 @@ export function CardPicture({
       key={current}
       source={{ uri: current }}
       accessibilityLabel={label}
-      resizeMode="cover"
-      onError={() => setFailed((value) => new Set(value).add(current))}
+      contentFit="cover"
+      cachePolicy="memory-disk"
+      onError={() =>
+        setFailedState((value) => ({
+          key: artKey,
+          failed: new Set(value.key === artKey ? value.failed : []).add(current),
+        }))
+      }
       style={[{ backgroundColor: colors.bgSubtle }, style]}
     />
   )

@@ -2,6 +2,18 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-27 — Cierre final pre-lanzamiento de la app móvil v1.0.0
+
+- **Bloque:** Solo app móvil y docs. Stripe Live, `supabase/functions/*`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Ficha:** el precio principal ya no lleva `MXN` al lado. Abre con la variante de la tarjeta; si no se conoce, el nombre de la variante sale cuando carga la carta, sin pasar antes por `Normal`.
+  - **WhatsApp en Mi tienda:** el contacto se carga y se guarda en el teléfono junto con la tienda, así que sale al abrir la pestaña. La app intentaba guardar el número escribiendo directo en `seller_applications`, que es de solo lectura, y ocultaba el error; ahora usa `update_seller_details` con el resto de los datos intactos. Si la cuenta no tiene datos de tienda aprobados, el campo lo dice y no acepta un número que se perdería.
+  - **Publicaciones:** se confirmó que la consulta del dueño no filtra por estado: trae activas, pausadas, vencidas y vendidas.
+  - **Detalle de escaneo:** con `EN`, el arte en español queda como último respaldo y una descarga fallida ya no fija el arte español: al volver a elegir el idioma se intenta de nuevo.
+  - **Cargas:** Watchlist usa skeleton; Escanear deja el spinner de análisis solo en la píldora; `Guardar en carpeta` abre con las carpetas que la app ya tiene y las actualiza por detrás.
+  - **Versión:** `1.0.0` en `app.json`.
+- **Archivos:** `apps/mobile/app.json`, `apps/mobile/src/account/profileAccount.ts`, `apps/mobile/src/app/(tabs)/escanear.tsx`, `apps/mobile/src/app/carta/[id].tsx`, `apps/mobile/src/app/perfil.tsx`, `apps/mobile/src/app/watchlist.tsx`, `apps/mobile/src/collection/userSnapshot.ts`, `apps/mobile/src/market/NewListingForm.tsx`, `apps/mobile/src/market/api.ts`, `apps/mobile/src/market/storeContact.ts`, `apps/mobile/src/market/storeContact.test.ts`, `apps/mobile/src/scanner/SaveSheet.tsx`, `apps/mobile/src/scanner/parts.tsx`, `apps/mobile/src/scanner/scanArt.ts`, `apps/mobile/src/scanner/scanArt.test.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-27 — Registro visible, auditoría de redondeo de precios y pulido visual y funcional
 
 - **Bloque:** App móvil, web, `packages/shared` y docs. Stripe Live, webhooks y `supabase/functions/*`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

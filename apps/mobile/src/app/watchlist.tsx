@@ -13,7 +13,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../auth/AuthProvider'
 import { SignInPrompt } from '../components/SignInPrompt'
-import { BackLink, Body, Card, EmptyState, LoadError, Screen, Title } from '../components/ui'
+import { BackLink, Card, EmptyState, LoadError, Screen, Title } from '../components/ui'
 import { listWatchedCardIds } from '../market/api'
 import { usePortfolioMoney, usePreferences } from '../prefs/preferences'
 import { numeric, space, type } from '../theme/tokens'
@@ -116,7 +116,7 @@ export default function WatchlistScreen() {
             }}
           />
         ) : null}
-        {rows == null ? <Body muted>Cargando…</Body> : null}
+        {rows == null && !error ? <WatchlistSkeleton /> : null}
         {rows?.length === 0 && !error ? (
           <EmptyState
             icon="eye-outline"
@@ -153,10 +153,32 @@ export default function WatchlistScreen() {
   )
 }
 
+/** La misma silueta que una carta seguida: nombre y variación a la izquierda, precio a la derecha. */
+function WatchlistSkeleton() {
+  const { colors } = useTheme()
+  const bone = { backgroundColor: colors.bgSubtle }
+  return (
+    <View accessibilityLabel="Cargando tu Watchlist" style={{ gap: space.md }}>
+      {[0, 1, 2, 3].map((item) => (
+        <Card key={item}>
+          <View style={styles.row}>
+            <View style={{ flex: 1, gap: space.sm }}>
+              <View style={[styles.bone, bone, { width: '58%' }]} />
+              <View style={[styles.bone, bone, { width: '40%' }]} />
+            </View>
+            <View style={[styles.bone, bone, { width: 64 }]} />
+          </View>
+        </Card>
+      ))}
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   bar: { alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
   back: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
   body: { flexGrow: 1, gap: space.md, padding: space.lg, paddingBottom: space.xxl },
   row: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
+  bone: { borderRadius: 6, height: 14 },
 })

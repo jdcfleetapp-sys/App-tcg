@@ -3,7 +3,8 @@ import type { MarketListing } from '@kardexia/shared'
 import { loadProAccess } from '@kardexia/shared/account/proAccess'
 import { sellerStoreTotals, type SellerStoreTotals } from '@kardexia/shared/market/sellerStats'
 import { useSyncExternalStore } from 'react'
-import { canPublishListings, getMyProfile, getSellerStatsSummary, isAdminAccount, listMyListings, type MyProfile } from '../market/api'
+import { canPublishListings, getMyProfile, getSellerStatsSummary, getStoreContact, isAdminAccount, listMyListings, type MyProfile } from '../market/api'
+import type { StoreContact } from '../market/storeContact'
 import { readUserSnapshot, writeUserSnapshot, type StoreSnapshot } from '../collection/userSnapshot'
 
 export type ProfileAccount = {
@@ -18,6 +19,8 @@ export type ProfileAccount = {
   listings: MarketListing[]
   totals: SellerStoreTotals
   canPublish: boolean
+  /** WhatsApp y enlace de la tienda; `null` mientras no se conocen. */
+  contact: StoreContact | null
   storeError: string | null
 }
 
@@ -34,6 +37,7 @@ const EMPTY: ProfileAccount = {
   listings: [],
   totals: EMPTY_TOTALS,
   canPublish: false,
+  contact: null,
   storeError: null,
 }
 
@@ -87,6 +91,7 @@ export function hydrateProfileAccount(userId: string, snapshot: { admin: boolean
     listings: store?.listings ?? [],
     totals: store?.totals ?? EMPTY_TOTALS,
     canPublish: store?.canPublish ?? false,
+    contact: store?.contact ?? null,
     storeError: null,
   })
 }
@@ -96,7 +101,7 @@ async function persist(userId: string) {
   await writeUserSnapshot(userId, {
     profile: state.roleReady ? { admin: state.admin, pro: state.pro, profile: state.profile } : null,
     store: state.storeReady
-      ? { listings: state.listings, totals: state.totals, canPublish: state.canPublish }
+      ? { listings: state.listings, totals: state.totals, canPublish: state.canPublish, contact: state.contact }
       : null,
   })
 }
@@ -131,10 +136,11 @@ export async function refreshProfileAccount(userId: string): Promise<void> {
 export async function refreshStoreAccount(userId: string): Promise<void> {
   const mine = ++storeToken
   try {
-    const [listings, stats, canPublish] = await Promise.all([
+    const [listings, stats, canPublish, contact] = await Promise.all([
       listMyListings(userId),
       getSellerStatsSummary().catch(() => ({})),
       canPublishListings(),
+      getStoreContact(userId).catch(() => null),
     ])
     if (mine !== storeToken || (state.userId && state.userId !== userId)) return
     commit({
@@ -143,6 +149,7 @@ export async function refreshStoreAccount(userId: string): Promise<void> {
       listings,
       totals: sellerStoreTotals(stats, listings),
       canPublish,
+      contact: contact ?? state.contact,
       storeError: null,
     })
     await persist(userId)

@@ -82,7 +82,7 @@ export default function CardScreen() {
   const [chosenLanguage, setLanguage] = useState<CardLanguage | null>(null)
   const [spanish, setSpanish] = useState<{ id: string; ok: boolean } | null>(null)
   const [condition, setCondition] = useState<CardCondition>('NM')
-  const [variantId, setVariantId] = useState('normal')
+  const [variantId, setVariantId] = useState(openedVariant ?? 'normal')
   const [gradingCompany, setGradingCompany] = useState<GradingCompany | null>(null)
   const [grade, setGrade] = useState<string | null>(null)
   const [graded, setGraded] = useState<{ key: string; result: GradedPriceResult } | null>(null)
@@ -227,6 +227,8 @@ export default function CardScreen() {
 
   const selected = sheetVariant(detail, variantId)
   const activeVariant = selected?.id ?? variantId
+  // Sin variante de origen no se adivina: el nombre sale cuando la ficha carga.
+  const variantName = detail || openedVariant ? variantLabel(activeVariant) : null
   const quoteFor = (quoteLanguage: CardLanguage, quoteCondition = condition) => sheetQuote(detail, variantId, { fx, condition: quoteCondition, language: quoteLanguage })
   const quote = quoteFor(language)
   const enQuote = quoteFor('EN')
@@ -330,7 +332,7 @@ export default function CardScreen() {
             {title}
           </Text>
           <Text style={[type.body, numeric, { color: colors.textSecondary }]}>
-            {[numberLabel, rarityName || null, variantLabel(activeVariant)].filter(Boolean).join(' · ')}
+            {[numberLabel, rarityName || null, variantName].filter(Boolean).join(' · ')}
           </Text>
           {caption ? (
             <Pressable accessibilityRole="link" onPress={goToSet} hitSlop={6}>
@@ -342,9 +344,7 @@ export default function CardScreen() {
             <Text style={[type.display, numeric, { color: colors.textPrimary, fontFamily: fonts.display }]}>{headlineMxn == null && detail ? 'Sin precio' : headlineMxn == null ? '…' : money(headlineMxn)}</Text>
             {change ? (
               <Text style={[type.label, numeric, { color: change.deltaMxn > 0 ? colors.statusUp : change.deltaMxn < 0 ? colors.statusDown : colors.textSecondary }]}>{`${formatPercent(change.deltaPct)} · ${range}`}</Text>
-            ) : (
-              <Text style={[type.caption, { color: colors.textSecondary }]}>{prefs.currency}</Text>
-            )}
+            ) : null}
           </View>
         </View>
 
