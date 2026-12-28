@@ -17,7 +17,8 @@ export function pendingPill(jobs: ScanJobsView, items: ScanItem[], money: (mxn: 
   const { cards } = batchCounts(items)
   const total = batchTotal(items)
   const parts = cards > 0 ? [plural(cards, 'carta')] : []
-  if (cards > 0 && total > 0) parts.push(money(total))
+  // El símbolo y la cifra nunca se parten en dos líneas.
+  if (cards > 0 && total > 0) parts.push(money(total).replace(/ /g, '\u00a0'))
   return { progress: jobs.label, batch: parts.join(' · '), busy: jobs.pending > 0 }
 }
 

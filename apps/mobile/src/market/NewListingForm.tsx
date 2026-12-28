@@ -10,11 +10,11 @@ import * as ImagePicker from 'expo-image-picker'
 import { Image } from 'expo-image'
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { Body, Button, Card, Field, Notice } from '../components/ui'
+import { Body, Button, Card, Field, LoadError, Notice } from '../components/ui'
 import { createListing, saveStoreWhatsapp } from './api'
 import { listingDraftIssue, MOBILE_SEALED_TYPES, parseListingPrice, parseListingStock, readPurchaseUrl } from './listingDraft'
 import { uploadListingPhoto } from './listingPhotos'
-import { prefillStoreContact, shouldSaveStoreWhatsapp, whatsappDigits, type StoreContact } from './storeContact'
+import { prefillStoreContact, shouldSaveStoreWhatsapp, storeMissingText, whatsappDigits, type StoreContact } from './storeContact'
 import { radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 
@@ -24,7 +24,21 @@ const PHOTOS_MAX = 4
 
 type PhotoDraft = { key: string; uri: string }
 
-export function NewListingForm({ userId, contact, onCreated }: { userId: string; contact: StoreContact | null; onCreated: () => Promise<void> }) {
+export function NewListingForm({
+  userId,
+  email,
+  contact,
+  contactFailed,
+  onRetryContact,
+  onCreated,
+}: {
+  userId: string
+  email: string | null
+  contact: StoreContact | null
+  contactFailed: boolean
+  onRetryContact: () => void
+  onCreated: () => Promise<void>
+}) {
   const store = prefillStoreContact(contact ?? {})
   const [category, setCategory] = useState<'card' | 'sealed'>('card')
   const [title, setTitle] = useState('')
@@ -119,7 +133,7 @@ export function NewListingForm({ userId, contact, onCreated }: { userId: string;
       setIssue(problem ?? 'Revisa precio, stock y enlace.')
       return
     }
-    const newWhatsapp = !storeMissing && shouldSaveStoreWhatsapp(store.whatsapp, whatsapp)
+    const newWhatsapp = contact != null && !storeMissing && shouldSaveStoreWhatsapp(store.whatsapp, whatsapp)
     const digits = whatsappDigits(whatsapp)
     if (newWhatsapp && !digits) {
       setIssue('El WhatsApp lleva de 10 a 15 dígitos, con lada.')
@@ -255,12 +269,13 @@ export function NewListingForm({ userId, contact, onCreated }: { userId: string;
         label="WhatsApp"
         value={whatsapp}
         onChangeText={setTypedWhatsapp}
-        editable={!storeMissing}
+        editable={contact != null && !storeMissing}
         keyboardType="phone-pad"
-        placeholder={storeMissing ? 'Sin WhatsApp guardado' : 'WhatsApp de la tienda'}
+        placeholder={storeMissing ? 'Sin WhatsApp guardado' : contact == null && !contactFailed ? 'Cargando…' : 'WhatsApp de la tienda'}
       />
       {store.whatsappFromStore && whatsapp.trim() === store.whatsapp ? <Body muted>Precargado de tu tienda</Body> : null}
-      {storeMissing ? <Body muted>Tu cuenta aún no tiene datos de tienda. Agrégalos en kardexia.app, en Perfil, y tu WhatsApp saldrá aquí. Mientras tanto, publica con un enlace de contacto.</Body> : null}
+      {storeMissing ? <Body muted>{storeMissingText(email)}</Body> : null}
+      {contactFailed ? <LoadError message="No pude leer el WhatsApp de tu tienda." onRetry={onRetryContact} /> : null}
       <Field label="Enlace de contacto" value={purchaseUrl} onChangeText={setTypedUrl} placeholder="tutienda.com/producto" autoCapitalize="none" />
       <Body muted>{`Fotos (${photos.length}/${PHOTOS_MAX})`}</Body>
       <View style={styles.photos}>

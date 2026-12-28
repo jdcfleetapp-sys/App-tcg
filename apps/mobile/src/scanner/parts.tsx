@@ -181,7 +181,7 @@ export function ProgressPill({ progress, batch }: { progress: string; batch: str
           <ActivityIndicator size="small" color={colors.accentText} />
         </View>
       ) : null}
-      <Text style={[type.label, numeric, styles.pillText, { color: colors.textPrimary }]} numberOfLines={2}>
+      <Text style={[type.label, numeric, styles.pillText, { color: colors.textPrimary }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
         {[progress, batch].filter(Boolean).join(' · ')}
       </Text>
     </View>
@@ -215,10 +215,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: 'row',
-    gap: space.md,
+    gap: space.sm,
     maxWidth: '100%',
     overflow: 'visible',
-    paddingHorizontal: space.xl,
+    paddingHorizontal: space.md,
     paddingVertical: space.sm,
   },
   spinnerWrap: { alignItems: 'center', flexShrink: 0, height: 24, justifyContent: 'center', width: 24 },

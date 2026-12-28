@@ -77,7 +77,7 @@ export default function ProfileScreen() {
           {!loading && !session ? <SignInPrompt place="perfil" /> : null}
           {session && section === 'resumen' ? <Summary email={session.user.email ?? 'Cuenta sin correo'} account={account} /> : null}
           {session && section === 'tienda' ? (
-            <MyStore userId={session.user.id} account={account} />
+            <MyStore userId={session.user.id} email={session.user.email ?? null} account={account} />
           ) : null}
           {session && section === 'ajustes' ? <Settings /> : null}
           {session && section === 'pro' ? <ProSection account={account} /> : null}
@@ -170,7 +170,7 @@ function listingStatusLabel(status: MarketListing['status']): string {
   return 'Activa'
 }
 
-function MyStore({ userId, account }: { userId: string; account: ProfileAccount }) {
+function MyStore({ userId, email, account }: { userId: string; email: string | null; account: ProfileAccount }) {
   const { colors } = useTheme()
   const listings = account.listings
   const totals = account.totals
@@ -215,7 +215,7 @@ function MyStore({ userId, account }: { userId: string; account: ProfileAccount 
       </View>
       {account.storeError ? <LoadError message={account.storeError} onRetry={() => void reload()} /> : null}
       {ready && !account.storeError && !canPublish ? <Notice tone="info">Publicar requiere una cuenta de vendedor verificado.</Notice> : null}
-      {ready && canPublish ? <NewListingForm userId={userId} contact={account.contact} onCreated={reload} /> : null}
+      {ready && canPublish ? <NewListingForm userId={userId} email={email} contact={account.contact} contactFailed={account.contactFailed} onRetryContact={() => void reload()} onCreated={reload} /> : null}
       {ready && !account.storeError && listings.length === 0 ? <EmptyState icon="pricetag-outline" title="Todavía no tienes publicaciones" /> : null}
       {ready && listings.length > 0 ? <Body>Tus publicaciones</Body> : null}
       {listings.map((listing) => (

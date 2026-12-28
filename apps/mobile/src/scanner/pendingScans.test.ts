@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { formatMxn } from '../../../../packages/shared/src/pricing/currency.ts'
 import type { ScanItem } from '../../../../packages/shared/src/scanner/scanBatch.ts'
 import { createScanJobs, NO_JOBS, type ScanJobsView } from '../../../../packages/shared/src/scanner/scanJobs.ts'
 import { createShutter } from '../../../../packages/shared/src/scanner/shutter.ts'
@@ -87,7 +86,7 @@ describe('pendingScans', () => {
 
   it('muestra cuántas cartas y el valor en MXN del lote', () => {
     const pill = pendingPill(NO_JOBS, [item('1'), item('2', { quantity: 2, priceMxn: 250 })])
-    assert.equal(pill.batch, `3 cartas · ${formatMxn(600)}`)
+    assert.equal(pill.batch, `3 cartas · MX$\u00a0600`)
   })
 
   it('con cartas en el lote, la píldora sigue diciendo qué se analiza', async () => {
@@ -97,7 +96,7 @@ describe('pendingScans', () => {
     const a = jobs.track('c1', 'card', () => first.promise)
     const b = jobs.track('c2', 'card', () => second.promise)
     const pill = pendingPill(jobs.view(), [item('1'), item('2', { priceMxn: 131 })])
-    assert.equal([pill.progress, pill.batch].join(' · '), `Analizando 2 cartas… · 2 cartas · ${formatMxn(231)}`)
+    assert.equal([pill.progress, pill.batch].join(' · '), `Analizando 2 cartas… · 2 cartas · MX$\u00a0231`)
     first.resolve()
     await a
     assert.equal(pendingPill(jobs.view(), [item('1')]).progress, 'Analizando carta…')

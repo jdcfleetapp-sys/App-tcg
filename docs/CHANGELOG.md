@@ -2,6 +2,17 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-28 — App móvil: miniaturas en Cambios, aviso de tienda y píldora del escáner
+
+- **Bloque:** app móvil y docs. `supabase/functions/*`, Stripe Live, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Cambios:** cada carta de `Mi Carpeta` y del buscador lleva miniatura en su idioma y `número · expansión · condición · idioma · variante`. En el buscador no sale la variante, porque se elige al agregar.
+  - **`Yo recibo`:** solo el buscador. `Mi Carpeta` queda en `Yo doy` y sale de lo que ya está en el teléfono, sin `Cargando tu carpeta…`; se actualiza en segundo plano y muestra 60 cartas por tanda.
+  - **`JP`** entre los idiomas. Al cambiar de idioma se repite la búsqueda, porque el catálogo japonés es otro.
+  - **Mi tienda:** la app ya leía la misma tabla y columna que la web (`seller_applications.contact_whatsapp`), y una prueba fija ese contrato. Si la lectura falla, ahora lo dice y ofrece `Reintentar`; si la cuenta no tiene ficha de tienda, el aviso dice con qué correo se entró.
+  - **Escáner:** la píldora va en una línea, el monto no se parte y el obturador ya no muestra un segundo indicador girando.
+- **Archivos:** `apps/mobile/src/app/{perfil,(tabs)/cambios,(tabs)/escanear}.tsx`, `apps/mobile/src/account/profileAccount.ts`, `apps/mobile/src/market/{NewListingForm.tsx,api.ts,storeContact.ts,storeContact.test.ts}`, `apps/mobile/src/scanner/{parts.tsx,pendingScans.ts,pendingScans.test.ts}`, `apps/mobile/src/trade/{tradeRows,tradeRows.test}.ts`, `docs/CHANGELOG.md`.
+
 ## 2026-12-28 — App móvil: barra de Android, cerrar sesión, pantallas sin sesión, PRO y Revisar lote
 
 - **Bloque:** app móvil, un texto del escáner web y docs. `supabase/functions/*`, Stripe Live, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

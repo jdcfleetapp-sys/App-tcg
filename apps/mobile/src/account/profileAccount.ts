@@ -21,6 +21,8 @@ export type ProfileAccount = {
   canPublish: boolean
   /** WhatsApp y enlace de la tienda; `null` mientras no se conocen. */
   contact: StoreContact | null
+  /** No se pudo leer el contacto y tampoco hay uno guardado. */
+  contactFailed: boolean
   storeError: string | null
 }
 
@@ -38,6 +40,7 @@ const EMPTY: ProfileAccount = {
   totals: EMPTY_TOTALS,
   canPublish: false,
   contact: null,
+  contactFailed: false,
   storeError: null,
 }
 
@@ -92,6 +95,7 @@ export function hydrateProfileAccount(userId: string, snapshot: { admin: boolean
     totals: store?.totals ?? EMPTY_TOTALS,
     canPublish: store?.canPublish ?? false,
     contact: store?.contact ?? null,
+    contactFailed: false,
     storeError: null,
   })
 }
@@ -150,6 +154,7 @@ export async function refreshStoreAccount(userId: string): Promise<void> {
       totals: sellerStoreTotals(stats, listings),
       canPublish,
       contact: contact ?? state.contact,
+      contactFailed: contact == null && state.contact == null,
       storeError: null,
     })
     await persist(userId)

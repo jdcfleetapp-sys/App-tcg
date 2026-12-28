@@ -1,6 +1,18 @@
 /** Contacto guardado de la tienda. Sin `registered` no hay datos de tienda aprobados y la base no tiene dónde guardarlo. */
 export type StoreContact = { whatsapp: string; website: string; registered: boolean }
 
+/** La fila de `seller_applications`, la misma tabla y columnas que lee `Mi tienda` en la web. Sin fila no hay tienda. */
+export function storeContactFrom(row: Record<string, unknown> | null): StoreContact {
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+  return { whatsapp: text(row?.contact_whatsapp), website: text(row?.website_url), registered: row?.status === 'approved' }
+}
+
+/** La tienda va con la cuenta: quien la registró con otro correo tiene que saber con cuál entró aquí. */
+export function storeMissingText(email: string | null | undefined): string {
+  const account = email ? `La cuenta ${email}` : 'Tu cuenta'
+  return `${account} aún no tiene datos de tienda. Si tu tienda está en otra cuenta, entra con esa. Si no, agrégalos en kardexia.app, en Perfil, y tu WhatsApp saldrá aquí. Mientras tanto, publica con un enlace de contacto.`
+}
+
 /** El número como lo acepta la base: de 10 a 15 dígitos, sin espacios ni signos. */
 export function whatsappDigits(value: string): string | null {
   const digits = value.replace(/\D/g, '')

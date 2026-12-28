@@ -210,7 +210,8 @@ function Scanner() {
             onPress={shoot}
             style={({ pressed }) => [styles.shutter, { opacity: shutterLocked ? 0.45 : pressed ? 0.8 : 1 }]}
           >
-            {scan.shutterBusy ? <ActivityIndicator color="#000000" /> : <View style={styles.shutterCore} />}
+            {/* Ocupado se ve atenuado: el único indicador que gira es el de la píldora. */}
+            <View style={styles.shutterCore} />
           </Pressable>
           <Pressable
             accessibilityRole="button"

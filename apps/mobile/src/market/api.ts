@@ -16,7 +16,7 @@ import * as Crypto from 'expo-crypto'
 import { normalizeSupabaseUrl } from '../lib/publicEnv'
 import { supabase } from '../lib/supabase'
 import { compressAvatar } from './listingPhotos'
-import { storeDetailsWithWhatsapp, type StoreContact } from './storeContact'
+import { storeContactFrom, storeDetailsWithWhatsapp, type StoreContact } from './storeContact'
 
 export const MARKET_AVAILABILITY = 'Solo disponible en México (MXN)'
 export const FREE_ACTIVE_LISTING_LIMIT = 15
@@ -356,12 +356,7 @@ export async function saveAvatarUrl(userId: string, url: string | null): Promise
 export async function getStoreContact(userId: string): Promise<StoreContact> {
   const { data, error } = await supabase.from('seller_applications').select('status,contact_whatsapp,website_url').eq('user_id', userId).maybeSingle()
   if (error) throw new Error(error.message)
-  const row = data as Record<string, unknown> | null
-  return {
-    whatsapp: asText(row?.contact_whatsapp) ?? '',
-    website: asText(row?.website_url) ?? '',
-    registered: row?.status === 'approved',
-  }
+  return storeContactFrom(data as Record<string, unknown> | null)
 }
 
 /** La tabla es de solo lectura para la app: se guarda con la misma función que `Datos de tienda` en la web. */
