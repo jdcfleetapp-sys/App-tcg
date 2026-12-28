@@ -10,7 +10,9 @@ import logging
 import os
 import random
 import re
+import subprocess
 import sys
+import threading
 import time
 import unicodedata
 from datetime import datetime, timezone
@@ -38,6 +40,10 @@ DEFAULT_MAX_PER_PACK = 165
 LOG_MAX_BYTES = 1_000_000
 LOG_BACKUPS = 2
 MAX_SELLER_CHECKS = 8
+# Sin avanzar este tiempo, el radar se da por colgado. Las pausas normales duran minutos.
+STALL_SECONDS = 900
+# Los lanzadores reconocen este código y vuelven a abrir el radar.
+EXIT_STALLED = 75
 load_dotenv(ROOT / ".env.radar")
 
 TITLE_BLACKLIST = (
@@ -487,12 +493,75 @@ def parse_price(raw: str) -> float | None:
     return amount if amount > 0 else None
 
 
+class Watchdog:
+    """Cierra el proceso si deja de avanzar; el lanzador lo vuelve a abrir.
+
+    Playwright puede quedarse esperando a Chrome sin límite de tiempo, y un hilo colgado
+    no se puede interrumpir desde Python: hay que terminar el proceso.
+    """
+
+    TICK = 15
+
+    def __init__(self) -> None:
+        self.last = time.monotonic()
+
+    def beat(self) -> None:
+        self.last = time.monotonic()
+
+    def start(self, limit: float, exit_code: int) -> None:
+        self.beat()
+        threading.Thread(target=self.watch, args=(limit, exit_code), daemon=True).start()
+
+    def watch(self, limit: float, exit_code: int) -> None:
+        tick = time.monotonic()
+        while True:
+            time.sleep(self.TICK)
+            now = time.monotonic()
+            if now - tick > self.TICK * 4:
+                self.beat()  # la PC estuvo suspendida: no cuenta como cuelgue
+            tick = now
+            if now - self.last > limit:
+                break
+        try:
+            print(f"Radar colgado: {int(limit // 60)} min sin avanzar. Lo cierro para reiniciarlo.")
+            close_radar_browser()
+        except Exception as error:  # noqa: BLE001
+            print(f"No pude cerrar Chrome: {error}")
+        finally:
+            os._exit(exit_code)
+
+
+watchdog = Watchdog()
+
+
+def close_radar_browser() -> None:
+    """Cierra solo el Chrome del radar; si queda abierto, bloquea el perfil para el siguiente arranque."""
+    if os.name != "nt":
+        return
+    script = (
+        "Get-CimInstance Win32_Process | Where-Object { "
+        "($_.Name -eq 'node.exe' -and $_.ParentProcessId -eq [int]$env:RADAR_PID) -or "
+        "($_.Name -in 'chrome.exe','chrome-headless-shell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($env:RADAR_PROFILE)) "
+        "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    )
+    subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+        env={**os.environ, "RADAR_PID": str(os.getpid()), "RADAR_PROFILE": str(PROFILE_DIR)},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        timeout=60,
+    )
+
+
 def blocked_title(title: str) -> bool:
     folded = fold(title)
     return any(term in folded for term in TITLE_BLACKLIST)
 
 
 def rest_headers(service_key: str, extra: dict[str, str] | None = None) -> dict[str, str]:
+    watchdog.beat()  # toda petición a Supabase pasa por aquí
     headers = {
         "apikey": service_key,
         "Authorization": f"Bearer {service_key}",
@@ -604,6 +673,7 @@ def page_has_captcha(page: Any) -> bool:
 
 
 def open_search(page: Any, url: str) -> None:
+    watchdog.beat()
     page.goto(url, wait_until="domcontentloaded", timeout=45000)
     page.wait_for_timeout(1500)
     if search_result_cards(page) or not page_needs_continue(page):
@@ -685,6 +755,7 @@ class SellerChecker:
         return trusted
 
     def open_product(self, asin: str) -> bool:
+        watchdog.beat()
         self.checks += 1
         time.sleep(random.uniform(3.0, 5.0))
         try:
@@ -1092,8 +1163,11 @@ def main() -> None:
     interval = int(os.getenv("RADAR_INTERVAL_SECONDS") or "300")
     if interval < 30:
         interval = 30
+    # Con --once no se reinicia: sale con error.
+    watchdog.start(max(STALL_SECONDS, interval + 600), 1 if args.once else EXIT_STALLED)
 
     while True:
+        watchdog.beat()
         try:
             scan_once(debug=args.debug)
         except Exception as error:  # noqa: BLE001
@@ -1101,6 +1175,7 @@ def main() -> None:
         if args.once:
             break
         wait = interval + random.uniform(0, 25)
+        watchdog.beat()
         print(f"Siguiente ciclo en {int(wait)} s")
         time.sleep(wait)
 

@@ -29,7 +29,16 @@ A mano, en el Programador de tareas: **Crear tarea** → General: marca **Oculto
 ```powershell
 Start-ScheduledTask -TaskName "Kardexia Radar Amazon"      # iniciar ahora
 Get-Content scripts\amazon_radar.log -Tail 20 -Encoding UTF8 # ver qué hizo
-Stop-ScheduledTask -TaskName "Kardexia Radar Amazon"       # detener
+
+# detener: la tarea solo cierra el lanzador, así que después hay que cerrar el radar
+Stop-ScheduledTask -TaskName "Kardexia Radar Amazon"
+Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object CommandLine -match 'amazon_radar\.py' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 ```
+
+## Reinicio automático
+
+Si el radar pasa 15 minutos sin avanzar, lo anota en el log, cierra su Chrome y termina con el código 75. `run_amazon_radar_hidden.vbs` y `run_amazon_radar.bat` reconocen ese código y lo vuelven a abrir al minuto. Con `--once` no se reinicia. El tiempo suspendido de la PC no cuenta.
+
+`run_amazon_radar.bat` escribe en la consola; con `--log-file scripts\amazon_radar.log` la manda al archivo.
 
 Con el radar apagado, las ofertas siguen visibles con su último precio: solo caducan cuando vuelve a escanear y no las encuentra (36 h `hot`, 72 h `normal`).

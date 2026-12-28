@@ -52,6 +52,12 @@ Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, b
   - **Fotos en móvil:** `Página` manda de 2048 a 1600 px y nunca baja de calidad 0.85. En `1 carta`, una foto horizontal va entera, porque el recorte vertical partía las cartas giradas. La orientación EXIF ya se aplicaba al abrir la foto; se revisó y no cambia.
 - **Archivos:** `supabase/functions/scan-card/{index,number,number.test,traits,traits.test}.ts`, `packages/shared/src/scanner/{alternateArts,artClass,matchPipeline,matchScan,printedNumber,scanClient,traits}.ts`, `src/features/scanner/artVariants.test.ts`, `apps/mobile/src/scanner/{imagePlan,imagePlan.test,imagePrep}.ts`, `docs/CHANGELOG.md`.
 
+## 2026-12-28 — Radar de Amazon: reinicio automático
+
+- **Bloque:** radar local, docs.
+- **Resumen:** Si el radar pasa 15 minutos sin avanzar, lo anota en el log, cierra su Chrome y termina; el lanzador lo vuelve a abrir al minuto. El tiempo suspendido no cuenta y `--once` no se reinicia.
+- **Archivos:** `scripts/amazon_radar.py`, `scripts/run_amazon_radar_hidden.vbs`, `scripts/run_amazon_radar.bat`, `scripts/README-radar.md`, `docs/CHANGELOG.md`.
+
 ## 2026-12-27 — Cierre final pre-lanzamiento de la app móvil v1.0.0
 
 - **Bloque:** Solo app móvil y docs. Stripe Live, `supabase/functions/*`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` de la raíz no se tocan.
