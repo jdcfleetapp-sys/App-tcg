@@ -10,7 +10,7 @@ import { translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useBinders } from '../../collection/binderStore'
 import { useBinderQuotes } from '../../collection/useBinderQuotes'
 import { ActiveFolderBar } from '../../components/ActiveFolderBar'
@@ -31,6 +31,7 @@ const OWN_FILTERS: { id: OwnFilter; label: string }[] = [
 ]
 
 export default function SetScreen() {
+  const insets = useSafeAreaInsets()
   const params = useLocalSearchParams<{ id: string }>()
   const setId = String(params.id ?? '')
   const { colors } = useTheme()
@@ -213,7 +214,7 @@ export default function SetScreen() {
         numColumns={2}
         keyExtractor={(entry) => entry.key}
         columnWrapperStyle={styles.column}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + space.xxl }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         ListHeaderComponent={header}
@@ -264,7 +265,7 @@ export default function SetScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
+  list: { gap: space.md, paddingHorizontal: space.lg },
   header: { gap: space.md, paddingTop: space.md },
   bar: { alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
   back: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 40, justifyContent: 'center', width: 40 },

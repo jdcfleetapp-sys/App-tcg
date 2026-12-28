@@ -20,7 +20,7 @@ export function DeleteAccount({ onDeleted }: { onDeleted: () => void }) {
       <Pressable
         accessibilityRole="button"
         onPress={() => setOpen(true)}
-        style={[styles.danger, { borderColor: colors.statusDown }]}
+        style={[styles.danger, { backgroundColor: `${colors.statusDown}1F`, borderColor: colors.statusDown }]}
       >
         <Text style={[type.label, { color: colors.statusDown }]}>Eliminar cuenta</Text>
       </Pressable>

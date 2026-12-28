@@ -2,6 +2,19 @@
 
 Todo prompt o modificación aplicada al repo debe registrarse aquí con fecha, bloque, resumen y archivos tocados.
 
+## 2026-12-28 — App móvil: barra de Android, cerrar sesión, pantallas sin sesión, PRO y Revisar lote
+
+- **Bloque:** app móvil, un texto del escáner web y docs. `supabase/functions/*`, Stripe Live, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.
+- **Resumen:**
+  - **Barra de Android:** `expo-navigation-bar` pone íconos claros en Oscuro y oscuros en Claro, según el tema de la app. Android dibuja de borde a borde, así que el fondo es el de la pantalla; `enforceContrast: false` quita el velo del sistema. Requiere un binario nuevo.
+  - **Aire inferior:** `Revisar lote`, el contenido de una carpeta, una expansión y la Watchlist ya no pegan contra la barra del sistema.
+  - **Avatar:** sin sesión siempre es un ícono genérico, y un perfil en memoria solo cuenta si es de la cuenta abierta. Al terminar la sesión, el perfil se vacía antes de repintar.
+  - **`Cerrar sesión`:** rojo suave, en `Ajustes` y al final de `Resumen`. `Eliminar cuenta` lleva además fondo rojo tenue. `Mi perfil` entra y sale deslizando, sin transparencia.
+  - **Sin sesión:** tarjeta centrada con ícono, tres ventajas y los dos botones en Perfil, Carpetas, Cambios, Escanear, Watchlist y Mercado. `Mercado → Sellado` se puede explorar sin cuenta: la política RLS de `sealed_products` ya lo permitía.
+  - **PRO:** `Perfil → PRO` muestra beneficios, precio y compra sin abrir otra hoja. Se quitó la nota interna: sale el precio de la tienda o `MX$ 79 / mes`. Si la tienda aún no tiene la oferta, el aviso lo dice claro. El límite es `hasta 12 cartas por página`, el de `scan-card`; la web decía 9.
+  - **`Revisar lote` y portadas:** una sola línea de resumen, `Analizando 2 cartas…` completo y celdas con fondo suave mientras cargan las portadas.
+- **Archivos:** `apps/mobile/{app,package,package-lock}.json`, `apps/mobile/src/account/{avatarView,avatarView.test,proPaywall,proStatus,proStatus.test}`, `apps/mobile/src/app/{_layout,mi-perfil,perfil,revisar,watchlist,(tabs)/cambios,(tabs)/carpetas,(tabs)/escanear,(tabs)/mercado,carpetas/[id],expansiones/[id]}.tsx`, `apps/mobile/src/auth/AuthProvider.tsx`, `apps/mobile/src/components/{DeleteAccount,ProfileAvatar,SignInPrompt,SignOutButton,ui}.tsx`, `apps/mobile/src/lib/{purchases,purchases.test}.ts`, `apps/mobile/src/scanner/{parts.tsx,pendingScans.ts,pendingScans.test.ts}`, `src/features/scanner/ScannerPanel.tsx`, `docs/CHANGELOG.md`.
+
 ## 2026-12-28 — Escáner: arte completo contra regular, recortes repetidos y pulido final v1.0.0
 
 - **Bloque:** `scan-card`, emparejamiento y búsqueda en `packages/shared` (los usan web y móvil), app móvil y docs. Stripe Live, webhooks, `delete-account`, `VITE_PRO_PUBLIC`, `.github/` y el `package.json` / `package-lock.json` / `vercel.json` de la raíz no se tocan.

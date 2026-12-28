@@ -18,6 +18,26 @@ export type PurchasesStatus = {
   reason: string | null
 }
 
+/** `info`: no falló nada que la persona pueda corregir. */
+export type PurchaseFailure = { ok: false; tone: 'info' | 'error'; message: string }
+
+const NOT_READY = 'La suscripción todavía no está disponible en la tienda. No se hizo ningún cobro; inténtalo más adelante.'
+/** Códigos de RevenueCat, que llegan como texto. */
+const STORE_CODE = { cancelled: '1', notAllowed: '3', noProduct: '5', owned: '6', network: '10', pending: '20', configuration: '23', offline: '35' } as const
+
+/** Qué decir cuando la tienda no completa la compra. */
+export function purchaseFailure(reason: unknown): PurchaseFailure {
+  const row = (reason && typeof reason === 'object' ? reason : {}) as { code?: unknown; userCancelled?: unknown; message?: unknown }
+  const code = String(row.code ?? '')
+  if (row.userCancelled === true || code === STORE_CODE.cancelled || /cancel/i.test(String(row.message ?? ''))) return { ok: false, tone: 'info', message: 'Cancelaste la compra.' }
+  if (code === STORE_CODE.noProduct || code === STORE_CODE.configuration) return { ok: false, tone: 'info', message: NOT_READY }
+  if (code === STORE_CODE.pending) return { ok: false, tone: 'info', message: 'Tu pago está pendiente. PRO se activa cuando la tienda lo confirme.' }
+  if (code === STORE_CODE.owned) return { ok: false, tone: 'info', message: 'Esta cuenta de la tienda ya tiene PRO. Toca Restaurar compras.' }
+  if (code === STORE_CODE.notAllowed) return { ok: false, tone: 'error', message: 'Este teléfono no permite compras. Revisa los ajustes de la tienda.' }
+  if (code === STORE_CODE.network || code === STORE_CODE.offline) return { ok: false, tone: 'error', message: 'Sin conexión con la tienda. Revisa tu internet e inténtalo otra vez.' }
+  return { ok: false, tone: 'error', message: friendlyError(reason, 'La tienda no completó la compra. Inténtalo otra vez en unos minutos.') }
+}
+
 let native: PurchasesModule | null | undefined
 let configured = false
 let currentUser: string | null = null
@@ -118,33 +138,31 @@ export async function listProPackages(): Promise<PurchasePackage[]> {
   }
 }
 
-export async function purchasePro(pack?: PurchasePackage): Promise<{ ok: true; pro: boolean } | { ok: false; message: string }> {
+export async function purchasePro(pack?: PurchasePackage): Promise<{ ok: true; pro: boolean } | PurchaseFailure> {
   const status = configurePurchases()
   const module = loadPurchasesModule()
-  if (!status.configured || !module) return { ok: false, message: status.reason ?? 'Las compras no están disponibles.' }
+  if (!status.configured || !module) return { ok: false, tone: 'info', message: NOT_READY }
   try {
     const offerings = await module.getOfferings()
     const available = offerings.current?.availablePackages ?? []
     const chosen = pack ? available.find((item) => item.identifier === pack.identifier || item.product?.identifier === pack.productId) : available[0]
-    if (!chosen) return { ok: false, message: 'Todavía no hay un plan PRO publicado en la tienda.' }
+    if (!chosen) return { ok: false, tone: 'info', message: NOT_READY }
     const result = await module.purchasePackage(chosen)
     return { ok: true, pro: hasProEntitlement(result.customerInfo as never) }
   } catch (reason) {
-    const cancelled = (reason as { userCancelled?: unknown } | null)?.userCancelled === true || /cancel/i.test(String((reason as Error | null)?.message ?? ''))
-    if (cancelled) return { ok: false, message: 'Cancelaste la compra.' }
-    return { ok: false, message: friendlyError(reason, 'No pude completar la compra.') }
+    return purchaseFailure(reason)
   }
 }
 
-export async function restoreProPurchases(): Promise<{ ok: true; pro: boolean } | { ok: false; message: string }> {
+export async function restoreProPurchases(): Promise<{ ok: true; pro: boolean } | PurchaseFailure> {
   const status = configurePurchases()
   const module = loadPurchasesModule()
-  if (!status.configured || !module) return { ok: false, message: status.reason ?? 'Las compras no están disponibles.' }
+  if (!status.configured || !module) return { ok: false, tone: 'info', message: NOT_READY }
   try {
     const info = await module.restorePurchases()
     return { ok: true, pro: hasProEntitlement(info as never) }
   } catch (reason) {
-    return { ok: false, message: friendlyError(reason, 'No pude restaurar las compras.') }
+    return { ok: false, tone: 'error', message: friendlyError(reason, 'No pude restaurar las compras.') }
   }
 }
 

@@ -80,9 +80,9 @@ export default function MyProfileScreen() {
         <Title>Mi perfil</Title>
       </View>
       <KeyboardSpace sheet>
-        <ScrollView {...SHEET_SCROLL} contentContainerStyle={styles.body}>
+        <ScrollView {...SHEET_SCROLL} style={{ backgroundColor: colors.bgBase }} contentContainerStyle={styles.body}>
           {!session ? (
-            <SignInPrompt lead="Entra para editar tu nombre y tu foto." />
+            <SignInPrompt place="perfil" />
           ) : (
             <Card>
               <Pressable accessibilityRole="button" accessibilityLabel="Cambiar foto" disabled={photoBusy} onPress={() => void changePhoto()} style={styles.photo}>
@@ -111,7 +111,7 @@ export default function MyProfileScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   bar: { gap: space.xs, paddingHorizontal: space.lg, paddingTop: space.xs },
-  body: { gap: space.lg, padding: space.lg },
+  body: { flexGrow: 1, gap: space.lg, padding: space.lg },
   photo: { alignItems: 'center', gap: space.sm },
   avatar: { borderRadius: 40, height: 80, width: 80 },
   initial: { alignItems: 'center', justifyContent: 'center' },

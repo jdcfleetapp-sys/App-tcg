@@ -17,7 +17,7 @@ import { FolderForm } from '../../components/FolderForm'
 import { CardArt, useGridCell } from '../../components/kit'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { TabHeader } from '../../components/TabHeader'
-import { LoadError, Notice, TextLink } from '../../components/ui'
+import { LoadError, Notice, Screen, TextLink } from '../../components/ui'
 import { usePortfolioMoney } from '../../prefs/preferences'
 import { numeric, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
@@ -79,10 +79,10 @@ export default function BindersScreen() {
 
   if (!session) {
     return (
-      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, styles.pad, { backgroundColor: colors.bgBase }]}>
+      <Screen>
         <TabHeader title="Carpetas" />
-        <SignInPrompt lead="Inicia sesión para ver tus carpetas." />
-      </SafeAreaView>
+        <SignInPrompt place="carpetas" />
+      </Screen>
     )
   }
 
@@ -161,21 +161,34 @@ export default function BindersScreen() {
 
 /** La foto en el idioma de esa copia; si no existe, `CardArt` prueba las demás. */
 function CoverImage({ thumb, width, height }: { thumb: FolderPreview['thumbs'][number]; width: number; height: number }) {
+  const { colors } = useTheme()
   const language = thumb.language === 'EN' || thumb.language === 'JP' ? thumb.language : 'ES-LATAM'
   return (
-    <View style={{ height, overflow: 'hidden', width }}>
+    <View style={{ backgroundColor: colors.borderSubtle, height, overflow: 'hidden', width }}>
       <CardArt card={{ imageUrl: thumb.imageUrl }} language={language} size="high" fit="cover" label={thumb.name} style={{ height, width }} />
     </View>
   )
 }
 
-function FolderCover({ thumbs, size }: { thumbs: FolderPreview['thumbs']; size: number }) {
+/** Con `thumbs` en null la carpeta sigue cargando: cuatro celdas suaves en vez de un hueco oscuro. */
+function FolderCover({ thumbs, size }: { thumbs: FolderPreview['thumbs'] | null; size: number }) {
   const { colors } = useTheme()
-  const shown = thumbs.filter((thumb) => thumb.imageUrl).slice(0, 4)
+  const shown = (thumbs ?? []).filter((thumb) => thumb.imageUrl).slice(0, 4)
   const height = Math.round(size / 1.25)
   const halfW = Math.floor(size / 2)
   const halfH = Math.floor(height / 2)
   const frame = [styles.preview, { backgroundColor: colors.bgSubtle, height, width: size }]
+  if (!thumbs) {
+    return (
+      <View style={[frame, styles.previewGrid]}>
+        {[0, 1, 2, 3].map((cell) => (
+          <View key={cell} style={{ height: halfH, padding: 1, width: halfW }}>
+            <View style={{ backgroundColor: colors.borderSubtle, flex: 1 }} />
+          </View>
+        ))}
+      </View>
+    )
+  }
   if (shown.length === 0) {
     return (
       <View style={frame}>
@@ -233,7 +246,7 @@ function FolderTile({
 }) {
   const { colors } = useTheme()
   const unique = preview ? new Set(preview.cards.map((card) => card.card_id)).size : 0
-  const thumbs = preview?.thumbs ?? []
+  const loading = !preview || (!preview.ready && !preview.thumbs.some((thumb) => thumb.imageUrl))
   return (
     <Pressable
       accessibilityRole="button"
@@ -241,7 +254,7 @@ function FolderTile({
       onPress={() => router.push({ pathname: '/carpetas/[id]', params: { id: binder.id } })}
       style={({ pressed }) => [styles.folder, { backgroundColor: colors.bgSurface, borderColor: pressed ? colors.accentText : colors.borderSubtle }]}
     >
-      <FolderCover thumbs={thumbs} size={cover} />
+      <FolderCover thumbs={loading ? null : preview.thumbs} size={cover} />
       <Text style={[type.label, { color: colors.textPrimary }]} numberOfLines={2}>
         {binder.name}
       </Text>
@@ -262,7 +275,6 @@ function FolderTile({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  pad: { gap: space.lg, paddingHorizontal: space.lg, paddingTop: space.lg },
   list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   header: { gap: space.sm, paddingBottom: space.sm, paddingTop: space.lg },
   column: { gap: space.md },

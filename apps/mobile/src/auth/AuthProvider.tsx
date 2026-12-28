@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { clearProfileAccount } from '../account/profileAccount'
 import { supabase, supabaseConfigError } from '../lib/supabase'
 
 type AuthState = { session: Session | null; loading: boolean }
@@ -16,7 +17,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .getSession()
       .then(({ data }) => active && setState({ session: data.session, loading: false }))
       .catch(() => active && setState({ session: null, loading: false }))
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => setState({ session, loading: false }))
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      // Antes de repintar: nombre, foto y plan de la cuenta que salió no deben verse ni un instante.
+      if (!session) clearProfileAccount()
+      setState({ session, loading: false })
+    })
     return () => {
       active = false
       data.subscription.unsubscribe()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { ADMIN_PRO_DETAIL, proManageKind, proTabButton, proTabDetail, proTabTitle, storeSubscriptionsUrl } from './proStatus.ts'
+import { ADMIN_PRO_DETAIL, PRO_BENEFITS, proManageKind, proPriceText, proTabButton, proTabDetail, proTabTitle, storeSubscriptionsUrl } from './proStatus.ts'
 
 describe('estado Admin en Perfil PRO', () => {
   it('Admin ve lecturas ilimitadas y no el tope de 50', () => {
@@ -10,6 +10,12 @@ describe('estado Admin en Perfil PRO', () => {
     assert.doesNotMatch(proTabDetail(true, false), /50 lecturas/)
     assert.equal(proTabButton(true, true), 'Ver acceso de administrador')
     assert.equal(proManageKind(true, true), 'admin')
+  })
+
+  it('muestra el precio de la tienda y, si falta, solo el de referencia', () => {
+    assert.equal(proPriceText('MXN 85.00'), 'MXN 85.00 / mes')
+    assert.equal(proPriceText(null), 'MX$ 79 / mes')
+    assert.match(PRO_BENEFITS[0], /hasta 12 cartas por página/)
   })
 
   it('PRO de tienda abre la gestión y Free abre el paywall', () => {

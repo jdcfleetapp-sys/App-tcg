@@ -985,7 +985,7 @@ export function ScannerPanel({
         ) : null}
         {offerPro ? (
           <p className="mb-2 text-center text-xs text-white/90" role="status">
-            Escanea hasta 9 cartas a la vez con{' '}
+            Escanea hasta 12 cartas a la vez con{' '}
             <a href={SUBSCRIPTION_PATH} className="text-lime underline">
               Kardexia PRO
             </a>
@@ -1010,7 +1010,7 @@ export function ScannerPanel({
             <button
               type="button"
               aria-label="Kardexia PRO"
-              title="Escanea hasta 9 cartas a la vez con Kardexia PRO"
+              title="Escanea hasta 12 cartas a la vez con Kardexia PRO"
               onClick={() => setOfferPro(true)}
               className="rounded-full bg-lime px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-accent-fg"
             >

@@ -1,4 +1,16 @@
+import { formatMxn } from '../../../../packages/shared/src/pricing/currency.ts'
+
 /** Textos y acciones de `Perfil → PRO`. Admin no pasa por cobro de la tienda. */
+
+/** Las mismas que lee `scan-card` por foto (`MAX_PAGE_CARDS`). */
+export const PAGE_CARD_LIMIT = 12
+export const PRO_BENEFITS = [`Escaneo de Página: hasta ${PAGE_CARD_LIMIT} cartas por página`, '50 lecturas diarias', 'Carpetas ilimitadas'] as const
+/** Solo si la tienda no entrega su precio. */
+const PRO_MONTHLY_MXN = 79
+
+export function proPriceText(storePrice: string | null): string {
+  return `${storePrice?.trim() || formatMxn(PRO_MONTHLY_MXN)} / mes`
+}
 
 export const ADMIN_PRO_DETAIL = 'Cuenta de administrador · Lecturas ilimitadas, escaneo de Página y carpetas ilimitadas'
 export const PRO_ACTIVE_DETAIL = 'Escaneo de Página, 50 lecturas diarias y carpetas ilimitadas.'

@@ -90,13 +90,13 @@ export default function WatchlistScreen() {
       <Screen>
         <BackLink />
         <Title>Watchlist</Title>
-        <SignInPrompt lead="Entra para ver las cartas que sigues." />
+        <SignInPrompt place="watchlist" />
       </Screen>
     )
   }
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
       <View style={[styles.bar, { borderBottomColor: colors.borderSubtle }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={styles.back}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />

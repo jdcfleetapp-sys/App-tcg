@@ -91,7 +91,13 @@
       ],
       "expo-web-browser",
       "expo-image",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -166,7 +166,7 @@ export default function TradeScreen() {
     return (
       <Screen>
         <TabHeader title="Cambios" />
-        <SignInPrompt lead="Entra para armar tus cambios." />
+        <SignInPrompt place="cambios" />
       </Screen>
     )
   }

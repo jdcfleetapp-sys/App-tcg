@@ -40,7 +40,7 @@ export default function ScanScreen() {
     return (
       <Screen>
         <Title lead="Escanea cartas sueltas o páginas completas y agrégalas a tu carpeta.">Escanear</Title>
-        <SignInPrompt lead="Inicia sesión para escanear: las lecturas del día van con tu cuenta." />
+        <SignInPrompt place="escanear" />
       </Screen>
     )
   }

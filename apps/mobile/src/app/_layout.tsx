@@ -7,6 +7,7 @@ import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold'
 import { SpaceGrotesk_600SemiBold } from '@expo-google-fonts/space-grotesk/600SemiBold'
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold'
 import { useFonts } from 'expo-font'
+import { NavigationBar } from 'expo-navigation-bar'
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
@@ -56,6 +57,8 @@ function RootStack() {
   return (
     <>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      {/* Android dibuja de borde a borde: la barra del sistema toma el fondo de la pantalla y aquí se elige el color de sus íconos. */}
+      <NavigationBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bgBase } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="revisar" options={{ gestureEnabled: false }} />
@@ -71,7 +74,8 @@ function RootStack() {
         <Stack.Screen name="carpetas/[id]" />
         <Stack.Screen name="perfil" />
         <Stack.Screen name="watchlist" />
-        <Stack.Screen name="mi-perfil" />
+        {/* La animación de Android mezcla las dos pantallas con transparencia; al deslizar, Mi perfil se mantiene opaca. */}
+        <Stack.Screen name="mi-perfil" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="auth-callback" />
         <Stack.Screen name="restablecer-contrasena" />
         {/* Con sesión abierta, la pantalla de acceso regresa a las pestañas. */}

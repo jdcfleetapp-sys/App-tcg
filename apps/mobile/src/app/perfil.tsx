@@ -1,6 +1,5 @@
 import { COUNTRY_OPTIONS } from '@kardexia/shared/account/country'
 import { DISPLAY_CURRENCIES, formatMarketPrice } from '@kardexia/shared/pricing/currency'
-import { friendlyAuthError } from '@kardexia/shared'
 import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Image } from 'expo-image'
@@ -10,10 +9,11 @@ import { useEffect, useState } from 'react'
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useProfileAccount, refreshProfileAccount, refreshStoreAccount, type ProfileAccount } from '../account/profileAccount'
-import { useProPaywall } from '../account/proPaywall'
+import { ProPlan, useProPaywall } from '../account/proPaywall'
 import { proManageKind, proTabButton, proTabDetail, proTabTitle, storeSubscriptionsUrl } from '../account/proStatus'
 import { useAuth } from '../auth/AuthProvider'
 import { SignInPrompt } from '../components/SignInPrompt'
+import { SignOutButton } from '../components/SignOutButton'
 import { DeleteAccount } from '../components/DeleteAccount'
 import { Sheet } from '../components/kit'
 import { BackLink, Body, Button, Card, ConfirmDialog, EmptyState, Field, KeyboardSpace, LoadError, Notice, SHEET_SCROLL, Title } from '../components/ui'
@@ -24,7 +24,7 @@ import { NewListingForm } from '../market/NewListingForm'
 import { setCardLang, setCountry, setCurrency, useCountry, usePreferences } from '../prefs/preferences'
 import { countryLabel } from '../prefs/settingsRows'
 import { setThemePreference, themePreference, type ThemePreference } from '../theme/themePreference'
-import { supabase, supabaseConfigError } from '../lib/supabase'
+import { supabaseConfigError } from '../lib/supabase'
 import { Segmented } from '../scanner/parts'
 import { fonts, numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
@@ -74,7 +74,7 @@ export default function ProfileScreen() {
           {session && account.roleFailed ? (
             <LoadError message="No pude revisar tu plan. Revisa tu conexión." onRetry={() => void refreshProfileAccount(session.user.id)} />
           ) : null}
-          {!loading && !session ? <SignInPrompt lead="Entra para guardar carpetas, cambios y publicaciones." /> : null}
+          {!loading && !session ? <SignInPrompt place="perfil" /> : null}
           {session && section === 'resumen' ? <Summary email={session.user.email ?? 'Cuenta sin correo'} account={account} /> : null}
           {session && section === 'tienda' ? (
             <MyStore userId={session.user.id} account={account} />
@@ -142,6 +142,7 @@ function Summary({ email, account }: { email: string; account: ProfileAccount })
           <Body muted>{planDetail}</Body>
         </Card>
       )}
+      <SignOutButton />
     </>
   )
 }
@@ -340,23 +341,8 @@ function Settings() {
   const prefs = usePreferences()
   const country = useCountry()
   const [theme, setTheme] = useState<ThemePreference>(themePreference())
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const link = useOpenLink()
   const [picker, setPicker] = useState<'currency' | 'country' | null>(null)
-
-  async function signOut() {
-    setBusy(true)
-    setError(null)
-    try {
-      const { error: authError } = await supabase.auth.signOut()
-      if (authError) setError(friendlyAuthError(authError))
-    } catch (reason) {
-      setError(friendlyAuthError(reason))
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <>
@@ -392,8 +378,8 @@ function Settings() {
         <View style={[styles.sep, { backgroundColor: colors.borderSubtle }]} />
         <LinkRow label="Privacidad" onPress={() => link.open('https://kardexia.app/privacidad')} />
         <Body muted>{`Versión ${Application.nativeApplicationVersion ?? '1.0.0'}`}</Body>
-        {error || link.error ? <Notice tone="error">{(error ?? link.error)!}</Notice> : null}
-        <Button label="Cerrar sesión" variant="ghost" busy={busy} onPress={() => void signOut()} />
+        {link.error ? <Notice tone="error">{link.error}</Notice> : null}
+        <SignOutButton />
       </Card>
       <DeleteAccount onDeleted={() => router.replace('/acceso')} />
       <OptionSheet
@@ -423,6 +409,7 @@ function Settings() {
 }
 
 function ProSection({ account }: { account: ProfileAccount }) {
+  const { colors } = useTheme()
   const paywall = useProPaywall()
   const admin = account.admin
   const [adminOpen, setAdminOpen] = useState(false)
@@ -435,10 +422,6 @@ function ProSection({ account }: { account: ProfileAccount }) {
       setNotice(null)
       return
     }
-    if (kind === 'paywall') {
-      paywall.open()
-      return
-    }
     const url = storeSubscriptionsUrl(Platform.OS)
     try {
       await Linking.openURL(url)
@@ -448,13 +431,26 @@ function ProSection({ account }: { account: ProfileAccount }) {
     }
   }
 
+  // Sin saber el plan no se ofrece la compra: podría ser alguien que ya paga.
+  if (!account.roleReady) return account.roleFailed ? null : <Body muted>Revisando tu acceso…</Body>
+  if (proManageKind(admin, account.pro) === 'paywall') {
+    return (
+      <Card>
+        <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary }]}>
+          Kardexia PRO
+        </Text>
+        <ProPlan />
+      </Card>
+    )
+  }
+
   return (
     <Card>
-      <Body>{account.roleReady ? proTabTitle(admin, account.pro) : 'Kardexia PRO'}</Body>
-      <Body muted>{account.roleReady ? proTabDetail(admin, account.pro) : 'Revisando tu acceso…'}</Body>
+      <Body>{proTabTitle(admin, account.pro)}</Body>
+      <Body muted>{proTabDetail(admin, account.pro)}</Body>
       {adminOpen ? <Notice tone="info">Tu acceso de administrador no tiene cobro. Lecturas, Página y carpetas quedan ilimitadas en esta cuenta.</Notice> : null}
       {notice ? <Notice tone="info">{notice}</Notice> : null}
-      <Button label={account.roleReady ? proTabButton(admin, account.pro) : 'Ver Kardexia PRO'} onPress={() => void manage()} />
+      <Button label={proTabButton(admin, account.pro)} onPress={() => void manage()} />
     </Card>
   )
 }

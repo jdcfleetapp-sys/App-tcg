@@ -1,9 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { printedNumber } from '@kardexia/shared/scanner/matchPipeline'
-import { batchNotice, batchTotal, leaveWarning, readyToAdd, todayPrice, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
+import { batchTotal, leaveWarning, readyToAdd, todayPrice, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
 import { selectedHit } from '@kardexia/shared/scanner/scanClient'
-import { plural } from '@kardexia/shared/text/plural'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, BackHandler, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
@@ -12,7 +11,7 @@ import { Button, ConfirmDialog, Notice } from '../components/ui'
 import { usePortfolioMoney } from '../prefs/preferences'
 import { reviewView, savedMessage, type SavedBatch } from '../scanner/postSave'
 import { CardPicture, Chip, ProgressPill, ReviewBadge } from '../scanner/parts'
-import { pendingPill } from '../scanner/pendingScans'
+import { pendingPill, reviewSummary } from '../scanner/pendingScans'
 import { SaveSheet } from '../scanner/SaveSheet'
 import { ScanDetail } from '../scanner/ScanDetail'
 import { discardBatch, removeItem, restoreItem, useScanSession, type Removed } from '../scanner/scanSession'
@@ -37,7 +36,7 @@ export default function ReviewScreen() {
   const total = batchTotal(scan.items)
   const totalText = total > 0 ? money(total) : ''
   const pill = pendingPill(scan.jobs, scan.items)
-  const notice = batchNotice(scan.items)
+  const summary = reviewSummary(scan.items)
   const view = reviewView({ items: scan.items, pending: scan.jobs.pending, lastSaved: scan.lastSaved })
 
   const exit = useCallback(() => {
@@ -91,13 +90,7 @@ export default function ReviewScreen() {
           {totalText}
         </Text>
       </View>
-      {copies > 0 ? (
-        <Text style={[type.caption, styles.subtitle, { color: colors.textSecondary }]}>
-          {`${plural(copies, 'carta')} ${copies === 1 ? 'lista' : 'listas'} · Toca una carta para editar`}
-        </Text>
-      ) : null}
-
-      {notice ? <Text style={[type.label, styles.notice, { color: colors.textSecondary }]}>{notice}</Text> : null}
+      {summary ? <Text style={[type.caption, styles.subtitle, { color: colors.textSecondary }]}>{summary}</Text> : null}
       {scan.lastSaved && view === 'list' ? (
         <View style={styles.notice}>
           <Notice tone="ok">{savedMessage(scan.lastSaved)}</Notice>
@@ -308,7 +301,8 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   priceLine: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   remove: { alignItems: 'center', alignSelf: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', marginLeft: space.sm, width: 36 },
-  footer: { borderTopWidth: StyleSheet.hairlineWidth, gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
+  // `SafeAreaView` ya reserva la barra del sistema; esto separa los botones de ella.
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, gap: space.sm, paddingBottom: space.lg, paddingHorizontal: space.lg, paddingTop: space.md },
   snack: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.md },
   actions: { flexDirection: 'row', gap: space.sm },
   action: { flex: 1 },

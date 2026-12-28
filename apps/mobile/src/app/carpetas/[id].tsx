@@ -27,7 +27,7 @@ import * as Clipboard from 'expo-clipboard'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { ActivityIndicator, FlatList, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '../../auth/AuthProvider'
 import { cardsSnapshot, changeQuantity, deleteFolder, moveCard, openBinder, removeCard, reloadBinder, setFolderVisibility, useBinders } from '../../collection/binderStore'
 import { persistFolderMemory, serializeQuotes, writeUserSnapshot } from '../../collection/userSnapshot'
@@ -54,6 +54,7 @@ const NO_TOTALS = new Map<string, number | null>()
 type MenuItem = { label: string; icon: ComponentProps<typeof Ionicons>['name']; danger?: boolean; onPress: () => void }
 
 export default function FolderScreen() {
+  const insets = useSafeAreaInsets()
   const params = useLocalSearchParams<{ id: string }>()
   const binderId = String(params.id ?? '')
   const { session } = useAuth()
@@ -373,7 +374,7 @@ export default function FolderScreen() {
         numColumns={2}
         keyExtractor={(line) => line.id}
         columnWrapperStyle={styles.column}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + space.xxl }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         ListHeaderComponent={header}
@@ -616,7 +617,7 @@ function ActionMenu({ menu, onClose }: { menu: { title: string; items: MenuItem[
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
+  list: { gap: space.md, paddingHorizontal: space.lg },
   header: { gap: space.sm, paddingTop: space.xs },
   bar: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingVertical: space.xs },
   back: { alignItems: 'flex-start', height: 44, justifyContent: 'center', width: 32 },

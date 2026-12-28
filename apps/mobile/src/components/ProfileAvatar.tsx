@@ -1,7 +1,9 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { Image } from 'expo-image'
 import { useRouter } from 'expo-router'
 import { useEffect } from 'react'
 import { Pressable, StyleSheet, Text } from 'react-native'
+import { avatarView } from '../account/avatarView'
 import { refreshProfileAccount, useProfileAccount } from '../account/profileAccount'
 import { useAuth } from '../auth/AuthProvider'
 import { type } from '../theme/tokens'
@@ -13,12 +15,7 @@ export function ProfileAvatar() {
   const { colors } = useTheme()
   const { session } = useAuth()
   const account = useProfileAccount()
-  const email = session?.user.email ?? ''
-  const profile = account.profile
-  const displayName = profile?.displayName?.trim() || ''
-  const named = Boolean(displayName) && displayName.toLowerCase() !== email.toLowerCase()
-  const initial = (named ? displayName : email || 'P').slice(0, 1).toUpperCase()
-  const photo = profile?.avatarUrl
+  const view = avatarView(session?.user ?? null, account)
 
   useEffect(() => {
     if (session?.user.id && !account.roleReady) void refreshProfileAccount(session.user.id)
@@ -32,11 +29,9 @@ export function ProfileAvatar() {
       onPress={() => router.push('/perfil')}
       style={[styles.hit, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSubtle }]}
     >
-      {photo ? (
-        <Image source={{ uri: photo }} style={styles.photo} cachePolicy="memory-disk" />
-      ) : (
-        <Text style={[type.label, { color: colors.textPrimary }]}>{initial}</Text>
-      )}
+      {view.kind === 'photo' ? <Image source={{ uri: view.uri }} style={styles.photo} cachePolicy="memory-disk" /> : null}
+      {view.kind === 'initial' ? <Text style={[type.label, { color: colors.textPrimary }]}>{view.text}</Text> : null}
+      {view.kind === 'icon' ? <Ionicons name="person-outline" size={18} color={colors.textSecondary} /> : null}
     </Pressable>
   )
 }

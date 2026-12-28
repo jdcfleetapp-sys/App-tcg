@@ -24,6 +24,7 @@ import { formatMarketPrice, formatMxn } from '@kardexia/shared/pricing/currency'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Image } from 'expo-image'
+import { useRouter } from 'expo-router'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../../auth/AuthProvider'
@@ -31,7 +32,7 @@ import { Sheet } from '../../components/kit'
 import { SignInPrompt } from '../../components/SignInPrompt'
 import { TabHeader } from '../../components/TabHeader'
 import { useOpenLink } from '../../components/useOpenLink'
-import { Body, Button, Card, EmptyState, LoadError, Notice, Screen } from '../../components/ui'
+import { Body, Button, Card, EmptyState, LoadError, Notice, Screen, TextLink } from '../../components/ui'
 import { listMarketListings, listSealedProducts, listStoreListings, listStores, MARKET_AVAILABILITY, trackListingEvent } from '../../market/api'
 import { useCountry } from '../../prefs/preferences'
 import { Segmented } from '../../scanner/parts'
@@ -64,15 +65,6 @@ export default function MarketScreen() {
       </Screen>
     )
   }
-  if (!session) {
-    return (
-      <Screen>
-        <MarketHeader lead="Compra y vende cartas con tiendas y coleccionistas de México." />
-        <SignInPrompt lead="Entra para ver Mercado." />
-      </Screen>
-    )
-  }
-
   return (
     <Screen scroll={false}>
       <MarketHeader lead={marketEnabled(country) ? MARKET_AVAILABILITY : undefined} />
@@ -86,9 +78,15 @@ export default function MarketScreen() {
         onChange={setSection}
       />
       {marketEnabled(country) ? null : <Notice tone="info">Mercado está disponible solo en México por ahora.</Notice>}
-      {section === 'sealed' ? <SealedSection country={country} /> : null}
-      {section === 'cards' ? <CardsSection country={country} /> : null}
-      {section === 'stores' ? <StoresSection /> : null}
+      {section === 'sealed' ? <SealedSection key={session ? 'cuenta' : 'visita'} country={country} guest={!session} /> : null}
+      {/* Las publicaciones y las tiendas solo se leen con cuenta; el catálogo de sellado es público. */}
+      {section !== 'sealed' && !session ? (
+        <ScrollView contentContainerStyle={styles.signIn}>
+          <SignInPrompt place="mercado" />
+        </ScrollView>
+      ) : null}
+      {section === 'cards' && session ? <CardsSection country={country} /> : null}
+      {section === 'stores' && session ? <StoresSection /> : null}
     </Screen>
   )
 }
@@ -149,7 +147,8 @@ function ChoiceList({ label, options, value, onChange }: { label: string; option
   )
 }
 
-function SealedSection({ country }: { country: string }) {
+function SealedSection({ country, guest }: { country: string; guest: boolean }) {
+  const router = useRouter()
   const [rows, setRows] = useState<SealedOffer[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -164,7 +163,7 @@ function SealedSection({ country }: { country: string }) {
 
   useEffect(() => {
     let live = true
-    void Promise.all([listSealedProducts(country), listMarketListings('sealed', country).catch(() => [])])
+    void Promise.all([listSealedProducts(country), guest ? [] : listMarketListings('sealed', country).catch(() => [])])
       .then(([offers, listings]) => {
         if (!live) return
         setError(null)
@@ -178,7 +177,7 @@ function SealedSection({ country }: { country: string }) {
     return () => {
       live = false
     }
-  }, [country, attempt])
+  }, [country, attempt, guest])
 
   const stores = useMemo(() => {
     const names = new Map<string, string>()
@@ -215,6 +214,7 @@ function SealedSection({ country }: { country: string }) {
   return (
     <View style={styles.section}>
       <SearchBar query={query} onQuery={setQuery} count={count} onFilters={() => setFiltersOpen(true)} />
+      {guest ? <TextLink label="Inicia sesión para ver también a los vendedores" onPress={() => router.push('/acceso')} /> : null}
       {error ? <LoadError message={error} onRetry={retry} /> : null}
       {rows == null ? <SealedSkeleton /> : null}
       {rows && visible.length === 0 && !error ? (
@@ -738,6 +738,7 @@ const styles = StyleSheet.create({
   search: { borderRadius: radius.card, borderWidth: 1, flex: 1, minHeight: 44, paddingHorizontal: space.md },
   filterBtn: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: space.md },
   list: { gap: space.md, paddingBottom: space.xxl },
+  signIn: { flexGrow: 1, paddingBottom: space.lg },
   row: { flexDirection: 'row', gap: space.md },
   thumb: { borderRadius: radius.card, height: 88, width: 72 },
   cardThumb: { borderRadius: radius.card, height: 96, width: 68 },

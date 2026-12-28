@@ -95,8 +95,8 @@ export function Notice({ children, tone }: { children: string; tone: 'error' | '
 type ButtonProps = {
   label: string
   onPress: () => void
-  /** `danger` es para borrar o descartar algo que no se recupera. */
-  variant?: 'primary' | 'ghost' | 'danger'
+  /** `danger` es para borrar o descartar algo que no se recupera; `exit`, rojo suave, para cerrar sesión. */
+  variant?: 'primary' | 'ghost' | 'danger' | 'exit'
   busy?: boolean
   disabled?: boolean
   singleLine?: boolean
@@ -113,7 +113,9 @@ export function Button({ label, onPress, variant = 'primary', busy = false, disa
       ? { bg: colors.accentBg, border: colors.accentBg, text: colors.accentFg }
       : variant === 'danger'
         ? { bg: DANGER_BG, border: DANGER_BG, text: '#FFFFFF' }
-        : { bg: 'transparent', border: colors.borderSubtle, text: colors.textPrimary }
+        : variant === 'exit'
+          ? { bg: 'transparent', border: `${colors.statusDown}66`, text: colors.statusDown }
+          : { bg: 'transparent', border: colors.borderSubtle, text: colors.textPrimary }
   return (
     <Pressable
       accessibilityRole="button"

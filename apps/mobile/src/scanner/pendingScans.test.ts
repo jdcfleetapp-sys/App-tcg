@@ -4,7 +4,7 @@ import { formatMxn } from '../../../../packages/shared/src/pricing/currency.ts'
 import type { ScanItem } from '../../../../packages/shared/src/scanner/scanBatch.ts'
 import { createScanJobs, NO_JOBS, type ScanJobsView } from '../../../../packages/shared/src/scanner/scanJobs.ts'
 import { createShutter } from '../../../../packages/shared/src/scanner/shutter.ts'
-import { pendingPill } from './pendingScans.ts'
+import { pendingPill, reviewSummary } from './pendingScans.ts'
 
 function item(id: string, patch: Partial<ScanItem> = {}): ScanItem {
   return {
@@ -90,17 +90,17 @@ describe('pendingScans', () => {
     assert.equal(pill.batch, `3 cartas · ${formatMxn(600)}`)
   })
 
-  it('con cartas en el lote, lo que se analiza va corto para que quepa la píldora', async () => {
+  it('con cartas en el lote, la píldora sigue diciendo qué se analiza', async () => {
     const jobs = createScanJobs(() => undefined)
     const first = deferred()
     const second = deferred()
     const a = jobs.track('c1', 'card', () => first.promise)
     const b = jobs.track('c2', 'card', () => second.promise)
     const pill = pendingPill(jobs.view(), [item('1'), item('2', { priceMxn: 131 })])
-    assert.equal([pill.progress, pill.batch].join(' · '), `Analizando 2 · 2 cartas · ${formatMxn(231)}`)
+    assert.equal([pill.progress, pill.batch].join(' · '), `Analizando 2 cartas… · 2 cartas · ${formatMxn(231)}`)
     first.resolve()
     await a
-    assert.equal(pendingPill(jobs.view(), [item('1')]).progress, 'Analizando…')
+    assert.equal(pendingPill(jobs.view(), [item('1')]).progress, 'Analizando carta…')
     second.resolve()
     await b
   })
@@ -108,6 +108,15 @@ describe('pendingScans', () => {
   it('una carta sin coincidencia cuenta pero no suma valor', () => {
     const pill = pendingPill(NO_JOBS, [item('1', { selectedId: null, priceMxn: null })])
     assert.equal(pill.batch, '1 carta')
+  })
+
+  it('Revisar lote resume el lote en una sola línea', () => {
+    const page = (group: string, count: number, doubtful: number) =>
+      Array.from({ length: count }, (_, index) => item(`${group}${index}`, { scanGroupId: group, fromPage: true, confidence: index < doubtful ? 'review' : 'high' }))
+    assert.equal(reviewSummary([...page('a', 9, 5), ...page('b', 7, 3)]), '16 cartas (2 páginas) · 8 por revisar · Toca una carta para editar')
+    assert.equal(reviewSummary(page('a', 1, 0)), '1 carta · Toca una carta para editar')
+    assert.equal(reviewSummary([item('1', { quantity: 2 }), item('2')]), '3 cartas · Toca una carta para editar')
+    assert.equal(reviewSummary([item('1', { status: 'reading', selectedId: null })]), '')
   })
 
   it('el disparador ignora un doble toque', async () => {
