@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useSyncExternalStore } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getMyPlan, NO_PLAN, type Plan } from '../../services/subscription'
@@ -41,7 +42,7 @@ export async function refreshSubscription(): Promise<boolean> {
     commit({ ...snapshot, plan, ready: true, pro: plan.isPro, error: null })
   } catch (reason: unknown) {
     if (snapshot.userId !== userId) return false
-    commit({ ...snapshot, error: reason instanceof Error ? reason.message : 'No pude cargar tu suscripción.' })
+    commit({ ...snapshot, error: friendlyError(reason, 'No pude cargar tu suscripción.') })
   }
   return snapshot.pro
 }

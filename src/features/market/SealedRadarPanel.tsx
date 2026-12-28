@@ -1,3 +1,5 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { LoadError } from '../../components/LoadError'
 import type { Session } from '@supabase/supabase-js'
 import { plural } from '../../lib/plural'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -144,13 +146,15 @@ export function SealedRadarPanel({
       void Promise.all([listSealedProducts(country), sellers])
         .then(([offers, listings]) => {
           const next: SealedOffer[] = [...listings.map(fromListing), ...offers]
-          if (live) setRows(next)
+          if (!live) return
+          setError(null)
+          setRows(next)
         })
         .catch((reason: unknown) => {
           if (!live) return
           if (silent) return
           setRows([])
-          setError(reason instanceof Error ? reason.message : 'No pude cargar el producto cerrado.')
+          setError(friendlyError(reason, 'No pude cargar el producto cerrado.'))
         })
     }
     load(false)
@@ -171,7 +175,7 @@ export function SealedRadarPanel({
       setScanNote(`Revisé ${plural(result.checked, 'producto')} y actualicé ${plural(result.updated, 'precio')}.`)
       setReload((current) => current + 1)
     } catch (reason: unknown) {
-      setScanNote(reason instanceof Error ? reason.message : 'No pude escanear ahora.')
+      setScanNote(friendlyError(reason, 'No pude escanear ahora.'))
     } finally {
       setScanning(false)
     }
@@ -241,7 +245,15 @@ export function SealedRadarPanel({
         </p>
       ) : null}
 
-      {error ? <p className="mt-3 font-mono text-xs text-alert">{error}</p> : null}
+      {error ? (
+        <LoadError
+          message={error}
+          onRetry={() => {
+            setRows(null)
+            setReload((value) => value + 1)
+          }}
+        />
+      ) : null}
       {rows == null ? <p className="py-4 font-mono text-xs text-muted">Cargando producto cerrado…</p> : null}
       {rows && visible.length === 0 && !error ? (
         <p className="py-4 text-sm text-muted">No hay productos con esos filtros.</p>
@@ -318,7 +330,7 @@ function WatchProductModal({ onClose, onSaved }: { onClose: () => void; onSaved:
       })
       onSaved()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar el producto.')
+      setError(friendlyError(reason, 'No pude guardar el producto.'))
     } finally {
       setBusy(false)
     }
@@ -489,7 +501,7 @@ function WatchQueriesModal({ onClose }: { onClose: () => void }) {
       .catch((reason: unknown) => {
         if (!live) return
         setRows([])
-        setError(reason instanceof Error ? reason.message : 'No pude cargar las búsquedas.')
+        setError(friendlyError(reason, 'No pude cargar las búsquedas.'))
       })
     return () => {
       live = false
@@ -513,7 +525,7 @@ function WatchQueriesModal({ onClose }: { onClose: () => void }) {
       setQuery('')
       await refresh()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar la búsqueda.')
+      setError(friendlyError(reason, 'No pude guardar la búsqueda.'))
     } finally {
       setBusy(false)
     }
@@ -554,7 +566,7 @@ function WatchQueriesModal({ onClose }: { onClose: () => void }) {
                       void setSealedWatchQueryActive(row.id, !row.isActive)
                         .then(() => refresh())
                         .catch((reason: unknown) => {
-                          setError(reason instanceof Error ? reason.message : 'No pude pausar la búsqueda.')
+                          setError(friendlyError(reason, 'No pude pausar la búsqueda.'))
                         })
                     }}
                   >
@@ -567,7 +579,7 @@ function WatchQueriesModal({ onClose }: { onClose: () => void }) {
                       void deleteSealedWatchQuery(row.id)
                         .then(() => refresh())
                         .catch((reason: unknown) => {
-                          setError(reason instanceof Error ? reason.message : 'No pude eliminar la búsqueda.')
+                          setError(friendlyError(reason, 'No pude eliminar la búsqueda.'))
                         })
                     }}
                   >

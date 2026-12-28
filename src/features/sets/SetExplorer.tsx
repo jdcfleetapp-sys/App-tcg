@@ -1,3 +1,5 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { LoadError } from '../../components/LoadError'
 import { useEffect, useMemo, useState } from 'react'
 import { plural } from '../../lib/plural'
 import { useActiveBinder } from '../../context/activeBinder'
@@ -28,6 +30,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
   const [series, setSeries] = useState<SetSerie[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState('')
   const [era, setEra] = useState('todas')
   const [catalog, setCatalog] = useState<ExpansionCatalog>(() => expansionCatalog())
@@ -66,7 +69,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
       .catch((reason: unknown) => {
         if (!active) return
         setStatus('error')
-        setError(reason instanceof Error ? reason.message : 'No pude abrir las expansiones.')
+        setError(friendlyError(reason, 'No pude abrir las expansiones.'))
       })
     const stop =
       catalog === 'western'
@@ -80,7 +83,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
       active = false
       stop()
     }
-  }, [catalog])
+  }, [catalog, attempt])
 
   const selected = useMemo(() => series.flatMap((serie) => serie.sets).find((set) => set.id === setId) ?? null, [series, setId])
   const allowed = ERA_FILTERS.find((item) => item.id === era)?.series ?? []
@@ -177,7 +180,7 @@ export function SetExplorer({ onOpenCard }: { onOpenCard: (preview: CardPreview)
       ) : null}
 
       {status === 'loading' ? <SetSkeleton /> : null}
-      {status === 'error' ? <p className="py-4 font-mono text-xs text-alert">{error}</p> : null}
+      {status === 'error' ? <LoadError message={error ?? 'No pude abrir las expansiones.'} onRetry={() => setAttempt((value) => value + 1)} /> : null}
       {status === 'ready' && visible.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted">Ninguna expansión coincide con esa búsqueda.</p>
       ) : null}

@@ -13,6 +13,8 @@ describe('alta de publicación en Mi tienda', () => {
   it('lee precios con coma de miles o centavos', () => {
     assert.equal(parseListingPrice('1,016'), 1016)
     assert.equal(parseListingPrice('8.41'), 8.41)
+    assert.equal(parseListingPrice('8,41'), 8.41)
+    assert.equal(parseListingPrice('1,016.50'), 1016.5)
     assert.equal(parseListingPrice('abc'), null)
   })
 

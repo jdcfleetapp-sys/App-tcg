@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useCallback, useEffect, useState } from 'react'
 import { listWatchedCardIds, onWatchlistChange } from '../../services/watchlist'
 
@@ -18,7 +19,7 @@ export function useWatchlist() {
         if (live) setCardIds(next)
       })
       .catch((reason: unknown) => {
-        if (live) setError(reason instanceof Error ? reason.message : 'No pude cargar tu Watchlist.')
+        if (live) setError(friendlyError(reason, 'No pude cargar tu Watchlist.'))
       })
     return () => {
       live = false

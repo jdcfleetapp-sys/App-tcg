@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import type { CardImageSource } from '@kardexia/shared/catalog/cardImages'
 import { variantLabel } from '@kardexia/shared/pricing/cardVariants'
 import { besidesLabel, copiesBesides, stackForCard } from '@kardexia/shared/collection/binderCopies'
@@ -113,7 +114,7 @@ function QuickCopy({ cardId, name, language, variant, stack }: { cardId: string;
     try {
       await task()
     } catch (reason) {
-      setError(reason instanceof Error && reason.message ? reason.message : 'No pude actualizar la carpeta.')
+      setError(friendlyError(reason, 'No pude actualizar la carpeta.'))
     } finally {
       setPending(false)
     }

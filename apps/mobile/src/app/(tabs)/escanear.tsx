@@ -5,13 +5,14 @@ import { CameraView, useCameraPermissions } from 'expo-camera'
 import * as ImagePicker from 'expo-image-picker'
 import { useIsFocused, useRouter } from 'expo-router'
 import { useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePlan } from '../../account/usePlan'
 import { useProPaywall } from '../../account/proPaywall'
 import { useAuth } from '../../auth/AuthProvider'
 import { SignInPrompt } from '../../components/SignInPrompt'
-import { Body, Button, Card, Notice, Screen, Title } from '../../components/ui'
+import { Body, Button, Card, ConfirmDialog, Notice, Screen, Title } from '../../components/ui'
+import { usePortfolioMoney } from '../../prefs/preferences'
 import { supabaseConfigError } from '../../lib/supabase'
 import { prepareCard, preparePage } from '../../scanner/imagePrep'
 import { IconButton, ProgressPill, Segmented } from '../../scanner/parts'
@@ -58,22 +59,27 @@ function Scanner() {
   const [cameraReady, setCameraReady] = useState(false)
   const [torch, setTorch] = useState(false)
   const [picking, setPicking] = useState(false)
+  const [quotaOpen, setQuotaOpen] = useState(false)
+  const money = usePortfolioMoney()
 
   const mode = usedMode(plan)
   const page = mode === 'page'
   const pagesFull = page && scan.jobs.pages >= MAX_PENDING_PAGES
   const quotaOut = quotaBlocked()
   const shutterLocked = !cameraReady || scan.shutterBusy || pagesFull || quotaOut
-  const pill = pendingPill(scan.jobs, scan.items)
+  const pill = pendingPill(scan.jobs, scan.items, money)
   const hasBatch = scan.items.length > 0 || scan.jobs.pending > 0
   const locked = plan.ready && !plan.pro
   const dailyLimit = plan.pro ? PRO_DAILY_SCANS : FREE_DAILY_SCANS
 
   function warnQuota() {
-    Alert.alert('Sin lecturas hoy', 'Se renuevan a las 00:00 (CDMX). Con PRO tienes más lecturas al día.', [
-      { text: 'Cerrar', style: 'cancel' },
-      { text: 'Ver plan PRO', onPress: () => paywall.open() },
-    ])
+    setQuotaOpen(true)
+  }
+
+  function closeQuota(openPaywall: boolean) {
+    setQuotaOpen(false)
+    // En iOS otro modal no abre mientras este se cierra.
+    if (openPaywall) setTimeout(paywall.open, Platform.OS === 'ios' ? 350 : 0)
   }
 
   function read(uri: string) {
@@ -173,8 +179,8 @@ function Scanner() {
           <PermissionPanel
             loading={permission == null}
             canAsk={permission?.canAskAgain !== false}
-            onAsk={() => void requestPermission()}
-            onSettings={() => void Linking.openSettings()}
+            onAsk={() => void requestPermission().catch(() => undefined)}
+            onSettings={() => void Linking.openSettings().catch(() => setNotice('No pude abrir Ajustes. Ábrelos desde el teléfono y activa la cámara para Kardexia.'))}
           />
         )}
         {permission?.granted ? (
@@ -225,6 +231,16 @@ function Scanner() {
           </Pressable>
         </View>
       </View>
+      {quotaOpen ? (
+        <ConfirmDialog
+          title="Sin lecturas hoy"
+          message={plan.pro ? 'Se renuevan a las 00:00 (CDMX).' : `Se renuevan a las 00:00 (CDMX). Con PRO tienes ${PRO_DAILY_SCANS} lecturas al día.`}
+          confirmLabel={plan.pro ? 'Entendido' : 'Ver plan PRO'}
+          cancelLabel="Cerrar"
+          onConfirm={() => closeQuota(!plan.pro)}
+          onCancel={() => closeQuota(false)}
+        />
+      ) : null}
     </SafeAreaView>
   )
 }

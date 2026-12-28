@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useMemo, useState } from 'react'
 import { plural } from '../../lib/plural'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
@@ -69,7 +70,7 @@ export function CreateBinderModal({
       })
       .catch((reason: unknown) => {
         if (!active) return
-        setError(reason instanceof Error ? reason.message : 'No pude cargar las expansiones.')
+        setError(friendlyError(reason, 'No pude cargar las expansiones.'))
       })
       .finally(() => {
         if (active) setLoadingSets(false)
@@ -147,7 +148,7 @@ export function CreateBinderModal({
           // La carpeta vacía queda visible si no se pudo borrar.
         }
       }
-      setError(reason instanceof Error ? reason.message : 'No pude crear la carpeta.')
+      setError(friendlyError(reason, 'No pude crear la carpeta.'))
     } finally {
       setBusy(false)
       setProgress(null)

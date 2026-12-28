@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useState, type ChangeEvent } from 'react'
 import { SECONDARY_BUTTON } from '../../lib/formStyles'
 import { removeStoreImage, uploadStoreImage, type StoreImageKind } from '../../services/storeBranding'
@@ -28,7 +29,7 @@ export function StoreBranding({
       setNotice({ ok: true, text: done })
       onChanged()
     } catch (reason: unknown) {
-      setNotice({ ok: false, text: reason instanceof Error ? reason.message : 'No pude guardar la imagen.' })
+      setNotice({ ok: false, text: friendlyError(reason, 'No pude guardar la imagen.') })
     } finally {
       setBusy(null)
     }

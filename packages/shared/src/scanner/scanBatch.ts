@@ -1,6 +1,7 @@
 import { platform } from '../platform/platform.ts'
 import type { ScanItem } from '../types/scanBatch.ts'
 import { calculateCardPrices, type CardLanguage, type PriceQuote } from '../pricing/priceEngine.ts'
+import { roundCents } from '../pricing/currency.ts'
 import type { FxRates } from '../pricing/fx.ts'
 import { parsePaid } from '../collection/paidPrice.ts'
 import { isJapaneseCardId } from '../catalog/cardLanguage.ts'
@@ -140,7 +141,10 @@ export function itemQuote(item: ScanItem, fx: Pick<FxRates, 'usdToMxn' | 'eurToM
 
 /** Lo que muestra el campo «Cuánto pagaste» de esa carta. */
 export function paidText(item: ScanItem, fx: Pick<FxRates, 'usdToMxn' | 'eurToMxn'>): string {
-  if (item.paidToday) return String(todayPrice(item, fx) ?? '')
+  if (item.paidToday) {
+    const today = todayPrice(item, fx)
+    return today == null ? '' : String(roundCents(today))
+  }
   return item.paid ?? ''
 }
 

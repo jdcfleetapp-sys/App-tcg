@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import type { MarketListing } from '@kardexia/shared'
 import { loadProAccess } from '@kardexia/shared/account/proAccess'
 import { sellerStoreTotals, type SellerStoreTotals } from '@kardexia/shared/market/sellerStats'
@@ -8,6 +9,8 @@ import { readUserSnapshot, writeUserSnapshot, type StoreSnapshot } from '../coll
 export type ProfileAccount = {
   userId: string | null
   roleReady: boolean
+  /** No se pudo leer el acceso y tampoco hay uno guardado. */
+  roleFailed: boolean
   admin: boolean
   pro: boolean
   profile: MyProfile | null
@@ -23,6 +26,7 @@ const EMPTY_TOTALS: SellerStoreTotals = { views: 0, whatsappClicks: 0, linkClick
 const EMPTY: ProfileAccount = {
   userId: null,
   roleReady: false,
+  roleFailed: false,
   admin: false,
   pro: false,
   profile: null,
@@ -75,6 +79,7 @@ export function hydrateProfileAccount(userId: string, snapshot: { admin: boolean
   commit({
     userId,
     roleReady: snapshot != null,
+    roleFailed: false,
     admin: snapshot?.admin ?? false,
     pro: snapshot?.pro ?? false,
     profile: snapshot?.profile ?? null,
@@ -106,11 +111,20 @@ export async function refreshProfileAccount(userId: string): Promise<void> {
 
   const [profile, admin, pro] = await Promise.all([
     getMyProfile(userId).catch(() => state.profile),
-    isAdminAccount().catch(() => state.admin),
-    loadProAccess().catch(() => state.pro),
+    isAdminAccount().catch(() => null),
+    loadProAccess().catch(() => null),
   ])
   if (mine !== token) return
-  commit({ userId, roleReady: true, admin, pro, profile: profile ?? null })
+  // Sin red no se sabe el plan: se conserva el último conocido y nunca se muestra «Gratis» por un fallo.
+  const known = admin != null && pro != null
+  commit({
+    userId,
+    roleReady: state.roleReady || known,
+    roleFailed: !state.roleReady && !known,
+    admin: admin ?? state.admin,
+    pro: pro ?? state.pro,
+    profile: profile ?? null,
+  })
   await persist(userId)
 }
 
@@ -136,7 +150,7 @@ export async function refreshStoreAccount(userId: string): Promise<void> {
     if (mine !== storeToken) return
     commit({
       storeReady: state.storeReady,
-      storeError: reason instanceof Error ? reason.message : 'No pude cargar tu tienda.',
+      storeError: friendlyError(reason, 'No pude cargar tu tienda.'),
     })
   }
 }

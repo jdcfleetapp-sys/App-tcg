@@ -1,10 +1,11 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { deleteMyAccount } from '../account/deleteAccount'
 import { deleteConfirmReady, DELETE_WORD } from '../account/deleteAccountLogic'
 import { radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
-import { Body, Button, Card, Notice } from './ui'
+import { Body, Button, Card, KeyboardSpace, Notice } from './ui'
 
 const LOST = 'Se eliminarán de forma permanente tus carpetas, cartas, watchlist, publicaciones y cuenta. Esta acción no se puede deshacer.'
 const STORE = 'Si tienes Kardexia PRO, cancela la suscripción en Google Play o App Store para evitar cobros futuros.'
@@ -43,7 +44,7 @@ function DeleteAccountDialog({ onClose, onDeleted }: { onClose: () => void; onDe
       await deleteMyAccount()
       onDeleted()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No pude eliminar la cuenta.')
+      setError(friendlyError(reason, 'No pude eliminar la cuenta.'))
       setBusy(false)
     }
   }
@@ -53,51 +54,46 @@ function DeleteAccountDialog({ onClose, onDeleted }: { onClose: () => void; onDe
       visible
       transparent
       animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={() => {
         if (!busy) onClose()
       }}
     >
-      <View style={styles.backdrop}>
-        <Pressable accessibilityLabel="Cerrar" disabled={busy} onPress={onClose} style={StyleSheet.absoluteFill} />
-        <View style={[styles.dialog, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
-          <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary }]}>
-            ¿Eliminar tu cuenta?
-          </Text>
-          <Body muted>{LOST}</Body>
-          <Notice tone="info">{STORE}</Notice>
-          <Text style={[type.label, { color: colors.textSecondary }]}>{`Escribe ${DELETE_WORD} para confirmar`}</Text>
-          <TextInput
-            accessibilityLabel={`Escribe ${DELETE_WORD} para confirmar`}
-            value={word}
-            onChangeText={setWord}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            editable={!busy}
-            placeholder={DELETE_WORD}
-            placeholderTextColor={colors.textSecondary}
-            style={[styles.input, type.body, { color: colors.textPrimary, backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}
-          />
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          <Button label="Cancelar" variant="ghost" disabled={busy} onPress={onClose} />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !ready || busy, busy }}
-            disabled={!ready || busy}
-            onPress={() => void confirm()}
-            style={[styles.destroy, { backgroundColor: colors.statusDown, opacity: !ready || busy ? 0.45 : 1 }]}
-          >
-            <Text style={[type.label, { color: '#FFFFFF' }]}>{busy ? 'Eliminando…' : 'Eliminar permanentemente'}</Text>
-          </Pressable>
+      <KeyboardSpace>
+        <View style={styles.backdrop}>
+          <Pressable accessibilityLabel="Cerrar" disabled={busy} onPress={onClose} style={StyleSheet.absoluteFill} />
+          <View style={[styles.dialog, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary }]}>
+              ¿Eliminar tu cuenta?
+            </Text>
+            <Body muted>{LOST}</Body>
+            <Notice tone="info">{STORE}</Notice>
+            <Text style={[type.label, { color: colors.textSecondary }]}>{`Escribe ${DELETE_WORD} para confirmar`}</Text>
+            <TextInput
+              accessibilityLabel={`Escribe ${DELETE_WORD} para confirmar`}
+              value={word}
+              onChangeText={setWord}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              editable={!busy}
+              placeholder={DELETE_WORD}
+              placeholderTextColor={colors.textSecondary}
+              style={[styles.input, type.body, { color: colors.textPrimary, backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle }]}
+            />
+            {error ? <Notice tone="error">{error}</Notice> : null}
+            <Button label={busy ? 'Eliminando…' : 'Eliminar permanentemente'} variant="danger" busy={busy} disabled={!ready} onPress={() => void confirm()} />
+            <Button label="Cancelar" variant="ghost" disabled={busy} onPress={onClose} />
+          </View>
         </View>
-      </View>
+      </KeyboardSpace>
     </Modal>
   )
 }
 
 const styles = StyleSheet.create({
   danger: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center', minHeight: 48, paddingHorizontal: space.xl },
-  backdrop: { backgroundColor: 'rgba(0,0,0,0.6)', flex: 1, justifyContent: 'flex-end', padding: space.lg },
+  backdrop: { backgroundColor: 'rgba(0,0,0,0.6)', flex: 1, justifyContent: 'center', padding: space.lg },
   dialog: { borderRadius: radius.container, borderWidth: 1, gap: space.md, padding: space.lg },
   input: { borderRadius: radius.card, borderWidth: 1, minHeight: 48, paddingHorizontal: space.md },
-  destroy: { alignItems: 'center', borderRadius: radius.pill, justifyContent: 'center', minHeight: 48, paddingHorizontal: space.xl },
 })

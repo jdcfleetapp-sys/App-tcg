@@ -1,8 +1,10 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { CONDITIONS } from '@kardexia/shared/catalog/conditions'
 import { findPrintedCards } from '@kardexia/shared/catalog/catalogSearch'
 import { getBilingualSets, type CardHit } from '@kardexia/shared/catalog/tcgdex'
 import type { ListingPhotoAsset } from '@kardexia/shared'
 import type { CardCondition, CardLanguage } from '@kardexia/shared/pricing/priceEngine'
+import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Crypto from 'expo-crypto'
 import * as ImagePicker from 'expo-image-picker'
 import { Image } from 'expo-image'
@@ -22,7 +24,7 @@ const PHOTOS_MAX = 4
 
 type PhotoDraft = { key: string; uri: string }
 
-export function NewListingForm({ userId, onCreated, onFieldFocus }: { userId: string; onCreated: () => Promise<void>; onFieldFocus?: () => void }) {
+export function NewListingForm({ userId, onCreated }: { userId: string; onCreated: () => Promise<void> }) {
   const [category, setCategory] = useState<'card' | 'sealed'>('card')
   const [title, setTitle] = useState('')
   const [price, setPrice] = useState('')
@@ -178,7 +180,7 @@ export function NewListingForm({ userId, onCreated, onFieldFocus }: { userId: st
       setOk('Publicación creada.')
       await onCreated()
     } catch (reason) {
-      setIssue(reason instanceof Error ? reason.message : 'No pude crear la publicación.')
+      setIssue(friendlyError(reason, 'No pude crear la publicación.'))
     } finally {
       setSaving(false)
     }
@@ -261,29 +263,30 @@ export function NewListingForm({ userId, onCreated, onFieldFocus }: { userId: st
           setWhatsapp(value)
           setWhatsappFromStore(false)
         }}
-        onFocus={onFieldFocus}
         keyboardType="phone-pad"
         placeholder="WhatsApp de la tienda"
       />
       {whatsappFromStore && whatsapp.trim() === savedWhatsapp.trim() ? <Body muted>Precargado de tu tienda</Body> : null}
-      <Field label="Enlace de contacto" value={purchaseUrl} onChangeText={setPurchaseUrl} onFocus={onFieldFocus} placeholder="tutienda.com/producto" autoCapitalize="none" />
+      <Field label="Enlace de contacto" value={purchaseUrl} onChangeText={setPurchaseUrl} placeholder="tutienda.com/producto" autoCapitalize="none" />
       <Body muted>{`Fotos (${photos.length}/${PHOTOS_MAX})`}</Body>
       <View style={styles.photos}>
         {photos.map((photo) => (
-          <Pressable key={photo.key} onPress={() => setPhotos((current) => current.filter((item) => item.key !== photo.key))}>
+          <Pressable key={photo.key} accessibilityRole="button" accessibilityLabel="Quitar foto" disabled={saving} onPress={() => setPhotos((current) => current.filter((item) => item.key !== photo.key))}>
             <Image source={{ uri: photo.uri }} style={styles.photo} contentFit="cover" />
+            <View style={styles.photoRemove}>
+              <Ionicons name="close" size={14} color="#FFFFFF" />
+            </View>
           </Pressable>
         ))}
       </View>
       <View style={styles.photoActions}>
-        <Button label="Cámara" variant="ghost" onPress={() => void pickPhoto('camera')} />
-        <Button label="Galería" variant="ghost" onPress={() => void pickPhoto('gallery')} />
+        <Button label="Cámara" variant="ghost" disabled={saving || photos.length >= PHOTOS_MAX} onPress={() => void pickPhoto('camera')} />
+        <Button label="Galería" variant="ghost" disabled={saving || photos.length >= PHOTOS_MAX} onPress={() => void pickPhoto('gallery')} />
       </View>
       {issue ? <Notice tone="error">{issue}</Notice> : null}
       {ok ? <Notice tone="ok">{ok}</Notice> : null}
-      <View style={{ opacity: draftIssue ? 0.45 : 1 }}>
-        <Button label="Crear publicación" busy={saving} onPress={() => void saveNew()} />
-      </View>
+      {draftIssue && !issue && (!ok || title) ? <Body muted>{draftIssue}</Body> : null}
+      <Button label="Crear publicación" busy={saving} disabled={Boolean(draftIssue)} onPress={() => void saveNew()} />
     </Card>
   )
 }
@@ -293,7 +296,7 @@ function ChoiceRow({ options, value, onChange }: { options: (readonly [string, s
   return (
     <View style={styles.tabs}>
       {options.map(([id, label]) => (
-        <Pressable key={id} onPress={() => onChange(id)} style={[styles.tab, { backgroundColor: id === value ? colors.accentBg : colors.bgSubtle }]}>
+        <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: id === value }} hitSlop={4} onPress={() => onChange(id)} style={[styles.tab, { backgroundColor: id === value ? colors.accentBg : colors.bgSubtle }]}>
           <Text style={[type.caption, { color: id === value ? colors.accentFg : colors.textPrimary }]}>{label}</Text>
         </Pressable>
       ))}
@@ -303,9 +306,10 @@ function ChoiceRow({ options, value, onChange }: { options: (readonly [string, s
 
 const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  tab: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm },
-  hit: { gap: 2, paddingVertical: 6 },
+  tab: { borderRadius: radius.pill, justifyContent: 'center', minHeight: 36, paddingHorizontal: space.md },
+  hit: { gap: 2, justifyContent: 'center', minHeight: 44, paddingVertical: 6 },
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   photo: { borderRadius: radius.card, height: 72, width: 56 },
+  photoRemove: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: radius.pill, height: 22, justifyContent: 'center', position: 'absolute', right: 3, top: 3, width: 22 },
   photoActions: { flexDirection: 'row', gap: space.sm },
 })

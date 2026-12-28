@@ -1,3 +1,5 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { LoadError } from '../../components/LoadError'
 import { FileText } from 'lucide-react'
 import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -67,6 +69,7 @@ export function SetDetailView({
   const [cards, setCards] = useState<SetCard[]>([])
   const [releaseDate, setReleaseDate] = useState<string | null>(set.releaseDate)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [own, setOwn] = useState<OwnFilter>('todas')
   const [sort, setSort] = useState<SortKey>('numero')
@@ -105,12 +108,12 @@ export function SetDetailView({
       .catch((reason: unknown) => {
         if (!active) return
         setStatus('error')
-        setError(reason instanceof Error ? reason.message : 'No pude abrir las cartas de la expansión.')
+        setError(friendlyError(reason, 'No pude abrir las cartas de la expansión.'))
       })
     return () => {
       active = false
     }
-  }, [catalog, market, set.id, set.nameEn, set.searchTerms])
+  }, [catalog, market, set.id, set.nameEn, set.searchTerms, attempt])
 
   // Las fotos que llegan después cambian `cards`, no qué cartas son: no repiten la lectura.
   const latestCards = useRef(cards)
@@ -310,7 +313,7 @@ export function SetDetailView({
         </div>
       </div>
       {status === 'loading' ? <CardGridSkeleton /> : null}
-      {status === 'error' ? <p className="py-4 font-mono text-xs text-alert">{error}</p> : null}
+      {status === 'error' ? <LoadError message={error ?? 'No pude abrir las cartas de la expansión.'} onRetry={() => setAttempt((value) => value + 1)} /> : null}
       {status === 'ready' && shown.length === 0 ? <p className="py-4 text-sm text-muted">No hay cartas en este filtro.</p> : null}
       {status === 'ready' && masterSet && cards.length > 0 && !hasVariantData ? (
         <p className="mt-3 text-xs text-muted">La fuente de precios no detalla variantes para esta expansión.</p>
@@ -447,7 +450,7 @@ function CopyStepper({
       }
       await changeCardQuantity(rowId, next)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude actualizar la carpeta.')
+      setError(friendlyError(reason, 'No pude actualizar la carpeta.'))
     } finally {
       setPending(false)
     }
@@ -461,7 +464,7 @@ function CopyStepper({
           disabled={pending}
           aria-label="Sumar una copia"
           onClick={() => void change(1)}
-          className="grid h-7 w-7 place-items-center rounded-full border border-line bg-raised font-display text-lg leading-none text-paper"
+          className="tap relative grid h-7 w-7 place-items-center rounded-full border border-line bg-raised font-display text-lg leading-none text-paper"
         >
           +
         </button>

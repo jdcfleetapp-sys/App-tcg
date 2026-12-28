@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { buildSetEntries, type SetEntry } from '@kardexia/shared/catalog/setEntries'
 import { setOwnership, setProgress } from '@kardexia/shared/catalog/setOwnership'
@@ -16,7 +17,7 @@ import { ActiveFolderBar } from '../../components/ActiveFolderBar'
 import { CardTile, type TileCard } from '../../components/CardTile'
 import { useGridCell } from '../../components/kit'
 import { SetLogo } from '../../components/SetTile'
-import { Notice } from '../../components/ui'
+import { LoadError } from '../../components/ui'
 import { useFxRates, usePortfolioMoney, usePreferences } from '../../prefs/preferences'
 import { Chip } from '../../scanner/parts'
 import { numeric, radius, space, type } from '../../theme/tokens'
@@ -45,6 +46,7 @@ export default function SetScreen() {
   const [facts, setFacts] = useState<{ key: string; byId: Map<string, SheetFacts> }>(() => ({ key: '', byId: new Map() }))
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [own, setOwn] = useState<OwnFilter>('todas')
   const [query, setQuery] = useState('')
   const cell = useGridCell()
@@ -65,12 +67,12 @@ export default function SetScreen() {
       .catch((reason: unknown) => {
         if (!active) return
         setStatus('error')
-        setError(reason instanceof Error ? reason.message : 'No pude abrir las cartas de la expansión.')
+        setError(friendlyError(reason, 'No pude abrir las cartas de la expansión.'))
       })
     return () => {
       active = false
     }
-  }, [setId])
+  }, [setId, attempt])
 
   const latestCards = useRef(cards)
   useEffect(() => {
@@ -151,7 +153,7 @@ export default function SetScreen() {
             <Text style={[type.label, numeric, { color: colors.textPrimary }]}>{target ? `${owned.unique}/${target} cartas` : `${owned.unique} cartas`}</Text>
             {owned.unique > 0 ? (
               <Text style={[type.label, numeric, { color: colors.textPrimary }]} numberOfLines={1}>
-                {quotes.loading ? '…' : money(owned.valueMxn)}
+                {quotes.loading || quotes.refreshing ? '…' : money(owned.valueMxn)}
               </Text>
             ) : null}
           </View>
@@ -176,7 +178,16 @@ export default function SetScreen() {
         ))}
       </View>
       <ActiveFolderBar />
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {error ? (
+        <LoadError
+          message={error}
+          onRetry={() => {
+            setError(null)
+            setStatus('loading')
+            setAttempt((value) => value + 1)
+          }}
+        />
+      ) : null}
     </View>
   )
 

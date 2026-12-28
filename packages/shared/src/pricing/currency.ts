@@ -67,16 +67,36 @@ export function currencyToMxn(
   currency: DisplayCurrency,
   rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
 ): number {
-  if (currency === 'MXN') return Math.round(amount * 100) / 100
+  if (currency === 'MXN') return roundCents(amount)
   const usd = currency === 'USD' ? amount : amount / rateOf(rates, currency)
-  return Math.round(usd * rateOf(rates, 'MXN') * 100) / 100
+  return roundCents(usd * rateOf(rates, 'MXN'))
 }
 
-function fractionDigits(currency: DisplayCurrency, amount: number): number {
-  if (currency === 'USD' || currency === 'PEN') return 2
-  if (currency === 'MXN') return Number.isInteger(amount) ? 0 : 2
-  // Sin centavos, un cambio real de medio peso se leería como 0.
-  return amount !== 0 && Math.abs(amount) < 0.5 ? 2 : 0
+/** Centavos exactos. Para lo que se guarda o se escribe en un campo; un total se suma sin pasar por aquí. */
+export function roundCents(value: number): number {
+  // toFixed evita que 1.005 binario (1.00499…) caiga al centavo de abajo.
+  return Math.round(Number((value * 100).toFixed(6))) / 100
+}
+
+/** El monto tal como se ve: centavos bajo 20, entero desde 20. Para sugerir un precio en un campo. */
+export function shownAmount(amount: number): number {
+  const cents = roundCents(Math.abs(amount))
+  const shown = cents >= 20 ? Math.round(cents) : cents
+  return amount < 0 && shown > 0 ? -shown : shown
+}
+
+/**
+ * Regla única de dinero en precios, totales, variaciones, ejes y etiquetas, en cualquier moneda:
+ * menos de 20 lleva dos decimales (`MX$ 1.53`); desde 20, y el cero, van en enteros (`MX$ 1,639`, `MX$ 0`).
+ */
+function amountText(amount: number): string {
+  const shown = shownAmount(Math.abs(amount))
+  const digits = shown === 0 || shown >= 20 ? 0 : 2
+  return new Intl.NumberFormat('es-MX', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(shown)
+}
+
+function withSymbol(amount: number, text: string, currency: DisplayCurrency): string {
+  return `${amount < 0 && /[1-9]/.test(text) ? '-' : ''}${SYMBOL[currency]} ${text}`
 }
 
 /** Convierte un monto interno en MXN a la moneda activa y lo formatea. El signo va antes del símbolo: `-MX$ 2.95`. */
@@ -86,73 +106,42 @@ export function formatCurrency(
   rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
 ): string {
   if (amountMxn == null || !Number.isFinite(amountMxn)) return '—'
-  return formatAmount(mxnToCurrency(amountMxn, currency, rates), currency)
+  const amount = mxnToCurrency(amountMxn, currency, rates)
+  return withSymbol(amount, amountText(amount), currency)
 }
 
-function formatAmount(amount: number, currency: DisplayCurrency): string {
-  const cents = Math.round(Math.abs(amount) * 100) / 100
-  const digits = fractionDigits(currency, cents)
-  const formatted = new Intl.NumberFormat('es-MX', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(cents)
-  return `${amount < 0 && cents > 0 ? '-' : ''}${SYMBOL[currency]} ${formatted}`
-}
-
-/** Regla única de centavos en precios, variaciones, ejes y etiquetas: dos decimales bajo 20, ninguno desde 20. */
-function priceDigits(amount: number): 0 | 2 {
-  return Math.round(Math.abs(amount) * 100) / 100 >= 20 ? 0 : 2
-}
+/** El mismo formato, con el nombre que usan carpetas, fichas y gráficas. */
+export const formatPortfolioAmount = formatCurrency
 
 /**
  * Etiquetas del eje Y de una gráfica, con montos ya en `currency` y la misma regla de centavos que los precios.
  * Desde seis cifras van compactas (`MX$ 125k`, `CO$ 1.2M`). Una etiqueta repetida queda vacía.
  */
 export function formatAxisLabels(values: number[], currency: DisplayCurrency): string[] {
-  return values.map((value) => axisLabel(value, currency)).map((label, index, all) => (all.indexOf(label) === index ? label : ''))
+  return values.map((value) => withSymbol(value, axisText(value), currency)).map((label, index, all) => (all.indexOf(label) === index ? label : ''))
 }
 
-function axisLabel(amount: number, currency: DisplayCurrency): string {
+function axisText(amount: number): string {
   const abs = Math.abs(amount)
-  const digits = amount === 0 ? 0 : priceDigits(amount)
-  const number = (value: number, fraction: number, least = 0) =>
-    new Intl.NumberFormat('es-MX', { minimumFractionDigits: least, maximumFractionDigits: fraction }).format(value)
-  const text =
-    abs >= 1e6 ? `${number(abs / 1e6, abs >= 1e8 ? 0 : 1)}M` : abs >= 1e5 ? `${number(Math.round(abs / 1e3), 0)}k` : number(abs, digits, digits)
-  return `${amount < 0 && /[1-9]/.test(text) ? '-' : ''}${SYMBOL[currency]} ${text}`
+  const compact = (value: number, digits: number) => new Intl.NumberFormat('es-MX', { maximumFractionDigits: digits }).format(value)
+  if (abs >= 1e6) return `${compact(abs / 1e6, abs >= 1e8 ? 0 : 1)}M`
+  return abs >= 1e5 ? `${compact(abs / 1e3, 0)}k` : amountText(abs)
 }
 
 /** Monto que ya está en pesos y no se convierte, como el precio de una publicación. */
-export function formatMxn(amount: number): string {
-  return formatAmount(amount, 'MXN')
+export function formatMxn(amountMxn: number): string {
+  return withSymbol(amountMxn, amountText(amountMxn), 'MXN')
 }
 
-/** Precio principal de Mercado: redondea a peso y deja el espacio y las comas (`MX$ 4,900`). */
+/** Precio de una publicación, que puede faltar. */
 export function formatMarketPrice(amountMxn: number | null | undefined): string {
   if (amountMxn == null || !Number.isFinite(amountMxn)) return 'Sin precio'
-  return formatMxn(Math.round(amountMxn))
+  return formatMxn(amountMxn)
 }
 
-/**
- * Totales de carpeta, KPIs y precios de carta: sin centavos desde 20 (`MX$ 4,837`);
- * bajo 20 se conservan dos decimales (`MX$ 8.41`, `MX$ 0.81`).
- */
-export function formatPortfolioAmount(
-  amountMxn: number | null | undefined,
-  currency: DisplayCurrency,
-  rates: Pick<FxRates, 'usdToMxn' | 'usdRates'>,
-): string {
-  if (amountMxn == null || !Number.isFinite(amountMxn)) return '—'
-  const converted = mxnToCurrency(amountMxn, currency, rates)
-  const abs = Math.abs(converted)
-  const sign = converted < 0 && abs > 0 ? '-' : ''
-  if (priceDigits(abs) === 0) {
-    const formatted = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 0 }).format(Math.round(abs))
-    return `${sign}${SYMBOL[currency]} ${formatted}`
-  }
-  const cents = Math.round(abs * 100) / 100
-  const formatted = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents)
-  return `${converted < 0 && cents > 0 ? '-' : ''}${SYMBOL[currency]} ${formatted}`
+/** Tipo de cambio, no un precio: siempre dos decimales. */
+export function formatRate(rate: number): string {
+  return rate.toFixed(2)
 }
 
 /** Ganancia o variación: `+MX$ 2.95`, `-MX$ 2.95`, y sin signo si se muestra como cero. */

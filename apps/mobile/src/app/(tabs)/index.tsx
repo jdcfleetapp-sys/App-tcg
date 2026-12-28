@@ -30,10 +30,10 @@ import { ActiveFolderBar } from '../../components/ActiveFolderBar'
 import { CardTile, type TileCard } from '../../components/CardTile'
 import { useGridCell } from '../../components/kit'
 import { CurrencyPicker, LanguageCapsule } from '../../components/PreferenceControls'
-import { ProfileAvatar } from '../../components/ProfileAvatar'
 import { SetTile } from '../../components/SetTile'
+import { TabHeader } from '../../components/TabHeader'
 import { isCanceledSearch, searchFailureMessage } from '../../catalog/searchStatus'
-import { Button, Notice } from '../../components/ui'
+import { LoadError } from '../../components/ui'
 import { usePreferences, usePortfolioMoney } from '../../prefs/preferences'
 import { Chip, Segmented } from '../../scanner/parts'
 import { fonts, radius, space, type } from '../../theme/tokens'
@@ -100,15 +100,10 @@ export default function ExploreScreen() {
 
   const header = (
     <View style={styles.header}>
-      <View style={styles.titleRow}>
-        <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary }]}>
-          Explorar
-        </Text>
-        <View style={styles.prefs}>
-          <LanguageCapsule language={cardLang} />
-          <CurrencyPicker />
-          <ProfileAvatar />
-        </View>
+      <TabHeader title="Explorar" />
+      <View style={styles.prefs}>
+        <LanguageCapsule language={cardLang} />
+        <CurrencyPicker />
       </View>
       <View style={[styles.search, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
         <Ionicons name="search" size={18} color={colors.textSecondary} />
@@ -125,7 +120,7 @@ export default function ExploreScreen() {
           style={[type.body, styles.input, { color: colors.textPrimary }]}
         />
         {query ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Borrar búsqueda" hitSlop={8} onPress={() => setQuery('')}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Borrar búsqueda" hitSlop={14} onPress={() => setQuery('')}>
             <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
           </Pressable>
         ) : null}
@@ -420,18 +415,15 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
         </View>
       </View>
       {hitsError && searching ? (
-        <View style={styles.searchError}>
-          <Notice tone="error">{hitsError}</Notice>
-          <Button
-            label="Reintentar"
-            variant="ghost"
-            onPress={() => {
-              setFound(null)
-              setRetryTick((tick) => tick + 1)
-            }}
-          />
-        </View>
+        <LoadError
+          message={hitsError}
+          onRetry={() => {
+            setFound(null)
+            setRetryTick((tick) => tick + 1)
+          }}
+        />
       ) : null}
+      {!searching && featuredStatus === 'error' ? <LoadError message="No pude cargar Destacadas. Revisa tu conexión." onRetry={() => setSeed(freshSeed())} /> : null}
     </View>
   )
 
@@ -461,9 +453,9 @@ function CardsView({ term, sets, language, money }: ViewProps & { sets: Bilingua
           <View style={styles.empty}>
             <ActivityIndicator color={colors.accentText} />
           </View>
-        ) : (
+        ) : (searching && hitsError) || (!searching && featuredStatus === 'error') ? undefined : (
           <Text style={[type.body, styles.emptyText, { color: colors.textSecondary }]}>
-            {hitsError && searching ? '' : searching ? 'Ninguna carta coincide con esa búsqueda.' : featuredStatus === 'error' ? 'No pude cargar Destacadas.' : 'Sin cartas por ahora.'}
+            {searching ? 'Ninguna carta coincide con esa búsqueda.' : 'Sin cartas por ahora.'}
           </Text>
         )
       }
@@ -478,6 +470,7 @@ function SetsView({ term, language, money }: ViewProps) {
   const [series, setSeries] = useState<SetSerie[]>([])
   const [status, setStatus] = useState<Status>('loading')
   const [era, setEra] = useState('todas')
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -499,7 +492,7 @@ function SetsView({ term, language, money }: ViewProps) {
       active = false
       stop()
     }
-  }, [])
+  }, [attempt])
 
   const rows: Row[] = useMemo(() => {
     const allowed = ERA_FILTERS.find((item) => item.id === era)?.series ?? []
@@ -571,10 +564,16 @@ function SetsView({ term, language, money }: ViewProps) {
           <View style={styles.empty}>
             <ActivityIndicator color={colors.accentText} />
           </View>
+        ) : status === 'error' ? (
+          <LoadError
+            message="No pude abrir las expansiones. Revisa tu conexión."
+            onRetry={() => {
+              setStatus('loading')
+              setAttempt((value) => value + 1)
+            }}
+          />
         ) : (
-          <Text style={[type.body, styles.emptyText, { color: colors.textSecondary }]}>
-            {status === 'error' ? 'No pude abrir las expansiones.' : 'Ninguna expansión coincide con esa búsqueda.'}
-          </Text>
+          <Text style={[type.body, styles.emptyText, { color: colors.textSecondary }]}>Ninguna expansión coincide con esa búsqueda.</Text>
         )
       }
     />
@@ -583,14 +582,12 @@ function SetsView({ term, language, money }: ViewProps) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  stickyHeader: { paddingHorizontal: space.lg, paddingTop: space.sm },
+  stickyHeader: { paddingHorizontal: space.lg, paddingTop: space.lg },
   list: { gap: space.sm, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   listHeader: { gap: space.sm, paddingTop: space.sm },
   header: { gap: space.sm },
-  searchError: { gap: space.sm },
-  titleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'space-between' },
-  prefs: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
-  search: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: space.sm, minHeight: 40, paddingHorizontal: space.lg },
+  prefs: { alignItems: 'center', flexDirection: 'row', gap: space.sm, justifyContent: 'space-between' },
+  search: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: space.sm, minHeight: 44, paddingHorizontal: space.lg },
   input: { flex: 1, paddingVertical: 6 },
   sectionRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm, justifyContent: 'space-between' },
   sectionActions: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: space.sm, justifyContent: 'flex-end' },

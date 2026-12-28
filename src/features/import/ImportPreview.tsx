@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useMemo, useRef, useState } from 'react'
 import { createNamedBinder, reloadActiveBinder, useActiveBinder } from '../../context/activeBinder'
 import type { CardLanguage } from '../../engine/priceEngine'
@@ -7,7 +8,7 @@ import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { VariantPicker } from '../../components/VariantPicker'
 import { FREE_BINDER_LIMIT, listBinderCards } from '../../services/binders'
 import { resolveVariantId, variantLabel } from '../../services/cardVariants'
-import type { FxRates } from '../../services/fx'
+import { formatRate, type FxRates } from '../../services/fx'
 import { CardImage } from '../search/CardImage'
 import { usePlanLimit } from '../subscription/useSubscription'
 import { Progress } from './ImportDialog'
@@ -141,7 +142,7 @@ export function ImportPreview({
       setTab(rest.length > 0 && groups.confirm.length > 0 ? 'confirm' : 'missing')
       setShown(PAGE)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar las cartas.')
+      setError(friendlyError(reason, 'No pude guardar las cartas.'))
     } finally {
       // Aunque falle a la mitad, la carpeta abierta muestra lo que sí se guardó.
       await reloadActiveBinder().catch(() => undefined)
@@ -400,10 +401,10 @@ export function ImportPreview({
 }
 
 function rateNote(currency: PaidCurrency, fx: FxRates): string {
-  if (currency === 'EUR') return `1 EUR = ${fx.eurToMxn.toFixed(2)} MXN`
-  if (currency === 'USD') return `1 USD = ${fx.usdToMxn.toFixed(2)} MXN`
+  if (currency === 'EUR') return `1 EUR = ${formatRate(fx.eurToMxn)} MXN`
+  if (currency === 'USD') return `1 USD = ${formatRate(fx.usdToMxn)} MXN`
   const rate = fx.usdRates[currency as Exclude<PaidCurrency, 'EUR'>]
-  return `1 MXN = ${(rate / fx.usdToMxn).toFixed(2)} ${currency}`
+  return `1 MXN = ${formatRate(rate / fx.usdToMxn)} ${currency}`
 }
 
 function Thumb({ item, className }: { item: ImportItem; className: string }) {

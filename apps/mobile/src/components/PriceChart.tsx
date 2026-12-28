@@ -8,6 +8,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChange
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg'
 import { fonts, numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
+import { LoadError, Notice } from './ui'
 
 const HEIGHT = 180
 const AXIS_FONT = 9
@@ -26,10 +27,11 @@ type Props = {
   emptyNote: string
   note?: string
   subtitle?: string
+  onRetry?: () => void
 }
 
 /** Historial con los rangos 1M 3M 6M 1A. La variación sale de los mismos puntos que se dibujan. */
-export function PriceChart({ title, points, status, range, onRange, currency, fx, money, emptyNote, note, subtitle }: Props) {
+export function PriceChart({ title, points, status, range, onRange, currency, fx, money, emptyNote, note, subtitle, onRetry }: Props) {
   const { colors } = useTheme()
   const enough = uniqueHistoryDays(points) >= 2
   const change = status === 'ready' && enough ? priceChange(points) : null
@@ -55,7 +57,7 @@ export function PriceChart({ title, points, status, range, onRange, currency, fx
                 accessibilityRole="radio"
                 accessibilityState={{ checked: active }}
                 onPress={() => onRange(item.id)}
-                hitSlop={4}
+                hitSlop={{ top: 7, bottom: 7 }}
                 style={[styles.range, active ? { backgroundColor: colors.accentBg } : null]}
               >
                 <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary, fontFamily: active ? fonts.bold : fonts.medium }]}>{item.id}</Text>
@@ -69,7 +71,7 @@ export function PriceChart({ title, points, status, range, onRange, currency, fx
           <ActivityIndicator color={colors.accentText} />
         </View>
       ) : status === 'error' ? (
-        <Text style={[type.body, { color: colors.textSecondary }]}>No pude leer el historial.</Text>
+        onRetry ? <LoadError message="No pude leer el historial." onRetry={onRetry} /> : <Notice tone="error">No pude leer el historial.</Notice>
       ) : !enough ? (
         <View style={[styles.empty, styles.dashed, { borderColor: colors.borderSubtle }]}>
           <Text style={[type.label, { color: colors.textSecondary, textAlign: 'center' }]}>{emptyNote}</Text>

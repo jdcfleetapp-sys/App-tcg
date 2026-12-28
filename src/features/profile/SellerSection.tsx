@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { plural } from '../../lib/plural'
 import { LocationFields } from '../../components/LocationFields'
@@ -238,7 +239,7 @@ function ApplicationForm({
       onSent()
     } catch (reason: unknown) {
       await deleteStorePhotos(uploaded).catch(() => undefined)
-      setError(reason instanceof Error ? reason.message : 'No pude enviar la solicitud.')
+      setError(friendlyError(reason, 'No pude enviar la solicitud.'))
       setBusy(false)
     }
   }
@@ -328,7 +329,7 @@ function ApplicationForm({
                   type="button"
                   aria-label={`Quitar foto ${index + 1}`}
                   onClick={() => setPhotos((current) => current.filter((item) => item.id !== photo.id))}
-                  className="absolute top-1 right-1 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface text-paper"
+                  className="tap absolute top-1 right-1 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface text-paper"
                 >
                   ×
                 </button>

@@ -16,9 +16,9 @@ import { cardsSnapshot, refreshBinders, useBinders } from '../../collection/bind
 import { persistFolderMemory } from '../../collection/userSnapshot'
 import { FolderForm } from '../../components/FolderForm'
 import { useGridCell } from '../../components/kit'
-import { ProfileAvatar } from '../../components/ProfileAvatar'
 import { SignInPrompt } from '../../components/SignInPrompt'
-import { Notice } from '../../components/ui'
+import { TabHeader } from '../../components/TabHeader'
+import { LoadError, Notice, TextLink } from '../../components/ui'
 import { usePortfolioMoney } from '../../prefs/preferences'
 import { numeric, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
@@ -81,12 +81,7 @@ export default function BindersScreen() {
   if (!session) {
     return (
       <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, styles.pad, { backgroundColor: colors.bgBase }]}>
-        <View style={styles.titleRow}>
-          <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary, flex: 1 }]}>
-            Carpetas
-          </Text>
-          <ProfileAvatar />
-        </View>
+        <TabHeader title="Carpetas" />
         <SignInPrompt lead="Inicia sesión para ver tus carpetas." />
       </SafeAreaView>
     )
@@ -116,20 +111,12 @@ export default function BindersScreen() {
         }
         ListHeaderComponent={
           <View style={styles.header}>
-            <View style={styles.titleRow}>
-              <Text accessibilityRole="header" style={[type.display, { color: colors.textPrimary, flex: 1 }]}>
-                Carpetas
-              </Text>
-              <ProfileAvatar />
-            </View>
-            <Text style={[type.body, { color: colors.textSecondary }]}>Tu colección, valuada en tiempo real.</Text>
-            {binders.error ? <Notice tone="error">{binders.error}</Notice> : null}
-            {binders.bindersReady && !canCreate ? (
+            <TabHeader title="Carpetas" lead="Tu colección, valuada en tiempo real." />
+            {binders.error ? <LoadError message={binders.error} onRetry={() => void refreshBinders()} /> : null}
+            {binders.bindersReady && plan.ready && !canCreate ? (
               <>
                 <Notice tone="info">{`Con Free tienes hasta ${FREE_BINDER_LIMIT} carpetas. PRO no tiene límite.`}</Notice>
-                <Pressable accessibilityRole="button" onPress={paywall.open}>
-                  <Text style={[type.label, { color: colors.accentText }]}>Ver Kardexia PRO</Text>
-                </Pressable>
+                <TextLink label="Ver Kardexia PRO" onPress={paywall.open} />
               </>
             ) : null}
           </View>
@@ -274,10 +261,9 @@ function FolderTile({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  pad: { gap: space.lg, paddingHorizontal: space.lg, paddingTop: space.md },
+  pad: { gap: space.lg, paddingHorizontal: space.lg, paddingTop: space.lg },
   list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
-  header: { gap: space.sm, paddingBottom: space.sm, paddingTop: space.md },
-  titleRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
+  header: { gap: space.sm, paddingBottom: space.sm, paddingTop: space.lg },
   column: { gap: space.md },
   folder: { borderRadius: radius.card, borderWidth: 1, gap: 4, overflow: 'hidden', padding: space.sm },
   preview: { alignItems: 'center', borderRadius: 8, justifyContent: 'center', marginBottom: space.xs, overflow: 'hidden' },

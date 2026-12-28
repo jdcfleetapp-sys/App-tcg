@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { formatPortfolioAmount, FX_FALLBACK } from '../../lib/currency'
 import { plural } from '../../lib/plural'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -122,7 +123,7 @@ export function SellerPanel({
       setRows(await listMyListings(userId))
       setError(null)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude cargar tus publicaciones.')
+      setError(friendlyError(reason, 'No pude cargar tus publicaciones.'))
     }
   }, [userId])
 
@@ -231,7 +232,7 @@ export function SellerPanel({
       }
     } catch (reason: unknown) {
       if (snapshot) setRows(snapshot)
-      setError(reason instanceof Error ? reason.message : 'No pude actualizar las publicaciones.')
+      setError(friendlyError(reason, 'No pude actualizar las publicaciones.'))
       await load()
     } finally {
       setBulkBusy(null)
@@ -613,7 +614,7 @@ function ListingRow({
       await task()
       await onDone(message)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude actualizar la publicación.')
+      setError(friendlyError(reason, 'No pude actualizar la publicación.'))
     } finally {
       setBusy(false)
     }

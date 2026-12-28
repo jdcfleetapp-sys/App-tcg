@@ -146,7 +146,7 @@ export function ConditionGuideButton({ onClick, label = 'Guía de condiciones' }
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="grid h-6 w-6 place-items-center rounded-full border border-line font-mono text-[12px] text-muted"
+      className="tap relative grid h-6 w-6 place-items-center rounded-full border border-line font-mono text-[12px] text-muted"
     >
       ?
     </button>

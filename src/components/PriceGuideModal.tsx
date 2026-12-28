@@ -31,7 +31,7 @@ export function PriceGuideModal({ onClose }: { onClose: () => void }) {
           <h2 id={titleId} className="font-display text-lg leading-tight font-bold tracking-tight">
             {PRICE_GUIDE.title}
           </h2>
-          <button ref={close} type="button" onClick={onClose} className="min-h-8 shrink-0 text-sm text-muted hover:text-paper">
+          <button ref={close} type="button" onClick={onClose} className="tap relative min-h-8 shrink-0 text-sm text-muted hover:text-paper">
             Cerrar
           </button>
         </div>

@@ -1,3 +1,5 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { formatMxn } from '../../lib/currency'
 import { Check, CircleCheck, Minus } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
@@ -118,7 +120,7 @@ export function SubscriptionPanel() {
       downloadCsv(await buildInventoryCsv(), `kardexia-inventario-${new Date().toLocaleDateString('sv-SE')}`)
       setBusy(null)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude completar la acción.')
+      setError(friendlyError(reason, 'No pude completar la acción.'))
       setBusy(null)
     }
   }
@@ -159,7 +161,7 @@ export function SubscriptionPanel() {
               Kardexia PRO
             </h2>
             <p className="text-sm text-muted tabular-nums">
-              <span className="font-display text-2xl font-bold text-paper">MX$ {PRO_PRICE_MXN}</span> al mes
+              <span className="font-display text-2xl font-bold text-paper">{formatMxn(PRO_PRICE_MXN)}</span> al mes
             </p>
           </div>
 

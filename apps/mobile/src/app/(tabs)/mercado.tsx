@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import {
   activeFilterCount,
   fromListing,
@@ -21,15 +22,16 @@ import {
 import { marketEnabled } from '@kardexia/shared/account/country'
 import { formatMarketPrice, formatMxn } from '@kardexia/shared/pricing/currency'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Image } from 'expo-image'
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../../auth/AuthProvider'
 import { Sheet } from '../../components/kit'
-import { ProfileAvatar } from '../../components/ProfileAvatar'
 import { SignInPrompt } from '../../components/SignInPrompt'
-import { Body, Button, Card, Notice, Screen, Title } from '../../components/ui'
+import { TabHeader } from '../../components/TabHeader'
+import { useOpenLink } from '../../components/useOpenLink'
+import { Body, Button, Card, EmptyState, LoadError, Notice, Screen } from '../../components/ui'
 import { listMarketListings, listSealedProducts, listStoreListings, listStores, MARKET_AVAILABILITY, trackListingEvent } from '../../market/api'
 import { useCountry } from '../../prefs/preferences'
 import { Segmented } from '../../scanner/parts'
@@ -92,14 +94,7 @@ export default function MarketScreen() {
 }
 
 function MarketHeader({ lead }: { lead?: string }) {
-  return (
-    <View style={styles.marketHead}>
-      <View style={{ flex: 1 }}>
-        <Title lead={lead}>Mercado</Title>
-      </View>
-      <ProfileAvatar />
-    </View>
-  )
+  return <TabHeader title="Mercado" lead={lead} />
 }
 
 function SearchBar({
@@ -140,11 +135,11 @@ function ChoiceList({ label, options, value, onChange }: { label: string; option
   return (
     <View style={{ gap: space.sm }}>
       <Text style={[type.caption, { color: colors.textSecondary }]}>{label}</Text>
-      <View style={styles.wrap}>
+      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.choices}>
         {options.map(([id, name]) => {
           const active = id === value
           return (
-            <Pressable key={id} onPress={() => onChange(id)} style={[styles.chip, { backgroundColor: active ? colors.accentBg : colors.bgSubtle, borderColor: colors.borderSubtle }]}>
+            <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: active }} hitSlop={4} onPress={() => onChange(id)} style={[styles.chip, { backgroundColor: active ? colors.accentBg : colors.bgSubtle, borderColor: colors.borderSubtle }]}>
               <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary }]}>{name}</Text>
             </Pressable>
           )
@@ -165,22 +160,25 @@ function SealedSection({ country }: { country: string }) {
   const [place, setPlace] = useState<PlaceFilter>(NO_PLACE_FILTER)
   const [sort, setSort] = useState<'per-pack' | 'price-asc' | 'price-desc' | 'recent'>('per-pack')
   const [showSoldOut, setShowSoldOut] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let live = true
     void Promise.all([listSealedProducts(country), listMarketListings('sealed', country).catch(() => [])])
       .then(([offers, listings]) => {
-        if (live) setRows([...listings.map(fromListing), ...offers])
+        if (!live) return
+        setError(null)
+        setRows([...listings.map(fromListing), ...offers])
       })
       .catch((reason: unknown) => {
         if (!live) return
         setRows([])
-        setError(reason instanceof Error ? reason.message : 'No pude cargar el producto cerrado.')
+        setError(friendlyError(reason, 'No pude cargar el producto cerrado.'))
       })
     return () => {
       live = false
     }
-  }, [country])
+  }, [country, attempt])
 
   const stores = useMemo(() => {
     const names = new Map<string, string>()
@@ -196,14 +194,37 @@ function SealedSection({ country }: { country: string }) {
     [rows, query, store, kind, language, place, showSoldOut, sort],
   )
   const count = activeFilterCount([store, kind, language, place.state, place.delivery, sort === 'per-pack' ? 'all' : sort], [showSoldOut])
+  const filtered = Boolean(query.trim()) || count > 0
+
+  function retry() {
+    setError(null)
+    setRows(null)
+    setAttempt((value) => value + 1)
+  }
+
+  function clearFilters() {
+    setQuery('')
+    setStore('all')
+    setKind('all')
+    setLanguage('all')
+    setPlace(NO_PLACE_FILTER)
+    setSort('per-pack')
+    setShowSoldOut(false)
+  }
 
   return (
     <View style={styles.section}>
       <SearchBar query={query} onQuery={setQuery} count={count} onFilters={() => setFiltersOpen(true)} />
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {error ? <LoadError message={error} onRetry={retry} /> : null}
       {rows == null ? <SealedSkeleton /> : null}
-      {rows && visible.length === 0 && !error ? <Body muted>No hay productos con esos filtros.</Body> : null}
-      <ScrollView contentContainerStyle={styles.list}>
+      {rows && visible.length === 0 && !error ? (
+        filtered ? (
+          <NoMatches what="productos" onClear={clearFilters} />
+        ) : (
+          <EmptyState icon="cube-outline" title="Todavía no hay producto sellado" body="Aquí verás ETB, booster box y más en cuanto haya existencias." />
+        )
+      ) : null}
+      <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         {visible.map((product) => (
           <SealedCard key={product.id} product={product} />
         ))}
@@ -222,7 +243,6 @@ function SealedSection({ country }: { country: string }) {
           value={language}
           onChange={setLanguage}
         />
-        <ChoiceList label="Estado" options={[['all', 'Todo México']]} value={place.state} onChange={(state) => setPlace({ ...place, state })} />
         <ChoiceList
           label="Entrega"
           options={[
@@ -245,9 +265,15 @@ function SealedSection({ country }: { country: string }) {
           value={sort}
           onChange={(value) => setSort(value as typeof sort)}
         />
-        <Pressable onPress={() => setShowSoldOut((value) => !value)}>
-          <Body>{showSoldOut ? 'Ocultar agotados' : 'Ver agotados'}</Body>
-        </Pressable>
+        <ChoiceList
+          label="Existencias"
+          options={[
+            ['available', 'Solo disponibles'],
+            ['all', 'También agotados'],
+          ]}
+          value={showSoldOut ? 'all' : 'available'}
+          onChange={(value) => setShowSoldOut(value === 'all')}
+        />
       </Sheet>
     </View>
   )
@@ -270,6 +296,7 @@ function SealedPlaceholder() {
 
 function SealedCard({ product }: { product: SealedOffer }) {
   const { colors } = useTheme()
+  const link = useOpenLink()
   const listing = product.listing
   const action = listing
     ? listingAction(listing)
@@ -300,10 +327,11 @@ function SealedCard({ product }: { product: SealedOffer }) {
           variant="ghost"
           onPress={() => {
             if (listing && action.event) trackListingEvent(listing.id, action.event)
-            void Linking.openURL(action.href)
+            link.open(action.href)
           }}
         />
       ) : null}
+      {link.error ? <Notice tone="error">{link.error}</Notice> : null}
     </Card>
   )
 }
@@ -317,20 +345,25 @@ function CardsSection({ country }: { country: string }) {
   const [condition, setCondition] = useState('all')
   const [language, setLanguage] = useState('all')
   const [place, setPlace] = useState<PlaceFilter>(NO_PLACE_FILTER)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let live = true
     void listMarketListings('card', country)
-      .then((next) => live && setRows(next))
+      .then((next) => {
+        if (!live) return
+        setError(null)
+        setRows(next)
+      })
       .catch((reason: unknown) => {
         if (!live) return
         setRows([])
-        setError(reason instanceof Error ? reason.message : 'No pude cargar las cartas.')
+        setError(friendlyError(reason, 'No pude cargar las cartas.'))
       })
     return () => {
       live = false
     }
-  }, [country])
+  }, [country, attempt])
 
   const stores = useMemo(() => {
     const names = new Map<string, string>()
@@ -352,17 +385,35 @@ function CardsSection({ country }: { country: string }) {
   const count = activeFilterCount([store, condition, language, place.state, place.delivery])
   const filtered = Boolean(query.trim()) || count > 0
 
+  function retry() {
+    setError(null)
+    setRows(null)
+    setAttempt((value) => value + 1)
+  }
+
+  function clearFilters() {
+    setQuery('')
+    setStore('all')
+    setCondition('all')
+    setLanguage('all')
+    setPlace(NO_PLACE_FILTER)
+  }
+
   const showSearch = rows == null || rows.length > 0 || filtered
 
   return (
     <View style={styles.section}>
       {showSearch ? <SearchBar query={query} onQuery={setQuery} count={count} onFilters={() => setFiltersOpen(true)} /> : null}
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {error ? <LoadError message={error} onRetry={retry} /> : null}
       {rows == null ? <SealedSkeleton /> : null}
       {rows && visible.length === 0 && !error ? (
-        <Body muted>{filtered ? 'No hay publicaciones con esos filtros.' : 'Todavía no hay cartas publicadas.'}</Body>
+        filtered ? (
+          <NoMatches what="publicaciones" onClear={clearFilters} />
+        ) : (
+          <EmptyState icon="albums-outline" title="Todavía no hay cartas publicadas" body="Los vendedores verificados publican desde Perfil → Mi tienda." />
+        )
       ) : null}
-      <ScrollView contentContainerStyle={styles.list}>
+      <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         {visible.map((listing) => (
           <ListingCard key={listing.id} listing={listing} />
         ))}
@@ -412,6 +463,7 @@ function CardsSection({ country }: { country: string }) {
 
 function ListingCard({ listing }: { listing: MarketListing }) {
   const { colors } = useTheme()
+  const link = useOpenLink()
   const action = listingAction(listing)
   const thumb = listing.photos[0]?.thumbUrl || listing.officialImageUrl
   return (
@@ -434,10 +486,11 @@ function ListingCard({ listing }: { listing: MarketListing }) {
           variant="ghost"
           onPress={() => {
             trackListingEvent(listing.id, action.event)
-            void Linking.openURL(action.href)
+            link.open(action.href)
           }}
         />
       ) : null}
+      {link.error ? <Notice tone="error">{link.error}</Notice> : null}
     </Card>
   )
 }
@@ -450,20 +503,27 @@ function StoresSection() {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [detail, setDetail] = useState<StoreSummary | null>(null)
   const [listings, setListings] = useState<MarketListing[] | null>(null)
+  const [listingsError, setListingsError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const opened = useRef(0)
 
   useEffect(() => {
     let live = true
     void listStores()
-      .then((next) => live && setRows(next))
+      .then((next) => {
+        if (!live) return
+        setError(null)
+        setRows(next)
+      })
       .catch((reason: unknown) => {
         if (!live) return
         setRows([])
-        setError(reason instanceof Error ? reason.message : 'No pude cargar las tiendas.')
+        setError(friendlyError(reason, 'No pude cargar las tiendas.'))
       })
     return () => {
       live = false
     }
-  }, [])
+  }, [attempt])
 
   const states = useMemo(() => storeStateOptions(rows ?? []), [rows])
   const visible = useMemo(() => visibleStores(rows ?? [], filter, 'listings'), [rows, filter])
@@ -473,12 +533,16 @@ function StoresSection() {
   const showSearch = rows == null || catalog.length > 0 || filtered
 
   async function openStore(store: StoreSummary) {
+    // Si se abre otra tienda mientras carga la primera, la respuesta vieja no debe pintarse en la nueva.
+    const mine = ++opened.current
     setDetail(store)
     setListings(null)
+    setListingsError(null)
     try {
-      setListings(await listStoreListings(store.slug))
-    } catch {
-      setListings([])
+      const next = await listStoreListings(store.slug)
+      if (mine === opened.current) setListings(next)
+    } catch (reason) {
+      if (mine === opened.current) setListingsError(friendlyError(reason, 'No pude cargar las publicaciones de la tienda.'))
     }
   }
 
@@ -493,14 +557,27 @@ function StoresSection() {
           showFilters={(rows?.length ?? 0) > 1}
         />
       ) : null}
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {error ? (
+        <LoadError
+          message={error}
+          onRetry={() => {
+            setError(null)
+            setRows(null)
+            setAttempt((value) => value + 1)
+          }}
+        />
+      ) : null}
       {rows == null ? <StoreSkeleton /> : null}
       {rows && visible.length === 0 && !error ? (
-        <Body muted>{rows.every((store) => store.listings === 0) ? 'Todavía no hay tiendas publicadas.' : 'No hay tiendas con esos filtros.'}</Body>
+        catalog.length === 0 ? (
+          <EmptyState icon="storefront-outline" title="Todavía no hay tiendas" body="Cuando una tienda verificada tenga publicaciones activas, aparecerá aquí." />
+        ) : (
+          <NoMatches what="tiendas" onClear={() => setFilter(NO_STORE_FILTER)} />
+        )
       ) : null}
-      <ScrollView contentContainerStyle={styles.list}>
+      <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         {visible.map((store) => (
-          <Pressable key={store.sellerId} onPress={() => void openStore(store)}>
+          <Pressable key={store.sellerId} accessibilityRole="button" accessibilityLabel={`Abrir la tienda ${store.name}`} onPress={() => void openStore(store)}>
             <Card>
               <View style={styles.storeRow}>
                 {store.photoUrl ? (
@@ -531,13 +608,26 @@ function StoresSection() {
       <Sheet visible={filtersOpen} title="Filtros" onClose={() => setFiltersOpen(false)}>
         <ChoiceList label="Estado" options={states} value={filter.state} onChange={(state) => setFilter({ ...filter, state })} />
       </Sheet>
-      <StoreModal store={detail} listings={listings} onClose={() => setDetail(null)} />
+      <StoreModal store={detail} listings={listings} error={listingsError} onRetry={() => detail && void openStore(detail)} onClose={() => setDetail(null)} />
     </View>
   )
 }
 
-function StoreModal({ store, listings, onClose }: { store: StoreSummary | null; listings: MarketListing[] | null; onClose: () => void }) {
+function StoreModal({
+  store,
+  listings,
+  error,
+  onRetry,
+  onClose,
+}: {
+  store: StoreSummary | null
+  listings: MarketListing[] | null
+  error: string | null
+  onRetry: () => void
+  onClose: () => void
+}) {
   const { colors } = useTheme()
+  const link = useOpenLink()
   const whatsapp = (listings ?? []).map((listing) => listingAction(listing)).find((action) => action?.event === 'whatsapp')
   const shopLink = (listings ?? []).map((listing) => listing.purchaseUrl).find((url) => url && /^https?:\/\//i.test(url)) ?? null
   return (
@@ -562,7 +652,7 @@ function StoreModal({ store, listings, onClose }: { store: StoreSummary | null; 
             {whatsapp ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void Linking.openURL(whatsapp.href)}
+                onPress={() => link.open(whatsapp.href)}
                 style={[styles.whatsapp, { backgroundColor: colors.accentBg }]}
               >
                 <Ionicons name="logo-whatsapp" size={18} color={colors.accentFg} />
@@ -572,7 +662,7 @@ function StoreModal({ store, listings, onClose }: { store: StoreSummary | null; 
             {shopLink ? (
               <Pressable
                 accessibilityRole="link"
-                onPress={() => void Linking.openURL(shopLink)}
+                onPress={() => link.open(shopLink)}
                 style={[styles.linkBtn, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSurface }]}
               >
                 <Ionicons name="open-outline" size={16} color={colors.textSecondary} />
@@ -580,8 +670,10 @@ function StoreModal({ store, listings, onClose }: { store: StoreSummary | null; 
               </Pressable>
             ) : null}
           </View>
-          {listings == null ? <Body muted>Cargando publicaciones…</Body> : null}
-          {listings && listings.length === 0 ? <Body muted>Esta tienda no tiene publicaciones activas por ahora.</Body> : null}
+          {link.error ? <Notice tone="error">{link.error}</Notice> : null}
+          {error ? <LoadError message={error} onRetry={onRetry} /> : null}
+          {listings == null && !error ? <SealedSkeleton /> : null}
+          {listings && listings.length === 0 ? <EmptyState icon="storefront-outline" title="Sin publicaciones" body="Esta tienda no tiene publicaciones activas por ahora." /> : null}
           {(listings ?? []).map((listing) => (
             <ListingCard key={listing.id} listing={listing} />
           ))}
@@ -589,6 +681,11 @@ function StoreModal({ store, listings, onClose }: { store: StoreSummary | null; 
       </SafeAreaView>
     </Modal>
   )
+}
+
+/** Hay catálogo, pero la búsqueda o los filtros no dejan nada. */
+function NoMatches({ what, onClear }: { what: string; onClear: () => void }) {
+  return <EmptyState icon="search-outline" title="Sin resultados" body={`No hay ${what} con esa búsqueda o esos filtros.`} action={{ label: 'Quitar filtros', onPress: onClear }} />
 }
 
 function StoreSkeleton() {
@@ -636,7 +733,6 @@ function Badge({ text, hot = false }: { text: string; hot?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  marketHead: { alignItems: 'flex-start', flexDirection: 'row', gap: space.sm },
   section: { flex: 1, gap: space.md },
   searchRow: { flexDirection: 'row', gap: space.sm },
   search: { borderRadius: radius.card, borderWidth: 1, flex: 1, minHeight: 44, paddingHorizontal: space.md },
@@ -647,7 +743,9 @@ const styles = StyleSheet.create({
   cardThumb: { borderRadius: radius.card, height: 96, width: 68 },
   placeholder: { alignItems: 'center', borderWidth: 1, justifyContent: 'center' },
   wrap: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.md, paddingVertical: space.sm },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+
+  chip: { borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center', minHeight: 36, paddingHorizontal: space.md },
   badge: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 2 },
   storeRow: { alignItems: 'center', flexDirection: 'row', gap: space.md },
   storeAvatar: { borderRadius: 22, height: 44, width: 44 },
@@ -655,7 +753,7 @@ const styles = StyleSheet.create({
   modal: { flex: 1, overflow: 'hidden' },
   modalHead: { alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
   modalBody: { gap: space.md, padding: space.lg, paddingBottom: space.xxl },
-  close: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
+  close: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 44, justifyContent: 'center', width: 44 },
   storeActions: { gap: space.sm },
   skeletonCard: { alignItems: 'center', borderRadius: radius.card, borderWidth: 1, flexDirection: 'row', gap: space.md, padding: space.lg },
   skeletonLine: { borderRadius: 6, height: 12 },

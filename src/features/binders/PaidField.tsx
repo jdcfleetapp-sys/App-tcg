@@ -1,3 +1,4 @@
+import { roundCents } from '../../lib/currency'
 import { useId } from 'react'
 import { useFxRates } from '../../context/PreferencesContext'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
@@ -58,7 +59,7 @@ export function PaidField({
         onClick={() => {
           if (todayMxn == null) return
           if (onToday) onToday()
-          else onChange(String(todayMxn))
+          else onChange(String(roundCents(todayMxn)))
         }}
         className="mt-1 min-h-8 text-xs text-accent-text hover:underline disabled:text-muted disabled:no-underline disabled:opacity-70"
       >

@@ -28,6 +28,7 @@ export function ProfileAvatar() {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Perfil"
+      hitSlop={6}
       onPress={() => router.push('/perfil')}
       style={[styles.hit, { borderColor: colors.borderSubtle, backgroundColor: colors.bgSubtle }]}
     >

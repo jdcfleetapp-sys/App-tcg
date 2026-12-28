@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import type { Session } from '@supabase/supabase-js'
 import { Suspense, useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
@@ -90,7 +91,7 @@ export function ProfilePanel({
       setApplication(nextApplication)
       setError(null)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude cargar tu perfil.')
+      setError(friendlyError(reason, 'No pude cargar tu perfil.'))
     }
   }, [userId, onProfile])
 
@@ -141,7 +142,7 @@ export function ProfilePanel({
         onProfile(next)
       }
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude cambiar la foto.')
+      setError(friendlyError(reason, 'No pude cambiar la foto.'))
     } finally {
       setAvatarBusy(false)
     }

@@ -54,7 +54,7 @@ export function Chip({ label, active = false, onPress }: { label: string; active
   const style = [styles.chip, { borderColor: active ? colors.accentBg : colors.borderSubtle }, active && { backgroundColor: colors.accentBg }]
   if (!onPress) return <View style={style}>{body}</View>
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} hitSlop={4} style={style}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} hitSlop={4} style={[style, styles.chipButton]}>
       {body}
     </Pressable>
   )
@@ -173,8 +173,9 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: space.sm,
   },
-  segmentCompact: { minHeight: 32, paddingHorizontal: space.sm },
+  segmentCompact: { minHeight: 36, paddingHorizontal: space.sm },
   chip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
+  chipButton: { alignItems: 'center', justifyContent: 'center', minHeight: 36, paddingHorizontal: space.md },
   blank: { alignItems: 'center', borderWidth: 1, justifyContent: 'center', padding: space.xs },
   badge: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2 },
   iconButton: { alignItems: 'center', borderRadius: radius.pill, height: 48, justifyContent: 'center', width: 48 },

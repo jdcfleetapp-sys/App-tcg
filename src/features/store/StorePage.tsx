@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CopyLinkButton } from '../../components/CopyLinkButton'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
@@ -33,7 +34,7 @@ export function StorePage({ slug }: { slug: string }) {
         setStatus(next ? 'ready' : 'missing')
       })
       .catch((reason: unknown) => {
-        if (live) setError(reason instanceof Error ? reason.message : 'No pude abrir la tienda.')
+        if (live) setError(friendlyError(reason, 'No pude abrir la tienda.'))
       })
     return () => {
       live = false

@@ -1,8 +1,8 @@
 import * as Linking from 'expo-linking'
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { MIN_PASSWORD } from '@kardexia/shared'
-import { Body, Button, Field, Notice, Screen, Title } from '../components/ui'
+import { friendlyAuthError, MIN_PASSWORD } from '@kardexia/shared'
+import { BackLink, Body, Button, Field, Notice, Screen, Title } from '../components/ui'
 import { supabase } from '../lib/supabase'
 
 /** Recibe `kardexia://restablecer-contrasena` y deja crear una contraseña nueva. */
@@ -27,9 +27,12 @@ export default function ResetPasswordScreen() {
           }
         }
         const { data } = await supabase.auth.getSession()
-        if (active) setReady(Boolean(data.session))
+        if (!active) return
+        setReady(Boolean(data.session))
+        // Sin sesión el enlace no sirvió: antes se quedaba en «Abriendo el enlace…» para siempre.
+        setError(data.session ? null : 'El enlace ya no es válido. Pide uno nuevo.')
       } catch (reason) {
-        if (active) setError(reason instanceof Error ? reason.message : 'No pude abrir el enlace de recuperación.')
+        if (active) setError(friendlyAuthError(reason))
       }
     })()
     return () => {
@@ -40,20 +43,27 @@ export default function ResetPasswordScreen() {
   async function save() {
     setBusy(true)
     setError(null)
-    const { error: updateError } = await supabase.auth.updateUser({ password })
-    setBusy(false)
-    if (updateError) setError(updateError.message)
-    else router.replace('/')
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password })
+      if (updateError) setError(friendlyAuthError(updateError))
+      else router.replace('/')
+    } catch (reason) {
+      setError(friendlyAuthError(reason))
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
     <Screen>
+      <BackLink />
       <Title>Nueva contraseña</Title>
       {!ready && !error ? <Body muted>Abriendo el enlace…</Body> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {error && !ready ? <Button label="Pedir otro enlace" onPress={() => router.replace('/acceso?mode=recover')} /> : null}
       {ready ? (
         <>
-          <Field label="Contraseña nueva" value={password} onChangeText={setPassword} secureTextEntry />
+          <Field label="Contraseña nueva" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="new-password" textContentType="newPassword" placeholder={`Al menos ${MIN_PASSWORD} caracteres`} />
           <Button label="Guardar" busy={busy} onPress={() => void save()} disabled={password.length < MIN_PASSWORD} />
         </>
       ) : null}

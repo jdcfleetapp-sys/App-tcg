@@ -35,7 +35,7 @@ export function UpdateNotice() {
           type="button"
           aria-label="Cerrar aviso"
           onClick={() => setSnoozed(true)}
-          className="grid h-8 w-8 place-items-center rounded-full text-muted hover:bg-subtle-hover hover:text-paper"
+          className="tap relative grid h-8 w-8 place-items-center rounded-full text-muted hover:bg-subtle-hover hover:text-paper"
         >
           <X size={14} aria-hidden="true" />
         </button>

@@ -1,12 +1,13 @@
 import type { Provider } from '@supabase/supabase-js'
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { friendlyAuthError, MIN_PASSWORD } from '../lib/authErrors'
+import { ACCOUNT_EXISTS, CONFIRM_EMAIL, signUpOutcome, switchAccessLabel, switchAccessMode, type AccessMode } from '@kardexia/shared/auth/accessMode'
 import { rememberReturnPath } from '../lib/authReturn'
 import { publicUrl } from '../lib/publicUrl'
 import { RECOVERY_PATH } from '../lib/recoveryLink'
 import { supabase } from '../lib/supabase'
 
-export type AuthMode = 'signin' | 'signup' | 'recover'
+export type AuthMode = AccessMode
 
 const COPY: Record<AuthMode, { title: string; lead: string; submit: string }> = {
   signin: { title: 'Iniciar sesión', lead: 'Entra para guardar carpetas, cambios y publicaciones.', submit: 'Iniciar sesión' },
@@ -84,9 +85,12 @@ export function AuthModal({ initialMode = 'signin', onClose }: { initialMode?: A
         setError(friendlyAuthError(authError))
         return
       }
-      if (!data.session) {
-        setNotice('Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión.')
+      const outcome = signUpOutcome(data)
+      if (outcome !== 'signed-in') {
         setMode('signin')
+        setPassword('')
+        if (outcome === 'already-registered') setError(ACCOUNT_EXISTS)
+        else setNotice(CONFIRM_EMAIL)
         return
       }
       onClose()
@@ -143,7 +147,7 @@ export function AuthModal({ initialMode = 'signin', onClose }: { initialMode?: A
             </h2>
             <p className="mt-2 text-sm text-muted">{COPY[mode].lead}</p>
           </div>
-          <button type="button" onClick={onClose} className="text-sm text-muted" aria-label="Cerrar">
+          <button type="button" onClick={onClose} className="-mt-2 -mr-2 min-h-11 px-2 text-sm text-muted hover:text-paper" aria-label="Cerrar">
             Cerrar
           </button>
         </div>
@@ -202,10 +206,10 @@ export function AuthModal({ initialMode = 'signin', onClose }: { initialMode?: A
 
         <button
           type="button"
-          className="mt-2 min-h-10 text-sm text-muted hover:text-paper"
-          onClick={() => changeMode(mode === 'signin' ? 'signup' : 'signin')}
+          className="mt-2 min-h-11 w-full text-sm font-semibold text-accent-text hover:underline"
+          onClick={() => changeMode(switchAccessMode(mode))}
         >
-          {mode === 'signin' ? '¿No tienes cuenta? Crear cuenta' : mode === 'signup' ? '¿Ya tienes cuenta? Iniciar sesión' : 'Volver a iniciar sesión'}
+          {switchAccessLabel(mode)}
         </button>
 
         {mode === 'recover' ? null : (

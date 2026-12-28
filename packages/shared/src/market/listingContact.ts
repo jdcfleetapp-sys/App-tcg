@@ -1,5 +1,6 @@
 import type { MarketListing } from '../types/market.ts'
 import { matchesSearch } from '../text/searchText.ts'
+import { formatMxn } from '../pricing/currency.ts'
 import { whatsappHref } from './whatsapp.ts'
 
 export type ListingEvent = 'view' | 'whatsapp' | 'link'
@@ -19,10 +20,6 @@ export function listingMatches(listing: MarketListing, query: string, ...extra: 
     listingGrade(listing),
     ...extra,
   ])
-}
-
-function formatMxn(value: number): string {
-  return `MX$${Math.round(value).toLocaleString('es-MX')}`
 }
 
 /** Con link de compra lleva a la tienda; sin link, abre WhatsApp con el mensaje escrito. */

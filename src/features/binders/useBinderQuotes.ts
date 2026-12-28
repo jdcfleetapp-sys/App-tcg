@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getFxRates, type FxRates } from '../../services/fx'
 import type { CardVariantPrice } from '../../services/cardVariants'
@@ -76,7 +77,7 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
       } catch (reason: unknown) {
         if (!active) return
         setLoading(false)
-        setError(reason instanceof Error ? reason.message : 'No pude cargar los precios.')
+        setError(friendlyError(reason, 'No pude cargar los precios.'))
       } finally {
         if (active) setRefreshing(false)
       }

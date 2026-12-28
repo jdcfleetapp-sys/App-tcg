@@ -1,7 +1,8 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { isJapaneseCardId } from '@kardexia/shared/catalog/cardLanguage'
-import { FALLBACK_FX, lineFrom } from '@kardexia/shared/collection/binderPricing'
+import { FALLBACK_FX, lineFrom, variantsFromCache } from '@kardexia/shared/collection/binderPricing'
 import { loadPriceCache, type BinderCardRow } from '@kardexia/shared/collection/binders'
-import { formatMarketPrice } from '@kardexia/shared/pricing/currency'
+import { formatPercent } from '@kardexia/shared/pricing/currency'
 import { getFxRates } from '@kardexia/shared/pricing/fx'
 import { loadMonthDeltas } from '@kardexia/shared/pricing/priceHistory'
 import { isNotableChange } from '@kardexia/shared/pricing/priceChange'
@@ -12,10 +13,10 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../auth/AuthProvider'
 import { SignInPrompt } from '../components/SignInPrompt'
-import { Body, Button, Card, Notice, Screen, Title } from '../components/ui'
+import { BackLink, Body, Card, EmptyState, LoadError, Screen, Title } from '../components/ui'
 import { listWatchedCardIds } from '../market/api'
-import { usePreferences } from '../prefs/preferences'
-import { numeric, radius, space, type } from '../theme/tokens'
+import { usePortfolioMoney, usePreferences } from '../prefs/preferences'
+import { numeric, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 
 function watchedRow(cardId: string, language: 'ES-LATAM' | 'EN'): BinderCardRow {
@@ -42,6 +43,8 @@ export default function WatchlistScreen() {
   const { colors } = useTheme()
   const [rows, setRows] = useState<{ id: string; name: string; price: number | null; delta: string }[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const money = usePortfolioMoney()
 
   useEffect(() => {
     if (!session) return
@@ -60,27 +63,32 @@ export default function WatchlistScreen() {
           })),
         ).catch(() => new Map())
         const next = cards.map((card) => {
-          const line = lineFrom(card, cache.get(card.card_id), undefined, undefined, fx)
+          const row = cache.get(card.card_id)
+          // Con las variantes guardadas sale el mismo precio que en la ficha y en Carpetas.
+          const line = lineFrom(card, row, undefined, variantsFromCache(row), fx)
           const change = deltas.get(card.card_id)
-          const delta = change && isNotableChange(change) ? `${change.deltaPct > 0 ? '+' : ''}${Math.round(change.deltaPct)}% 30d` : 'Sin cambio relevante en 30 días'
+          const delta = change && isNotableChange(change) ? `${formatPercent(change.deltaPct)} en 30 días` : 'Sin cambio relevante en 30 días'
           return { id: card.card_id, name: line.name, price: line.intercambio, delta }
         })
-        if (live) setRows(next)
+        if (!live) return
+        setError(null)
+        setRows(next)
       } catch (reason) {
         if (live) {
           setRows([])
-          setError(reason instanceof Error ? reason.message : 'No pude cargar tu Watchlist.')
+          setError(friendlyError(reason, 'No pude cargar tu Watchlist.'))
         }
       }
     })()
     return () => {
       live = false
     }
-  }, [session, prefs.cardLang])
+  }, [session, prefs.cardLang, attempt])
 
   if (!session) {
     return (
       <Screen>
+        <BackLink />
         <Title>Watchlist</Title>
         <SignInPrompt lead="Entra para ver las cartas que sigues." />
       </Screen>
@@ -90,7 +98,7 @@ export default function WatchlistScreen() {
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
       <View style={[styles.bar, { borderBottomColor: colors.borderSubtle }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => router.back()} style={styles.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={styles.back}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Pressable>
         <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary, flex: 1 }]}>
@@ -98,21 +106,29 @@ export default function WatchlistScreen() {
         </Text>
       </View>
       <ScrollView contentContainerStyle={styles.body}>
-        {error ? <Notice tone="error">{error}</Notice> : null}
+        {error ? (
+          <LoadError
+            message={error}
+            onRetry={() => {
+              setError(null)
+              setRows(null)
+              setAttempt((value) => value + 1)
+            }}
+          />
+        ) : null}
         {rows == null ? <Body muted>Cargando…</Body> : null}
-        {rows?.length === 0 ? (
-          <View style={[styles.empty, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
-            <View style={[styles.emptyIcon, { backgroundColor: colors.bgSubtle }]}>
-              <Ionicons name="eye-outline" size={28} color={colors.textSecondary} />
-            </View>
-            <Text style={[type.title, { color: colors.textPrimary, textAlign: 'center' }]}>Tu Watchlist está vacía</Text>
-            <Text style={[type.body, { color: colors.textSecondary, textAlign: 'center' }]}>Agrega cartas desde su ficha para seguir su variación de 30 días.</Text>
-            <Button label="Explorar cartas" onPress={() => router.replace('/')} />
-          </View>
+        {rows?.length === 0 && !error ? (
+          <EmptyState
+            icon="eye-outline"
+            title="Tu Watchlist está vacía"
+            body="Toca «Seguir» en la ficha de una carta para ver aquí su variación de 30 días."
+            action={{ label: 'Explorar cartas', onPress: () => router.replace('/') }}
+          />
         ) : null}
         {(rows ?? []).map((row) => (
           <Pressable
             key={row.id}
+            accessibilityRole="button"
             onPress={() =>
               router.push({
                 pathname: '/carta/[id]',
@@ -126,7 +142,7 @@ export default function WatchlistScreen() {
                   <Text style={[type.label, { color: colors.textPrimary }]}>{row.name}</Text>
                   <Text style={[type.caption, { color: colors.textSecondary }]}>{row.delta}</Text>
                 </View>
-                <Text style={[type.label, numeric, { color: colors.textPrimary }]}>{formatMarketPrice(row.price)}</Text>
+                <Text style={[type.label, numeric, { color: colors.textPrimary }]}>{money(row.price)}</Text>
                 <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
               </View>
             </Card>
@@ -142,7 +158,5 @@ const styles = StyleSheet.create({
   bar: { alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
   back: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
   body: { flexGrow: 1, gap: space.md, padding: space.lg, paddingBottom: space.xxl },
-  empty: { alignItems: 'center', borderRadius: radius.container, borderWidth: 1, gap: space.md, marginTop: space.xl, padding: space.xl },
-  emptyIcon: { alignItems: 'center', borderRadius: radius.pill, height: 56, justifyContent: 'center', width: 56 },
   row: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
 })

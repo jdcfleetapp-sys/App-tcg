@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Path, Rect } from 'react-native-svg'
 import { fonts, numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
+import { CloseLink, KeyboardSpace, SHEET_SCROLL } from './ui'
 
 /** Arte de catálogo con los mismos respaldos que la web; si ninguna URL carga, el nombre de la carta. */
 export function CardArt({
@@ -70,7 +71,7 @@ export function QuantityPill({ quantity, onChange, pending = false }: { quantity
   const { colors, scheme } = useTheme()
   const ring = scheme === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(17,22,19,0.14)'
   const button = (icon: 'remove' | 'add', next: number, label: string) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={pending} onPress={() => onChange(next)} hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }} style={({ pressed }) => [styles.pillButton, { opacity: pending ? 0.5 : pressed ? 0.6 : 1 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={pending} onPress={() => onChange(next)} hitSlop={8} style={({ pressed }) => [styles.pillButton, { opacity: pending ? 0.5 : pressed ? 0.6 : 1 }]}>
       <Ionicons name={icon} size={15} color={colors.textPrimary} />
     </Pressable>
   )
@@ -125,13 +126,13 @@ export function Sheet({ visible, title, onClose, children }: { visible: boolean;
           <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary, flex: 1 }]}>
             {title}
           </Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
-            <Text style={[type.label, { color: colors.accentText }]}>Cerrar</Text>
-          </Pressable>
+          <CloseLink onPress={onClose} />
         </View>
-        <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
+        <KeyboardSpace sheet>
+          <ScrollView {...SHEET_SCROLL} contentContainerStyle={styles.sheetBody}>
+            {children}
+          </ScrollView>
+        </KeyboardSpace>
       </SafeAreaView>
     </Modal>
   )
@@ -212,13 +213,13 @@ const styles = StyleSheet.create({
   add: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 32, justifyContent: 'center', width: 32 },
   delta: { alignSelf: 'flex-start', borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 6, paddingVertical: 1 },
   sheet: { flex: 1, paddingHorizontal: space.lg, paddingTop: space.md },
-  sheetHead: { alignItems: 'center', flexDirection: 'row', gap: space.md, paddingBottom: space.md },
+  sheetHead: { alignItems: 'center', flexDirection: 'row', gap: space.md, paddingBottom: space.sm },
   sheetBody: { gap: space.lg, paddingBottom: space.xxl },
   panel: { borderRadius: radius.container, borderWidth: 1, gap: space.md, padding: space.lg },
   panelHead: { alignItems: 'center', flexDirection: 'row', gap: space.sm },
   caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
   choiceBlock: { gap: space.sm },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  choice: { borderRadius: radius.pill, borderWidth: 1, minHeight: 34, justifyContent: 'center', paddingHorizontal: space.md },
+  choice: { borderRadius: radius.pill, borderWidth: 1, minHeight: 36, justifyContent: 'center', paddingHorizontal: space.md },
   help: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
 })

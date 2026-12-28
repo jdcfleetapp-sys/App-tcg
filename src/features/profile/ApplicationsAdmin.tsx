@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useCallback, useEffect, useState } from 'react'
 import {
   listSellerApplications,
@@ -31,7 +32,7 @@ export function ApplicationsAdmin({ onReviewed }: { onReviewed: () => void }) {
       setRows(await listSellerApplications())
       setError(null)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude cargar las solicitudes.')
+      setError(friendlyError(reason, 'No pude cargar las solicitudes.'))
     }
   }, [])
 
@@ -107,7 +108,7 @@ function ApplicationCard({ row, onDone }: { row: ReviewableApplication; onDone: 
       setNote('')
       await onDone()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar la revisión.')
+      setError(friendlyError(reason, 'No pude guardar la revisión.'))
       // Puede que la solicitud ya sea otra: se recarga para revisar la vigente.
       void onDone()
     } finally {

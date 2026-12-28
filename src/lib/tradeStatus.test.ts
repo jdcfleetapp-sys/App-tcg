@@ -12,8 +12,8 @@ test('Cambios vacío $0 vs $0 no es trato justo y no pinta barra', () => {
 test('Cambios $2 vs $0 pide el faltante y llena la barra', () => {
   assert.equal(isFairTrade(-2, 2, 0), false)
   assert.deepEqual(tradeShare(2, 0), { give: 100, receive: 0 })
-  assert.equal(tradeStatusText(2, 0, formatMxn), 'Faltan MX$ 2 del otro lado')
-  assert.equal(tradeStatusText(0, 2, formatMxn), 'Faltan MX$ 2 de tu lado')
+  assert.equal(tradeStatusText(2, 0, formatMxn), 'Faltan MX$ 2.00 del otro lado')
+  assert.equal(tradeStatusText(0, 2, formatMxn), 'Faltan MX$ 2.00 de tu lado')
 })
 
 test('una diferencia grande conserva un mínimo visual y un solo formato de moneda', () => {

@@ -1,3 +1,4 @@
+import { shownAmount } from '../../lib/currency'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
 import { suggestedPacks } from '../../lib/sealedPacks'
 import type { ListingCategory, MarketListing } from '../../services/market'
@@ -84,7 +85,7 @@ export function draftFromSeed(seed: ListingSeed): ListingDraft {
     },
     language: seed.language,
     condition: seed.condition,
-    price: seed.suggested.intercambio == null ? '' : String(seed.suggested.intercambio),
+    price: seed.suggested.intercambio == null ? '' : String(shownAmount(seed.suggested.intercambio)),
     reference: seed.suggested.intercambio,
   }
 }

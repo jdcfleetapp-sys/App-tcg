@@ -2,6 +2,7 @@ import { getCardDetail } from '../catalog/tcgdex.ts'
 import { supabase } from '../platform/platform.ts'
 import { preferredVariant, variantLabel, type CardVariantPrice } from '../pricing/cardVariants.ts'
 import type { FxRates } from '../pricing/currency.ts'
+import { friendlyError } from '../text/friendlyError.ts'
 import type { CardLanguage } from '../pricing/priceEngine.ts'
 import { quoteVariant } from '../pricing/quoteVariant.ts'
 import type { CardHit } from '../types/cards.ts'
@@ -93,11 +94,7 @@ export function classifyInvokeError(error: unknown): 'quota' | 'auth' | 'network
 }
 
 export function scanErrorMessage(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message : ''
-  if (/memory|allocation|out of memory|quotaexceeded/i.test(message)) {
-    return 'El teléfono se quedó sin memoria al leer la foto. Intenta de nuevo.'
-  }
-  return message || fallback
+  return friendlyError(error, fallback)
 }
 
 /** Sin tope, una conexión que se corta dejaría el indicador girando para siempre. */

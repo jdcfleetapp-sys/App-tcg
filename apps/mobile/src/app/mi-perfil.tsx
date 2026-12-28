@@ -1,19 +1,19 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import * as ImagePicker from 'expo-image-picker'
 import { Image } from 'expo-image'
-import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { patchProfileAccount, refreshProfileAccount, useProfileAccount } from '../account/profileAccount'
 import { cleanDisplayName, DISPLAY_NAME_MAX, isDisplayName } from '../account/displayName'
 import { useAuth } from '../auth/AuthProvider'
-import { Body, Button, Card, Field, Notice, Title } from '../components/ui'
+import { SignInPrompt } from '../components/SignInPrompt'
+import { BackLink, Body, Button, Card, Field, KeyboardSpace, Notice, SHEET_SCROLL, Title } from '../components/ui'
 import { saveDisplayName, uploadAvatar } from '../market/api'
 import { space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 
 export default function MyProfileScreen() {
-  const router = useRouter()
   const { colors } = useTheme()
   const { session } = useAuth()
   const account = useProfileAccount()
@@ -43,7 +43,7 @@ export default function MyProfileScreen() {
       await refreshProfileAccount(session.user.id)
       setNotice({ tone: 'ok', text: 'Guardado.' })
     } catch (reason) {
-      setNotice({ tone: 'error', text: reason instanceof Error ? reason.message : 'No pude guardarlo.' })
+      setNotice({ tone: 'error', text: friendlyError(reason, 'No pude guardarlo.') })
     } finally {
       setBusy(false)
     }
@@ -51,64 +51,66 @@ export default function MyProfileScreen() {
 
   async function changePhoto() {
     if (!session?.user.id) return
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!permission.granted) {
-      setNotice({ tone: 'error', text: 'Activa el permiso de galería para cambiar la foto.' })
-      return
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, allowsEditing: true, aspect: [1, 1] })
-    const uri = result.canceled ? null : result.assets[0]?.uri
-    if (!uri) return
-    setPhotoBusy(true)
     setNotice(null)
+    setPhotoBusy(true)
     try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
+      if (!permission.granted) {
+        setNotice({ tone: 'error', text: 'Activa el permiso de galería para cambiar la foto.' })
+        return
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, allowsEditing: true, aspect: [1, 1] })
+      const uri = result.canceled ? null : result.assets[0]?.uri
+      if (!uri) return
       const url = await uploadAvatar(session.user.id, uri)
       if (profile) patchProfileAccount({ ...profile, avatarUrl: url, personalAvatarUrl: url })
       await refreshProfileAccount(session.user.id)
       setNotice({ tone: 'ok', text: 'Foto actualizada.' })
     } catch (reason) {
-      setNotice({ tone: 'error', text: reason instanceof Error ? reason.message : 'No pude subir la foto.' })
+      setNotice({ tone: 'error', text: friendlyError(reason, 'No pude subir la foto.') })
     } finally {
       setPhotoBusy(false)
     }
   }
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={() => router.back()} hitSlop={10}>
-          <Text style={[type.label, { color: colors.accentText }]}>← Volver</Text>
-        </Pressable>
+        <BackLink />
         <Title>Mi perfil</Title>
       </View>
-      <View style={styles.body}>
-        <Card>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cambiar foto" onPress={() => void changePhoto()} style={styles.photo}>
-            {avatar ? (
-              <Image source={{ uri: avatar }} style={styles.avatar} cachePolicy="memory-disk" />
-            ) : (
-              <View style={[styles.avatar, styles.initial, { backgroundColor: colors.bgSubtle }]}>
-                <Text style={[type.title, { color: colors.textPrimary }]}>{initial}</Text>
-              </View>
-            )}
-            <Body muted>{photoBusy ? 'Guardando…' : 'Cambiar foto'}</Body>
-          </Pressable>
-          <Field label="Nombre visible" value={shownName} onChangeText={setName} placeholder="Cómo quieres aparecer" />
-          <Body muted>Correo</Body>
-          <Body>{email}</Body>
-          {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-          <View pointerEvents={dirty ? 'auto' : 'none'} style={{ opacity: dirty ? 1 : 0.45 }}>
-            <Button label="Guardar" busy={busy} onPress={() => void saveName()} />
-          </View>
-        </Card>
-      </View>
+      <KeyboardSpace sheet>
+        <ScrollView {...SHEET_SCROLL} contentContainerStyle={styles.body}>
+          {!session ? (
+            <SignInPrompt lead="Entra para editar tu nombre y tu foto." />
+          ) : (
+            <Card>
+              <Pressable accessibilityRole="button" accessibilityLabel="Cambiar foto" disabled={photoBusy} onPress={() => void changePhoto()} style={styles.photo}>
+                {avatar ? (
+                  <Image source={{ uri: avatar }} style={styles.avatar} cachePolicy="memory-disk" />
+                ) : (
+                  <View style={[styles.avatar, styles.initial, { backgroundColor: colors.bgSubtle }]}>
+                    <Text style={[type.title, { color: colors.textPrimary }]}>{initial}</Text>
+                  </View>
+                )}
+                <Body muted>{photoBusy ? 'Guardando…' : 'Cambiar foto'}</Body>
+              </Pressable>
+              <Field label="Nombre visible" value={shownName} onChangeText={setName} placeholder="Cómo quieres aparecer" />
+              <Body muted>Correo</Body>
+              <Body>{email}</Body>
+              {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+              <Button label="Guardar" busy={busy} disabled={!dirty} onPress={() => void saveName()} />
+            </Card>
+          )}
+        </ScrollView>
+      </KeyboardSpace>
     </SafeAreaView>
   )
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  bar: { gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
+  bar: { gap: space.xs, paddingHorizontal: space.lg, paddingTop: space.xs },
   body: { gap: space.lg, padding: space.lg },
   photo: { alignItems: 'center', gap: space.sm },
   avatar: { borderRadius: 40, height: 80, width: 80 },

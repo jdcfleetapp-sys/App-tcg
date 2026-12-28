@@ -1,3 +1,5 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { LoadError } from '../../components/LoadError'
 import { collectorLabel } from '../../lib/collectorNumber'
 import { plural } from '../../lib/plural'
 import { rarityLabel } from '../../lib/rarity'
@@ -105,6 +107,7 @@ export function CardSheet({
   prefsRef.current = prefs
   const [detail, setDetail] = useState<CardDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const japaneseCard = isJapaneseCardId(cardId)
   const [language, setLanguage] = useState<CardLanguage>(japaneseCard ? 'JP' : (initialLanguage ?? prefs.cardLang))
   const [spanishAvailable, setSpanishAvailable] = useState(true)
@@ -200,12 +203,12 @@ export function CardSheet({
       })
       .catch((reason: unknown) => {
         if (!active) return
-        setError(reason instanceof Error ? reason.message : 'No pude abrir la carta.')
+        setError(friendlyError(reason, 'No pude abrir la carta.'))
       })
     return () => {
       active = false
     }
-  }, [cardId, initialLanguage, initialVariant])
+  }, [cardId, initialLanguage, initialVariant, attempt])
 
   useEffect(() => {
     let active = true
@@ -390,7 +393,7 @@ export function CardSheet({
       else await removeCardWatch(cardId)
     } catch (reason: unknown) {
       setWatched(!next)
-      setNotice(reason instanceof Error ? reason.message : 'No pude actualizar la watchlist.')
+      setNotice(friendlyError(reason, 'No pude actualizar la watchlist.'))
     } finally {
       setWatchPending(false)
     }
@@ -426,7 +429,7 @@ export function CardSheet({
       }
       await changeCardQuantity(stack.id, next)
     } catch (reason: unknown) {
-      setNotice(reason instanceof Error ? reason.message : 'No pude actualizar la carpeta.')
+      setNotice(friendlyError(reason, 'No pude actualizar la carpeta.'))
     } finally {
       setSavingCopy(false)
     }
@@ -488,7 +491,7 @@ export function CardSheet({
       >
         ← Volver a resultados
       </button>
-      {error ? <p className="py-3 font-sans text-xs text-alert">{error}</p> : null}
+      {error ? <LoadError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : null}
 
       <div className="mt-3 grid items-start gap-6 lg:grid-cols-12">
         <header className="order-1 flex flex-col gap-4 border-b border-line pb-4 lg:col-span-12 lg:flex-row lg:items-end lg:justify-between">
@@ -673,7 +676,7 @@ export function CardSheet({
                     disabled={!binder.bindersReady || binder.binders.length === 0}
                     onChange={(event) => {
                       void selectActiveBinder(event.target.value).catch((reason: unknown) => {
-                        setNotice(reason instanceof Error ? reason.message : 'No pude cambiar la carpeta.')
+                        setNotice(friendlyError(reason, 'No pude cambiar la carpeta.'))
                       })
                     }}
                     className="mt-1 block w-full rounded-lg border border-line bg-subtle px-2 py-2 text-sm text-paper"

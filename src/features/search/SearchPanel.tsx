@@ -1,3 +1,5 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { LoadError } from '../../components/LoadError'
 import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -119,6 +121,8 @@ export function SearchPanel({
   const [hits, setHits] = useState<CardHit[]>([])
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [featuredAttempt, setFeaturedAttempt] = useState(0)
   const [recent, setRecent] = useState<string[]>(readRecent)
   const { cardLang, currency } = usePreferences()
   const [exploreSeed, setExploreSeed] = useState(() => readExploreSeed(cardLang))
@@ -207,7 +211,7 @@ export function SearchPanel({
     return () => {
       active = false
     }
-  }, [cardLang, exploreLang, exploreSeed])
+  }, [cardLang, exploreLang, exploreSeed, featuredAttempt])
 
   // La caché puede tener precios de hace días: cada carta de Destacadas se vuelve a cotizar al aparecer en pantalla.
   const lotKey = `${quoteLang}:${exploreSeed}`
@@ -309,12 +313,12 @@ export function SearchPanel({
         if (!active) return
         setHits([])
         setStatus('error')
-        setError(reason instanceof Error ? reason.message : 'No pude buscar cartas.')
+        setError(friendlyError(reason, 'No pude buscar cartas.'))
       })
     return () => {
       active = false
     }
-  }, [committed, sets, cardLang, exploreLang, quoteLang])
+  }, [committed, sets, cardLang, exploreLang, quoteLang, attempt])
 
   useEffect(() => {
     const next = query.trim()
@@ -591,7 +595,7 @@ export function SearchPanel({
             type="button"
             aria-label="Buscar"
             onClick={() => runSearch(query)}
-            className="absolute top-1/2 left-1.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-paper"
+            className="tap absolute top-1/2 left-1.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-paper"
           >
             <Search size={16} aria-hidden="true" />
           </button>
@@ -626,7 +630,7 @@ export function SearchPanel({
               type="button"
               onClick={clearQuery}
               aria-label="Limpiar búsqueda"
-              className="absolute top-1/2 right-1.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-paper"
+              className="tap absolute top-1/2 right-1.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-paper"
             >
               <X size={15} />
             </button>
@@ -843,7 +847,15 @@ export function SearchPanel({
       {!showingResults ? (
         <div className="pb-4">
           {featuredStatus === 'loading' && featured.length === 0 ? <CardGridSkeleton /> : null}
-          {featuredStatus === 'error' ? <p className="py-3 text-sm text-muted">No pude cargar las destacadas.</p> : null}
+          {featuredStatus === 'error' ? (
+            <LoadError
+              message="No pude cargar las destacadas. Revisa tu conexión."
+              onRetry={() => {
+                setFeaturedStatus('loading')
+                setFeaturedAttempt((value) => value + 1)
+              }}
+            />
+          ) : null}
           {featuredStatus === 'ready' && exploreCards.length === 0 ? (
             <p className="py-3 text-sm text-muted">Ninguna carta coincide con estos filtros.</p>
           ) : null}
@@ -861,7 +873,7 @@ export function SearchPanel({
       ) : null}
 
       {showingResults && status === 'loading' && hits.length === 0 ? <CardGridSkeleton /> : null}
-      {showingResults && status === 'error' ? <p className="py-3 font-mono text-xs text-alert">{error}</p> : null}
+      {showingResults && status === 'error' ? <LoadError message={error ?? 'No pude buscar cartas.'} onRetry={() => setAttempt((value) => value + 1)} /> : null}
       {showingResults && status === 'ready' && hits.length === 0 ? (
         <p className="py-3 text-sm text-muted">
           Sin resultados en {exploreLang === 'jp' ? 'japonés' : cardLang === 'EN' ? 'inglés' : 'español'}.

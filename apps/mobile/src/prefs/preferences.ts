@@ -3,7 +3,7 @@ import { parsePreferences, PREFERENCES_KEY, serializePreferences, type StoredPre
 import { safeGetItem, safeSetItem } from '@kardexia/shared/lib/storage'
 import { getFxRates, peekFxRates, type FxRates } from '@kardexia/shared/pricing/fx'
 import { formatPortfolioAmount } from '@kardexia/shared/pricing/currency'
-import { formatDisplayAmount, type DisplayCurrency, type WesternLanguage } from '@kardexia/shared/pricing/priceEngine'
+import { type DisplayCurrency, type WesternLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
 /** Idioma de carta, moneda y país, con las mismas claves que la web. País por defecto: MX. */
@@ -81,14 +81,7 @@ export function useFxRates(): FxRates {
   return rates
 }
 
-/** Formatea un monto en MXN en la moneda elegida. */
-export function useMoney(): (mxn: number | null | undefined) => string {
-  const { currency } = usePreferences()
-  const fx = useFxRates()
-  return useCallback((mxn) => formatDisplayAmount(mxn, currency, fx), [currency, fx])
-}
-
-/** Totales de carpeta y precios de carta: sin centavos desde 20. */
+/** Formatea un monto en MXN en la moneda elegida, con la regla única de centavos. */
 export function usePortfolioMoney(): (mxn: number | null | undefined) => string {
   const { currency } = usePreferences()
   const fx = useFxRates()

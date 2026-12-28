@@ -1,4 +1,5 @@
-import { withSign } from '../../lib/currency'
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { formatRate, withSign } from '../../lib/currency'
 import { plural } from '../../lib/plural'
 import { useEffect, useState } from 'react'
 import { useFormatMoney } from '../../context/PreferencesContext'
@@ -7,7 +8,6 @@ import { nameWithVariant } from '../../services/cardVariants'
 import { listMyTrades, type ClosedTrade } from '../../services/trades'
 import { CardImage } from '../search/CardImage'
 import { downloadTradePng, tradeShareText } from './shareTrade'
-import { peso } from './tradeTotals'
 
 /** Diferencias de hasta 20 pesos cuentan como trato justo. */
 const FAIR_GAP_MXN = 20
@@ -21,7 +21,7 @@ const OUTCOME: Record<Outcome, { label: string; text: string; dot: string }> = {
 }
 
 function tradeDiff(trade: ClosedTrade): number {
-  return peso(trade.receiveTotalMxn) - peso(trade.giveTotalMxn)
+  return trade.receiveTotalMxn - trade.giveTotalMxn
 }
 
 function outcomeOf(diff: number): Outcome {
@@ -89,7 +89,7 @@ export function TradeHistory({ active }: { active: boolean }) {
       .catch((reason: unknown) => {
         if (!live) return
         setTrades([])
-        setError(reason instanceof Error ? reason.message : 'No pude cargar el historial.')
+        setError(friendlyError(reason, 'No pude cargar el historial.'))
       })
     return () => {
       live = false
@@ -129,7 +129,7 @@ export function TradeHistory({ active }: { active: boolean }) {
                 try {
                   downloadTradePng(trade, usdToMxn)
                 } catch (reason: unknown) {
-                  setNotice(reason instanceof Error ? reason.message : 'No pude exportar la imagen.')
+                  setNotice(friendlyError(reason, 'No pude exportar la imagen.'))
                 }
               }}
             />
@@ -206,7 +206,7 @@ function TradeReceipt({
         <ReceiptSide title="Yo recibí" items={got} cashMxn={receiveCash} totalMxn={trade.receiveTotalMxn} percent={trade.receivePercent} />
       </div>
       {trade.notes ? <p className="mt-3 text-sm text-muted">{trade.notes}</p> : null}
-      <p className="mt-2 text-[11px] text-muted tabular-nums">USD de referencia con tipo {usdToMxn.toFixed(2)}</p>
+      <p className="mt-2 text-[11px] text-muted tabular-nums">USD de referencia con tipo {formatRate(usdToMxn)}</p>
     </article>
   )
 }
@@ -250,7 +250,7 @@ function ReceiptSide({
               <p className="mt-0.5 text-[10px] text-muted">
                 {item.condition} · {item.language}
               </p>
-              <p className="mt-0.5 text-xs font-semibold text-paper tabular-nums">{money(peso(item.unitValueMxn) * item.quantity)}</p>
+              <p className="mt-0.5 text-xs font-semibold text-paper tabular-nums">{money(item.unitValueMxn * item.quantity)}</p>
             </div>
           </li>
         ))}

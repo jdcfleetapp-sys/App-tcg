@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { storePath } from '../../lib/storePath'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
@@ -32,7 +33,7 @@ export function StatsAdmin() {
         if (!live) return
         // Sin esto quedarían a la vista los números del periodo anterior.
         setStats(null)
-        setError(reason instanceof Error ? reason.message : 'No pude cargar las estadísticas.')
+        setError(friendlyError(reason, 'No pude cargar las estadísticas.'))
       })
     return () => {
       live = false
@@ -248,7 +249,7 @@ function LimitEditor({ limit, onSaved }: { limit: number; onSaved: (limit: numbe
       onSaved(next)
       close()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar el tope.')
+      setError(friendlyError(reason, 'No pude guardar el tope.'))
     } finally {
       setBusy(false)
     }

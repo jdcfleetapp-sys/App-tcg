@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { compressPostCover } from '../../lib/imageCompression'
@@ -29,7 +30,7 @@ export function AnnouncementsAdmin() {
       setRows(await listAnnouncements())
       setError(null)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude cargar los anuncios.')
+      setError(friendlyError(reason, 'No pude cargar los anuncios.'))
     }
   }, [])
 
@@ -43,7 +44,7 @@ export function AnnouncementsAdmin() {
       await setAnnouncementActive(row.id, !row.isActive)
       await load()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude cambiar el anuncio.')
+      setError(friendlyError(reason, 'No pude cambiar el anuncio.'))
     } finally {
       setBusyId(null)
     }
@@ -123,7 +124,7 @@ function PublishForm({ onPublished }: { onPublished: () => Promise<void> }) {
       const blob = await compressPostCover(file)
       setCover({ blob, preview: URL.createObjectURL(blob) })
     } catch (reason: unknown) {
-      setNotice({ ok: false, text: reason instanceof Error ? reason.message : 'No pude preparar la imagen.' })
+      setNotice({ ok: false, text: friendlyError(reason, 'No pude preparar la imagen.') })
     } finally {
       setPreparing(false)
     }
@@ -165,7 +166,7 @@ function PublishForm({ onPublished }: { onPublished: () => Promise<void> }) {
       setNotice({ ok: true, text: 'Publicado. Ya aparece en la campana de todas las cuentas.' })
       await onPublished()
     } catch (reason: unknown) {
-      setNotice({ ok: false, text: reason instanceof Error ? reason.message : 'No pude publicar el anuncio.' })
+      setNotice({ ok: false, text: friendlyError(reason, 'No pude publicar el anuncio.') })
     } finally {
       setBusy(false)
     }

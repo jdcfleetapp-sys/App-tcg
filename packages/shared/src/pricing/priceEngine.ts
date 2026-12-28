@@ -1,4 +1,4 @@
-import { formatCurrency, mxnToCurrency, type FxRates } from './currency.ts'
+import { mxnToCurrency, roundCents, type FxRates } from './currency.ts'
 
 export type CardCondition = 'NM' | 'LP' | 'MP' | 'HP' | 'DMG'
 
@@ -90,18 +90,9 @@ export function latamFactorForRarity(rarity: string): number {
   return bulk ? 0.8 : 0.85
 }
 
-function roundMxn(value: number): number {
-  // toFixed evita que 195.5 binario (195.499999…) caiga al entero de abajo.
-  return Math.round(Number(value.toFixed(8)))
-}
-
-function roundCents(value: number): number {
-  return Math.round(Number(value.toFixed(8)) * 100) / 100
-}
-
-/** Bajo MX$ 20 se conservan centavos para que 100 %, 85 % y 115 % no se aplanen. */
-function roundQuote(value: number, keepCents: boolean): number {
-  return keepCents ? roundCents(value) : roundMxn(value)
+/** Quita el ruido binario (195.499999… → 195.5) sin redondear: los totales se suman exactos y solo se redondea al mostrar. */
+function exact(value: number): number {
+  return Number(value.toFixed(8))
 }
 
 function boundLatam(latamMxn: number, usdMxn: number): number {
@@ -147,14 +138,13 @@ export function calculateCardPrices(input: PriceEngineInput): PriceQuote {
   if (selected == null) return { ...EMPTY_QUOTE, baseEnMxn, latamMxn, confidence }
 
   const adjusted = selected * CONDITION_MULTIPLIER[input.condition]
-  const keepCents = Math.abs(adjusted) < 20
   return {
     baseEnMxn,
     latamMxn,
     confidence,
-    intercambio: roundQuote(adjusted, keepCents),
-    efectivo: roundQuote(adjusted * CASH_SHARE, keepCents),
-    tienda: roundQuote(adjusted * STORE_SHARE, keepCents),
+    intercambio: exact(adjusted),
+    efectivo: exact(adjusted * CASH_SHARE),
+    tienda: exact(adjusted * STORE_SHARE),
   }
 }
 
@@ -177,25 +167,5 @@ export function amountInCurrency(
   rates: FxLike | number,
 ): number | null {
   if (mxn == null || !Number.isFinite(mxn)) return null
-  return Math.round(mxnToCurrency(mxn, currency, asFx(rates)) * 100) / 100
-}
-
-export function presentLevels(
-  levels: { intercambio: number | null; efectivo: number | null; tienda: number | null },
-  currency: DisplayCurrency,
-  rates: FxLike | number,
-) {
-  return {
-    intercambio: amountInCurrency(levels.intercambio, currency, rates),
-    efectivo: amountInCurrency(levels.efectivo, currency, rates),
-    tienda: amountInCurrency(levels.tienda, currency, rates),
-  }
-}
-
-export function formatDisplayAmount(
-  mxn: number | null | undefined,
-  currency: DisplayCurrency,
-  rates: FxLike | number,
-): string {
-  return formatCurrency(mxn, currency, asFx(rates))
+  return roundCents(mxnToCurrency(mxn, currency, asFx(rates)))
 }

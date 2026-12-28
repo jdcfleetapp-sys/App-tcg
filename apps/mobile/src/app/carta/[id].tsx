@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import {
   cardImageForLanguage,
@@ -38,8 +39,9 @@ import { addCopy, changeQuantity, openBinder, useBinders } from '../../collectio
 import { CardArt, Choices, HelpButton, Panel, QuantityPill } from '../../components/kit'
 import { PriceChart } from '../../components/PriceChart'
 import { PriceGuideSheet } from '../../components/PriceGuideSheet'
-import { Notice } from '../../components/ui'
-import { useFxRates, useMoney, usePortfolioMoney, usePreferences } from '../../prefs/preferences'
+import { Button, LoadError, Notice, TextLink } from '../../components/ui'
+import { isCardWatched, setCardWatched } from '../../market/api'
+import { useFxRates, usePortfolioMoney, usePreferences } from '../../prefs/preferences'
 import { fonts, numeric, radius, space, type } from '../../theme/tokens'
 import { useTheme } from '../../theme/useTheme'
 
@@ -68,12 +70,15 @@ export default function CardScreen() {
   const { colors } = useTheme()
   const prefs = usePreferences()
   const fx = useFxRates()
-  const money = useMoney()
-  const chartMoney = usePortfolioMoney()
+  const money = usePortfolioMoney()
   const { session } = useAuth()
   const binder = useBinders()
   const [detail, setDetail] = useState<CardDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [historyAttempt, setHistoryAttempt] = useState(0)
+  const [watch, setWatch] = useState<{ id: string; on: boolean } | null>(null)
+  const [watchBusy, setWatchBusy] = useState(false)
   const [chosenLanguage, setLanguage] = useState<CardLanguage | null>(null)
   const [spanish, setSpanish] = useState<{ id: string; ok: boolean } | null>(null)
   const [condition, setCondition] = useState<CardCondition>('NM')
@@ -105,18 +110,19 @@ export default function CardScreen() {
     getCardDetail(cardId)
       .then((next) => {
         if (!active) return
+        setError(null)
         setDetail(next)
         const opened = openedRef.current
         const wanted = opened ? resolveVariantId(opened, next.variants) : null
         setVariantId(next.variants.find((item) => item.id === wanted)?.id ?? preferredVariant(next.variants)?.id ?? 'normal')
       })
       .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : 'No pude abrir la carta.')
+        if (active) setError(friendlyError(reason, 'No pude abrir la carta.'))
       })
     return () => {
       active = false
     }
-  }, [cardId])
+  }, [cardId, attempt])
 
   const playKey = `${cardId}:${language}`
   useEffect(() => {
@@ -149,7 +155,40 @@ export default function CardScreen() {
     return () => {
       active = false
     }
-  }, [baseVariant, cardId, historyKey, language, ready, variantId])
+  }, [baseVariant, cardId, historyAttempt, historyKey, language, ready, variantId])
+
+  const watcherId = session?.user.id ?? null
+  useEffect(() => {
+    if (!watcherId) return
+    let active = true
+    isCardWatched(cardId)
+      .then((on) => {
+        if (active) setWatch({ id: cardId, on })
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [cardId, watcherId])
+  const watched = watch?.id === cardId && watch.on
+
+  async function toggleWatch() {
+    if (!watcherId) {
+      router.push('/acceso')
+      return
+    }
+    const next = !watched
+    setWatchBusy(true)
+    setWatch({ id: cardId, on: next })
+    try {
+      await setCardWatched(watcherId, cardId, next)
+    } catch (reason) {
+      setWatch({ id: cardId, on: !next })
+      setNotice({ tone: 'error', text: friendlyError(reason, 'No pude actualizar tu Watchlist.') })
+    } finally {
+      setWatchBusy(false)
+    }
+  }
 
   const gradedKey = `${detail?.id ?? ''}:${gradingCompany ?? ''}:${grade ?? ''}`
   const signedIn = session != null
@@ -229,7 +268,7 @@ export default function CardScreen() {
       const saved = await addCopy({ cardId, language: languageToSave, condition, variant: activeVariant, quantity: next, gradingCompany, grade })
       setNotice({ tone: 'ok', text: `Sumada a ${saved.name}.` })
     } catch (reason) {
-      setNotice({ tone: 'error', text: reason instanceof Error && reason.message ? reason.message : 'No pude actualizar la carpeta.' })
+      setNotice({ tone: 'error', text: friendlyError(reason, 'No pude actualizar la carpeta.') })
     } finally {
       setSaving(false)
     }
@@ -255,10 +294,29 @@ export default function CardScreen() {
         <Text style={[type.label, { color: colors.textSecondary, flex: 1, textAlign: 'center' }]} numberOfLines={1}>
           {caption?.primary ?? ''}
         </Text>
-        <View style={styles.round} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={watched ? 'Dejar de seguir en Watchlist' : 'Seguir en Watchlist'}
+          accessibilityState={{ selected: watched, busy: watchBusy }}
+          disabled={watchBusy}
+          hitSlop={4}
+          onPress={() => void toggleWatch()}
+          style={({ pressed }) => [styles.watch, { backgroundColor: watched ? colors.accentBg : colors.bgSubtle, borderColor: watched ? colors.accentBg : colors.borderSubtle, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Ionicons name={watched ? 'eye' : 'eye-outline'} size={16} color={watched ? colors.accentFg : colors.textPrimary} />
+          <Text style={[type.caption, { color: watched ? colors.accentFg : colors.textPrimary, fontFamily: fonts.semibold }]}>{watched ? 'Siguiendo' : 'Seguir'}</Text>
+        </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.body}>
-        {error ? <Notice tone="error">{error}</Notice> : null}
+        {error ? (
+          <LoadError
+            message={error}
+            onRetry={() => {
+              setError(null)
+              setAttempt((value) => value + 1)
+            }}
+          />
+        ) : null}
         <View style={styles.hero}>
           {image ? (
             <CardArt key={`${cardId}-${language}`} card={{ imageUrl: image.src, imageFallbackUrl: image.fallback }} language={language} size="high" label={title} style={styles.art} />
@@ -283,7 +341,7 @@ export default function CardScreen() {
           <View style={styles.headline}>
             <Text style={[type.display, numeric, { color: colors.textPrimary, fontFamily: fonts.display }]}>{headlineMxn == null && detail ? 'Sin precio' : headlineMxn == null ? '…' : money(headlineMxn)}</Text>
             {change ? (
-              <Text style={[type.label, numeric, { color: change.deltaPct >= 0 ? colors.statusUp : colors.statusDown }]}>{`${formatPercent(change.deltaPct)} · ${range}`}</Text>
+              <Text style={[type.label, numeric, { color: change.deltaMxn > 0 ? colors.statusUp : change.deltaMxn < 0 ? colors.statusDown : colors.textSecondary }]}>{`${formatPercent(change.deltaPct)} · ${range}`}</Text>
             ) : (
               <Text style={[type.caption, { color: colors.textSecondary }]}>{prefs.currency}</Text>
             )}
@@ -371,8 +429,12 @@ export default function CardScreen() {
           onRange={setRange}
           currency={prefs.currency}
           fx={fx}
-          money={chartMoney}
+          money={money}
           emptyNote="Todavía no hay suficiente historial para esta carta."
+          onRetry={() => {
+            setHistory(null)
+            setHistoryAttempt((value) => value + 1)
+          }}
         />
 
         <Panel title="Gradeadas">
@@ -398,9 +460,7 @@ export default function CardScreen() {
             !signedIn && gradedMissing(known, gradingCompany) ? (
               <Text style={[type.caption, { color: colors.textSecondary }]}>{gradedEmptyText(null, gradingCompany, grade, known)}</Text>
             ) : !signedIn ? (
-              <Pressable accessibilityRole="button" onPress={() => router.push('/acceso')}>
-                <Text style={[type.label, { color: colors.accentText }]}>Inicia sesión para ver ventas de este grado</Text>
-              </Pressable>
+              <TextLink label="Inicia sesión para ver ventas de este grado" onPress={() => router.push('/acceso')} />
             ) : !gradedResult ? (
               <Text style={[type.caption, { color: colors.textSecondary }]}>Buscando referencia de ventas…</Text>
             ) : gradedResult.medianUsd != null && gradedResult.medianUsd > 0 ? (
@@ -424,7 +484,7 @@ export default function CardScreen() {
                   value={binder.activeId}
                   onChange={(id) => {
                     void openBinder(id).catch((reason: unknown) => {
-                      setNotice({ tone: 'error', text: reason instanceof Error ? reason.message : 'No pude cambiar la carpeta.' })
+                      setNotice({ tone: 'error', text: friendlyError(reason, 'No pude cambiar la carpeta.') })
                     })
                   }}
                 />
@@ -435,14 +495,7 @@ export default function CardScreen() {
                 {stack ? (
                   <QuantityPill quantity={stack.quantity} pending={saving || !binder.cardsReady} onChange={(next) => void setQuantity(next)} />
                 ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={addBlocked}
-                    onPress={() => void setQuantity(1)}
-                    style={({ pressed }) => [styles.addButton, { backgroundColor: colors.accentBg, opacity: addBlocked ? 0.6 : pressed ? 0.85 : 1 }]}
-                  >
-                    {saving ? <ActivityIndicator color={colors.accentFg} /> : <Text style={[type.label, { color: colors.accentFg }]}>+ Agregar a carpeta</Text>}
-                  </Pressable>
+                  <Button label="+ Agregar a carpeta" busy={saving} disabled={addBlocked} onPress={() => void setQuantity(1)} />
                 )}
                 <Text style={[type.caption, { color: colors.textSecondary, flex: 1 }]}>
                   {[saveLanguage, condition, variantLabel(activeVariant), gradingCompany && grade ? `${gradingCompany} ${grade}` : null].filter(Boolean).join(' · ')}
@@ -452,13 +505,11 @@ export default function CardScreen() {
               {binder.error ? <Text style={[type.caption, { color: colors.statusDown }]}>{binder.error}</Text> : null}
             </>
           ) : (
-            <Pressable accessibilityRole="button" onPress={() => router.push('/acceso')}>
-              <Text style={[type.label, { color: colors.accentText }]}>Iniciar sesión para guardar</Text>
-            </Pressable>
+            <TextLink label="Iniciar sesión para guardar" onPress={() => router.push('/acceso')} />
           )}
           {session ? (
-            <Pressable
-              accessibilityRole="button"
+            <TextLink
+              label="Agregar a intercambio"
               onPress={() =>
                 router.push({
                   pathname: '/cambios',
@@ -468,12 +519,11 @@ export default function CardScreen() {
                     price: quote?.intercambio != null ? String(quote.intercambio) : '',
                     language,
                     condition,
+                    variant: activeVariant,
                   },
                 })
               }
-            >
-              <Text style={[type.label, { color: colors.accentText }]}>Agregar a intercambio</Text>
-            </Pressable>
+            />
           ) : null}
           {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
         </Panel>
@@ -567,6 +617,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   bar: { alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, zIndex: 1 },
   round: { alignItems: 'center', borderRadius: radius.pill, height: 40, justifyContent: 'center', width: 40, borderWidth: 1, borderColor: 'transparent' },
+  watch: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: 6, height: 40, paddingHorizontal: space.md },
   body: { gap: space.lg, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   hero: { alignItems: 'center' },
   art: { aspectRatio: 5 / 7, borderRadius: radius.container, maxWidth: 320, width: '78%' },
@@ -580,7 +631,6 @@ const styles = StyleSheet.create({
   priceLine: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.sm },
   gradedValue: { gap: 2 },
   collectionRow: { alignItems: 'center', flexDirection: 'row', gap: space.md },
-  addButton: { alignItems: 'center', borderRadius: radius.pill, justifyContent: 'center', minHeight: 40, paddingHorizontal: space.lg },
   details: { flexDirection: 'row', flexWrap: 'wrap', rowGap: space.md },
   detail: { gap: 2, width: '50%' },
   moves: { gap: space.sm },

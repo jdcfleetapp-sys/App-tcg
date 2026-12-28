@@ -14,9 +14,9 @@ export function uniqueFeatured(rows: FeaturedCard[]): FeaturedCard[] {
   })
 }
 
-/** Una carta que redondea a 0 no es destacada: es ruido de la fuente. Sin precio todavía sí se queda. */
+/** Una carta que se mostraría en cero no es destacada: es ruido de la fuente. Sin precio todavía sí se queda. */
 export function withoutZeroPrice<T extends { priceMxn: number | null }>(rows: T[]): T[] {
-  return rows.filter((card) => card.priceMxn == null || Math.round(card.priceMxn) > 0)
+  return rows.filter((card) => card.priceMxn == null || card.priceMxn >= 0.005)
 }
 
 /** Las cartas que vienen de la caché de precios no traen denominador: se completa con el total oficial. */

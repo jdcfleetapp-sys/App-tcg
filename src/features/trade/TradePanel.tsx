@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { levelOfPercent } from '../../lib/priceLevels'
 import { cashAlreadyBalances, isEmptyTrade, isFairTrade, tradeShare, tradeStatusText } from '@kardexia/shared/trade/tradeStatus'
 import type { Session } from '@supabase/supabase-js'
@@ -8,7 +9,7 @@ import { reloadActiveBinder } from '../../context/activeBinder'
 import { useTrade, type TradeLine, type TradeSide } from '../../context/TradeContext'
 import { useFormatMoney, usePreferences } from '../../context/PreferencesContext'
 import { amountInCurrency, type CardCondition, type DisplayCurrency } from '../../engine/priceEngine'
-import { currencyToMxn, type FxRates } from '../../services/fx'
+import { currencyToMxn, roundCents, type FxRates } from '../../services/fx'
 import { CONDITIONS } from '../../lib/conditions'
 import { pillStyle } from '../../lib/pillStyle'
 import { resolveVariantId, variantLabel } from '../../services/cardVariants'
@@ -22,7 +23,7 @@ import { TradeHistory } from './TradeHistory'
 import { CardImage } from '../search/CardImage'
 import { TradeSources } from './TradeSources'
 import { resolveTradeLineImages } from './tradeImages'
-import { peso, tradeSideTotal } from './tradeTotals'
+import { tradeSideTotal } from './tradeTotals'
 
 const PRESETS = [115, 100, 85, 80, 70] as const
 
@@ -174,7 +175,7 @@ export function TradePanel({ session }: { session: Session }) {
             type="button"
             aria-label="Cerrar aviso"
             onClick={() => setNotice(null)}
-            className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-muted hover:text-paper"
+            className="tap relative grid h-7 w-7 shrink-0 place-items-center rounded-full text-muted hover:text-paper"
           >
             ×
           </button>
@@ -322,9 +323,9 @@ export function TradePanel({ session }: { session: Session }) {
                 type="button"
                 onClick={() => {
                   if (giveValue > receiveValue) {
-                    trade.setCash('receive', roundMoney(trade.receiveCashMxn + (giveValue - receiveValue)))
+                    trade.setCash('receive', roundCents(trade.receiveCashMxn + (giveValue - receiveValue)))
                   } else {
-                    trade.setCash('give', roundMoney(trade.giveCashMxn + (receiveValue - giveValue)))
+                    trade.setCash('give', roundCents(trade.giveCashMxn + (receiveValue - giveValue)))
                   }
                 }}
                 className="mt-3 rounded-full border border-line px-3 py-1.5 text-xs text-paper hover:bg-subtle"
@@ -357,7 +358,7 @@ export function TradePanel({ session }: { session: Session }) {
                     setDraftOpen(false)
                     setNotice(`Borrador “${saved.name}” guardado.`)
                   } catch (reason) {
-                    setNotice(reason instanceof Error ? reason.message : 'No pude guardar el borrador.')
+                    setNotice(friendlyError(reason, 'No pude guardar el borrador.'))
                   } finally {
                     setDraftBusy(false)
                   }
@@ -431,10 +432,6 @@ export function TradePanel({ session }: { session: Session }) {
   )
 }
 
-function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100
-}
-
 function SideCashField({
   cashMxn,
   currency,
@@ -455,7 +452,7 @@ function SideCashField({
       setText('')
       return
     }
-    const shown = roundMoney(amountInCurrency(cashMxn, currency, fx) ?? 0)
+    const shown = amountInCurrency(cashMxn, currency, fx) ?? 0
     setText(String(shown))
   }, [cashMxn, currency, fx, focused])
 
@@ -481,7 +478,7 @@ function SideCashField({
           }
           const numeric = Number(next)
           if (!Number.isFinite(numeric) || numeric < 0) return
-          onChange(roundMoney(currencyToMxn(numeric, currency, fx)))
+          onChange(currencyToMxn(numeric, currency, fx))
         }}
         className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-3 text-sm text-paper tabular-nums outline-none"
       />
@@ -573,7 +570,7 @@ function TradeColumn({
                 {line.photos.length > 0 ? ' · con fotos' : ''}
               </p>
               <p className="mt-1 text-sm tabular-nums">
-                {line.intercambio == null ? 'Sin precio' : money(peso(line.intercambio))}
+                {line.intercambio == null ? 'Sin precio' : money(line.intercambio)}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
@@ -581,7 +578,7 @@ function TradeColumn({
                   aria-label={`Bajar cantidad de ${line.name}`}
                   disabled={line.quantity <= 1}
                   onClick={() => onQuantity(line.key, line.quantity - 1)}
-                  className="grid h-8 w-8 place-items-center rounded-full border border-line text-base disabled:opacity-40"
+                  className="tap relative grid h-8 w-8 place-items-center rounded-full border border-line text-base disabled:opacity-40"
                 >
                   −
                 </button>
@@ -590,7 +587,7 @@ function TradeColumn({
                   type="button"
                   aria-label={`Subir cantidad de ${line.name}`}
                   onClick={() => onQuantity(line.key, line.quantity + 1)}
-                  className="grid h-8 w-8 place-items-center rounded-full border border-line text-base"
+                  className="tap relative grid h-8 w-8 place-items-center rounded-full border border-line text-base"
                 >
                   +
                 </button>
@@ -611,7 +608,7 @@ function TradeColumn({
                   type="button"
                   aria-label={`Mover ${line.name} al otro lado`}
                   onClick={() => onMove(line.key)}
-                  className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-paper"
+                  className="tap relative grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-paper"
                 >
                   ⇄
                 </button>
@@ -620,7 +617,7 @@ function TradeColumn({
                   title="Quitar carta"
                   aria-label={`Quitar ${line.name}`}
                   onClick={() => onRemove(line.key)}
-                  className="grid h-8 w-8 place-items-center rounded-full border border-line bg-subtle text-sm font-semibold text-paper transition-colors hover:border-down hover:bg-down/10 hover:text-down"
+                  className="tap relative grid h-8 w-8 place-items-center rounded-full border border-line bg-subtle text-sm font-semibold text-paper transition-colors hover:border-down hover:bg-down/10 hover:text-down"
                 >
                   ×
                 </button>
@@ -755,7 +752,7 @@ function CloseTradeDialog({
       })
       .catch((reason: unknown) => {
         if (!live) return
-        setError(reason instanceof Error ? reason.message : 'No pude cargar las carpetas.')
+        setError(friendlyError(reason, 'No pude cargar las carpetas.'))
       })
     return () => {
       live = false
@@ -778,9 +775,9 @@ function CloseTradeDialog({
         counterpartyName: name.trim() || null,
         givePercent: trade.givePercent,
         receivePercent: trade.receivePercent,
-        giveTotalMxn: giveTotal,
-        receiveTotalMxn: receiveTotal,
-        cashDiffMxn: peso(trade.receiveCashMxn) - peso(trade.giveCashMxn),
+        giveTotalMxn: roundCents(giveTotal),
+        receiveTotalMxn: roundCents(receiveTotal),
+        cashDiffMxn: roundCents(trade.receiveCashMxn - trade.giveCashMxn),
         currencyDisplay: currency,
         notes: notes.trim() || null,
         syncedBinderId: sync ? binderId : null,
@@ -794,7 +791,7 @@ function CloseTradeDialog({
           condition: line.condition,
           variant: line.variantId,
           quantity: line.quantity,
-          unitValueMxn: peso(line.intercambio ?? 0),
+          unitValueMxn: roundCents(line.intercambio ?? 0),
           binderCardId: line.binderCardId,
           photos: line.photos,
         })),
@@ -803,7 +800,7 @@ function CloseTradeDialog({
       if (sync) void reloadActiveBinder()
       onSaved(result)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar el intercambio.')
+      setError(friendlyError(reason, 'No pude guardar el intercambio.'))
       setBusy(false)
     }
   }
@@ -827,7 +824,7 @@ function CloseTradeDialog({
         <p className="mt-1 text-sm text-muted">
           Yo doy {money(giveTotal)} · Yo recibo {money(receiveTotal)}
         </p>
-        <label className="mt-4 block text-[11px] tracking-wider text-zinc-400 uppercase">
+        <label className="mt-4 block text-[11px] tracking-wider text-muted uppercase">
           ¿Con quién fue el trato?
           <input
             value={name}
@@ -839,7 +836,7 @@ function CloseTradeDialog({
         <p className="mt-3 font-sans text-[11px] text-muted">
           Efectivo: tú das {money(trade.giveCashMxn)} · la otra persona da {money(trade.receiveCashMxn)}.
         </p>
-        <label className="mt-3 block text-[11px] tracking-wider text-zinc-400 uppercase">
+        <label className="mt-3 block text-[11px] tracking-wider text-muted uppercase">
           Nota opcional
           <textarea
             value={notes}
@@ -854,7 +851,7 @@ function CloseTradeDialog({
           Actualizar Mi Carpeta automáticamente
         </label>
         {sync ? (
-          <label className="mt-2 block text-[11px] tracking-wider text-zinc-400 uppercase">
+          <label className="mt-2 block text-[11px] tracking-wider text-muted uppercase">
             Carpeta destino
             <select
               value={binderId}

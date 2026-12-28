@@ -1,6 +1,5 @@
 import { CONDITIONS } from '@kardexia/shared/catalog/conditions'
 import type { CardHit } from '@kardexia/shared/catalog/tcgdex'
-import { formatMxn } from '@kardexia/shared/pricing/currency'
 import type { FxRates } from '@kardexia/shared/pricing/fx'
 import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { PRICE_LEVEL_LABEL } from '@kardexia/shared/pricing/priceLevels'
@@ -10,7 +9,8 @@ import { selectedHit } from '@kardexia/shared/scanner/scanClient'
 import { useState, type ReactNode } from 'react'
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Button } from '../components/ui'
+import { Button, CloseLink, KeyboardSpace } from '../components/ui'
+import { usePortfolioMoney } from '../prefs/preferences'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 import { CardPicture, Chip, ReviewBadge } from './parts'
@@ -32,15 +32,17 @@ export function ScanDetail({ item, fx, onClose }: { item: ScanItem | null; fx: F
     <Modal visible={item != null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => (searching ? setSearching(false) : close())}>
       <SafeAreaView edges={['top', 'left', 'right']} style={[styles.sheet, { backgroundColor: colors.bgBase }]}>
         {item && searching ? (
-          <ScanSearch
-            initialQuery={scanSearchQuery(item)}
-            language={item.language}
-            onBack={() => setSearching(false)}
-            onPick={(hit) => {
-              void chooseCandidate(item.id, hit)
-              setSearching(false)
-            }}
-          />
+          <KeyboardSpace sheet>
+            <ScanSearch
+              initialQuery={scanSearchQuery(item)}
+              language={item.language}
+              onBack={() => setSearching(false)}
+              onPick={(hit) => {
+                void chooseCandidate(item.id, hit)
+                setSearching(false)
+              }}
+            />
+          </KeyboardSpace>
         ) : item ? (
           <Detail item={item} fx={fx} onClose={close} onSearch={() => setSearching(true)} />
         ) : null}
@@ -66,9 +68,7 @@ function Detail({ item, fx, onClose, onSearch }: { item: ScanItem; fx: FxRates; 
         <Text accessibilityRole="header" style={[type.title, styles.caps, { color: colors.textPrimary, flex: 1 }]}>
           Detalle de escaneo
         </Text>
-        <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
-          <Text style={[type.label, { color: colors.accentText }]}>Listo</Text>
-        </Pressable>
+        <CloseLink label="Listo" onPress={onClose} />
       </View>
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: Math.max(insets.bottom, space.md) + space.xl }]} keyboardShouldPersistTaps="handled">
         <View style={styles.pair}>
@@ -159,10 +159,11 @@ function scanSearchQuery(item: ScanItem): string {
 
 function Level({ label, value, pending = false }: { label: string; value: number | null; pending?: boolean }) {
   const { colors } = useTheme()
+  const money = usePortfolioMoney()
   return (
     <View style={styles.level}>
       <Text style={[type.caption, { color: colors.textSecondary }]}>{label}</Text>
-      <Text style={[type.title, numeric, { color: colors.textPrimary }]}>{pending ? '…' : value == null ? 'Sin precio' : formatMxn(value)}</Text>
+      <Text style={[type.title, numeric, { color: colors.textPrimary }]}>{pending ? '…' : value == null ? 'Sin precio' : money(value)}</Text>
     </View>
   )
 }

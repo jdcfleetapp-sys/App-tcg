@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useState, type FormEvent } from 'react'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { findProAccount, PRO_NOTE_MAX, setProGrant, type ProAccount } from '../../services/proAdmin'
@@ -60,7 +61,7 @@ export function ProAdmin() {
     try {
       setNotice(await task())
     } catch (reason: unknown) {
-      setNotice({ ok: false, text: reason instanceof Error ? reason.message : 'No pude completar la acción.' })
+      setNotice({ ok: false, text: friendlyError(reason, 'No pude completar la acción.') })
     } finally {
       setBusy(false)
     }

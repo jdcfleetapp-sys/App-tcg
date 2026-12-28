@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { Info } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { CopyLinkButton } from '../../components/CopyLinkButton'
@@ -23,7 +24,7 @@ export function BinderVisibility({ binder, onShare }: { binder: BinderRow; onSha
     try {
       await changeBinderVisibility(binder.id, false)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude cambiar la carpeta.')
+      setError(friendlyError(reason, 'No pude cambiar la carpeta.'))
     } finally {
       setBusy(false)
     }
@@ -109,7 +110,7 @@ export function ShareBinderDialog({ binder, onClose }: { binder: BinderRow; onCl
     try {
       await changeBinderVisibility(binder.id, true)
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude compartir la carpeta.')
+      setError(friendlyError(reason, 'No pude compartir la carpeta.'))
     } finally {
       setBusy(false)
     }

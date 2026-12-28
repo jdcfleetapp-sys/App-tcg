@@ -1,3 +1,4 @@
+import { formatMxn } from '../../lib/currency'
 import { FREE_BINDER_LIMIT } from '../../services/binders'
 import { FREE_ACTIVE_LISTING_LIMIT } from '../../services/market'
 import {
@@ -35,7 +36,7 @@ export function LandingPro({ onExplore, onPro }: Pick<LandingActions, 'onExplore
             </h2>
           </div>
           <p className="text-sm whitespace-nowrap text-muted tabular-nums">
-            <span className="font-display text-4xl font-bold tracking-[-0.03em] text-paper">${PRO_PRICE_MXN}</span> MXN / mes
+            <span className="font-display text-4xl font-bold tracking-[-0.03em] text-paper">{formatMxn(PRO_PRICE_MXN)}</span> / mes
           </p>
         </div>
 

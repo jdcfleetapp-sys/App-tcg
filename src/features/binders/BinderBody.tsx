@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { LayoutGrid, List, Minus, MoreHorizontal, MoreVertical, Plus, SlidersHorizontal } from 'lucide-react'
 import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -560,7 +561,7 @@ export function BinderCardList({
       suggested: {
         intercambio: line.intercambio,
         efectivo: line.efectivo,
-        tienda: line.intercambio == null ? null : Math.round(line.intercambio * STORE_SHARE),
+        tienda: line.intercambio == null ? null : line.intercambio * STORE_SHARE,
       },
     })
     setMenuId(null)
@@ -887,7 +888,7 @@ function CardEditor({
           setError(null)
           void onSave(read.draft)
             .catch((reason: unknown) => {
-              setError(reason instanceof Error ? reason.message : 'No pude guardar la carta.')
+              setError(friendlyError(reason, 'No pude guardar la carta.'))
             })
             .finally(() => setBusy(false))
         }}
@@ -900,7 +901,7 @@ function CardEditor({
             type="button"
             aria-label="Cerrar"
             onClick={onClose}
-            className="grid h-8 w-8 place-items-center rounded-full text-muted hover:text-paper"
+            className="tap relative grid h-8 w-8 place-items-center rounded-full text-muted hover:text-paper"
           >
             ×
           </button>

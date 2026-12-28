@@ -1,12 +1,13 @@
 import { COUNTRY_OPTIONS } from '@kardexia/shared/account/country'
 import { DISPLAY_CURRENCIES, formatMarketPrice } from '@kardexia/shared/pricing/currency'
 import { friendlyAuthError } from '@kardexia/shared'
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Image } from 'expo-image'
 import * as Application from 'expo-application'
 import { useRouter } from 'expo-router'
-import { useEffect, useRef, useState, type ElementRef } from 'react'
-import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useProfileAccount, refreshProfileAccount, refreshStoreAccount, type ProfileAccount } from '../account/profileAccount'
 import { useProPaywall } from '../account/proPaywall'
@@ -14,7 +15,9 @@ import { proManageKind, proTabButton, proTabDetail, proTabTitle, storeSubscripti
 import { useAuth } from '../auth/AuthProvider'
 import { SignInPrompt } from '../components/SignInPrompt'
 import { DeleteAccount } from '../components/DeleteAccount'
-import { Body, Button, Card, Field, Notice, Title } from '../components/ui'
+import { Sheet } from '../components/kit'
+import { BackLink, Body, Button, Card, ConfirmDialog, EmptyState, Field, KeyboardSpace, LoadError, Notice, SHEET_SCROLL, Title } from '../components/ui'
+import { useOpenLink } from '../components/useOpenLink'
 import { deleteListing, renewListing, setListingPaused, updateListingPrice } from '../market/api'
 import { parseListingPrice } from '../market/listingDraft'
 import { NewListingForm } from '../market/NewListingForm'
@@ -34,8 +37,6 @@ export default function ProfileScreen() {
   const { colors } = useTheme()
   const [section, setSection] = useState<Section>('resumen')
   const account = useProfileAccount()
-  const router = useRouter()
-  const scrollRef = useRef<ElementRef<typeof ScrollView>>(null)
 
   useEffect(() => {
     if (!session?.user.id) return
@@ -45,16 +46,10 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.screen, { backgroundColor: colors.bgBase }]}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.screen}>
-        <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Volver"
-            hitSlop={10}
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-          >
-            <Text style={[type.label, { color: colors.accentText }]}>← Volver</Text>
-          </Pressable>
+      <KeyboardSpace sheet>
+        {/* Fondo sólido y borde: al bajar, las tarjetas pasan por debajo sin mezclarse con la cápsula. */}
+        <View style={[styles.header, { backgroundColor: colors.bgBase, borderBottomColor: colors.borderSubtle }]}>
+          <BackLink />
           <Title>Perfil</Title>
           {supabaseConfigError ? <Notice tone="error">{supabaseConfigError}</Notice> : null}
           {session ? (
@@ -74,17 +69,20 @@ export default function ProfileScreen() {
             </ScrollView>
           ) : null}
         </View>
-        <ScrollView ref={scrollRef} style={styles.bodyScroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView {...SHEET_SCROLL} style={styles.bodyScroll} contentContainerStyle={styles.body}>
           {loading ? <Body muted>Revisando tu sesión…</Body> : null}
+          {session && account.roleFailed ? (
+            <LoadError message="No pude revisar tu plan. Revisa tu conexión." onRetry={() => void refreshProfileAccount(session.user.id)} />
+          ) : null}
           {!loading && !session ? <SignInPrompt lead="Entra para guardar carpetas, cambios y publicaciones." /> : null}
           {session && section === 'resumen' ? <Summary email={session.user.email ?? 'Cuenta sin correo'} account={account} /> : null}
           {session && section === 'tienda' ? (
-            <MyStore userId={session.user.id} account={account} onFieldFocus={() => scrollRef.current?.scrollToEnd({ animated: true })} />
+            <MyStore userId={session.user.id} account={account} />
           ) : null}
           {session && section === 'ajustes' ? <Settings /> : null}
           {session && section === 'pro' ? <ProSection account={account} /> : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardSpace>
     </SafeAreaView>
   )
 }
@@ -99,7 +97,7 @@ function Summary({ email, account }: { email: string; account: ProfileAccount })
   const displayName = profile?.displayName?.trim() || ''
   const named = Boolean(displayName) && displayName.toLowerCase() !== email.toLowerCase()
   const initial = (named ? displayName : email).slice(0, 1).toUpperCase()
-  const planDetail = admin || account.pro ? 'Escaneos ilimitados · Escaneo de página · Carpetas ilimitadas' : 'Página de carpeta, 50 lecturas diarias y carpetas ilimitadas.'
+  const planDetail = proTabDetail(admin, account.pro)
 
   return (
     <>
@@ -171,24 +169,33 @@ function listingStatusLabel(status: MarketListing['status']): string {
   return 'Activa'
 }
 
-function MyStore({ userId, account, onFieldFocus }: { userId: string; account: ProfileAccount; onFieldFocus: () => void }) {
+function MyStore({ userId, account }: { userId: string; account: ProfileAccount }) {
   const { colors } = useTheme()
   const listings = account.listings
   const totals = account.totals
   const canPublish = account.canPublish
   const ready = account.storeReady
-  const [price, setPrice] = useState('')
-  const [editing, setEditing] = useState<MarketListing | null>(null)
+  const [removing, setRemoving] = useState<MarketListing | null>(null)
+  const [removeBusy, setRemoveBusy] = useState(false)
+  const [removeError, setRemoveError] = useState<string | null>(null)
 
   async function reload() {
     await refreshStoreAccount(userId)
   }
 
-  function confirmDelete(listing: MarketListing) {
-    Alert.alert('Eliminar publicación', `Se borrará «${listing.title}» con sus fotos.`, [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Eliminar', style: 'destructive', onPress: () => void deleteListing(listing).then(reload) },
-    ])
+  async function confirmDelete() {
+    if (!removing || removeBusy) return
+    setRemoveBusy(true)
+    setRemoveError(null)
+    try {
+      await deleteListing(removing)
+      setRemoving(null)
+      await reload()
+    } catch (reason) {
+      setRemoveError(friendlyError(reason, 'No pude eliminar la publicación.'))
+    } finally {
+      setRemoveBusy(false)
+    }
   }
 
   return (
@@ -201,46 +208,119 @@ function MyStore({ userId, account, onFieldFocus }: { userId: string; account: P
             <Stat label="Clics a enlace" value={totals.linkClicks} />
             <Stat label="Activas" value={totals.active} />
           </>
-        ) : (
+        ) : account.storeError ? null : (
           [0, 1, 2, 3].map((item) => <View key={item} style={[styles.stat, styles.statSkeleton, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]} />)
         )}
       </View>
-      {account.storeError ? <Notice tone="error">{account.storeError}</Notice> : null}
-      {ready && !canPublish ? <Notice tone="info">Publicar requiere una cuenta de vendedor verificado.</Notice> : null}
-      {ready && canPublish ? <NewListingForm userId={userId} onCreated={reload} onFieldFocus={onFieldFocus} /> : null}
-      {ready && listings.length === 0 ? <Body muted>Todavía no tienes publicaciones.</Body> : null}
+      {account.storeError ? <LoadError message={account.storeError} onRetry={() => void reload()} /> : null}
+      {ready && !account.storeError && !canPublish ? <Notice tone="info">Publicar requiere una cuenta de vendedor verificado.</Notice> : null}
+      {ready && canPublish ? <NewListingForm userId={userId} onCreated={reload} /> : null}
+      {ready && !account.storeError && listings.length === 0 ? <EmptyState icon="pricetag-outline" title="Todavía no tienes publicaciones" /> : null}
       {ready && listings.length > 0 ? <Body>Tus publicaciones</Body> : null}
       {listings.map((listing) => (
-        <Card key={listing.id}>
-          <Body>{listing.title}</Body>
-          <Body muted>{`${listingStatusLabel(listing.status)} · ${listing.language} · ${listing.condition ?? (listing.isGraded ? 'Gradeada' : listing.sealedType ?? '')} · ${formatMarketPrice(listing.priceMxn)} · ${listing.stock} disp.`}</Body>
-          {listing.status === 'paused' ? (
-            <Button label="Activar" variant="ghost" onPress={() => void setListingPaused(listing.id, false).then(reload)} />
-          ) : listing.status === 'active' ? (
-            <Button label="Pausar" variant="ghost" onPress={() => void setListingPaused(listing.id, true).then(reload)} />
-          ) : null}
-          <Button label="Editar precio" variant="ghost" onPress={() => setEditing(listing)} />
-          {listing.status === 'expired' || listing.status === 'paused' ? (
-            <Button label="Renovar" variant="ghost" onPress={() => void renewListing(listing.id).then(reload)} />
-          ) : null}
-          <Button label="Eliminar" variant="ghost" onPress={() => confirmDelete(listing)} />
-        </Card>
+        <ListingRow
+          key={listing.id}
+          listing={listing}
+          onChanged={reload}
+          onDelete={() => {
+            setRemoveError(null)
+            setRemoving(listing)
+          }}
+        />
       ))}
-      {editing ? (
-        <Card>
-          <Field label="Precio (MXN)" value={price} onChangeText={setPrice} keyboardType="numeric" />
-          <Button
-            label="Guardar"
-            onPress={() =>
-              void updateListingPrice(editing.id, parseListingPrice(price) ?? editing.priceMxn, editing.stock).then(() => {
-                setEditing(null)
-                return reload()
-              })
-            }
-          />
-        </Card>
+      {removing ? (
+        <ConfirmDialog
+          danger
+          title="¿Eliminar la publicación?"
+          message={`Se borrará «${removing.title}» con sus fotos. No se puede deshacer.`}
+          confirmLabel="Eliminar"
+          busy={removeBusy}
+          error={removeError}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setRemoving(null)}
+        />
       ) : null}
     </>
+  )
+}
+
+/** Una publicación propia. Editar el precio se abre aquí mismo, junto a la publicación que cambia. */
+function ListingRow({ listing, onChanged, onDelete }: { listing: MarketListing; onChanged: () => Promise<void>; onDelete: () => void }) {
+  const [price, setPrice] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const kind = listing.condition ?? (listing.isGraded ? 'Gradeada' : listing.sealedType)
+
+  async function run(name: string, task: () => Promise<unknown>): Promise<void> {
+    if (busy) return
+    setBusy(name)
+    setError(null)
+    try {
+      await task()
+      setPrice(null)
+      await onChanged()
+    } catch (reason) {
+      setError(friendlyError(reason, 'No pude actualizar la publicación.'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  function savePrice() {
+    const next = parseListingPrice(price ?? '')
+    if (next == null) {
+      setError('Escribe un precio válido en MXN, mayor que 0.')
+      return
+    }
+    void run('price', () => updateListingPrice(listing.id, next, listing.stock))
+  }
+
+  const action = (name: string, label: string, task: () => Promise<unknown>) => (
+    <Button label={label} variant="ghost" busy={busy === name} disabled={busy != null} onPress={() => void run(name, task)} />
+  )
+  return (
+    <Card>
+      <Body>{listing.title}</Body>
+      <Body muted>{[listingStatusLabel(listing.status), listing.language, kind, formatMarketPrice(listing.priceMxn), `${listing.stock} disp.`].filter(Boolean).join(' · ')}</Body>
+      {price == null ? (
+        <>
+          {listing.status === 'paused' ? action('pause', 'Activar', () => setListingPaused(listing.id, false)) : null}
+          {listing.status === 'active' ? action('pause', 'Pausar', () => setListingPaused(listing.id, true)) : null}
+          <Button
+            label="Editar precio"
+            variant="ghost"
+            disabled={busy != null}
+            onPress={() => {
+              setError(null)
+              setPrice(String(listing.priceMxn))
+            }}
+          />
+          {listing.status === 'expired' || listing.status === 'paused' ? action('renew', 'Renovar', () => renewListing(listing.id)) : null}
+          <Button label="Eliminar" variant="ghost" disabled={busy != null} onPress={onDelete} />
+        </>
+      ) : (
+        <>
+          <Field label="Precio (MXN)" value={price} onChangeText={setPrice} keyboardType="decimal-pad" autoFocus editable={busy == null} onSubmitEditing={savePrice} />
+          <View style={styles.editActions}>
+            <View style={styles.editAction}>
+              <Button
+                label="Cancelar"
+                variant="ghost"
+                disabled={busy != null}
+                onPress={() => {
+                  setError(null)
+                  setPrice(null)
+                }}
+              />
+            </View>
+            <View style={styles.editAction}>
+              <Button label="Guardar" busy={busy === 'price'} disabled={!price.trim()} onPress={savePrice} />
+            </View>
+          </View>
+        </>
+      )}
+      {error ? <Notice tone="error">{error}</Notice> : null}
+    </Card>
   )
 }
 
@@ -262,13 +342,20 @@ function Settings() {
   const [theme, setTheme] = useState<ThemePreference>(themePreference())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const link = useOpenLink()
   const [picker, setPicker] = useState<'currency' | 'country' | null>(null)
 
   async function signOut() {
     setBusy(true)
-    const { error: authError } = await supabase.auth.signOut()
-    if (authError) setError(friendlyAuthError(authError))
-    setBusy(false)
+    setError(null)
+    try {
+      const { error: authError } = await supabase.auth.signOut()
+      if (authError) setError(friendlyAuthError(authError))
+    } catch (reason) {
+      setError(friendlyAuthError(reason))
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -301,11 +388,11 @@ function Settings() {
         <SelectorRow label="País" value={countryLabel(country)} onPress={() => setPicker('country')} />
       </Card>
       <Card>
-        <LinkRow label="Términos" onPress={() => void Linking.openURL('https://kardexia.app/terminos')} />
+        <LinkRow label="Términos" onPress={() => link.open('https://kardexia.app/terminos')} />
         <View style={[styles.sep, { backgroundColor: colors.borderSubtle }]} />
-        <LinkRow label="Privacidad" onPress={() => void Linking.openURL('https://kardexia.app/privacidad')} />
+        <LinkRow label="Privacidad" onPress={() => link.open('https://kardexia.app/privacidad')} />
         <Body muted>{`Versión ${Application.nativeApplicationVersion ?? '0.1.0'}`}</Body>
-        {error ? <Notice tone="error">{error}</Notice> : null}
+        {error || link.error ? <Notice tone="error">{(error ?? link.error)!}</Notice> : null}
         <Button label="Cerrar sesión" variant="ghost" busy={busy} onPress={() => void signOut()} />
       </Card>
       <DeleteAccount onDeleted={() => router.replace('/acceso')} />
@@ -393,7 +480,7 @@ function CompactChoice({
         {options.map(([id, name]) => {
           const active = id === value
           return (
-            <Pressable key={id} onPress={() => onChange(id)} style={[styles.compactTab, { backgroundColor: active ? colors.accentBg : colors.bgSubtle }]}>
+            <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: active }} hitSlop={{ top: 6, bottom: 6 }} onPress={() => onChange(id)} style={[styles.compactTab, { backgroundColor: active ? colors.accentBg : colors.bgSubtle }]}>
               <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary }]} numberOfLines={1}>
                 {name}
               </Text>
@@ -445,38 +532,31 @@ function OptionSheet({
 }) {
   const { colors } = useTheme()
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Cerrar" style={styles.sheetBackdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]} onPress={() => undefined}>
-          <Text style={[type.label, { color: colors.textSecondary }]}>{title}</Text>
-          {options.map(([id, name]) => {
-            const active = id === value
-            return (
-              <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => onPick(id)} style={styles.sheetItem}>
-                <Text style={[type.body, { color: colors.textPrimary, fontFamily: active ? fonts.bold : fonts.body }]}>{name}</Text>
-                {active ? <Ionicons name="checkmark" size={18} color={colors.accentText} /> : null}
-              </Pressable>
-            )
-          })}
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <Sheet visible={visible} title={title} onClose={onClose}>
+      {options.map(([id, name]) => {
+        const active = id === value
+        return (
+          <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => onPick(id)} style={styles.sheetItem}>
+            <Text style={[type.body, { color: colors.textPrimary, fontFamily: active ? fonts.bold : fonts.body }]}>{name}</Text>
+            {active ? <Ionicons name="checkmark" size={18} color={colors.accentText} /> : null}
+          </Pressable>
+        )
+      })}
+    </Sheet>
   )
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  header: { flexGrow: 0, gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md },
+  header: { borderBottomWidth: 1, flexGrow: 0, gap: space.sm, paddingBottom: space.md, paddingHorizontal: space.lg, paddingTop: space.xs, zIndex: 1 },
   bodyScroll: { flex: 1 },
   body: { flexGrow: 1, gap: space.lg, justifyContent: 'flex-start', padding: space.lg, paddingBottom: space.xxl },
   compactRow: { alignItems: 'center', flexDirection: 'row', gap: space.sm, minHeight: 44 },
   compactLabel: { flexShrink: 0 },
   compactChoices: { flex: 1, flexDirection: 'row', flexWrap: 'nowrap', gap: 6, justifyContent: 'flex-end' },
-  compactTab: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 },
+  compactTab: { borderRadius: radius.pill, justifyContent: 'center', minHeight: 32, paddingHorizontal: 10 },
   selector: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 },
   selectorValue: { alignItems: 'center', flexDirection: 'row', gap: 6 },
-  sheetBackdrop: { backgroundColor: 'rgba(0,0,0,0.45)', flex: 1, justifyContent: 'flex-end' },
-  sheet: { borderTopLeftRadius: radius.container, borderTopRightRadius: radius.container, borderWidth: 1, gap: space.sm, padding: space.lg, paddingBottom: space.xxl },
   sheetItem: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 },
   segmentScroll: { flexGrow: 0 },
   segmentWrap: { flexGrow: 0 },
@@ -492,5 +572,6 @@ const styles = StyleSheet.create({
   access: { alignItems: 'center', flexDirection: 'row', gap: space.md, minHeight: 52 },
   accessIcon: { alignItems: 'center', borderRadius: radius.pill, height: 36, justifyContent: 'center', width: 36 },
   sep: { height: StyleSheet.hairlineWidth },
-  hit: { gap: 2, paddingVertical: 6 },
+  editActions: { flexDirection: 'row', gap: space.sm },
+  editAction: { flex: 1 },
 })

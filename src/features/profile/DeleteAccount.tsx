@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { CONTROL, SECONDARY_BUTTON } from '../../lib/formStyles'
 import { deleteMyAccount } from '../../services/account'
@@ -56,7 +57,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
     try {
       await deleteMyAccount()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude eliminar la cuenta.')
+      setError(friendlyError(reason, 'No pude eliminar la cuenta.'))
       setBusy(false)
     }
   }

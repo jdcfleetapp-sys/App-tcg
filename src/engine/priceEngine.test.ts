@@ -34,7 +34,7 @@ describe('calculateCardPrices', () => {
     const latam = (usdMxn: number, eurMxn: number) =>
       calculateCardPrices({ tcgUsd: usdMxn, cmEur: eurMxn, usdToMxn: 1, eurToMxn: 1, rarity: 'Rare', condition: 'NM', language: 'ES-LATAM' })
     // Zinnia's Trust 131/103: salía en 75 con EN en 54.
-    assert.equal(latam(54, 89).intercambio, 49)
+    assert.equal(latam(54, 89).intercambio, 48.6)
     assert.equal(latam(54, 89).baseEnMxn, 54)
     assert.equal(latam(100, 1).intercambio, 55)
     // Dentro de los límites, la mezcla no cambia.
@@ -81,8 +81,8 @@ describe('calculateCardPrices', () => {
     assert.equal(nm.intercambio, 200)
     assert.equal(nm.efectivo, 170)
     assert.equal(lp.intercambio, 170)
-    assert.equal(lp.efectivo, 145)
-    assert.equal(lp.tienda, 196)
+    assert.equal(lp.efectivo, 144.5)
+    assert.equal(lp.tienda, 195.5)
     assert.equal(mp.intercambio, 140)
     assert.equal(mp.efectivo, 119)
     assert.equal(mp.tienda, 161)
@@ -174,7 +174,7 @@ describe('calculateCardPrices', () => {
     assert.equal(quote.intercambio, 20)
   })
 
-  it('bajo MX$ 20 conserva centavos en Mercado, Trato y Precio en tienda', () => {
+  it('entrega montos exactos: solo se redondea al mostrar', () => {
     const quote = calculateCardPrices({
       tcgUsd: 0.078,
       cmEur: null,
@@ -184,7 +184,7 @@ describe('calculateCardPrices', () => {
       language: 'EN',
     })
     assert.equal(quote.intercambio, 1.56)
-    assert.equal(quote.efectivo, 1.33)
-    assert.equal(quote.tienda, 1.79)
+    assert.equal(quote.efectivo, 1.326)
+    assert.equal(quote.tienda, 1.794)
   })
 })

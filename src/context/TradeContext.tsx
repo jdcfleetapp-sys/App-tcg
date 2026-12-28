@@ -1,3 +1,4 @@
+import { roundCents } from '../lib/currency'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
 import { variantLabel } from '../services/cardVariants'
@@ -70,12 +71,12 @@ const CONDITIONS = new Set<CardCondition>(['NM', 'LP', 'MP', 'HP', 'DMG'])
 
 function clampPercent(value: number): number {
   if (!Number.isFinite(value)) return 100
-  return Math.min(200, Math.max(1, Math.round(value * 100) / 100))
+  return Math.min(200, Math.max(1, roundCents(value)))
 }
 
 function clampCash(value: number): number {
   if (!Number.isFinite(value)) return 0
-  return Math.round(value * 100) / 100
+  return roundCents(value)
 }
 
 function clampPositiveCash(value: number): number {

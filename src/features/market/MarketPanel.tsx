@@ -1,3 +1,5 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { LoadError } from '../../components/LoadError'
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
@@ -123,6 +125,7 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
   const [placeFilter, setPlaceFilter] = useState(NO_PLACE_FILTER)
   const [rows, setRows] = useState<MarketListing[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [selected, setSelected] = useState<MarketListing | null>(null)
 
   // Llegar por una carta concreta muestra todas sus publicaciones, no las que dejaba un filtro anterior.
@@ -145,12 +148,12 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
       .catch((reason: unknown) => {
         if (!live) return
         setRows([])
-        setError(reason instanceof Error ? reason.message : 'No pude cargar el mercado.')
+        setError(friendlyError(reason, 'No pude cargar el mercado.'))
       })
     return () => {
       live = false
     }
-  }, [filter, revision, country])
+  }, [filter, revision, country, attempt])
 
   const stores = useMemo(() => storeOptions((rows ?? []).map((row) => ({ id: row.userId, name: row.storeName }))), [rows])
   // Si la tienda elegida se queda sin cartas al recargar, se vuelve a mostrar todo.
@@ -204,7 +207,15 @@ function CardMarket({ country, onSeller }: { country: string; onSeller: () => vo
         </button>
       ) : null}
 
-      {error ? <p className="mt-3 text-sm text-alert">{error}</p> : null}
+      {error ? (
+        <LoadError
+          message={error}
+          onRetry={() => {
+            setRows(null)
+            setAttempt((value) => value + 1)
+          }}
+        />
+      ) : null}
       {rows == null ? <p className="py-4 text-sm text-muted">Cargando mercado…</p> : null}
       {rows && visible.length === 0 && !error ? (
         <p className="py-4 text-sm text-muted">

@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { SelectField } from '../../components/SelectField'
 import { usePreferences } from '../../context/PreferencesContext'
@@ -47,7 +48,7 @@ export function ProfileSettings({
       setNotice({ ok: true, text: 'Guardado.' })
       onSaved()
     } catch (reason: unknown) {
-      setNotice({ ok: false, text: reason instanceof Error ? reason.message : 'No pude guardarlo.' })
+      setNotice({ ok: false, text: friendlyError(reason, 'No pude guardarlo.') })
     } finally {
       setBusy(false)
     }

@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { ChevronDown, LoaderCircle, Undo2 } from 'lucide-react'
 import { plural } from '../../lib/plural'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
@@ -688,7 +689,7 @@ export function ScannerPanel({
       try {
         await signInWithGoogle()
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : 'No pude iniciar sesión.')
+        setNotice(friendlyError(error, 'No pude iniciar sesión.'))
       }
       return
     }
@@ -724,7 +725,7 @@ export function ScannerPanel({
       )
       setScreen('camera')
     } catch (error) {
-      const reason = error instanceof Error ? error.message : 'No pude agregar el lote.'
+      const reason = friendlyError(error, 'No pude agregar el lote.')
       setNotice(saved.length > 0 ? `${saved.length === 1 ? 'Se agregó' : 'Se agregaron'} ${plural(saved.length, 'carta')}; aquí quedan las que faltan. ${reason}` : reason)
     } finally {
       requestPriceRefresh(saved)

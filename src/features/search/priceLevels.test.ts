@@ -16,7 +16,7 @@ it('los tres niveles conservan sus cálculos con el nombre nuevo', () => {
     'Liquidación / Lote (70 %)',
   ])
   const quote = calculateCardPrices({ tcgUsd: 10, cmEur: null, usdToMxn: 20, rarity: 'Rare', condition: 'LP', language: 'EN' })
-  expect([quote.intercambio, quote.efectivo, quote.tienda]).toEqual([170, 145, 196])
+  expect([quote.intercambio, quote.efectivo, quote.tienda]).toEqual([170, 144.5, 195.5])
 })
 
 it('Cambios nombra solo los porcentajes que son un nivel', () => {

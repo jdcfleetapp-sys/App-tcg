@@ -131,7 +131,7 @@ function failure(error: { message: string; code?: string }): Error {
     return new Error('Revisa los datos: alguno no tiene el formato esperado.')
   }
   if (error.code === 'PGRST202' || error.code === 'PGRST205' || error.message.includes('schema cache')) {
-    return new Error('Falta aplicar la migración 027 en Supabase.')
+    return new Error('El historial de cambios no está disponible por ahora. Inténtalo más tarde.')
   }
   return new Error(error.message)
 }

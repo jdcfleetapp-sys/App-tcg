@@ -1,7 +1,7 @@
 /** Textos y acciones de `Perfil → PRO`. Admin no pasa por cobro de la tienda. */
 
 export const ADMIN_PRO_DETAIL = 'Cuenta de administrador · Lecturas ilimitadas, escaneo de Página y carpetas ilimitadas'
-export const PRO_ACTIVE_DETAIL = 'Escaneo de Página, lecturas ilimitadas y carpetas ilimitadas.'
+export const PRO_ACTIVE_DETAIL = 'Escaneo de Página, 50 lecturas diarias y carpetas ilimitadas.'
 export const PRO_FREE_DETAIL = 'Escaneo de Página, 50 lecturas diarias y carpetas ilimitadas.'
 
 export type ProManageKind = 'admin' | 'store' | 'paywall'

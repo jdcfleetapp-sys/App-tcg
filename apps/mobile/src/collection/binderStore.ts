@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import {
   addBinderCard,
   createBinder,
@@ -96,7 +97,7 @@ function remember(id: string | null) {
 }
 
 function message(reason: unknown, fallback: string): string {
-  return reason instanceof Error && reason.message ? reason.message : fallback
+  return friendlyError(reason, fallback)
 }
 
 /** Sin sesión no hay carpetas. */

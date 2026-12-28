@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { dismissPaidPrompt, saveCardPaid, useActiveBinder } from '../../context/activeBinder'
@@ -48,7 +49,7 @@ function Prompt({ row, name, binderName }: { row: BinderCardRow; name: string; b
       await saveCardPaid(row.id, amount)
       dismissPaidPrompt()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar el costo.')
+      setError(friendlyError(reason, 'No pude guardar el costo.'))
       setBusy(false)
     }
   }
@@ -69,7 +70,7 @@ function Prompt({ row, name, binderName }: { row: BinderCardRow; name: string; b
           <p role="status" className="min-w-0 truncate text-sm">
             <span className="font-semibold">{name}</span> en {binderName}
           </p>
-          <button type="button" aria-label="Cerrar" onClick={dismissPaidPrompt} className="-m-1 shrink-0 p-1 text-muted hover:text-paper">
+          <button type="button" aria-label="Cerrar" onClick={dismissPaidPrompt} className="tap relative -m-1 shrink-0 p-1 text-muted hover:text-paper">
             <X size={16} aria-hidden="true" />
           </button>
         </div>

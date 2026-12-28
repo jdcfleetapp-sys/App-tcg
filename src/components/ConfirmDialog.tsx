@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../lib/formStyles'
 
@@ -39,7 +40,7 @@ export function ConfirmDialog({
     try {
       await onConfirm()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude completar el cambio.')
+      setError(friendlyError(reason, 'No pude completar el cambio.'))
       setBusy(false)
     }
   }

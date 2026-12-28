@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import * as Application from 'expo-application'
 import Constants, { ExecutionEnvironment } from 'expo-constants'
 import * as Linking from 'expo-linking'
@@ -90,7 +91,7 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
     await sessionFromRedirect(callbackUrl)
     return { ok: true }
   } catch (reason) {
-    const message = reason instanceof Error && reason.message ? reason.message : FAILED
+    const message = friendlyError(reason, FAILED)
     return { ok: false, cancelled: false, message }
   }
 }

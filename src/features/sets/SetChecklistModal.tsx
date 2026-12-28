@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { FileText } from 'lucide-react'
 import { plural } from '../../lib/plural'
 import { useState } from 'react'
@@ -64,7 +65,7 @@ export function SetChecklistModal({
       })
       onClose()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude generar el PDF.')
+      setError(friendlyError(reason, 'No pude generar el PDF.'))
     } finally {
       setBusy(false)
       setProgress(null)

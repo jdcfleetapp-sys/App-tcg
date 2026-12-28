@@ -1,18 +1,14 @@
-/** Totales de Cambios. Misma cuenta que la web: redondeo a peso y porcentaje por lado. */
+/** Totales de Cambios, en la web y en la app: suma exacta y porcentaje por lado. Solo se redondea al mostrar. */
 
 export type TradeTotalLine = { intercambio: number | null; quantity: number }
 
-export function peso(value: number): number {
-  return Math.round(value)
-}
-
 export function tradeCardTotal(lines: TradeTotalLine[], percent: number): number {
-  const cards = lines.reduce((sum, line) => sum + peso(line.intercambio ?? 0) * line.quantity, 0)
-  return peso((cards * percent) / 100)
+  const cards = lines.reduce((sum, line) => sum + (line.intercambio ?? 0) * line.quantity, 0)
+  return (cards * percent) / 100
 }
 
 export function tradeSideTotal(lines: TradeTotalLine[], percent: number, cashMxn: number): number {
-  return tradeCardTotal(lines, percent) + peso(cashMxn)
+  return tradeCardTotal(lines, percent) + cashMxn
 }
 
 export type TradeBalance = {

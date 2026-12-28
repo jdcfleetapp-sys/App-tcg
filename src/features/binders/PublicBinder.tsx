@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useState } from 'react'
 import {
   binderShareUrl,
@@ -36,7 +37,7 @@ export function PublicBinder({ slug }: { slug: string }) {
       })
       .catch((reason: unknown) => {
         if (!active) return
-        setError(reason instanceof Error ? reason.message : 'No pude abrir esta carpeta.')
+        setError(friendlyError(reason, 'No pude abrir esta carpeta.'))
       })
       .finally(() => {
         if (active) setLoading(false)

@@ -1,4 +1,4 @@
-/** Estado visible de la calculadora de Cambios. Los montos ya vienen redondeados a peso. */
+/** Estado visible de la calculadora de Cambios. Los montos vienen exactos; `money` los redondea. */
 
 export type TradeStatusKind = 'empty' | 'uneven' | 'fair'
 

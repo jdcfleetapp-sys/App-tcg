@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
@@ -94,7 +95,7 @@ export function AddToBinderDialog({
       })
       .catch((reason: unknown) => {
         if (!active) return
-        setError(reason instanceof Error ? reason.message : 'No pude cargar tus carpetas.')
+        setError(friendlyError(reason, 'No pude cargar tus carpetas.'))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -155,7 +156,7 @@ export function AddToBinderDialog({
       onSaved(targetName)
       onClose()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar la carta.')
+      setError(friendlyError(reason, 'No pude guardar la carta.'))
     } finally {
       setSaving(false)
     }

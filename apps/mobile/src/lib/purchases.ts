@@ -1,3 +1,4 @@
+import { friendlyError } from '../../../../packages/shared/src/text/friendlyError.ts'
 import { hasProEntitlement, mapOfferingPackages, type PurchasePackage } from '../../../../packages/shared/src/account/purchases.ts'
 import { normalizePublicEnvValue } from './publicEnv.ts'
 
@@ -129,9 +130,9 @@ export async function purchasePro(pack?: PurchasePackage): Promise<{ ok: true; p
     const result = await module.purchasePackage(chosen)
     return { ok: true, pro: hasProEntitlement(result.customerInfo as never) }
   } catch (reason) {
-    const message = reason instanceof Error ? reason.message : 'No pude completar la compra.'
-    if (/cancel/i.test(message)) return { ok: false, message: 'Cancelaste la compra.' }
-    return { ok: false, message }
+    const cancelled = (reason as { userCancelled?: unknown } | null)?.userCancelled === true || /cancel/i.test(String((reason as Error | null)?.message ?? ''))
+    if (cancelled) return { ok: false, message: 'Cancelaste la compra.' }
+    return { ok: false, message: friendlyError(reason, 'No pude completar la compra.') }
   }
 }
 
@@ -143,7 +144,7 @@ export async function restoreProPurchases(): Promise<{ ok: true; pro: boolean } 
     const info = await module.restorePurchases()
     return { ok: true, pro: hasProEntitlement(info as never) }
   } catch (reason) {
-    return { ok: false, message: reason instanceof Error ? reason.message : 'No pude restaurar las compras.' }
+    return { ok: false, message: friendlyError(reason, 'No pude restaurar las compras.') }
   }
 }
 

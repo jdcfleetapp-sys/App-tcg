@@ -1,23 +1,34 @@
 import { friendlyAuthError, MIN_PASSWORD } from '@kardexia/shared'
+import {
+  accessFormError,
+  accessModeFrom,
+  ACCESS_TABS,
+  ACCOUNT_EXISTS,
+  CONFIRM_EMAIL,
+  signUpOutcome,
+  switchAccessLabel,
+  switchAccessMode,
+  type AccessMode,
+} from '@kardexia/shared/auth/accessMode'
 import * as Application from 'expo-application'
-import { useRouter } from 'expo-router'
-import { useEffect, useState } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { clearAccountDeletedNotice, peekAccountDeletedNotice } from '../account/deleteAccount'
 import { appleSignInAvailable, signInWithApple } from '../auth/appleAuth'
 import { signInWithGoogle } from '../auth/googleAuth'
 import { AppleMark, GoogleMark } from '../components/BrandMarks'
-import { Button, Field, Notice, Screen, TextLink, Title } from '../components/ui'
+import { BackLink, Button, Field, KeyboardSpace, Notice, SHEET_SCROLL, TextLink, Title } from '../components/ui'
 import { supabase, supabaseConfigError } from '../lib/supabase'
+import { Segmented } from '../scanner/parts'
 import { radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 
-type AuthMode = 'signin' | 'signup' | 'recover'
-
 /** Mismos textos que `src/components/AuthModal.tsx` en la web. */
-const COPY: Record<AuthMode, { title: string; lead: string; submit: string }> = {
+const COPY: Record<AccessMode, { title: string; lead: string; submit: string }> = {
   signin: { title: 'Iniciar sesión', lead: 'Entra para guardar carpetas, cambios y publicaciones.', submit: 'Iniciar sesión' },
-  signup: { title: 'Crear cuenta', lead: 'Entra para guardar carpetas, cambios y publicaciones.', submit: 'Crear cuenta' },
+  signup: { title: 'Crear cuenta', lead: 'Es gratis. Guarda carpetas, cambios y publicaciones.', submit: 'Crear cuenta' },
   recover: {
     title: 'Recuperar contraseña',
     lead: 'Escribe el correo de tu cuenta y te enviamos un enlace para crear una contraseña nueva.',
@@ -31,8 +42,10 @@ const RECOVERY_PATH = '/restablecer-contrasena'
 
 export default function AccessScreen() {
   const router = useRouter()
-  const { scheme } = useTheme()
-  const [mode, setMode] = useState<AuthMode>('signin')
+  const params = useLocalSearchParams<{ mode?: string }>()
+  const { colors, scheme } = useTheme()
+  const passwordInput = useRef<ComponentRef<typeof TextInput>>(null)
+  const [mode, setMode] = useState<AccessMode>(() => accessModeFrom(params.mode))
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(supabaseConfigError)
@@ -48,7 +61,8 @@ export default function AccessScreen() {
     void appleSignInAvailable().then(setAppleReady)
   }, [])
 
-  function changeMode(next: AuthMode) {
+  function changeMode(next: AccessMode) {
+    if (busy || next === mode) return
     setMode(next)
     setPassword('')
     setError(supabaseConfigError)
@@ -61,10 +75,13 @@ export default function AccessScreen() {
   }
 
   async function submit() {
-    if (supabaseConfigError) return
-    setLoadingEmail(true)
-    setError(null)
+    if (supabaseConfigError || busy) return
     setNotice(null)
+    const problem = accessFormError(mode, email, password)
+    setError(problem)
+    if (problem) return
+    Keyboard.dismiss()
+    setLoadingEmail(true)
     const trimmed = email.trim()
     try {
       if (mode === 'recover') {
@@ -92,10 +109,13 @@ export default function AccessScreen() {
         setError(friendlyAuthError(authError))
         return
       }
-      if (!data.session) {
-        setNotice('Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión.')
-        setMode('signin')
-      }
+      const outcome = signUpOutcome(data)
+      if (outcome === 'signed-in') return
+      // Conserva el correo escrito: solo falta entrar.
+      setMode('signin')
+      setPassword('')
+      if (outcome === 'already-registered') setError(ACCOUNT_EXISTS)
+      else setNotice(CONFIRM_EMAIL)
     } catch (reason) {
       setError(friendlyAuthError(reason))
     } finally {
@@ -134,97 +154,115 @@ export default function AccessScreen() {
   }
 
   const needsPassword = mode !== 'recover'
-  const ready = email.trim().length > 0 && (!needsPassword || password.length >= (mode === 'signup' ? MIN_PASSWORD : 1))
+  const blocked = busy || Boolean(supabaseConfigError)
+  const appleInk = blocked ? colors.textSecondary : scheme === 'dark' ? '#000000' : '#FFFFFF'
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
-      <Screen>
-        <Title lead={COPY[mode].lead}>{COPY[mode].title}</Title>
-        <View style={styles.form}>
-          <Field
-            label="Correo"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            autoComplete="email"
-            keyboardType="email-address"
-            textContentType="emailAddress"
-            placeholder="tu@correo.com"
-          />
-          {needsPassword ? (
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.flex, { backgroundColor: colors.bgBase }]}>
+      {/* Fuera del scroll: con el teclado abierto se sigue viendo cómo cambiar a Crear cuenta. */}
+      <View style={[styles.top, { backgroundColor: colors.bgBase, borderBottomColor: colors.borderSubtle }]}>
+        <BackLink onPress={mode === 'recover' ? () => changeMode('signin') : close} />
+        {mode === 'recover' ? null : <Segmented options={[...ACCESS_TABS]} value={mode} onChange={changeMode} />}
+      </View>
+      <KeyboardSpace sheet>
+        <ScrollView {...SHEET_SCROLL} contentContainerStyle={styles.body}>
+          <Title lead={COPY[mode].lead}>{COPY[mode].title}</Title>
+          <View style={styles.form}>
             <Field
-              label="Contraseña"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              textContentType={mode === 'signup' ? 'newPassword' : 'password'}
-              placeholder={mode === 'signup' ? `Al menos ${MIN_PASSWORD} caracteres` : undefined}
+              label="Correo"
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              placeholder="tu@correo.com"
+              autoCorrect={false}
+              editable={!busy}
+              returnKeyType={needsPassword ? 'next' : 'send'}
+              submitBehavior={needsPassword ? 'submit' : 'blurAndSubmit'}
+              onSubmitEditing={() => (needsPassword ? passwordInput.current?.focus() : void submit())}
             />
-          ) : null}
-          {mode === 'signin' ? <TextLink label="¿Olvidaste tu contraseña?" onPress={() => changeMode('recover')} /> : null}
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          {notice ? <Notice tone="ok">{notice}</Notice> : null}
-          <Button
-            label={loadingEmail ? 'Espera…' : mode === 'recover' && notice ? 'Enviar otra vez' : COPY[mode].submit}
-            busy={loadingEmail}
-            disabled={!ready || busy || Boolean(supabaseConfigError)}
-            onPress={submit}
-          />
-          {mode === 'recover' ? null : (
+            {needsPassword ? (
+              <Field
+                label="Contraseña"
+                ref={passwordInput}
+                editable={!busy}
+                autoCapitalize="none"
+                returnKeyType="go"
+                onSubmitEditing={() => void submit()}
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                textContentType={mode === 'signup' ? 'newPassword' : 'password'}
+                placeholder={mode === 'signup' ? `Al menos ${MIN_PASSWORD} caracteres` : undefined}
+              />
+            ) : null}
+            {mode === 'signin' ? <TextLink label="¿Olvidaste tu contraseña?" disabled={busy} onPress={() => changeMode('recover')} /> : null}
+            {error ? <Notice tone="error">{error}</Notice> : null}
+            {notice ? <Notice tone="ok">{notice}</Notice> : null}
             <Button
-              label="Continuar con Google"
-              variant="ghost"
-              icon={<GoogleMark />}
-              busy={loadingGoogle}
-              disabled={busy || Boolean(supabaseConfigError)}
-              onPress={() => void google()}
+              label={loadingEmail ? 'Espera…' : mode === 'recover' && notice ? 'Enviar otra vez' : COPY[mode].submit}
+              busy={loadingEmail}
+              disabled={blocked}
+              onPress={() => void submit()}
             />
-          )}
-          {mode !== 'recover' && appleReady ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Continuar con Apple"
-              accessibilityState={{ disabled: busy || Boolean(supabaseConfigError), busy: loadingApple }}
-              disabled={busy || Boolean(supabaseConfigError)}
-              onPress={() => void apple()}
-              style={({ pressed }) => [
-                styles.apple,
-                scheme === 'dark' ? styles.appleDark : styles.appleLight,
-                { opacity: busy || supabaseConfigError ? 0.55 : pressed ? 0.85 : 1 },
-              ]}
-            >
-              {loadingApple ? (
-                <ActivityIndicator color={scheme === 'dark' ? '#000000' : '#FFFFFF'} />
-              ) : (
-                <AppleMark color={scheme === 'dark' ? '#000000' : '#FFFFFF'} />
-              )}
-              <Text style={[type.label, { color: scheme === 'dark' ? '#000000' : '#FFFFFF' }]}>Continuar con Apple</Text>
-            </Pressable>
-          ) : null}
-          <TextLink
-            label={mode === 'signin' ? '¿No tienes cuenta? Crear cuenta' : mode === 'signup' ? '¿Ya tienes cuenta? Iniciar sesión' : 'Volver a iniciar sesión'}
-            onPress={() => changeMode(mode === 'signin' ? 'signup' : 'signin')}
-          />
-        </View>
-        <Button label="Seguir explorando" variant="ghost" onPress={close} />
-      </Screen>
-    </KeyboardAvoidingView>
+            {mode === 'recover' ? null : (
+              <Button
+                label="Continuar con Google"
+                variant="ghost"
+                icon={<GoogleMark />}
+                busy={loadingGoogle}
+                disabled={blocked}
+                onPress={() => void google()}
+              />
+            )}
+            {mode !== 'recover' && appleReady ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Continuar con Apple"
+                accessibilityState={{ disabled: blocked, busy: loadingApple }}
+                disabled={blocked}
+                onPress={() => void apple()}
+                style={({ pressed }) => [
+                  styles.apple,
+                  blocked ? { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle } : scheme === 'dark' ? styles.appleDark : styles.appleLight,
+                  { opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                {loadingApple ? (
+                  <ActivityIndicator color={appleInk} />
+                ) : (
+                  <AppleMark color={appleInk} />
+                )}
+                <Text style={[type.label, { color: appleInk }]}>Continuar con Apple</Text>
+              </Pressable>
+            ) : null}
+            <TextLink label={switchAccessLabel(mode)} align="center" disabled={busy} onPress={() => changeMode(switchAccessMode(mode))} />
+          </View>
+          <Button label="Seguir explorando" variant="ghost" onPress={close} />
+        </ScrollView>
+      </KeyboardSpace>
+    </SafeAreaView>
   )
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  top: { borderBottomWidth: StyleSheet.hairlineWidth, gap: space.xs, paddingBottom: space.md, paddingHorizontal: space.lg, paddingTop: space.xs },
+  body: { flexGrow: 1, gap: space.lg, padding: space.lg, paddingBottom: space.xxl },
   form: { gap: space.md },
   apple: {
     alignItems: 'center',
     borderRadius: radius.pill,
+    borderWidth: 1,
     flexDirection: 'row',
     gap: space.sm,
     justifyContent: 'center',
     minHeight: 48,
     paddingHorizontal: space.xl,
   },
-  appleLight: { backgroundColor: '#000000' },
-  appleDark: { backgroundColor: '#FFFFFF' },
+  appleLight: { backgroundColor: '#000000', borderColor: '#000000' },
+  appleDark: { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' },
 })

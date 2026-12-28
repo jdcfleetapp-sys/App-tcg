@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { paidCardsNote, paidPerformance, portfolioChartBase, portfolioChartNote, sortBinderLines, sumBinderLines, topBinderLines, type PricedBinderLine } from '../../../../packages/shared/src/collection/binderPricing.ts'
 import { previewFromLines } from '../../../../packages/shared/src/collection/folderPreviews.ts'
-import { FX_FALLBACK, formatPortfolioAmount } from '../../../../packages/shared/src/pricing/currency.ts'
+import { FX_FALLBACK, formatPercent, formatPortfolioAmount } from '../../../../packages/shared/src/pricing/currency.ts'
 import { mexicoDay } from '../../../../packages/shared/src/pricing/mexicoDay.ts'
 import { portfolioHistoryView, priceChange } from '../../../../packages/shared/src/pricing/priceChange.ts'
 
@@ -144,6 +144,18 @@ describe('total de la lista y del detalle', () => {
     )
     assert.equal(preview.value, sumBinderLines(priced).intercambio)
     assert.equal(preview.value, 4836.93)
+  })
+
+  it('la lista y el detalle de una carpeta muestran el mismo total, sumado antes de redondear', () => {
+    const priced = [line({ id: 'a', intercambio: 20.4, quantity: 3 }), line({ id: 'b', cardId: 'b', intercambio: 0.3, quantity: 2 })]
+    const money = (value: number) => formatPortfolioAmount(value, 'MXN', FX_FALLBACK)
+    assert.equal(money(previewFromLines([], priced, true).value), 'MX$ 62')
+    assert.equal(money(sumBinderLines(priced).intercambio), 'MX$ 62')
+  })
+
+  it('el porcentaje de ganancia no se redondea a enteros antes de mostrarse', () => {
+    const performance = paidPerformance([line({ pricePaid: 300, intercambio: 400 })])
+    assert.equal(formatPercent(performance.gainPct ?? 0), '+33.3%')
   })
 
   it('desde MX$ 20 no hay centavos; bajo 20 se conservan', () => {

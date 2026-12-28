@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import type { CatalogIdentity } from '@kardexia/shared/collection/binderCatalog'
 import { FALLBACK_FX, priceBinderCards, sumBinderLines, type PricedBinderLine } from '@kardexia/shared/collection/binderPricing'
 import { loadBinderQuotes, portfolioKey } from '@kardexia/shared/collection/binderQuotes'
@@ -6,7 +7,7 @@ import type { CardVariantPrice } from '@kardexia/shared/pricing/cardVariants'
 import type { FxRates } from '@kardexia/shared/pricing/fx'
 import type { PortfolioSeries } from '@kardexia/shared/pricing/priceChange'
 import { loadPortfolioSeries } from '@kardexia/shared/pricing/priceHistory'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 type Quotes = { cache: Map<string, CachePrice>; identities: Map<string, CatalogIdentity>; variants: Map<string, CardVariantPrice[]>; fx: FxRates }
 
@@ -65,6 +66,7 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
   })
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const variantKey = cards.map((card) => `${card.card_id}:${card.variant}`).join('|')
   const cardsRef = useRef(cards)
   useEffect(() => {
@@ -88,12 +90,12 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
       },
       () => active,
     ).catch((reason: unknown) => {
-      if (active) setError(reason instanceof Error ? reason.message : 'No pude cargar los precios.')
+      if (active) setError(friendlyError(reason, 'No pude cargar los precios.'))
     })
     return () => {
       active = false
     }
-  }, [ids, variantKey])
+  }, [ids, variantKey, attempt])
 
   // Con otras cartas se siguen viendo los precios ya leídos mientras llegan los nuevos.
   const cached = ids ? quotesFor(ids) : undefined
@@ -101,7 +103,11 @@ export function useBinderQuotes(cards: BinderCardRow[]) {
   const lines = useMemo(() => priceBinderCards(cards, value), [cards, value])
   const totals = useMemo(() => sumBinderLines(lines), [lines])
   const loading = Boolean(ids) && cached == null && (quotes == null || (quotes.key !== ids && cards.some((card) => !value.cache.has(card.card_id) && !value.identities.has(card.card_id))))
-  return { lines, totals, loading, refreshing: refreshing && Boolean(ids), error, fx: value.fx, variants: value.variants }
+  const retry = useCallback(() => {
+    setError(null)
+    setAttempt((value) => value + 1)
+  }, [])
+  return { lines, totals, retry, loading, refreshing: refreshing && Boolean(ids), error, fx: value.fx, variants: value.variants }
 }
 
 /** Series de precio guardadas de la cartera, para `EVOLUCIÓN DEL PORTAFOLIO`. */

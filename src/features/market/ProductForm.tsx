@@ -1,4 +1,5 @@
-import { formatPortfolioAmount, FX_FALLBACK } from '../../lib/currency'
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { formatPortfolioAmount, FX_FALLBACK, roundCents, shownAmount } from '../../lib/currency'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ConditionGuideButton, ConditionGuideModal } from '../../components/ConditionGuideModal'
 import { LocationFields } from '../../components/LocationFields'
@@ -116,11 +117,12 @@ export function ProductForm({
     if (!form.card) return
     const next = referenceOf(id)
     // El precio sugerido sigue a la variante; uno escrito a mano se respeta.
-    const suggested = form.price !== '' && (form.price === String(reference) || form.price === String(form.reference))
+    const priceOf = (value: number | null) => (value == null ? '' : String(shownAmount(value)))
+    const suggested = form.price !== '' && (form.price === priceOf(reference) || form.price === priceOf(form.reference))
     set({
       card: { ...form.card, variant: id },
       reference: next,
-      ...(suggested ? { price: next == null ? '' : String(next) } : {}),
+      ...(suggested ? { price: priceOf(next) } : {}),
     })
   }
 
@@ -180,7 +182,7 @@ export function ProductForm({
       sealedType: isCard ? null : form.sealedType,
       packCount: isCard || packs === 0 ? null : packs,
       description: isCard ? null : form.description.trim() || null,
-      priceMxn: Math.round(price * 100) / 100,
+      priceMxn: roundCents(price),
       stock,
       purchaseUrl: link,
       state: form.state,
@@ -218,7 +220,7 @@ export function ProductForm({
       onSaved(form.category)
     } catch (reason: unknown) {
       await deleteListingPhotos(uploaded).catch(() => undefined)
-      setError(reason instanceof Error ? reason.message : 'No pude guardar el producto.')
+      setError(friendlyError(reason, 'No pude guardar el producto.'))
       setBusy(false)
     }
   }
@@ -245,7 +247,7 @@ export function ProductForm({
             aria-label="Cerrar"
             disabled={busy}
             onClick={onClose}
-            className="grid h-9 w-9 place-items-center rounded-full text-lg text-muted hover:bg-subtle hover:text-paper"
+            className="tap relative grid h-9 w-9 place-items-center rounded-full text-lg text-muted hover:bg-subtle hover:text-paper"
           >
             ×
           </button>
@@ -409,7 +411,7 @@ export function ProductForm({
                     type="button"
                     aria-label={`Quitar foto ${index + 1}`}
                     onClick={() => setPhotos((current) => current.filter((item) => item.key !== photo.key))}
-                    className="absolute top-1 right-1 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface text-paper"
+                    className="tap absolute top-1 right-1 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface text-paper"
                   >
                     ×
                   </button>

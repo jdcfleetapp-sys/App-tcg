@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getSnapshot, useActiveBinder, whenSaved } from '../../context/activeBinder'
 import { loadBinderQuoteState, refreshMissingBinderPrices } from '../binders/binderPricing'
@@ -44,7 +45,7 @@ export function useProfileStats(userId: string | null, visible: boolean): { stat
           setError(null)
         })
       } catch (reason: unknown) {
-        if (live) setError(reason instanceof Error ? reason.message : 'No pude calcular tu colección.')
+        if (live) setError(friendlyError(reason, 'No pude calcular tu colección.'))
       }
     })()
     return () => {

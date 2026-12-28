@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import type { Session } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import type { CardCondition, CardLanguage } from '../engine/priceEngine'
@@ -84,7 +85,7 @@ function storedId(): string | null {
 }
 
 function message(reason: unknown, fallback: string): string {
-  return reason instanceof Error ? reason.message : fallback
+  return friendlyError(reason, fallback)
 }
 
 async function loadCards(binderId: string, background = false) {

@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useAuthDialog } from '../../context/authDialog'
 import { CONTROL, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../lib/formStyles'
@@ -160,7 +161,7 @@ function ReviewForm({
       await task()
       onDone()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar tu calificación.')
+      setError(friendlyError(reason, 'No pude guardar tu calificación.'))
       setBusy(false)
     }
   }

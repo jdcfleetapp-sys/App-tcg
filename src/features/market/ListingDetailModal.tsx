@@ -95,7 +95,7 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
             type="button"
             aria-label="Cerrar"
             onClick={onClose}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg text-muted hover:bg-subtle hover:text-paper"
+            className="tap relative grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg text-muted hover:bg-subtle hover:text-paper"
           >
             ×
           </button>
@@ -144,7 +144,7 @@ export function ListingDetailModal({ listing, onClose }: { listing: MarketListin
               {listing.priceMxn == null ? 'Sin precio' : money(listing.priceMxn)}
             </span>
             {listing.packCount && listing.priceMxn != null ? (
-              <span className="text-sm text-muted">{money(Math.round(listing.priceMxn / listing.packCount))} / sobre</span>
+              <span className="text-sm text-muted">{money(listing.priceMxn / listing.packCount)} / sobre</span>
             ) : null}
           </p>
           <p className="mt-2 text-sm text-muted tabular-nums">{facts.join(' · ')}</p>

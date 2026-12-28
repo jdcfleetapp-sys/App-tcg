@@ -1,3 +1,5 @@
+import { roundCents } from '../pricing/currency.ts'
+
 /** Lee un monto escrito a mano o exportado: `1,234.50`, `1.234,50`, `$250`, `MX$ 1,200`. Null si no es un monto. */
 export function parseMoney(value: string): number | null {
   let text = value.replace(/[^\d.,-]/g, '')
@@ -32,5 +34,5 @@ export function mergePaid(current: PaidStack, added: PaidStack): number | null {
   if (current.paid == null) return added.paid
   if (added.paid == null) return current.paid
   const total = current.paid * current.quantity + added.paid * added.quantity
-  return Math.round((total / (current.quantity + added.quantity)) * 100) / 100
+  return roundCents(total / (current.quantity + added.quantity))
 }

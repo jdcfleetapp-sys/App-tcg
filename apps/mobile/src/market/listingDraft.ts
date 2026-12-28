@@ -1,11 +1,13 @@
-/** Precio de una publicación en MXN. Acepta `1016`, `1,016` y `8.41`. */
+import { roundCents } from '../../../../packages/shared/src/pricing/currency.ts'
+
+/** Precio de una publicación en MXN. Acepta `1016`, `1,016`, `8.41` y `8,41`. */
 export function parseListingPrice(text: string): number | null {
   const trimmed = text.trim().replace(/\s/g, '')
   if (!trimmed) return null
-  const normalized = trimmed.includes(',') && !trimmed.includes('.') ? trimmed.replace(/,/g, '') : trimmed.replace(/,/g, '')
-  const value = Number(normalized)
+  // Algunos teclados escriben el decimal con coma: `8,41` son 8.41, no 841.
+  const value = Number(/^\d+,\d{1,2}$/.test(trimmed) ? trimmed.replace(',', '.') : trimmed.replace(/,/g, ''))
   if (!Number.isFinite(value) || value <= 0) return null
-  return Math.round(value * 100) / 100
+  return roundCents(value)
 }
 
 export function parseListingStock(text: string): number | null {

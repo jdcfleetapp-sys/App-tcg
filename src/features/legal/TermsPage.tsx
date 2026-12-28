@@ -56,7 +56,7 @@ export function TermsPage() {
 
       <LegalSection title="5. Kardexia PRO">
         <p>
-          Kardexia PRO es una suscripción opcional de $79 MXN al mes, con impuestos incluidos. Se cobra por adelantado con
+          Kardexia PRO es una suscripción opcional de MX$ 79 al mes, con impuestos incluidos. Se cobra por adelantado con
           Stripe y se renueva cada mes hasta que la canceles. Solo se puede contratar cuando aparece en Mi perfil.
         </p>
         <p>

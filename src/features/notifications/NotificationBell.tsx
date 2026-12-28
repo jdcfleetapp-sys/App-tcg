@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { Bell } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadNotices, markNoticesRead, NOTICES_CHANGED } from '../../services/notifications'
@@ -48,7 +49,7 @@ export function NotificationBell({
       setItems(next)
       setError(null)
     } catch (reason: unknown) {
-      if (mine === version.current) setError(reason instanceof Error ? reason.message : 'No pude cargar tus avisos.')
+      if (mine === version.current) setError(friendlyError(reason, 'No pude cargar tus avisos.'))
     }
   }, [userId, accountCreatedAt])
 
@@ -95,7 +96,7 @@ export function NotificationBell({
       await markNoticesRead(userId, ids('announcement'), item ? ids('personal') : 'all')
     } catch (reason: unknown) {
       await load()
-      setError(reason instanceof Error ? reason.message : 'No pude marcar los avisos como leídos.')
+      setError(friendlyError(reason, 'No pude marcar los avisos como leídos.'))
     }
   }
 

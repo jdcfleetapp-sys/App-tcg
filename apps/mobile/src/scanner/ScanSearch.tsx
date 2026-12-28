@@ -7,8 +7,8 @@ import type { CardLanguage } from '@kardexia/shared/pricing/priceEngine'
 import { hydrateMatch } from '@kardexia/shared/scanner/matchPipeline'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { Button } from '../components/ui'
-import { useMoney } from '../prefs/preferences'
+import { BackLink, Button, LoadError, SHEET_SCROLL } from '../components/ui'
+import { usePortfolioMoney } from '../prefs/preferences'
 import { numeric, radius, space, type } from '../theme/tokens'
 import { useTheme } from '../theme/useTheme'
 import { CardPicture, Chip } from './parts'
@@ -32,6 +32,7 @@ export function ScanSearch({
   const [query, setQuery] = useState(initialQuery)
   const [japanese, setJapanese] = useState(language === 'JP')
   const [result, setResult] = useState<{ key: string; found: CardHit[] | null; error: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [hydrated, setHydrated] = useState<{ key: string; hits: CardHit[] } | null>(null)
   const [pages, setPages] = useState({ key: '', count: 1 })
   const searchLanguage: CardLanguage = japanese ? 'JP' : language === 'JP' ? 'ES-LATAM' : language
@@ -45,7 +46,7 @@ export function ScanSearch({
   const visible = (found ?? []).slice(0, shown)
   const visibleKey = `${key}|${shown}`
   const hits = hydrated?.key === visibleKey ? hydrated.hits : visible
-  const money = useMoney()
+  const money = usePortfolioMoney()
   const [quotes, setQuotes] = useState<{ key: string; map: Map<string, CachedQuote>; done: boolean } | null>(null)
   const priced = quotes?.key === visibleKey ? quotes : null
 
@@ -67,7 +68,7 @@ export function ScanSearch({
       active = false
       clearTimeout(timer)
     }
-  }, [key, text, searchLanguage])
+  }, [key, text, searchLanguage, attempt])
 
   useEffect(() => {
     const candidates = (found ?? []).slice(0, shown)
@@ -105,9 +106,7 @@ export function ScanSearch({
   return (
     <View style={styles.wrap}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={onBack} hitSlop={8}>
-          <Text style={[type.label, { color: colors.accentText }]}>← Volver</Text>
-        </Pressable>
+        <BackLink onPress={onBack} />
         <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary }]}>
           Buscar carta
         </Text>
@@ -131,9 +130,13 @@ export function ScanSearch({
         {searching ? <ActivityIndicator size="small" color={colors.accentText} /> : null}
       </View>
       {error ? (
-        <Text accessibilityRole="alert" style={[type.label, { color: colors.statusDown }]}>
-          {error}
-        </Text>
+        <LoadError
+          message={error}
+          onRetry={() => {
+            setResult(null)
+            setAttempt((value) => value + 1)
+          }}
+        />
       ) : found?.length === 0 && !searching ? (
         <Text style={[type.body, { color: colors.textSecondary }]}>No encontré cartas con esa búsqueda.</Text>
       ) : !key ? (
@@ -142,7 +145,7 @@ export function ScanSearch({
       <FlatList
         data={hits}
         keyExtractor={(hit) => hit.id}
-        keyboardShouldPersistTaps="handled"
+        {...SHEET_SCROLL}
         style={{ opacity: searching ? 0.6 : 1 }}
         renderItem={({ item: hit }) => (
           <Pressable

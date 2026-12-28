@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { useTrade } from '../../context/TradeContext'
@@ -40,7 +41,7 @@ export function TradeDrafts({
       })
       .catch((reason: unknown) => {
         if (!live) return
-        setError(reason instanceof Error ? reason.message : 'No pude abrir los borradores.')
+        setError(friendlyError(reason, 'No pude abrir los borradores.'))
         setStatus('error')
       })
     return () => {
@@ -70,7 +71,7 @@ export function TradeDrafts({
       setName('')
       await refresh()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No pude guardar el borrador.')
+      setError(friendlyError(reason, 'No pude guardar el borrador.'))
     } finally {
       setBusyId(null)
     }
@@ -89,7 +90,7 @@ export function TradeDrafts({
       setRenamingId(null)
       await refresh()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No pude renombrar el borrador.')
+      setError(friendlyError(reason, 'No pude renombrar el borrador.'))
     } finally {
       setBusyId(null)
     }
@@ -102,7 +103,7 @@ export function TradeDrafts({
       await deleteTradeDraft(userId, draft.id)
       await refresh()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No pude eliminar el borrador.')
+      setError(friendlyError(reason, 'No pude eliminar el borrador.'))
     } finally {
       setBusyId(null)
     }

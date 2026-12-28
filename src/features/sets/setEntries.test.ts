@@ -41,7 +41,7 @@ it('Expansiones muestra el mismo ES-LATAM que la ficha, con y sin Master Set', a
   expect((await entriesFor('ES-LATAM'))[0]!.priceMxn).toBe(sheet[0])
   expect((await entriesFor('ES-LATAM', true)).map((entry) => entry.priceMxn)).toEqual(sheet)
   // 0.6 × 84 + 0.4 × 90 = 86.4 pasa del techo (81). La Reverse no tiene EUR propio: 144 × 0.85.
-  expect(sheet).toEqual([81, 122])
+  expect(sheet).toEqual([81, 122.4])
 })
 
 it('EN no pide Cardmarket si ya hay USD', async () => {

@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { plural } from '../../lib/plural'
 import { useTrade, type TradeSide } from '../../context/TradeContext'
@@ -90,7 +91,7 @@ export function TradeSources({
       if (seq !== searchSeq.current) return
       setHits([])
       setResultsOpen(false)
-      setError(reason instanceof Error ? reason.message : 'No pude buscar en el catálogo.')
+      setError(friendlyError(reason, 'No pude buscar en el catálogo.'))
     } finally {
       if (seq === searchSeq.current) setSearching(false)
     }
@@ -164,7 +165,7 @@ export function TradeSources({
         ),
       })
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude agregar la carta.')
+      setError(friendlyError(reason, 'No pude agregar la carta.'))
     } finally {
       setPricingId(null)
     }
@@ -205,7 +206,7 @@ export function TradeSources({
       setBinderId(nextId)
       if (nextId) setCards(await listBinderCards(nextId))
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude abrir Mi Carpeta.')
+      setError(friendlyError(reason, 'No pude abrir Mi Carpeta.'))
     }
   }
 
@@ -286,7 +287,7 @@ export function TradeSources({
               type="button"
               aria-label="Cerrar resultados"
               onClick={clearSearch}
-              className="absolute top-1/2 right-1.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-paper"
+              className="tap absolute top-1/2 right-1.5 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:text-paper"
             >
               ×
             </button>
@@ -390,7 +391,7 @@ export function TradeSources({
                 type="button"
                 aria-label="Cerrar"
                 onClick={() => setBinderOpen(false)}
-                className="grid h-8 w-8 place-items-center rounded-full text-muted hover:text-paper"
+                className="tap relative grid h-8 w-8 place-items-center rounded-full text-muted hover:text-paper"
               >
                 ×
               </button>
@@ -406,7 +407,7 @@ export function TradeSources({
                   void listBinderCards(next)
                     .then(setCards)
                     .catch((reason: unknown) => {
-                      setError(reason instanceof Error ? reason.message : 'No pude leer la carpeta.')
+                      setError(friendlyError(reason, 'No pude leer la carpeta.'))
                     })
                 }}
                 className="mt-1 h-10 w-full rounded-lg border border-line bg-subtle px-3 text-sm text-paper"

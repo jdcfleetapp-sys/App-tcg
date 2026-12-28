@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { selectActiveBinder, useActiveBinder } from '../../context/activeBinder'
@@ -23,7 +24,7 @@ export function ActiveBinderBar() {
           disabled={!bindersReady || binders.length === 0}
           onChange={(event) => {
             void selectActiveBinder(event.target.value).catch((reason: unknown) => {
-              setError(reason instanceof Error ? reason.message : 'No pude cambiar la carpeta.')
+              setError(friendlyError(reason, 'No pude cambiar la carpeta.'))
             })
           }}
           className={`${CONTROL} mt-0! h-10 min-w-0 flex-1 truncate font-semibold`}
@@ -104,7 +105,7 @@ export function CompactFolderSelect() {
                     setOpen(false)
                     if (!binder.id) return
                     void selectActiveBinder(binder.id).catch((reason: unknown) => {
-                      setError(reason instanceof Error ? reason.message : 'No pude cambiar la carpeta.')
+                      setError(friendlyError(reason, 'No pude cambiar la carpeta.'))
                     })
                   }}
                   className={`block w-full truncate px-3 py-2 text-left text-sm ${

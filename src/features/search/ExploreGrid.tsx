@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -270,7 +271,7 @@ function QuickCopy({
     try {
       await task()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : 'No pude actualizar la carpeta.')
+      setError(friendlyError(reason, 'No pude actualizar la carpeta.'))
     } finally {
       setPending(false)
     }

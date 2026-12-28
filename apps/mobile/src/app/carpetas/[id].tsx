@@ -26,17 +26,17 @@ import { plural } from '@kardexia/shared/text/plural'
 import * as Clipboard from 'expo-clipboard'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
-import { ActivityIndicator, Alert, FlatList, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../../auth/AuthProvider'
-import { cardsSnapshot, changeQuantity, deleteFolder, moveCard, openBinder, removeCard, setFolderVisibility, useBinders } from '../../collection/binderStore'
+import { cardsSnapshot, changeQuantity, deleteFolder, moveCard, openBinder, removeCard, reloadBinder, setFolderVisibility, useBinders } from '../../collection/binderStore'
 import { persistFolderMemory, serializeQuotes, writeUserSnapshot } from '../../collection/userSnapshot'
 import { peekQuoteBag, useBinderHistory, useBinderQuotes } from '../../collection/useBinderQuotes'
 import { CardEditor } from '../../components/CardEditor'
 import { FolderForm } from '../../components/FolderForm'
 import { CardArt, HelpButton, QuantityPill, Sheet, useGridCell } from '../../components/kit'
 import { PriceChart } from '../../components/PriceChart'
-import { Notice } from '../../components/ui'
+import { ConfirmDialog, EmptyState, LoadError, Notice } from '../../components/ui'
 import { WEB_ORIGIN } from '../../lib/platform'
 import { usePortfolioMoney, usePreferences } from '../../prefs/preferences'
 import { friendlyError } from '../../scanner/scanErrors'
@@ -78,6 +78,9 @@ export default function FolderScreen() {
   const [moving, setMoving] = useState<PricedBinderLine | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [visibilityBusy, setVisibilityBusy] = useState(false)
+  const [confirming, setConfirming] = useState<{ kind: 'folder' } | { kind: 'card'; line: PricedBinderLine } | null>(null)
+  const [confirmBusy, setConfirmBusy] = useState(false)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
   const cell = useGridCell()
 
   useEffect(() => {
@@ -110,13 +113,16 @@ export default function FolderScreen() {
     const filtered = lines.filter((line) => !query.trim() || matchesSearchQuery(query, [line.name, line.numberLabel, line.setName]))
     return sortBinderLines(filtered, sort)
   }, [lines, query, sort])
-  const ready = isOpen && state.cardsReady
+  const loadError = isOpen ? state.error : null
+  // Sin cartas y con error no se sabe si la carpeta está vacía.
+  const failed = loadError != null && cards.length === 0
+  const ready = isOpen && state.cardsReady && !failed
   // Sin precios todavía, los totales serían MX$ 0: se muestra el esqueleto hasta tenerlos.
   const valuesReady = ready && !quotes.loading
   const records = quotes.lines.length
 
   useEffect(() => {
-    if (!binderId || !valuesReady || !state.bindersReady) return
+    if (!binderId || !valuesReady || quotes.error || !state.bindersReady) return
     const preview = previewFromLines(cards, quotes.lines, true)
     upsertFolderPreview(folderPreviewKey(state.binders.map((item) => item.id)), binderId, preview)
     const userId = session?.user.id
@@ -124,7 +130,7 @@ export default function FolderScreen() {
     persistFolderMemory(userId, state.binders, cardsSnapshot(), state.activeId)
     const bag = peekQuoteBag()
     if (bag) void writeUserSnapshot(userId, { quotes: serializeQuotes(bag) })
-  }, [binderId, cards, quotes.lines, session?.user.id, state.activeId, state.binders, state.bindersReady, valuesReady])
+  }, [binderId, cards, quotes.error, quotes.lines, session?.user.id, state.activeId, state.binders, state.bindersReady, valuesReady])
   const listExtra = useMemo(() => ({ money, loading: quotes.loading }), [money, quotes.loading])
   const shareUrl = binder ? `${WEB_ORIGIN}${binderSharePath(binder.share_slug)}` : ''
 
@@ -145,25 +151,29 @@ export default function FolderScreen() {
 
   function confirmDelete() {
     if (!binder) return
-    Alert.alert('Eliminar carpeta', `Se borrará «${binder.name}» con todas sus cartas. No se puede deshacer.`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Eliminar',
-        style: 'destructive',
-        onPress: () =>
-          void run(async () => {
-            await deleteFolder(binder.id)
-            router.back()
-          }, 'No pude eliminar la carpeta.'),
-      },
-    ])
+    setConfirmError(null)
+    setConfirming({ kind: 'folder' })
   }
 
   function confirmRemove(line: PricedBinderLine) {
-    Alert.alert('Quitar carta', `¿Quitar ${line.name} de esta carpeta?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Quitar', style: 'destructive', onPress: () => void run(() => removeCard(line.id), 'No pude quitar la carta.') },
-    ])
+    setConfirmError(null)
+    setConfirming({ kind: 'card', line })
+  }
+
+  async function confirmAction() {
+    if (!confirming || confirmBusy) return
+    setConfirmBusy(true)
+    setConfirmError(null)
+    try {
+      if (confirming.kind === 'card') await removeCard(confirming.line.id)
+      else await deleteFolder(binderId)
+      setConfirming(null)
+      if (confirming.kind === 'folder') router.back()
+    } catch (reason) {
+      setConfirmError(friendlyError(reason, confirming.kind === 'card' ? 'No pude quitar la carta.' : 'No pude eliminar la carpeta.'))
+    } finally {
+      setConfirmBusy(false)
+    }
   }
 
   function cardMenu(line: PricedBinderLine) {
@@ -180,7 +190,7 @@ export default function FolderScreen() {
   const header = (
     <View style={styles.header}>
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={10} onPress={() => router.back()}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Volver" hitSlop={4} onPress={() => (router.canGoBack() ? router.back() : router.replace('/carpetas'))} style={styles.back}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Pressable>
         <Text accessibilityRole="header" style={[type.title, styles.name, { color: colors.textPrimary }]} numberOfLines={1}>
@@ -215,6 +225,8 @@ export default function FolderScreen() {
         />
       </View>
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+      {loadError ? <LoadError message={loadError} onRetry={() => void reloadBinder(binderId)} /> : null}
+      {!loadError && quotes.error ? <LoadError message={quotes.error} onRetry={quotes.retry} /> : null}
 
       <View style={styles.heroTotal}>
         <Text style={[type.display, numeric, { color: colors.textPrimary }]}>{valuesReady ? money(quotes.totals.intercambio) : '…'}</Text>
@@ -256,7 +268,7 @@ export default function FolderScreen() {
                   ? null
                   : performance.gainPct == null
                     ? 'Registra lo que pagaste'
-                    : [ `${performance.gainPct > 0 ? '+' : ''}${performance.gainPct}%`, paidCardsNote(quotes.lines) ].filter(Boolean).join(' · ')
+                    : [formatPercent(performance.gainPct), paidCardsNote(quotes.lines)].filter(Boolean).join(' · ')
               }
               tone={performance.gainMxn ?? undefined}
             />
@@ -372,14 +384,14 @@ export default function FolderScreen() {
           </View>
         )}
         ListEmptyComponent={
-          tab !== 'cartas' ? undefined : !ready ? (
+          tab !== 'cartas' || failed ? undefined : !ready ? (
             <View style={styles.empty}>
               <ActivityIndicator color={colors.accentText} />
             </View>
+          ) : quotes.lines.length === 0 ? (
+            <EmptyState icon="albums-outline" title="Esta carpeta está vacía" body="Agrega cartas desde Explorar o el escáner." action={{ label: 'Explorar cartas', onPress: () => router.navigate('/') }} />
           ) : (
-            <Text style={[type.body, styles.emptyText, { color: colors.textSecondary }]}>
-              {quotes.lines.length === 0 ? 'Esta carpeta está vacía. Agrega cartas desde Explorar o el escáner.' : 'Ninguna carta coincide.'}
-            </Text>
+            <Text style={[type.body, styles.emptyText, { color: colors.textSecondary }]}>Ninguna carta coincide.</Text>
           )
         }
       />
@@ -413,6 +425,22 @@ export default function FolderScreen() {
         <Text style={[type.body, { color: colors.textPrimary }]}>{visibilityNote(Boolean(binder?.is_public))}</Text>
         {binder?.is_public ? <Text style={[type.caption, { color: colors.textSecondary }]} selectable>{shareUrl}</Text> : null}
       </Sheet>
+      {confirming ? (
+        <ConfirmDialog
+          danger
+          title={confirming.kind === 'card' ? '¿Quitar la carta?' : '¿Eliminar la carpeta?'}
+          message={
+            confirming.kind === 'card'
+              ? `Se quitará ${confirming.line.name}${confirming.line.quantity > 1 ? ` con sus ${confirming.line.quantity} copias` : ''} de esta carpeta.`
+              : `Se borrará «${binder?.name ?? 'la carpeta'}» con todas sus cartas. No se puede deshacer.`
+          }
+          confirmLabel={confirming.kind === 'card' ? 'Quitar' : 'Eliminar'}
+          busy={confirmBusy}
+          error={confirmError}
+          onConfirm={() => void confirmAction()}
+          onCancel={() => setConfirming(null)}
+        />
+      ) : null}
       {binder ? <FolderForm visible={renaming} mode="edit" binder={binder} onClose={() => setRenaming(false)} onDone={() => setRenaming(false)} /> : null}
     </SafeAreaView>
   )
@@ -521,7 +549,7 @@ function VisibilitySwitch({ value, busy, onChange }: { value: 'private' | 'publi
             accessibilityRole="radio"
             accessibilityState={{ checked: active, disabled: busy }}
             disabled={busy}
-            hitSlop={4}
+            hitSlop={{ top: 6, bottom: 6 }}
             onPress={() => onChange(option.id)}
             style={[styles.switchOption, active ? { backgroundColor: colors.accentBg } : null]}
           >
@@ -565,7 +593,7 @@ function ActionMenu({ menu, onClose }: { menu: { title: string; items: MenuItem[
               accessibilityRole="button"
               onPress={() => {
                 onClose()
-                // En iOS otro modal o un Alert no abre mientras este se cierra.
+                // En iOS otro modal no abre mientras este se cierra.
                 setTimeout(item.onPress, Platform.OS === 'ios' ? 350 : 0)
               }}
               style={({ pressed }) => [styles.menuItem, pressed ? { backgroundColor: colors.bgSubtle } : null]}
@@ -574,6 +602,10 @@ function ActionMenu({ menu, onClose }: { menu: { title: string; items: MenuItem[
               <Text style={[type.body, { color: item.danger ? colors.statusDown : colors.textPrimary }]}>{item.label}</Text>
             </Pressable>
           ))}
+          <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.menuItem, pressed ? { backgroundColor: colors.bgSubtle } : null]}>
+            <Ionicons name="close" size={18} color={colors.textSecondary} />
+            <Text style={[type.body, { color: colors.textSecondary }]}>Cancelar</Text>
+          </Pressable>
         </View>
       </Pressable>
     </Modal>
@@ -585,13 +617,14 @@ const styles = StyleSheet.create({
   list: { gap: space.md, paddingBottom: space.xxl, paddingHorizontal: space.lg },
   header: { gap: space.sm, paddingTop: space.xs },
   bar: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingVertical: space.xs },
+  back: { alignItems: 'flex-start', height: 44, justifyContent: 'center', width: 32 },
   name: { flex: 1, lineHeight: 28, minWidth: 72 },
   iconAction: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
   heroTotal: { gap: 4 },
   heroMeta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   deltaChip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 2 },
   switch: { borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', padding: 2 },
-  switchOption: { alignItems: 'center', borderRadius: radius.pill, flexDirection: 'row', gap: 4, minHeight: 28, paddingHorizontal: space.md },
+  switchOption: { alignItems: 'center', borderRadius: radius.pill, flexDirection: 'row', gap: 4, minHeight: 32, paddingHorizontal: space.md },
   kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   kpi: { borderRadius: radius.card, borderWidth: 1, flexBasis: '48%', flexGrow: 1, gap: 2, padding: space.md },
   caps: { letterSpacing: 0.6, textTransform: 'uppercase' },
@@ -603,7 +636,7 @@ const styles = StyleSheet.create({
   cardsTools: { gap: space.sm },
   filter: { borderRadius: radius.pill, borderWidth: 1, minHeight: 44, paddingHorizontal: space.lg },
   sorts: { alignItems: 'center', flexDirection: 'row', gap: space.xs },
-  sort: { borderRadius: radius.pill, borderWidth: 1, minHeight: 30, justifyContent: 'center', paddingHorizontal: space.md },
+  sort: { borderRadius: radius.pill, borderWidth: 1, minHeight: 36, justifyContent: 'center', paddingHorizontal: space.md },
   skeleton: { gap: space.xs },
   bone: { borderRadius: 4, flex: 1, height: 12 },
   boneShort: { borderRadius: 4, height: 12, width: 56 },

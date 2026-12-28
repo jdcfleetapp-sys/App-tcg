@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { Check, FolderOpen, FolderPlus, Share2, Trash2 } from 'lucide-react'
 import { plural } from '../../lib/plural'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -110,7 +111,7 @@ export function BindersPanel({
         setPreviews(next)
       })
       .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : 'No pude cargar las carpetas.')
+        if (active) setError(friendlyError(reason, 'No pude cargar las carpetas.'))
       })
     return () => {
       active = false
@@ -412,7 +413,7 @@ function FolderCard({
               setError(null)
               void onDelete()
                 .catch((reason: unknown) => {
-                  setError(reason instanceof Error ? reason.message : 'No pude eliminar la carpeta.')
+                  setError(friendlyError(reason, 'No pude eliminar la carpeta.'))
                 })
                 .finally(() => setBusy(false))
             }}
@@ -517,7 +518,7 @@ function OpenedBinder({
             try {
               await changeCardQuantity(id, quantity)
             } catch (reason: unknown) {
-              setActionError(reason instanceof Error ? reason.message : 'No pude cambiar la cantidad.')
+              setActionError(friendlyError(reason, 'No pude cambiar la cantidad.'))
             }
           }}
           onSave={async (id, patch) => {

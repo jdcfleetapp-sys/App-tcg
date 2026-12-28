@@ -32,7 +32,7 @@ export function LanguageCapsule({ language }: { language?: WesternLanguage }) {
               accessibilityRole="radio"
               accessibilityState={{ checked: active }}
               onPress={() => setCardLang(option.value)}
-              hitSlop={4}
+              hitSlop={{ top: 6, bottom: 6 }}
               style={[styles.option, active ? { backgroundColor: colors.accentBg } : null]}
             >
               <Text style={[type.caption, { color: active ? colors.accentFg : colors.textPrimary, fontFamily: active ? fonts.bold : fonts.medium }]}>{option.label}</Text>
@@ -91,10 +91,10 @@ export function CurrencyPicker() {
 }
 
 const styles = StyleSheet.create({
-  capsule: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: 6, minHeight: 36, paddingLeft: space.sm, paddingRight: 3 },
+  capsule: { alignItems: 'center', borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: 6, minHeight: 38, paddingLeft: space.sm, paddingRight: 3 },
   lead: { alignItems: 'center', justifyContent: 'center' },
   switch: { borderRadius: radius.pill, flexDirection: 'row', padding: 2 },
-  option: { alignItems: 'center', borderRadius: radius.pill, justifyContent: 'center', minHeight: 28, paddingHorizontal: 10 },
+  option: { alignItems: 'center', borderRadius: radius.pill, justifyContent: 'center', minHeight: 32, paddingHorizontal: space.md },
   currency: { gap: 4, paddingHorizontal: space.md },
   backdrop: { backgroundColor: 'rgba(0,0,0,0.45)', flex: 1, justifyContent: 'center', padding: space.xxl },
   menu: { borderRadius: radius.container, borderWidth: 1, paddingVertical: space.sm },

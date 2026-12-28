@@ -17,7 +17,7 @@ import { normalizeSupabaseUrl } from '../lib/publicEnv'
 import { supabase } from '../lib/supabase'
 import { compressAvatar } from './listingPhotos'
 
-export const MARKET_AVAILABILITY = 'Disponible actualmente solo en México (MXN)'
+export const MARKET_AVAILABILITY = 'Solo disponible en México (MXN)'
 export const FREE_ACTIVE_LISTING_LIMIT = 15
 export const LISTING_DAYS = 14
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -153,7 +153,8 @@ export async function listStoreListings(slug: string): Promise<MarketListing[]> 
 
 export async function canPublishListings(): Promise<boolean> {
   const { data, error } = await supabase.rpc('can_publish_listings')
-  return !error && data === true
+  if (error) throw new Error('No pude cargar tu tienda. Revisa tu conexión e inténtalo otra vez.')
+  return data === true
 }
 
 function toRow(input: ListingInput) {
@@ -385,7 +386,21 @@ export async function uploadAvatar(userId: string, uri: string): Promise<string>
 
 export async function isAdminAccount(): Promise<boolean> {
   const { data, error } = await supabase.rpc('is_admin')
-  return !error && data === true
+  if (error) throw new Error('No pude revisar tu acceso.')
+  return data === true
+}
+
+export async function isCardWatched(cardId: string): Promise<boolean> {
+  const { data, error } = await supabase.from('user_watchlist').select('card_id').eq('card_id', cardId).maybeSingle()
+  if (error) throw new Error(error.message)
+  return Boolean(data)
+}
+
+/** Seguir o dejar de seguir una carta. Seguir dos veces la misma no es un error. */
+export async function setCardWatched(userId: string, cardId: string, watched: boolean): Promise<void> {
+  const table = supabase.from('user_watchlist')
+  const { error } = watched ? await table.insert({ user_id: userId, card_id: cardId }) : await table.delete().eq('card_id', cardId)
+  if (error && error.code !== '23505') throw new Error(error.message)
 }
 
 export async function listWatchedCardIds(): Promise<string[]> {

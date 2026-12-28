@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase'
 import { storeImageUrl, trustedAvatarUrl } from '../lib/trustedAvatar'
 import { deleteListingPhotos, listingPhotosFrom, type ListingPhotoAsset } from './mediaStorage'
 
-export const MARKET_AVAILABILITY = 'Disponible actualmente solo en México (MXN)'
+export const MARKET_AVAILABILITY = 'Solo disponible en México (MXN)'
 
 /** Igual que `free_active_limit` en `enforce_free_listing_cap()`. Sube ambos para Plan PRO. */
 export const FREE_ACTIVE_LISTING_LIMIT = 15
@@ -113,7 +113,7 @@ function failure(error: { message: string; code?: string }): Error {
   if (error.code === '42501') return new Error('Solo los vendedores verificados pueden publicar o editar publicaciones.')
   if (error.code === '23514') return new Error('Revisa los datos: alguno no tiene el formato esperado.')
   if (error.code === 'PGRST205' || error.message.includes('schema cache')) {
-    return new Error('Falta aplicar la migración 029 en Supabase.')
+    return new Error('Mercado no está disponible por ahora. Inténtalo más tarde.')
   }
   return new Error(error.message)
 }

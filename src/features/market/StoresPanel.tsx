@@ -1,3 +1,5 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
+import { LoadError } from '../../components/LoadError'
 import { useEffect, useMemo, useState } from 'react'
 import { FilterSelect } from '../../components/FilterSelect'
 import { listStores, type StoreSummary } from '../../services/stores'
@@ -24,6 +26,7 @@ export function StoresPanel({ revision }: { revision: number }) {
   const [sort, setSort] = useState<StoreSort>('listings')
   const [rows, setRows] = useState<StoreSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -35,12 +38,12 @@ export function StoresPanel({ revision }: { revision: number }) {
       .catch((reason: unknown) => {
         if (!live) return
         setRows([])
-        setError(reason instanceof Error ? reason.message : 'No pude cargar las tiendas.')
+        setError(friendlyError(reason, 'No pude cargar las tiendas.'))
       })
     return () => {
       live = false
     }
-  }, [revision])
+  }, [revision, attempt])
 
   const states = useMemo(() => storeStateOptions(rows ?? []), [rows])
   // Si al recargar ya no hay tiendas en el estado elegido, se vuelve a mostrar todo.
@@ -87,7 +90,15 @@ export function StoresPanel({ revision }: { revision: number }) {
         </FilterBar>
       </div>
 
-      {error ? <p className="mt-3 text-sm text-alert">{error}</p> : null}
+      {error ? (
+        <LoadError
+          message={error}
+          onRetry={() => {
+            setRows(null)
+            setAttempt((value) => value + 1)
+          }}
+        />
+      ) : null}
       {rows == null ? <p className="py-4 text-sm text-muted">Cargando tiendas…</p> : null}
       {rows && visible.length === 0 && !error ? (
         <p className="py-4 text-sm text-muted">{rows.every((store) => store.listings === 0) ? 'Todavía no hay tiendas publicadas.' : 'No hay tiendas con esos filtros.'}</p>

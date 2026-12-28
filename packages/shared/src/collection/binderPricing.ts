@@ -103,7 +103,8 @@ function asCondition(value: CardCondition | null): CardCondition {
 
 /** Cero no es un precio: una carta de centavos se redondea a cero y parecería que no vale nada. */
 function positivePrice(value: number | null): number | null {
-  return value != null && value > 0 ? value : null
+  // Menos de medio centavo se mostraría como cero.
+  return value != null && value >= 0.005 ? value : null
 }
 
 /**
@@ -129,7 +130,7 @@ export function paidPerformance(lines: PricedBinderLine[]): PaidPerformance {
   }
   if (!counted) return { paidMxn: null, valueMxn: 0, gainMxn: null, gainPct: null, unpriced }
   const gainMxn = valueMxn - paidMxn
-  return { paidMxn, valueMxn, gainMxn, gainPct: Math.round((gainMxn / paidMxn) * 100), unpriced }
+  return { paidMxn, valueMxn, gainMxn, gainPct: (gainMxn / paidMxn) * 100, unpriced }
 }
 
 export function unpricedNote(count: number): string {
@@ -267,7 +268,7 @@ export function lineFrom(
   })
   const graded = card.grading_company ? positivePrice(card.graded_value_mxn) : null
   const intercambio = positivePrice(graded ?? quote.intercambio)
-  const efectivo = intercambio == null ? null : graded == null ? quote.efectivo : Math.round(graded * CASH_SHARE)
+  const efectivo = intercambio == null ? null : graded == null ? quote.efectivo : graded * CASH_SHARE
   return {
     id: card.id,
     cardId: card.card_id,

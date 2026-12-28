@@ -1,5 +1,5 @@
 import type { CardCondition, CardLanguage } from '../../engine/priceEngine'
-import { currencyToMxn, type FxRates } from '../../lib/currency'
+import { currencyToMxn, roundCents, type FxRates } from '../../lib/currency'
 import type { GradingCompany } from '../../lib/grading'
 import { BINDER_CARD_BATCH, insertBinderCards, type BinderCardRow, type NewBinderCard } from '../../services/binders'
 import { patchBinderCard } from '../binders/binderEdits'
@@ -32,7 +32,7 @@ export type ImportPlan = {
 export function paidInMxn(paid: ImportRow['paid'], fallback: PaidCurrency, fx: FxRates): number | null {
   if (!paid) return null
   const currency = paid.currency ?? fallback
-  if (currency === 'EUR') return Math.round(paid.amount * fx.eurToMxn * 100) / 100
+  if (currency === 'EUR') return roundCents(paid.amount * fx.eurToMxn)
   return currencyToMxn(paid.amount, currency, fx)
 }
 

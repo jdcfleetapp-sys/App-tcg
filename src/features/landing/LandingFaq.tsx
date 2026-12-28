@@ -1,3 +1,4 @@
+import { formatMxn } from '../../lib/currency'
 import { ChevronDown } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { FREE_BINDER_LIMIT } from '../../services/binders'
@@ -55,7 +56,7 @@ const QUESTIONS: readonly { question: string; answer: ReactNode }[] = [
       <>
         La cuenta gratuita incluye cotización en los 3 idiomas y 6 monedas, hasta <B>{FREE_BINDER_LIMIT} carpetas</B> sin
         límite de cartas, <B>{FREE_DAILY_SCANS} escaneos IA al día</B>, calculadora de cambios, watchlist y{' '}
-        {FREE_DAILY_GRADED} consultas diarias de gradeadas. <B>Kardexia PRO (${PRO_PRICE_MXN} MXN/mes)</B> desbloquea
+        {FREE_DAILY_GRADED} consultas diarias de gradeadas. <B>Kardexia PRO ({formatMxn(PRO_PRICE_MXN)} al mes)</B> desbloquea
         carpetas ilimitadas, <B>{PRO_DAILY_SCANS} escaneos al día con modo Página de carpeta</B> (hasta {PRO_PAGE_CARDS}{' '}
         cartas en una foto), {PRO_DAILY_GRADED} consultas de gradeadas, {PRO_LISTING_LIMIT} publicaciones para tiendas
         verificadas y exportación de inventario a CSV.

@@ -1,7 +1,7 @@
 import type { BinderRow } from '@kardexia/shared/collection/binders'
 import { visibilityNote } from '@kardexia/shared/collection/binderShare'
 import { useState } from 'react'
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { createFolder, renameFolder } from '../collection/binderStore'
 import { friendlyError } from '../scanner/scanErrors'
 import { Segmented } from '../scanner/parts'
@@ -17,7 +17,7 @@ type Props =
 export function FolderForm(props: Props) {
   const { visible, onClose } = props
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       {visible ? <FolderFormBody {...props} /> : null}
     </Modal>
   )
@@ -54,7 +54,7 @@ function FolderFormBody(props: Props) {
   }
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
+    <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
       <Pressable accessibilityLabel="Cerrar" style={styles.dismiss} onPress={props.onClose} />
       <View style={[styles.card, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
         <Text accessibilityRole="header" style={[type.title, { color: colors.textPrimary }]}>
@@ -77,7 +77,7 @@ function FolderFormBody(props: Props) {
         {error ? <Notice tone="error">{error}</Notice> : null}
         <View style={styles.actions}>
           <View style={styles.action}>
-            <Button label="Cancelar" variant="ghost" onPress={props.onClose} />
+            <Button label="Cancelar" variant="ghost" disabled={busy} onPress={props.onClose} />
           </View>
           <View style={styles.action}>
             <Button label={props.mode === 'edit' ? 'Guardar' : 'Crear'} busy={busy} onPress={() => void submit()} />

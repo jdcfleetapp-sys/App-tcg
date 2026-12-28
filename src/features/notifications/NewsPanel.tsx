@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SECONDARY_BUTTON } from '../../lib/formStyles'
 import { loadNews, markNoticesRead, NOTICES_CHANGED } from '../../services/notifications'
@@ -30,7 +31,7 @@ export function NewsPanel({
       setItems(next)
       setError(null)
     } catch (reason: unknown) {
-      if (mine === version.current) setError(reason instanceof Error ? reason.message : 'No pude cargar las novedades.')
+      if (mine === version.current) setError(friendlyError(reason, 'No pude cargar las novedades.'))
     }
   }, [userId, accountCreatedAt])
 

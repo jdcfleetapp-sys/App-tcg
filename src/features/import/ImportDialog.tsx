@@ -1,3 +1,4 @@
+import { friendlyError } from '@kardexia/shared/text/friendlyError'
 import { useEffect, useRef, useState } from 'react'
 import { usePreferences, useFxRates } from '../../context/PreferencesContext'
 import { decodeCsv, downloadCsv, parseCsv } from '../../lib/csv'
@@ -113,7 +114,7 @@ export default function ImportDialog({ onClose, onOpenBinder }: { onClose: () =>
     } catch (reason: unknown) {
       if (stale()) return
       setStep({ id: 'input' })
-      setError(reason instanceof Error ? reason.message : 'No pude buscar las cartas.')
+      setError(friendlyError(reason, 'No pude buscar las cartas.'))
     }
   }
 

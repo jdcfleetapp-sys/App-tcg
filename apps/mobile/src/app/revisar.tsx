@@ -1,5 +1,4 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { formatMxn } from '@kardexia/shared/pricing/currency'
 import { translateCardName } from '@kardexia/shared/text/cardEffectText'
 import { printedNumber } from '@kardexia/shared/scanner/matchPipeline'
 import { batchNotice, batchTotal, leaveWarning, readyToAdd, todayPrice, type ScanItem } from '@kardexia/shared/scanner/scanBatch'
@@ -7,9 +6,10 @@ import { selectedHit } from '@kardexia/shared/scanner/scanClient'
 import { plural } from '@kardexia/shared/text/plural'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, BackHandler, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { Button, Notice } from '../components/ui'
+import { Button, ConfirmDialog, Notice } from '../components/ui'
+import { usePortfolioMoney } from '../prefs/preferences'
 import { reviewView, savedMessage, type SavedBatch } from '../scanner/postSave'
 import { CardPicture, Chip, ProgressPill, ReviewBadge } from '../scanner/parts'
 import { pendingPill } from '../scanner/pendingScans'
@@ -27,32 +27,30 @@ export default function ReviewScreen() {
   const scan = useScanSession()
   const [openId, setOpenId] = useState<string | null>(null)
   const [saveOpen, setSaveOpen] = useState(false)
+  const [leaving, setLeaving] = useState<string | null>(null)
+  const money = usePortfolioMoney()
   const [removed, setRemoved] = useState<Removed | null>(null)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const open = scan.items.find((item) => item.id === openId) ?? null
   const copies = scan.items.filter(readyToAdd).reduce((sum, item) => sum + item.quantity, 0)
   const total = batchTotal(scan.items)
-  const totalText = total > 0 ? formatMxn(total) : ''
+  const totalText = total > 0 ? money(total) : ''
   const pill = pendingPill(scan.jobs, scan.items)
   const notice = batchNotice(scan.items)
   const view = reviewView({ items: scan.items, pending: scan.jobs.pending, lastSaved: scan.lastSaved })
 
+  const exit = useCallback(() => {
+    setLeaving(null)
+    discardBatch()
+    router.back()
+  }, [router])
+
   const leave = useCallback(() => {
-    const exit = () => {
-      discardBatch()
-      router.back()
-    }
     const warning = leaveWarning(scan.items, scan.jobs.pending)
-    if (!warning) {
-      exit()
-      return
-    }
-    Alert.alert('¿Salir del lote?', warning, [
-      { text: 'Seguir revisando', style: 'cancel' },
-      { text: 'Salir y descartar', style: 'destructive', onPress: exit },
-    ])
-  }, [router, scan.items, scan.jobs.pending])
+    if (warning) setLeaving(warning)
+    else exit()
+  }, [exit, scan.items, scan.jobs.pending])
 
   useFocusEffect(
     useCallback(() => {
@@ -117,7 +115,7 @@ export default function ReviewScreen() {
         keyExtractor={(item) => item.id}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         contentContainerStyle={styles.list}
-        renderItem={({ item }) => <Row item={item} price={todayPrice(item, scan.fx) ?? item.priceMxn} onOpen={() => setOpenId(item.id)} onRemove={() => remove(item.id)} />}
+        renderItem={({ item }) => <Row item={item} price={todayPrice(item, scan.fx) ?? item.priceMxn} money={money} onOpen={() => setOpenId(item.id)} onRemove={() => remove(item.id)} />}
         ListEmptyComponent={
           view === 'saved' && scan.lastSaved ? (
             <SavedCard
@@ -143,7 +141,7 @@ export default function ReviewScreen() {
         {removed ? (
           <View style={[styles.snack, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}>
             <Text style={[type.label, { color: colors.textPrimary, flex: 1 }]}>Quité la carta del lote.</Text>
-            <Pressable accessibilityRole="button" onPress={undo} hitSlop={8}>
+            <Pressable accessibilityRole="button" onPress={undo} hitSlop={14}>
               <Text style={[type.label, { color: colors.accentText }]}>Deshacer</Text>
             </Pressable>
           </View>
@@ -167,6 +165,17 @@ export default function ReviewScreen() {
       </View>
 
       <ScanDetail item={open} fx={scan.fx} onClose={() => setOpenId(null)} />
+      {leaving ? (
+        <ConfirmDialog
+          danger
+          title="¿Salir del lote?"
+          message={leaving}
+          confirmLabel="Salir y descartar"
+          cancelLabel="Seguir revisando"
+          onConfirm={exit}
+          onCancel={() => setLeaving(null)}
+        />
+      ) : null}
       {saveOpen ? (
         <SaveSheet
           copies={copies}
@@ -204,7 +213,7 @@ function SavedCard({ saved, onScanMore, onOpenFolder }: { saved: SavedBatch; onS
   )
 }
 
-function Row({ item, price, onOpen, onRemove }: { item: ScanItem; price: number | null; onOpen: () => void; onRemove: () => void }) {
+function Row({ item, price, money, onOpen, onRemove }: { item: ScanItem; price: number | null; money: (mxn: number) => string; onOpen: () => void; onRemove: () => void }) {
   const { colors } = useTheme()
   const hit = selectedHit(item)
   const name = translateCardName(hit?.name || item.read?.name || 'Carta', item.language === 'EN' ? 'EN' : 'ES-LATAM')
@@ -257,7 +266,7 @@ function Row({ item, price, onOpen, onRemove }: { item: ScanItem; price: number 
                 </View>
               ) : null}
               <View style={styles.priceLine}>
-                {hit ? <Text style={[type.label, numeric, { color: colors.accentText }]}>{price == null ? 'Sin precio' : `Mercado ${formatMxn(price)}`}</Text> : null}
+                {hit ? <Text style={[type.label, numeric, { color: colors.accentText }]}>{price == null ? 'Sin precio' : `Mercado ${money(price)}`}</Text> : null}
                 {review ? <ReviewBadge /> : null}
               </View>
             </>
